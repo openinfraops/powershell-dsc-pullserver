@@ -17,6 +17,7 @@ The documentation is organized into three layers:
 
 - [Installation guide](installation.md) — prerequisites, step-by-step install (Windows service), troubleshooting, upgrade.
 - [Configuration reference](Configuration.md) — exhaustive per-key reference of every section (`database`, `dsc_pullserver`, `web_ui`, `saml`, `syslog`) with example files.
+- [Log files & log rotation](logging.md) — the combined and per-category log files, what each contains, rotation settings, and how to disable them.
 - [Forwarding logs to a syslog server](syslog.md) — optional RFC 5424 syslog output (UDP/TCP/TCP+TLS) with rsyslog and Zabbix examples.
 - [Audit trail](Audit.md) — audited events, stored fields, retention, access control, and a review of gaps.
 - [Database schema](DatabaseSchema.md) — supported databases, schema files, every table, relationships, schema evolution.

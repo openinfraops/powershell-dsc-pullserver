@@ -113,7 +113,7 @@ The server is a single self-contained **Go** executable (no Go runtime required 
    - Authenticate and manage agents, modules, and configurations.
 
 ## Troubleshooting
-- Check the `dsc-pull-server.log` file (written next to the executable) for errors. Logs are also split by area into `dsc-pull-server-{ui,dsc,scheduler,core}.log` (see [Log files](Configuration.md#log-files)).
+- Check the `dsc-pull-server.log` file (written next to the executable) for errors. Logs are also split by area into `dsc-pull-server-{ui,dsc,scheduler,core}.log` (see [Log files & log rotation](logging.md)).
 - Ensure all ports are open and certificates are valid.
 - Review `config.json` for correct paths and settings.
 

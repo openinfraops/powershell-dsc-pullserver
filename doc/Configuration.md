@@ -221,7 +221,7 @@ The Git-backed **configuration repository** settings are **stored in the databas
 
 ## Log files
 
-The server writes application logs to files **next to the executable** (same directory as `config.json`). In addition to the combined `dsc-pull-server.log`, it splits messages into **per-category** files so you can follow a specific area without digging through the whole log:
+The server writes application logs to files **next to the executable** (same directory as `config.json`). In addition to the combined `dsc-pull-server.log`, it splits messages into **per-category** files so you can follow a specific area without digging through the whole log. See [Log files & log rotation](logging.md) for the full reference (contents, classification, rotation, disabling).
 
 | File | Content |
 |---|---|
@@ -239,6 +239,7 @@ The server writes application logs to files **next to the executable** (same dir
 
 ## Related pages
 
+- [Log files & log rotation](logging.md) — the combined and per-category log files, what each contains, rotation settings.
 - [Forwarding logs to a syslog server](syslog.md) — optional syslog output (RFC 5424) forwarded to a SIEM/rsyslog/Zabbix.
 - [DSC Pull Server configuration](dscpull/configuration.md) — focused guide to the `dsc_pullserver` block: mutual TLS, secure secret generation, startup warnings.
 - [DSC Pull Server documentation](dscpull/README.md)

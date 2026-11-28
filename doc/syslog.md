@@ -3,7 +3,7 @@
 The DSC Admin Console writes its application logs to local files
 (next to the executable) with an optional rotation worker: a combined
 `dsc-pull-server.log` plus per-category files (`dsc-pull-server-{ui,dsc,scheduler,core}.log`,
-see [Log files](Configuration.md#log-files)). In production, operators often need to centralise
+see [Log files & log rotation](logging.md)). In production, operators often need to centralise
 these logs in a SIEM, Graylog, rsyslog or Zabbix so they survive a server compromise
 or disk loss and can be correlated across systems.
 
