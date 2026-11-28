@@ -38,6 +38,25 @@
               </ul>
             </small>
           </div>
+          <div class="form-group">
+            <label for="ephemeral_reregistration_mode">Re-registration policy (ephemeral nodes)</label>
+            <select class="form-control" id="ephemeral_reregistration_mode" name="ephemeral_reregistration_mode">
+              <option value="deny">deny</option>
+              <option value="approval">approval</option>
+              <option value="proof">proof</option>
+              <option value="window">window</option>
+              <option value="allow">allow</option>
+            </select>
+            <small class="form-text text-muted">
+              Applies to nodes that are <em>not</em> marked persistent
+              (<code>agents.persistent = 0</code>) when they re-register. Same five
+              modes as above, but the default is <code>allow</code>: unlike a
+              persistent node, an ephemeral node re-registers freely until you
+              harden the policy here. Set <code>deny</code>/<code>proof</code>/
+              <code>window</code> to gate identity changes on ephemeral nodes too.
+              First-time enrollment and TEMP (pre-enrolled) nodes are never gated.
+            </small>
+          </div>
           <div class="form-group form-check">
             <input type="checkbox" class="form-check-input" id="default_persistent" name="default_persistent">
             <label class="form-check-label" for="default_persistent">New nodes are persistent by default</label>

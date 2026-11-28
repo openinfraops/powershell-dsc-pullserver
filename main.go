@@ -312,9 +312,12 @@ func main() {
 		webMux := http.NewServeMux()
 		routes.RegisterWebRoutes(webMux, dbConn, auth.JwtOrAPITokenAuthMiddleware(dbConn), samlMiddleware)
 
-		// Ajout du logging middleware
-		dscHandler := logs.LoggingMiddleware(monitor.StatusCodeMiddleware(dscCertLogMiddleware(dscMux)))
-		webHandler := logs.LoggingMiddleware(monitor.StatusCodeMiddleware(webMux))
+		// Ajout du logging middleware. La catégorie route chaque ligne d'accès
+		// HTTP vers le fichier dédié : le serveur DSC core (endpoints
+		// /PSDSCPullServer.svc/...) vers dsc-pull-server-dsc.log, le Web UI/API
+		// vers dsc-pull-server-ui.log.
+		dscHandler := logs.LoggingMiddleware(monitor.StatusCodeMiddleware(dscCertLogMiddleware(dscMux)), logs.CategoryDSC)
+		webHandler := logs.LoggingMiddleware(monitor.StatusCodeMiddleware(webMux), logs.CategoryUI)
 
 		// Les goroutines de listener reportent leurs erreurs ici au lieu
 		// d'appeler os.Exit, afin qu'elles puissent être propagées et qu'un

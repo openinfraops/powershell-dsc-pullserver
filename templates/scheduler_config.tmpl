@@ -284,6 +284,36 @@
   </div>
 </div>
 
+<div class="modal fade" id="ephemeralNodeCleanupConfigModal" tabindex="-1" role="dialog" aria-labelledby="ephemeralNodeCleanupConfigModalLabel" aria-hidden="true">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="ephemeralNodeCleanupConfigModalLabel">Configure ephemeral node cleanup</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group form-check">
+          <input type="checkbox" class="form-check-input" id="modal_enable_ephemeral_node_cleanup">
+          <label class="form-check-label" for="modal_enable_ephemeral_node_cleanup">Enable automatic cleanup of inactive ephemeral nodes</label>
+        </div>
+        <div class="form-group">
+          <label for="modal_ephemeral_node_inactive_days">Inactive for (days) before trashing</label>
+          <input type="number" min="1" class="form-control" id="modal_ephemeral_node_inactive_days" required>
+          <small class="form-text text-muted">Based on last communication. Trashed nodes are soft-deleted (kept for later purge).</small>
+        </div>
+        <div class="form-group">
+          <label for="modal_ephemeral_node_cleanup_interval_mins">Execution interval (minutes)</label>
+          <input type="number" min="1" class="form-control" id="modal_ephemeral_node_cleanup_interval_mins" required>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="save-ephemeral-node-cleanup-config">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal fade" id="indexMaintenanceConfigModal" tabindex="-1" role="dialog" aria-labelledby="indexMaintenanceConfigModalLabel" aria-hidden="true">
   <div class="modal-dialog" role="document">
     <div class="modal-content">

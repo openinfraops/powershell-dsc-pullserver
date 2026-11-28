@@ -21,6 +21,7 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
 		legacy_imported INTEGER NOT NULL DEFAULT 0,
 		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
@@ -78,6 +79,7 @@ func TestDscSettingsPersistentNameRegex(t *testing.T) {
 		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
 		legacy_imported INTEGER NOT NULL DEFAULT 0,
 		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
@@ -141,7 +143,10 @@ func TestApplyPersistentNameRule(t *testing.T) {
 	)`); err != nil {
 		t.Fatal(err)
 	}
-	seed := []struct{ id, name string; persistent int }{
+	seed := []struct {
+		id, name   string
+		persistent int
+	}{
 		{"a1", "prod-web-01", 0},
 		{"a2", "prod-db-01", 0},
 		{"a3", "dev-web-01", 0},

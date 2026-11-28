@@ -24,6 +24,7 @@ $(function() {
         configuration_repo_sync: '/api/v1/scheduler/configuration-repo/run',
         agent_purge: '/api/v1/scheduler/agent-purge/run',
         configuration_version_cleanup: '/api/v1/scheduler/configuration-version-cleanup/run',
+        ephemeral_node_cleanup: '/api/v1/scheduler/ephemeral-node-cleanup/run',
         index_maintenance: '/api/v1/scheduler/index-maintenance/run'
     };
 
@@ -59,6 +60,9 @@ $(function() {
             enable_configuration_version_cleanup: !!c.enable_configuration_version_cleanup,
             configuration_version_max_keep: c.configuration_version_max_keep || 10,
             configuration_version_cleanup_interval_mins: c.configuration_version_cleanup_interval_mins || 1440,
+            enable_ephemeral_node_cleanup: !!c.enable_ephemeral_node_cleanup,
+            ephemeral_node_inactive_days: c.ephemeral_node_inactive_days || 30,
+            ephemeral_node_cleanup_interval_mins: c.ephemeral_node_cleanup_interval_mins || 1440,
             enable_index_maintenance: !!c.enable_index_maintenance,
             index_maintenance_interval_mins: c.index_maintenance_interval_mins || 1440,
             index_maintenance_vacuum: !!c.index_maintenance_vacuum
@@ -138,6 +142,14 @@ $(function() {
         $('#modal_index_maintenance_interval_mins').val(cfg.index_maintenance_interval_mins);
         $('#modal_index_maintenance_vacuum').prop('checked', cfg.index_maintenance_vacuum);
         $('#indexMaintenanceConfigModal').modal('show');
+    }
+
+    function openEphemeralNodeCleanupConfigModal() {
+        const cfg = normalizeConfig(schedulerConfig);
+        $('#modal_enable_ephemeral_node_cleanup').prop('checked', cfg.enable_ephemeral_node_cleanup);
+        $('#modal_ephemeral_node_inactive_days').val(cfg.ephemeral_node_inactive_days);
+        $('#modal_ephemeral_node_cleanup_interval_mins').val(cfg.ephemeral_node_cleanup_interval_mins);
+        $('#ephemeralNodeCleanupConfigModal').modal('show');
     }
 
     function statusBadge(status) {
@@ -379,6 +391,10 @@ $(function() {
             openConfigurationVersionCleanupConfigModal();
             return;
         }
+        if (task === 'ephemeral_node_cleanup') {
+            openEphemeralNodeCleanupConfigModal();
+            return;
+        }
         if (task === 'index_maintenance') {
             openIndexMaintenanceConfigModal();
             return;
@@ -448,6 +464,17 @@ $(function() {
         });
         saveConfig(payload, function() {
             $('#indexMaintenanceConfigModal').modal('hide');
+        });
+    });
+
+    $('#save-ephemeral-node-cleanup-config').on('click', function() {
+        const payload = buildPayload({
+            enable_ephemeral_node_cleanup: $('#modal_enable_ephemeral_node_cleanup').prop('checked'),
+            ephemeral_node_inactive_days: parseInt($('#modal_ephemeral_node_inactive_days').val(), 10),
+            ephemeral_node_cleanup_interval_mins: parseInt($('#modal_ephemeral_node_cleanup_interval_mins').val(), 10)
+        });
+        saveConfig(payload, function() {
+            $('#ephemeralNodeCleanupConfigModal').modal('hide');
         });
     });
 

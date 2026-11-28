@@ -126,8 +126,8 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	// admin n'a pas approuvé.
 	dec := applyReregistrationPolicy(database, driver, agentId, nodeName, thumbprint, ip, isNewNode, tempAgentId)
 	if dec.action == reregReject {
-		logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] Rejected re-registration of persistent node agent_id=%s node_name=%s (mode=%s)", agentId, nodeName, dec.mode))
-		http.Error(w, "Forbidden: re-registration of this persistent node is rejected by policy", http.StatusForbidden)
+		logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] Rejected re-registration of node agent_id=%s node_name=%s (mode=%s)", agentId, nodeName, dec.mode))
+		http.Error(w, "Forbidden: re-registration of this node is rejected by policy", http.StatusForbidden)
 		return
 	}
 

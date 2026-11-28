@@ -71,6 +71,18 @@ type HTTPConfig struct {
 	EnableConfigurationVersionCleanup       bool     `json:"enable_configuration_version_cleanup"`
 	ConfigurationVersionMaxKeep             int      `json:"configuration_version_max_keep"`
 	ConfigurationVersionCleanupIntervalMins int      `json:"configuration_version_cleanup_interval_mins"`
+	// EnableEphemeralNodeCleanup active la tâche planifiée qui met en corbeille
+	// (soft-delete) les nœuds éphémères (agents.persistent=0) inactifs. Désactivée
+	// par défaut : les nœuds éphémères sont laissés en place jusqu'à la purge
+	// définitive de la tâche « agent purge ».
+	EnableEphemeralNodeCleanup bool `json:"enable_ephemeral_node_cleanup"`
+	// EphemeralNodeInactiveDays est la durée d'inactivité (en jours, basée sur
+	// agents.last_communication) avant de mettre un nœud éphémère en corbeille.
+	// 0/absent -> défaut 30.
+	EphemeralNodeInactiveDays int `json:"ephemeral_node_inactive_days"`
+	// EphemeralNodeCleanupIntervalMins est la fréquence (en minutes) de la tâche.
+	// 0/absent -> défaut 1440 (1x/jour).
+	EphemeralNodeCleanupIntervalMins int `json:"ephemeral_node_cleanup_interval_mins"`
 	// RebootLoopThreshold est le nombre N de rapports consécutifs demandant un
 	// redémarrage au-delà duquel un nœud est marqué en "boucle de redémarrage"
 	// (reboot_loop). 0/absent -> défaut 3.

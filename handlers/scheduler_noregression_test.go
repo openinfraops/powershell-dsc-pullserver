@@ -59,6 +59,7 @@ func TestSchedulerTasksAPIHandler_EnabledMirrorsConfig(t *testing.T) {
 			EnableLogRotation:                 true,
 			EnableAgentPurge:                  false,
 			EnableConfigurationVersionCleanup: true,
+			EnableEphemeralNodeCleanup:        true,
 			EnableIndexMaintenance:            false,
 		},
 	}
@@ -88,6 +89,7 @@ func TestSchedulerTasksAPIHandler_EnabledMirrorsConfig(t *testing.T) {
 		"log_cleanup":                   true,
 		"agent_purge":                   false,
 		"configuration_version_cleanup": true,
+		"ephemeral_node_cleanup":        true,
 		"index_maintenance":             false,
 	}
 	for taskName, expected := range want {

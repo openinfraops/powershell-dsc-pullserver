@@ -16,6 +16,7 @@ This page describes how the DSC Pull Server syncs a **Git-backed configuration r
 | `GET` | `/api/v1/scheduler/tasks` | List scheduled background tasks (read-only, any authenticated user) |
 | `GET` | `/api/v1/scheduler/tasks/{task}/history` | Task execution history (read-only, any authenticated user) |
 | `POST` | `/api/v1/scheduler/index-maintenance/run` | Trigger a manual index optimization (admin). SQLite: `PRAGMA optimize` + `REINDEX` (and `VACUUM` if `index_maintenance_vacuum` is set); MSSQL: online `REORGANIZE`. |
+| `POST` | `/api/v1/scheduler/ephemeral-node-cleanup/run` | Trigger a manual trash (soft-delete) of inactive non-persistent nodes (admin). Nodes are soft-deleted when they have not communicated for `ephemeral_node_inactive_days`; the definitive purge stays with the `agent_purge` task. |
 
 Web UI: the Scheduler page lives on **`/web/scheduler`** (any authenticated user). The task list and history are read-only; **modifying** the settings (and manual task execution) requires the admin role. The `GET`/`PUT /api/v1/scheduler/config` endpoints remain admin-only because the configuration may contain secrets.
 

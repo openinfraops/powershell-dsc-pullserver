@@ -108,6 +108,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("POST /api/v1/scheduler/configuration-repo/run", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerRunConfigurationRepoAPIHandler))))
 	mux.Handle("POST /api/v1/scheduler/agent-purge/run", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerRunAgentPurgeAPIHandler))))
 	mux.Handle("POST /api/v1/scheduler/configuration-version-cleanup/run", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerRunConfigurationVersionCleanupAPIHandler))))
+	mux.Handle("POST /api/v1/scheduler/ephemeral-node-cleanup/run", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerRunEphemeralNodeCleanupAPIHandler))))
 	mux.Handle("POST /api/v1/scheduler/logs/cleanup/run", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerRunLogCleanupAPIHandler))))
 	mux.Handle("POST /api/v1/scheduler/index-maintenance/run", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerRunIndexMaintenanceAPIHandler))))
 	// Web UI for SAML config (admin only)

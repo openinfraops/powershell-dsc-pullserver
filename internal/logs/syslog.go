@@ -143,10 +143,10 @@ func InitSyslog(cfg schema.SyslogConfig) error {
 
 	// Sécurité : avertissements de démarrage pour les transports peu sûrs.
 	if network == "udp" {
-		writeFileLine("WARN [SYSLOG] Transport UDP (non chiffré, non fiable). Préférez tcp+tls (RFC 5425) en production.")
+		writeFileLineClassified("WARN [SYSLOG] Transport UDP (non chiffré, non fiable). Préférez tcp+tls (RFC 5425) en production.")
 	}
 	if network == "tcp+tls" && cfg.InsecureSkipVerify {
-		writeFileLine("WARN [SYSLOG] La vérification du certificat du serveur syslog est désactivée (insecure_skip_verify: true).")
+		writeFileLineClassified("WARN [SYSLOG] La vérification du certificat du serveur syslog est désactivée (insecure_skip_verify: true).")
 	}
 
 	syslogPtr = s
@@ -269,7 +269,7 @@ func (s *syslogSink) warnDropped() {
 		return
 	}
 	if s.lastWarn.CompareAndSwap(last, now) {
-		writeFileLine(fmt.Sprintf("WARN [SYSLOG] File d'attente syslog pleine, %d message(s) supprimé(s) (drop-oldest).", s.dropped.Load()))
+		writeFileLineClassified(fmt.Sprintf("WARN [SYSLOG] File d'attente syslog pleine, %d message(s) supprimé(s) (drop-oldest).", s.dropped.Load()))
 	}
 }
 
@@ -282,7 +282,7 @@ func (s *syslogSink) run() {
 	for {
 		conn, err := s.connect()
 		if err != nil {
-			writeFileLine(fmt.Sprintf("WARN [SYSLOG] Connexion à %s/%s impossible: %v", s.address, s.network, err))
+			writeFileLineClassified(fmt.Sprintf("WARN [SYSLOG] Connexion à %s/%s impossible: %v", s.address, s.network, err))
 			if !s.sleepCtx(backoff) {
 				s.dropRemaining()
 				return
@@ -301,7 +301,7 @@ func (s *syslogSink) run() {
 				return
 			case m := <-s.queue:
 				if err := s.write(conn, m); err != nil {
-					writeFileLine(fmt.Sprintf("WARN [SYSLOG] Envoi à %s échoué: %v", s.address, err))
+					writeFileLineClassified(fmt.Sprintf("WARN [SYSLOG] Envoi à %s échoué: %v", s.address, err))
 					_ = conn.Close()
 					reconnect = true
 				}

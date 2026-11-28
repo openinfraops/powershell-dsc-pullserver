@@ -77,6 +77,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 			certificate_renewal_days INTEGER DEFAULT 30,
 			legacy_imported INTEGER DEFAULT 0,
 			reregistration_mode TEXT DEFAULT 'deny',
+			ephemeral_reregistration_mode TEXT DEFAULT 'allow',
 			default_persistent INTEGER DEFAULT 1,
 			persistent_name_regex TEXT NULL,
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -95,7 +96,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 			t.Fatalf("create table: %v", err)
 		}
 	}
-	if _, err := database.Exec(`INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported, reregistration_mode) VALUES (1, 0, 30, 1, 'deny')`); err != nil {
+	if _, err := database.Exec(`INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported, reregistration_mode, ephemeral_reregistration_mode) VALUES (1, 0, 30, 1, 'deny', 'allow')`); err != nil {
 		t.Fatalf("seed dsc_settings: %v", err)
 	}
 
@@ -115,6 +116,15 @@ func setReregMode(t *testing.T, database *sql.DB, mode string) {
 	t.Helper()
 	if _, err := database.Exec(`UPDATE dsc_settings SET reregistration_mode = ? WHERE id = 1`, mode); err != nil {
 		t.Fatalf("set reregistration_mode=%s: %v", mode, err)
+	}
+}
+
+// setEphemeralReregMode force le mode de la politique de ré-enregistrement des
+// nœuds éphémères (agents.persistent=0).
+func setEphemeralReregMode(t *testing.T, database *sql.DB, mode string) {
+	t.Helper()
+	if _, err := database.Exec(`UPDATE dsc_settings SET ephemeral_reregistration_mode = ? WHERE id = 1`, mode); err != nil {
+		t.Fatalf("set ephemeral_reregistration_mode=%s: %v", mode, err)
 	}
 }
 
@@ -175,15 +185,82 @@ func TestReregPolicy_DefaultDeny(t *testing.T) {
 
 func TestReregPolicy_NonPersistent(t *testing.T) {
 	database := setupReregDB(t)
-	// Nœud non persistant : la politique ne s'applique pas.
+	// Nœud non persistant : soumis à la politique éphémère, dont le DÉFAUT est
+	// allow. Le ré-enregistrement est donc libre, mais aucune entrée d'audit
+	// n'est ajoutée (comportement historique conservé à l'identique).
 	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", false, nil)
 
 	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "NEW", "10.0.0.1", false, "")
 	if dec.action != reregAllow {
 		t.Fatalf("expected allow for non-persistent node, got %v", dec.action)
 	}
+	if dec.mode != "allow" || dec.outcome != "allowed" {
+		t.Fatalf("expected mode=allow outcome=allowed, got %s/%s", dec.mode, dec.outcome)
+	}
 	if n := countAuditAction(t, database, "agent.reregistration"); n != 0 {
-		t.Fatalf("expected 0 reregistration audits for non-persistent node, got %d", n)
+		t.Fatalf("expected 0 reregistration audits for non-persistent node (allow default), got %d", n)
+	}
+}
+
+func TestReregPolicy_EphemeralDeny(t *testing.T) {
+	database := setupReregDB(t)
+	// Politique éphémère durcie : un nœud non persistant ne peut pas se
+	// ré-enregistrer.
+	setEphemeralReregMode(t, database, "deny")
+	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", false, nil)
+
+	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "NEW", "10.0.0.1", false, "")
+	if dec.action != reregReject {
+		t.Fatalf("expected reject for ephemeral node in deny mode, got %v", dec.action)
+	}
+	if dec.mode != "deny" || dec.outcome != "denied" {
+		t.Fatalf("expected mode=deny outcome=denied, got %s/%s", dec.mode, dec.outcome)
+	}
+	if n := countAuditAction(t, database, "agent.reregistration"); n != 1 {
+		t.Fatalf("expected 1 reregistration audit for ephemeral deny, got %d", n)
+	}
+}
+
+func TestReregPolicy_EphemeralProofMatchingThumbprint(t *testing.T) {
+	database := setupReregDB(t)
+	setEphemeralReregMode(t, database, "proof")
+	seedPersistentAgent(t, database, "agent-1", "node-1", "AAA", "compliant", false, nil)
+
+	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "AAA", "10.0.0.1", false, "")
+	if dec.action != reregAllow {
+		t.Fatalf("expected allow for ephemeral node in proof mode with matching thumbprint, got %v", dec.action)
+	}
+	if dec.outcome != "proof_ok" {
+		t.Fatalf("expected outcome=proof_ok, got %s", dec.outcome)
+	}
+}
+
+func TestReregPolicy_EphemeralProofDifferentThumbprint(t *testing.T) {
+	database := setupReregDB(t)
+	setEphemeralReregMode(t, database, "proof")
+	seedPersistentAgent(t, database, "agent-1", "node-1", "AAA", "compliant", false, nil)
+
+	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "BBB", "10.0.0.1", false, "")
+	if dec.action != reregReject {
+		t.Fatalf("expected reject for ephemeral node in proof mode with different thumbprint, got %v", dec.action)
+	}
+	if dec.outcome != "proof_failed" {
+		t.Fatalf("expected outcome=proof_failed, got %s", dec.outcome)
+	}
+}
+
+func TestReregPolicy_EphemeralWindowClosed(t *testing.T) {
+	database := setupReregDB(t)
+	setEphemeralReregMode(t, database, "window")
+	past := time.Now().UTC().Add(-1 * time.Hour).Format("2006-01-02 15:04:05")
+	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", false, past)
+
+	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "NEW", "10.0.0.1", false, "")
+	if dec.action != reregReject {
+		t.Fatalf("expected reject for ephemeral node in window mode with closed window, got %v", dec.action)
+	}
+	if dec.outcome != "window_closed" {
+		t.Fatalf("expected outcome=window_closed, got %s", dec.outcome)
 	}
 }
 
@@ -362,6 +439,25 @@ func TestRegisterHandler_DenyRejectsPersistent(t *testing.T) {
 
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 on deny re-registration, got %d (body=%s)", w.Code, w.Body.String())
+	}
+	if n := countAuditAction(t, database, "agent.reregistration"); n != 1 {
+		t.Fatalf("expected 1 reregistration audit, got %d", n)
+	}
+}
+
+func TestRegisterHandler_EphemeralDenyRejects(t *testing.T) {
+	database := setupReregDB(t)
+	// Politique éphémère durcie en deny : un nœud non persistant ne peut pas se
+	// ré-enregistrer avec une empreinte différente.
+	setEphemeralReregMode(t, database, "deny")
+	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", false, nil)
+
+	body := reregPayload("node-1", "NEW")
+	w := httptest.NewRecorder()
+	RegisterHandler(w, newRegisterRequest(t, "agent-1", body, "test-registration-key"))
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on deny re-registration of ephemeral node, got %d (body=%s)", w.Code, w.Body.String())
 	}
 	if n := countAuditAction(t, database, "agent.reregistration"); n != 1 {
 		t.Fatalf("expected 1 reregistration audit, got %d", n)

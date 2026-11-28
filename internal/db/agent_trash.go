@@ -77,6 +77,46 @@ func PurgeDeletedAgents(database *sql.DB, driver string, retentionDays int) (int
 	return purged, nil
 }
 
+// TrashInactiveEphemeralNodes met en corbeille (soft-delete) les nœuds éphémères
+// (agents.persistent = 0) qui n'ont plus communiqué depuis inactiveDays jours.
+// L'ancre d'inactivité est agents.last_communication (repli sur registered_at si
+// absente). La purge définitive reste à la charge de PurgeDeletedAgents (tâche
+// « agent purge »). Retourne le nombre de nœuds mis en corbeille.
+func TrashInactiveEphemeralNodes(database *sql.DB, driver string, inactiveDays int) (int64, error) {
+	if inactiveDays <= 0 {
+		return 0, fmt.Errorf("inactiveDays must be > 0")
+	}
+	driver = strings.ToLower(driver)
+	var ids []string
+	var err error
+
+	if driver == "mssql" || driver == "sqlserver" {
+		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE persistent = 0 AND deleted_at IS NULL AND COALESCE(last_communication, registered_at) < DATEADD(day, -?, `+NowExpr(driver)+`)`, inactiveDays)
+	} else {
+		modifier := fmt.Sprintf("-%d days", inactiveDays)
+		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE persistent = 0 AND deleted_at IS NULL AND datetime(COALESCE(last_communication, registered_at)) < datetime('now', ?)`, modifier)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	now := time.Now().UTC()
+	var trashed int64
+	for _, id := range ids {
+		res, err := database.Exec(`UPDATE agents SET deleted_at = ?, deleted_by = ? WHERE agent_id = ? AND deleted_at IS NULL`, now, "cleanup", id)
+		if err != nil {
+			return trashed, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			trashed++
+		}
+	}
+	return trashed, nil
+}
+
 func collectDeletedAgentIDs(database *sql.DB, query string, arg interface{}) ([]string, error) {
 	rows, err := database.Query(query, arg)
 	if err != nil {

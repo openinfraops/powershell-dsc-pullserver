@@ -88,11 +88,13 @@ The rotation endpoint authenticates with the node's **current (old) certificate*
 
 ---
 
-## Re-registration Policy for Persistent Nodes
+## Re-registration Policy
 
 By default the server accepts a re-registration from an **already-registered** `agent_id` at the DSC registration endpoint (`PUT`/`POST /PSDSCPullServer.svc/{node}`) with the registration key, and simply refreshes the stored certificate thumbprint. This is how a node legitimately rolls its certificate — but it is also exactly how a leaked registration key lets an attacker **take over** an existing node's identity by presenting a different thumbprint (the enrolled thumbprint is the only identity anchor on the pull endpoints).
 
 The re-registration policy (#87) lets an operator **pin** a node so that this silent overwrite no longer happens. A node is marked **persistent** (`agents.persistent = 1`) via the admin API `PUT /api/v1/agents/{id}/persistent` (admin-only). From then on, every re-registration attempt of that node is gated by the `dsc_settings.reregistration_mode` policy.
+
+An **ephemeral** (non-persistent) node is gated separately by `dsc_settings.ephemeral_reregistration_mode`, which defaults to `allow` so that the historical behaviour (free re-registration, no new audit entry) is preserved out of the box — see [Ephemeral (non-persistent) nodes](#ephemeral-non-persistent-nodes).
 
 **Default for new nodes.** The `dsc_settings.default_persistent` setting (default `1`/`true`) makes a **newly registered** node persistent by default, so the operator does not have to pin each node individually. It is applied at the `RegisterHandler` insert (and the `TEMP-*` → real-ID migration). It only affects **new** nodes — existing nodes keep their current `persistent` value (override per node on the node page or via `PUT /api/v1/agents/{id}/persistent`). Because this makes new nodes persistent, it **tightens** the fleet by default; it does **not** retroactively change already-enrolled nodes.
 
@@ -111,18 +113,20 @@ In addition to the global `default_persistent` and the per-node override, an ope
 
 ### Where the policy applies
 
-The gate runs in `RegisterHandler`, **before** the upsert, and reads the node's `persistent` flag and old thumbprint in its pre-modification state. It applies **only** to:
+The gate runs in `RegisterHandler`, **before** the upsert, and reads the node's `persistent` flag and old thumbprint in its pre-modification state. It applies to an **existing** `agent_id` (found in `agents`) as follows:
 
-- an **existing** `agent_id` (found in `agents`), **and**
-- marked **persistent** (`agents.persistent = 1`).
+- a **persistent** node (`agents.persistent = 1`) is gated by `reregistration_mode` (default `deny`);
+- a **non-persistent** node (`agents.persistent = 0`) is gated by `ephemeral_reregistration_mode` (default `allow`).
 
 The following are **never** gated (they pass through and behave as before):
 
 - a **new** enrollment (first registration of an unknown `agent_id`);
-- a **non-persistent** node;
-- a **`TEMP-*` migration** (the `tempAgentId` code path).
+- a **`TEMP-*` migration** (the `tempAgentId` code path);
+- a registration with an **empty / unknown node name** (no node identity can be matched).
 
 ### Modes
+
+The modes below describe the behaviour at re-registration of a **persistent** node. The same modes are available for `ephemeral_reregistration_mode`, except that `allow` is the default and the **audit** rules differ (see [Audit](#audit)).
 
 | Mode | Default | Behaviour at re-registration of a persistent node |
 |---|---|---|
@@ -132,7 +136,16 @@ The following are **never** gated (they pass through and behave as before):
 | `window` | | **Accept** only if the admin has opened a re-registration window for the node (`agents.reregistration_window_until`, set via the admin API) and it has **not yet elapsed**. Otherwise reject (`403`). |
 | `allow` | | **Accept** (audited). This is the most permissive mode; the server logs a `WARNING` at startup. |
 
-> An **unknown or empty** `reregistration_mode` is treated as `deny` (fail-closed), so a database created before #87 keeps the safest behaviour.
+> An **unknown or empty** `reregistration_mode` is treated as `deny` (fail-closed), so a database created before #87 keeps the safest behaviour. The same fail-closed rule applies to `ephemeral_reregistration_mode`.
+
+### Ephemeral (non-persistent) nodes
+
+The `dsc_settings.ephemeral_reregistration_mode` setting gates re-registration of **non-persistent** nodes (`agents.persistent = 0`). It defaults to **`allow`**, deliberately preserving the historical behaviour: an existing ephemeral node can still re-register freely (e.g. after a re-install or a certificate change) with **no** new audit entry. Operators who want to lock ephemeral nodes down can set it to `deny`, `approval`, `proof` or `window`.
+
+- Re-registration of an ephemeral node in a `deny`/`proof`/`window` mode is **audited** (like a persistent node).
+- In `allow` mode, an ephemeral node's re-registration is **not** audited — it is the pre-existing, unobserved behaviour.
+
+> **Why not audit `allow` for ephemeral nodes?** Persistent nodes were audited in `allow` as part of the original #87 rollout; extending that to ephemeral nodes in their default mode would add audit noise (and a behavioural change) to fleets that rely on free ephemeral re-registration. If you switch the ephemeral policy away from `allow`, the node is audited normally.
 
 ### `approval` mode: suspend configuration until approved
 
@@ -154,6 +167,8 @@ These actions are also exposed as **admin-only buttons**: the first three on the
 ### Audit
 
 Every re-registration attempt subject to the policy is audited (action `agent.reregistration`, actor `node:<agent_id>`, target `agent`) with the old and new certificate thumbprint, the source IP, the mode and the outcome (`allowed` / `denied` / `pending` / `proof_ok` / `proof_failed` / `window_open` / `window_closed`). The admin actions above are audited with `agent.persistent`, `agent.approve_reregistration` and `agent.reregistration_window` (actor = the admin's email).
+
+**Ephemeral nodes in `allow`** are the one exception: their re-registration is **not** audited (the default behaviour). Once the ephemeral policy is set to anything other than `allow`, the node is audited like a persistent one.
 
 ---
 
@@ -227,7 +242,7 @@ This section records the **trust assumptions** the server makes and the scenario
 | Trust anchor | What it protects | What breaks it |
 |---|---|---|
 | Registered node **certificate thumbprint** (`agents.certificate_thumbprint`) | Node identity on the pull endpoints (mTLS binding) | The node's private key is compromised, or the thumbprint is overwritten via re-registration with the registration key. |
-| **Registration key** (`dsc_pullserver.registrationKey`) | Bootstrap enrollment / re-registration | Key leak or reuse: any holder can enroll or re-register a node. Mitigated for **persistent** nodes by the re-registration policy (`dsc_settings.reregistration_mode`); see [Re-registration policy](#re-registration-policy-for-persistent-nodes). |
+| **Registration key** (`dsc_pullserver.registrationKey`) | Bootstrap enrollment / re-registration | Key leak or reuse: any holder can enroll or re-register a node. Mitigated for **persistent** nodes by the re-registration policy (`dsc_settings.reregistration_mode`) and for **ephemeral** nodes by `ephemeral_reregistration_mode`; see [Re-registration policy](#re-registration-policy). |
 | Server **TLS key/cert** | Transport confidentiality & authenticity of the DSC/web endpoints | Private key compromise, or `enable_https: false`. |
 | OS **system trust store** (when `bypass_ca_validation: false`) | Chain/signature validation of node certificates | Trust store poisoned, or a bad CA issues a node certificate. |
 | Web/API **`shared_secret`** (JWT signing) | Web/API session tokens | Leak, or a weak/placeholder value. |

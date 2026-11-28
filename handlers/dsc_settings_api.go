@@ -14,11 +14,12 @@ import (
 
 // DscSettingsDTO est le corps JSON échangé avec l'API admin /api/v1/dsc/settings.
 type DscSettingsDTO struct {
-	CertificateRotationEnabled bool    `json:"certificate_rotation_enabled"`
-	CertificateRenewalDays     int     `json:"certificate_renewal_days"`
-	ReregistrationMode         string  `json:"reregistration_mode"`
-	DefaultPersistent          bool    `json:"default_persistent"`
-	PersistentNameRegex        *string `json:"persistent_name_regex"`
+	CertificateRotationEnabled  bool    `json:"certificate_rotation_enabled"`
+	CertificateRenewalDays      int     `json:"certificate_renewal_days"`
+	ReregistrationMode          string  `json:"reregistration_mode"`
+	EphemeralReregistrationMode string  `json:"ephemeral_reregistration_mode"`
+	DefaultPersistent           bool    `json:"default_persistent"`
+	PersistentNameRegex         *string `json:"persistent_name_regex"`
 }
 
 // normalizePersistentRegex valide la règle de nom « persistant » (#2). Retourne
@@ -59,11 +60,12 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(DscSettingsDTO{
-			CertificateRotationEnabled: settings.CertificateRotationEnabled,
-			CertificateRenewalDays:     settings.CertificateRenewalDays,
-			ReregistrationMode:         settings.ReregistrationMode,
-			DefaultPersistent:          settings.DefaultPersistent,
-			PersistentNameRegex:        settings.PersistentNameRegex,
+			CertificateRotationEnabled:  settings.CertificateRotationEnabled,
+			CertificateRenewalDays:      settings.CertificateRenewalDays,
+			ReregistrationMode:          settings.ReregistrationMode,
+			EphemeralReregistrationMode: settings.EphemeralReregistrationMode,
+			DefaultPersistent:           settings.DefaultPersistent,
+			PersistentNameRegex:         settings.PersistentNameRegex,
 		})
 
 	case http.MethodPut:
@@ -81,6 +83,10 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "reregistration_mode must be one of deny, approval, proof, window, allow", http.StatusBadRequest)
 			return
 		}
+		if !validReregistrationMode(req.EphemeralReregistrationMode) {
+			http.Error(w, "ephemeral_reregistration_mode must be one of deny, approval, proof, window, allow", http.StatusBadRequest)
+			return
+		}
 		// La règle de nom « persistant » (#2) doit être une regex valide (RE2).
 		regexVal, err := normalizePersistentRegex(req.PersistentNameRegex)
 		if err != nil {
@@ -89,12 +95,13 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		driver := global.AppConfig.Database.Driver
 		if err := db.SaveDscSettings(database, driver, db.DscSettings{
-			CertificateRotationEnabled: req.CertificateRotationEnabled,
-			CertificateRenewalDays:     req.CertificateRenewalDays,
-			ReregistrationMode:         req.ReregistrationMode,
-			DefaultPersistent:          req.DefaultPersistent,
-			PersistentNameRegex:        regexVal,
-			LegacyImported:             true,
+			CertificateRotationEnabled:  req.CertificateRotationEnabled,
+			CertificateRenewalDays:      req.CertificateRenewalDays,
+			ReregistrationMode:          req.ReregistrationMode,
+			EphemeralReregistrationMode: req.EphemeralReregistrationMode,
+			DefaultPersistent:           req.DefaultPersistent,
+			PersistentNameRegex:         regexVal,
+			LegacyImported:              true,
 		}); err != nil {
 			http.Error(w, "Failed to save DSC settings", http.StatusInternalServerError)
 			return

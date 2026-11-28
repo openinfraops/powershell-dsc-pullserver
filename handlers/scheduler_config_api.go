@@ -24,6 +24,7 @@ const (
 	schedulerTaskConfigurationRepoSync       = "configuration_repo_sync"
 	schedulerTaskAgentPurge                  = "agent_purge"
 	schedulerTaskConfigurationVersionCleanup = "configuration_version_cleanup"
+	schedulerTaskEphemeralNodeCleanup        = "ephemeral_node_cleanup"
 	schedulerTaskIndexMaintenance            = "index_maintenance"
 )
 
@@ -38,9 +39,11 @@ func schedulerDisplayName(taskName string) string {
 	case schedulerTaskConfigurationRepoSync:
 		return "Configuration repository sync"
 	case schedulerTaskAgentPurge:
-		return "Corbeille (purge agents)"
+		return "Agent trash purge"
 	case schedulerTaskConfigurationVersionCleanup:
-		return "Rétention versions de configuration"
+		return "Configuration version retention"
+	case schedulerTaskEphemeralNodeCleanup:
+		return "Ephemeral node cleanup"
 	case schedulerTaskIndexMaintenance:
 		return "Index maintenance"
 	default:
@@ -109,6 +112,16 @@ func schedulerNextRunFromConfig(taskName string) *time.Time {
 		}
 		n := now.Add(time.Duration(mins) * time.Minute)
 		return &n
+	case schedulerTaskEphemeralNodeCleanup:
+		if !global.AppConfig.DSCPullServer.EnableEphemeralNodeCleanup {
+			return nil
+		}
+		mins := global.AppConfig.DSCPullServer.EphemeralNodeCleanupIntervalMins
+		if mins <= 0 {
+			mins = 1440
+		}
+		n := now.Add(time.Duration(mins) * time.Minute)
+		return &n
 	case schedulerTaskIndexMaintenance:
 		if !global.AppConfig.DSCPullServer.EnableIndexMaintenance {
 			return nil
@@ -150,6 +163,9 @@ type SchedulerConfigDTO struct {
 	EnableConfigurationVersionCleanup       bool   `json:"enable_configuration_version_cleanup"`
 	ConfigurationVersionMaxKeep             int    `json:"configuration_version_max_keep"`
 	ConfigurationVersionCleanupIntervalMins int    `json:"configuration_version_cleanup_interval_mins"`
+	EnableEphemeralNodeCleanup              bool   `json:"enable_ephemeral_node_cleanup"`
+	EphemeralNodeInactiveDays               int    `json:"ephemeral_node_inactive_days"`
+	EphemeralNodeCleanupIntervalMins        int    `json:"ephemeral_node_cleanup_interval_mins"`
 	EnableIndexMaintenance                  bool   `json:"enable_index_maintenance"`
 	IndexMaintenanceIntervalMins            int    `json:"index_maintenance_interval_mins"`
 	IndexMaintenanceVacuum                  bool   `json:"index_maintenance_vacuum"`
@@ -178,6 +194,8 @@ func schedulerEnabledFromConfig(taskName string) bool {
 		return global.AppConfig.DSCPullServer.EnableAgentPurge
 	case schedulerTaskConfigurationVersionCleanup:
 		return global.AppConfig.DSCPullServer.EnableConfigurationVersionCleanup
+	case schedulerTaskEphemeralNodeCleanup:
+		return global.AppConfig.DSCPullServer.EnableEphemeralNodeCleanup
 	case schedulerTaskIndexMaintenance:
 		return global.AppConfig.DSCPullServer.EnableIndexMaintenance
 	default:
@@ -247,6 +265,9 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			EnableConfigurationVersionCleanup:       cfg.DSCPullServer.EnableConfigurationVersionCleanup,
 			ConfigurationVersionMaxKeep:             cfg.DSCPullServer.ConfigurationVersionMaxKeep,
 			ConfigurationVersionCleanupIntervalMins: cfg.DSCPullServer.ConfigurationVersionCleanupIntervalMins,
+			EnableEphemeralNodeCleanup:              cfg.DSCPullServer.EnableEphemeralNodeCleanup,
+			EphemeralNodeInactiveDays:               cfg.DSCPullServer.EphemeralNodeInactiveDays,
+			EphemeralNodeCleanupIntervalMins:        cfg.DSCPullServer.EphemeralNodeCleanupIntervalMins,
 			EnableIndexMaintenance:                  cfg.DSCPullServer.EnableIndexMaintenance,
 			IndexMaintenanceIntervalMins:            cfg.DSCPullServer.IndexMaintenanceIntervalMins,
 			IndexMaintenanceVacuum:                  cfg.DSCPullServer.IndexMaintenanceVacuum,
@@ -324,6 +345,16 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "index_maintenance_interval_mins must be > 0 when index maintenance is enabled"})
 			return
 		}
+		if req.EnableEphemeralNodeCleanup && req.EphemeralNodeInactiveDays <= 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "ephemeral_node_inactive_days must be > 0 when ephemeral node cleanup is enabled"})
+			return
+		}
+		if req.EnableEphemeralNodeCleanup && req.EphemeralNodeCleanupIntervalMins <= 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "ephemeral_node_cleanup_interval_mins must be > 0 when ephemeral node cleanup is enabled"})
+			return
+		}
 
 		configPath, err := resolveConfigPath()
 		if err != nil {
@@ -365,6 +396,9 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 		dscPullRaw["enable_configuration_version_cleanup"] = req.EnableConfigurationVersionCleanup
 		dscPullRaw["configuration_version_max_keep"] = req.ConfigurationVersionMaxKeep
 		dscPullRaw["configuration_version_cleanup_interval_mins"] = req.ConfigurationVersionCleanupIntervalMins
+		dscPullRaw["enable_ephemeral_node_cleanup"] = req.EnableEphemeralNodeCleanup
+		dscPullRaw["ephemeral_node_inactive_days"] = req.EphemeralNodeInactiveDays
+		dscPullRaw["ephemeral_node_cleanup_interval_mins"] = req.EphemeralNodeCleanupIntervalMins
 		dscPullRaw["enable_index_maintenance"] = req.EnableIndexMaintenance
 		dscPullRaw["index_maintenance_interval_mins"] = req.IndexMaintenanceIntervalMins
 		dscPullRaw["index_maintenance_vacuum"] = req.IndexMaintenanceVacuum
@@ -417,6 +451,9 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 		global.AppConfig.DSCPullServer.EnableConfigurationVersionCleanup = req.EnableConfigurationVersionCleanup
 		global.AppConfig.DSCPullServer.ConfigurationVersionMaxKeep = req.ConfigurationVersionMaxKeep
 		global.AppConfig.DSCPullServer.ConfigurationVersionCleanupIntervalMins = req.ConfigurationVersionCleanupIntervalMins
+		global.AppConfig.DSCPullServer.EnableEphemeralNodeCleanup = req.EnableEphemeralNodeCleanup
+		global.AppConfig.DSCPullServer.EphemeralNodeInactiveDays = req.EphemeralNodeInactiveDays
+		global.AppConfig.DSCPullServer.EphemeralNodeCleanupIntervalMins = req.EphemeralNodeCleanupIntervalMins
 		global.AppConfig.DSCPullServer.EnableIndexMaintenance = req.EnableIndexMaintenance
 		global.AppConfig.DSCPullServer.IndexMaintenanceIntervalMins = req.IndexMaintenanceIntervalMins
 		global.AppConfig.DSCPullServer.IndexMaintenanceVacuum = req.IndexMaintenanceVacuum
@@ -425,7 +462,7 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			auditDB := db.Shared()
 			driverName := global.AppConfig.Database.Driver
 			details := fmt.Sprintf(
-				"Updated scheduler config: report_cleanup(enable=%t, retention_days=%d, interval_mins=%d), release_check(enable=%t, interval_mins=%d), log_rotation(enable=%t, max_size_mb=%d, max_backups=%d, max_age_days=%d), configuration_repo_sync(enable=%t, interval_mins=%d, username=%q), agent_purge(enable=%t, retention_days=%d, interval_mins=%d), configuration_version_cleanup(enable=%t, max_keep=%d, interval_mins=%d), index_maintenance(enable=%t, interval_mins=%d, vacuum=%t)",
+				"Updated scheduler config: report_cleanup(enable=%t, retention_days=%d, interval_mins=%d), release_check(enable=%t, interval_mins=%d), log_rotation(enable=%t, max_size_mb=%d, max_backups=%d, max_age_days=%d), configuration_repo_sync(enable=%t, interval_mins=%d, username=%q), agent_purge(enable=%t, retention_days=%d, interval_mins=%d), configuration_version_cleanup(enable=%t, max_keep=%d, interval_mins=%d), ephemeral_node_cleanup(enable=%t, inactive_days=%d, interval_mins=%d), index_maintenance(enable=%t, interval_mins=%d, vacuum=%t)",
 				req.EnableReportAutoCleanup,
 				req.ReportRetentionDays,
 				req.ReportCleanupIntervalMins,
@@ -444,6 +481,9 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 				req.EnableConfigurationVersionCleanup,
 				req.ConfigurationVersionMaxKeep,
 				req.ConfigurationVersionCleanupIntervalMins,
+				req.EnableEphemeralNodeCleanup,
+				req.EphemeralNodeInactiveDays,
+				req.EphemeralNodeCleanupIntervalMins,
 				req.EnableIndexMaintenance,
 				req.IndexMaintenanceIntervalMins,
 				req.IndexMaintenanceVacuum,
@@ -524,6 +564,41 @@ func SchedulerRunAgentPurgeAPIHandler(w http.ResponseWriter, r *http.Request) {
 	_ = db.CompleteSchedulerTaskRun(database, global.AppConfig.Database.Driver, schedulerTaskAgentPurge, "success", fmt.Sprintf("Purged %d trashed agent(s)", purged), time.Now().UTC(), nextRun)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]int64{"purged": purged})
+}
+
+// SchedulerRunEphemeralNodeCleanupAPIHandler déclenche manuellement la mise en
+// corbeille des nœuds éphémères inactifs depuis plus que la durée configurée.
+func SchedulerRunEphemeralNodeCleanupAPIHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	inactiveDays := global.AppConfig.DSCPullServer.EphemeralNodeInactiveDays
+	if inactiveDays <= 0 {
+		http.Error(w, "Invalid ephemeral node inactivity configuration", http.StatusBadRequest)
+		return
+	}
+
+	database := db.Shared()
+
+	startedAt := time.Now().UTC()
+	nextRun := schedulerNextRunFromConfig(schedulerTaskEphemeralNodeCleanup)
+	_ = db.BeginSchedulerTaskRun(database, global.AppConfig.Database.Driver, schedulerTaskEphemeralNodeCleanup, schedulerDisplayName(schedulerTaskEphemeralNodeCleanup), "manual", startedAt, nextRun)
+
+	trashed, err := db.TrashInactiveEphemeralNodes(database, global.AppConfig.Database.Driver, inactiveDays)
+	if err != nil {
+		_ = db.InsertAudit(database, global.AppConfig.Database.Driver, schedulerActorEmail(r), "run", "scheduler_task", fmt.Sprintf("Manual run failed: %s, error=%s", schedulerTaskEphemeralNodeCleanup, err.Error()), r.RemoteAddr)
+		_ = db.CompleteSchedulerTaskRun(database, global.AppConfig.Database.Driver, schedulerTaskEphemeralNodeCleanup, "error", err.Error(), time.Now().UTC(), nextRun)
+		http.Error(w, "Ephemeral node cleanup failed", http.StatusInternalServerError)
+		return
+	}
+
+	logs.WriteLogFile(fmt.Sprintf("INFO [EPHEMERAL NODE CLEANUP] Manual cleanup triggered from admin, trashed=%d", trashed))
+	_ = db.InsertAudit(database, global.AppConfig.Database.Driver, schedulerActorEmail(r), "run", "scheduler_task", fmt.Sprintf("Manual run: %s, trashed=%d", schedulerTaskEphemeralNodeCleanup, trashed), r.RemoteAddr)
+	_ = db.CompleteSchedulerTaskRun(database, global.AppConfig.Database.Driver, schedulerTaskEphemeralNodeCleanup, "success", fmt.Sprintf("Trashed %d inactive ephemeral node(s)", trashed), time.Now().UTC(), nextRun)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]int64{"trashed": trashed})
 }
 
 // SchedulerRunConfigurationVersionCleanupAPIHandler déclenche manuellement la
@@ -770,6 +845,7 @@ func SchedulerTasksAPIHandler(w http.ResponseWriter, r *http.Request) {
 		schedulerTaskLogCleanup,
 		schedulerTaskAgentPurge,
 		schedulerTaskConfigurationVersionCleanup,
+		schedulerTaskEphemeralNodeCleanup,
 		schedulerTaskIndexMaintenance,
 	} {
 		if err := db.UpsertSchedulerTask(database, driver, taskKey, schedulerDisplayName(taskKey), schedulerNextRunFromConfig(taskKey)); err != nil {

@@ -365,7 +365,7 @@ zabbix_export:
               tags:
                 - tag: Application
                   value: DSC
-        - uuid: 1234a5678b9c0d1e2f3a4b5c6d7e8f01
+        - uuid: f58e9227c46d4bf39b1f085f5da11cac
           name: 'DSC - Open error groups'
           type: DEPENDENT
           key: dsc.metrics.error_groups_open
@@ -390,7 +390,7 @@ zabbix_export:
               tags:
                 - tag: Application
                   value: DSC
-        - uuid: 2345b6789c0d1e2f3a4b5c6d7e8f9a02
+        - uuid: b86d5c2235aa43b4a8652181162b20b5
           name: 'DSC - Known error groups'
           type: DEPENDENT
           key: dsc.metrics.error_groups_known
@@ -406,7 +406,7 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
-        - uuid: 3456c7890d1e2f3a4b5c6d7e8f9a0b03
+        - uuid: b6c61a1bb4314262acd66ae724db3fa9
           name: 'DSC - New error groups (24h)'
           type: DEPENDENT
           key: dsc.metrics.error_groups_new_24h
@@ -431,7 +431,7 @@ zabbix_export:
               tags:
                 - tag: Application
                   value: DSC
-        - uuid: 4567d8901e2f3a4b5c6d7e8f9a0b1c04
+        - uuid: b7e3415172274c3ba4eea7b340feabf8
           name: 'DSC - Open error groups (unknown/noise)'
           type: DEPENDENT
           key: dsc.metrics.error_groups_by_category_unknown
@@ -448,7 +448,7 @@ zabbix_export:
             - tag: Application
               value: DSC
         # --- Tâches planifiées : liste (token API, admin) ---
-        - uuid: 6081b8d7c9e0f1a2b3c4d5e6f7081920
+        - uuid: 246d72af13ef4c62929c70dd53fb6fac
           name: 'DSC Console API - Scheduler tasks'
           type: HTTP_AGENT
           key: dsc.console.scheduler.tasks
@@ -464,7 +464,7 @@ zabbix_export:
             - tag: Application
               value: DSC
         # --- Pool de connexions DB (issu de /metrics) ---
-        - uuid: 7192c9e8f0a1b2c3d4e5f6a708192a2b
+        - uuid: 80e67f293df34cd196dffb4bb3a985df
           name: 'DSC - DB pool open connections'
           type: DEPENDENT
           key: dsc.metrics.db_pool_open
@@ -480,7 +480,7 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
-        - uuid: 82a3daf0b1c2d3e4f5a6b708192a3b3c
+        - uuid: 373fa55ad4384cc4b4f53ee94ea19e5e
           name: 'DSC - DB pool in use'
           type: DEPENDENT
           key: dsc.metrics.db_pool_in_use
@@ -497,14 +497,14 @@ zabbix_export:
             - tag: Application
               value: DSC
           triggers:
-            - uuid: abcd000cc9994e8fdf9200000000000c
+            - uuid: b0f87880ad1649a2a6bed39b91c60d95
               expression: 'last(/Template - DSC Console/dsc.metrics.db_pool_in_use)>=last(/Template - DSC Console/dsc.metrics.db_pool_max_open) and last(/Template - DSC Console/dsc.metrics.db_pool_max_open)>0'
               name: 'HIGH - DSC DB pool exhausted'
               priority: HIGH
               tags:
                 - tag: Application
                   value: DSC
-        - uuid: 93b4eb0c1d2e3f4a5b6c708192a4c4d0
+        - uuid: 16f48842bcfe4862ab0db15d021bbf33
           name: 'DSC - DB pool idle'
           type: DEPENDENT
           key: dsc.metrics.db_pool_idle
@@ -521,14 +521,14 @@ zabbix_export:
             - tag: Application
               value: DSC
           triggers:
-            - uuid: abcd000eeccc4fa0f1b400000000000e
+            - uuid: b02d30afb8e34a29b424c1a722e6ec8f
               expression: 'min(/Template - DSC Console/dsc.metrics.db_pool_idle,5m)=0 and last(/Template - DSC Console/dsc.metrics.db_pool_in_use)>0'
               name: 'WARNING - DSC DB pool saturated'
               priority: WARNING
               tags:
                 - tag: Application
                   value: DSC
-        - uuid: a4c5fc1d2e3f4a5b6c708192a5d5e5f0
+        - uuid: 99411164605d4f798b25b4095f4bd09c
           name: 'DSC - DB pool max open'
           type: DEPENDENT
           key: dsc.metrics.db_pool_max_open
@@ -544,7 +544,7 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
-        - uuid: b5d60d2e3f4a5b6c708192a6e6f60710
+        - uuid: 93a447ac00134e2c9312c24c555d705a
           name: 'DSC - DB pool wait count'
           type: DEPENDENT
           key: dsc.metrics.db_pool_wait_count
@@ -561,14 +561,14 @@ zabbix_export:
             - tag: Application
               value: DSC
           triggers:
-            - uuid: abcd000ddaaa4f9fe0a300000000000d
-              expression: 'change(/Template - DSC Console/dsc.metrics.db_pool_wait_count,5m)>0'
+            - uuid: 8259affe82f4460a9797fa5dcd34a452
+              expression: 'change(/Template - DSC Console/dsc.metrics.db_pool_wait_count)>0'
               name: 'WARNING - DSC DB pool connection wait'
               priority: WARNING
               tags:
                 - tag: Application
                   value: DSC
-        - uuid: c6e71e3f4a5b6c708192a7f7f7081820
+        - uuid: f767578e27bc4eae9578b33f177efa1e
           name: 'DSC - DB pool wait duration (s)'
           type: DEPENDENT
           key: dsc.metrics.db_pool_wait_duration
@@ -623,13 +623,13 @@ zabbix_export:
               path: $.agent_id
             - lld_macro: '{#NODE_NAME}'
               path: $.node_name
-        - uuid: d7f82f4a5b6c708192a8080808192930
+        - uuid: 7eb39de1998c4bd28532078d81842474
           name: 'DSC Scheduler Task Discovery'
           type: DEPENDENT
           key: dsc.discovery.scheduler.tasks
           delay: '0'
           item_prototypes:
-            - uuid: e809304a5b6c708192a90909091a3b41
+            - uuid: 0d22401621aa4d3e9a6c98370273ee1b
               name: 'Scheduler task {#TASK_DISPLAY} - Last status'
               type: DEPENDENT
               key: 'dsc.scheduler.last_status[{#TASK_NAME}]'
@@ -646,7 +646,7 @@ zabbix_export:
                 - tag: Application
                   value: DSC
               trigger_prototypes:
-                - uuid: f91a415b6c708192a9a0a0a0a1b4c520
+                - uuid: 5dc766df6e784f90b4b0ae4fd654c2e1
                   expression: 'last(/Template - DSC Console/dsc.scheduler.last_status[{#TASK_NAME}])="error"'
                   name: 'HIGH - DSC scheduler task {#TASK_DISPLAY} failed'
                   priority: HIGH

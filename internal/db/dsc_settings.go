@@ -19,27 +19,33 @@ import (
 //     l'expiration du certificat. Par défaut 30 jours.
 //   - ReregistrationMode: politique de ré-enregistrement des nœuds persistants
 //     (#87). Valeurs : deny (défaut), approval, proof, window, allow.
+//   - EphemeralReregistrationMode: politique de ré-enregistrement des nœuds
+//     éphémères (agents.persistent=0). Mêmes valeurs, mais défaut allow :
+//     contrairement aux nœuds persistants, un nœud éphémère se ré-enregistre
+//     librement tant qu'aucun durcissement n'est configuré.
 //   - DefaultPersistent: défaut appliqué aux NOUVEAUX nœuds (persistant ou non).
 //   - PersistentNameRegex: règle optionnelle (regex RE2, appliquée sur
 //     agents.node_name) qui MARQUE persistant tout nœud dont le nom matche.
 //     La règle ne fait que durcir : elle ne démarque jamais un nœud.
 type DscSettings struct {
-	CertificateRotationEnabled bool    `json:"certificate_rotation_enabled"`
-	CertificateRenewalDays     int     `json:"certificate_renewal_days"`
-	ReregistrationMode         string  `json:"reregistration_mode"`
-	DefaultPersistent          bool    `json:"default_persistent"`
-	PersistentNameRegex        *string `json:"persistent_name_regex"`
-	LegacyImported             bool    `json:"-"`
-	UpdatedAt                  string  `json:"-"`
+	CertificateRotationEnabled  bool    `json:"certificate_rotation_enabled"`
+	CertificateRenewalDays      int     `json:"certificate_renewal_days"`
+	ReregistrationMode          string  `json:"reregistration_mode"`
+	EphemeralReregistrationMode string  `json:"ephemeral_reregistration_mode"`
+	DefaultPersistent           bool    `json:"default_persistent"`
+	PersistentNameRegex         *string `json:"persistent_name_regex"`
+	LegacyImported              bool    `json:"-"`
+	UpdatedAt                   string  `json:"-"`
 }
 
 // GetDscSettings lit la rangée unique (id=1) de la table dsc_settings.
 func GetDscSettings(database *sql.DB) (DscSettings, error) {
 	var settings DscSettings
-	err := database.QueryRow(`SELECT certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, default_persistent, persistent_name_regex, legacy_imported FROM dsc_settings WHERE id = 1`).Scan(
+	err := database.QueryRow(`SELECT certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, legacy_imported FROM dsc_settings WHERE id = 1`).Scan(
 		&settings.CertificateRotationEnabled,
 		&settings.CertificateRenewalDays,
 		&settings.ReregistrationMode,
+		&settings.EphemeralReregistrationMode,
 		&settings.DefaultPersistent,
 		&settings.PersistentNameRegex,
 		&settings.LegacyImported,
@@ -54,18 +60,18 @@ func SaveDscSettings(database *sql.DB, driver string, settings DscSettings) erro
 	nowExpr := NowExpr(driver)
 	if driver == "mssql" || driver == "sqlserver" {
 		_, err := database.Exec(`IF EXISTS (SELECT 1 FROM dsc_settings WHERE id = 1)
-UPDATE dsc_settings SET certificate_rotation_enabled = ?, certificate_renewal_days = ?, reregistration_mode = ?, default_persistent = ?, persistent_name_regex = ?, legacy_imported = ?, updated_at = `+nowExpr+` WHERE id = 1
+UPDATE dsc_settings SET certificate_rotation_enabled = ?, certificate_renewal_days = ?, reregistration_mode = ?, ephemeral_reregistration_mode = ?, default_persistent = ?, persistent_name_regex = ?, legacy_imported = ?, updated_at = `+nowExpr+` WHERE id = 1
 ELSE
-INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, default_persistent, persistent_name_regex, legacy_imported) VALUES (1, ?, ?, ?, ?, ?, ?)`,
-			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.LegacyImported,
-			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.LegacyImported,
+INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, legacy_imported) VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
+			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.LegacyImported,
+			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.LegacyImported,
 		)
 		return err
 	}
-	_, err := database.Exec(`INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, default_persistent, persistent_name_regex, legacy_imported, updated_at)
-VALUES (1, ?, ?, ?, ?, ?, ?, `+nowExpr+`)
-ON CONFLICT(id) DO UPDATE SET certificate_rotation_enabled = excluded.certificate_rotation_enabled, certificate_renewal_days = excluded.certificate_renewal_days, reregistration_mode = excluded.reregistration_mode, default_persistent = excluded.default_persistent, persistent_name_regex = excluded.persistent_name_regex, legacy_imported = excluded.legacy_imported, updated_at = `+nowExpr+``,
-		settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.LegacyImported,
+	_, err := database.Exec(`INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, legacy_imported, updated_at)
+VALUES (1, ?, ?, ?, ?, ?, ?, ?, `+nowExpr+`)
+ON CONFLICT(id) DO UPDATE SET certificate_rotation_enabled = excluded.certificate_rotation_enabled, certificate_renewal_days = excluded.certificate_renewal_days, reregistration_mode = excluded.reregistration_mode, ephemeral_reregistration_mode = excluded.ephemeral_reregistration_mode, default_persistent = excluded.default_persistent, persistent_name_regex = excluded.persistent_name_regex, legacy_imported = excluded.legacy_imported, updated_at = `+nowExpr+``,
+		settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.LegacyImported,
 	)
 	return err
 }
@@ -116,8 +122,14 @@ func ApplyPersistentNameRule(database *sql.DB, re *regexp.Regexp, dryRun bool) (
 // pas (rangée existante antérieure à #87) ou qu'une valeur inconnue est stockée.
 const defaultReregistrationMode = "deny"
 
+// ephemeralReregistrationModeDefault est le mode par défaut pour les nœuds
+// éphémères (non persistants). allow : contrairement à un nœud persistant, un
+// nœud éphémère se ré-enregistre librement tant qu'aucun durcissement n'est
+// configuré. L'opérateur peut durcir (deny/approval/proof/window).
+const ephemeralReregistrationModeDefault = "allow"
+
 // validReregistrationModeDB restreint les valeurs acceptées pour la politique de
-// ré-enregistrement des nœuds persistants (#87).
+// ré-enregistrement des nœuds persistants et éphémères (#87).
 func validReregistrationModeDB(mode string) bool {
 	switch mode {
 	case "deny", "approval", "proof", "window", "allow":
@@ -141,6 +153,11 @@ func InitializeDscSettings(database *sql.DB, driver string) (DscSettings, error)
 	if !validReregistrationModeDB(settings.ReregistrationMode) {
 		// Rangée antérieure à #87 : on applique le défaut (deny), le plus sûr.
 		settings.ReregistrationMode = defaultReregistrationMode
+		changed = true
+	}
+	if !validReregistrationModeDB(settings.EphemeralReregistrationMode) {
+		// Défaut pour les nœuds éphémères : allow (ré-enregistrement libre).
+		settings.EphemeralReregistrationMode = ephemeralReregistrationModeDefault
 		changed = true
 	}
 	if !settings.LegacyImported {

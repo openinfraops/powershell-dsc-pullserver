@@ -21,6 +21,7 @@ const (
 	taskConfigurationRepoSync       = "configuration_repo_sync"
 	taskAgentPurge                  = "agent_purge"
 	taskConfigurationVersionCleanup = "configuration_version_cleanup"
+	taskEphemeralNodeCleanup        = "ephemeral_node_cleanup"
 	taskErrorDetection              = "error_detection"
 	taskIndexMaintenance            = "index_maintenance"
 )
@@ -69,6 +70,7 @@ func buildScheduledTasks(dbConn *sql.DB, repoSettings db.ConfigurationRepoSettin
 		reportCleanupTask(cfg),
 		agentPurgeTask(cfg),
 		configurationVersionCleanupTask(cfg),
+		ephemeralNodeCleanupTask(cfg),
 		errorDetectionTask(cfg),
 		releaseCheckTask(cfg),
 		logCleanupTask(cfg),
@@ -170,6 +172,37 @@ func configurationVersionCleanupTask(cfg schema.HTTPConfig) service.ScheduledTas
 			}
 			msg := fmt.Sprintf("Pruned %d old configuration version(s)", pruned)
 			logs.WriteLogFile(fmt.Sprintf("INFO [CONFIG VERSION CLEANUP] %s", msg))
+			return msg, nil
+		},
+	}
+}
+
+// ephemeralNodeCleanupTask met en corbeille (soft-delete) les nœuds éphémères
+// (agents.persistent = 0) inactifs depuis plus de la durée configurée. La purge
+// définitive reste à la charge de la tâche « agent purge ».
+func ephemeralNodeCleanupTask(cfg schema.HTTPConfig) service.ScheduledTask {
+	enabled := cfg.EnableEphemeralNodeCleanup
+	interval := intervalFromMins(cfg.EphemeralNodeCleanupIntervalMins, 1440)
+	inactiveDays := cfg.EphemeralNodeInactiveDays
+	if enabled && inactiveDays <= 0 {
+		logs.WriteLogFile("WARN [EPHEMERAL NODE CLEANUP] Disabled: ephemeral_node_inactive_days must be > 0")
+		enabled = false
+	} else if enabled {
+		logs.WriteLogFile(fmt.Sprintf("INFO [EPHEMERAL NODE CLEANUP] Enabled: inactive=%d day(s), interval=%d minute(s)", inactiveDays, interval/time.Minute))
+	}
+	return service.ScheduledTask{
+		Key:         taskEphemeralNodeCleanup,
+		DisplayName: "Ephemeral node cleanup",
+		Enabled:     enabled,
+		Interval:    interval,
+		Run: func(dbConn *sql.DB, driver string) (string, error) {
+			trashed, err := db.TrashInactiveEphemeralNodes(dbConn, driver, inactiveDays)
+			if err != nil {
+				logs.WriteLogFile(fmt.Sprintf("ERROR [EPHEMERAL NODE CLEANUP] %v", err))
+				return "", err
+			}
+			msg := fmt.Sprintf("Trashed %d inactive ephemeral node(s)", trashed)
+			logs.WriteLogFile(fmt.Sprintf("INFO [EPHEMERAL NODE CLEANUP] %s", msg))
 			return msg, nil
 		},
 	}

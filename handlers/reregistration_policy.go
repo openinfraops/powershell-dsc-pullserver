@@ -10,10 +10,15 @@ import (
 	"go-dsc-pull/internal/logs"
 )
 
-// reregistrationModeDefault est le mode appliqué quand dsc_settings n'en porte
-// pas. deny est le plus sûr : aucun ré-enregistrement d'un nœud persistant
-// n'est accepté sans contrôle explicite (#87).
+// reregistrationModeDefault est le mode appliqué aux nœuds persistants quand
+// dsc_settings n'en porte pas. deny est le plus sûr : aucun ré-enregistrement
+// d'un nœud persistant n'est accepté sans contrôle explicite (#87).
 const reregistrationModeDefault = "deny"
+
+// ephemeralReregistrationModeDefault est le mode appliqué aux nœuds éphémères
+// (non persistants) quand dsc_settings n'en porte pas. allow : un nœud éphémère
+// se ré-enregistre librement (comportement historique), l'opérateur peut durcir.
+const ephemeralReregistrationModeDefault = "allow"
 
 // reregistrationModeAllow est le mode le plus permissif : tout ré-enregistrement
 // d'un nœud persistant est accepté (avec audit renforcé).
@@ -57,11 +62,15 @@ func validReregistrationMode(mode string) bool {
 }
 
 // applyReregistrationPolicy applique la politique de ré-enregistrement (#87) à un
-// nœud persistant. Elle doit être appelée AVANT l'upsert, pour que l'ancienne
-// empreinte soit lue dans son état pré-modification.
+// nœud, persistant comme éphémère. Elle doit être appelée AVANT l'upsert, pour
+// que l'ancienne empreinte soit lue dans son état pré-modification.
 //
-// Le verdict dépend du mode (dsc_settings.reregistration_mode) :
-//   - deny    : rejette tout ré-enregistrement d'un nœud persistant (défaut).
+// Le mode est choisi selon la persistance du nœud :
+//   - nœud persistant    : dsc_settings.reregistration_mode (défaut deny).
+//   - nœud éphémère      : dsc_settings.ephemeral_reregistration_mode (défaut allow).
+//
+// Le verdict dépend du mode :
+//   - deny    : rejette tout ré-enregistrement (persistant : défaut).
 //   - approval: accepte mais passe le nœud en 'pending_reregistration' ; la
 //     configuration n'est plus servie tant qu'un admin n'a pas approuvé.
 //   - proof   : accepte seulement si l'empreinte entrante == l'empreinte
@@ -70,10 +79,10 @@ func validReregistrationMode(mode string) bool {
 //     (agents.reregistration_window_until) est encore ouverte ; sinon rejette.
 //   - allow   : accepte (audit renforcé + avertissement au démarrage).
 //
-// Un nœud non persistant, un nouvel enrôlement (agent_id inconnu) ou une
-// migration TEMP ne sont pas soumis à la politique : on autorise le flux normal.
-// Chaque tentative concernée est auditée (agent.reregistration) avec l'ancienne
-// et la nouvelle empreinte, l'adresse IP, le mode et l'issue.
+// Un nouvel enrôlement (agent_id inconnu) ou une migration TEMP ne sont pas
+// soumis à la politique : on autorise le flux normal. Chaque tentative concernée
+// est auditée (agent.reregistration) avec l'ancienne et la nouvelle empreinte,
+// l'adresse IP, le mode et l'issue.
 func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newThumb, ip string, isNewNode bool, tempAgentID string) reregDecision {
 	dec := reregDecision{action: reregAllow, mode: "", outcome: "not_applicable"}
 	if database == nil || isNewNode || tempAgentID != "" || strings.TrimSpace(nodeName) == "" {
@@ -95,14 +104,18 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 	}
 	dec.oldThumb = oldThumb
 
-	// La politique ne s'applique qu'aux nœuds explicitement marqués persistants.
-	if !persistent {
-		return dec
-	}
-
+	// Mode par défaut selon la persistance : deny pour un nœud persistant (le
+	// plus sûr), allow pour un nœud éphémère (comportement historique conservé).
 	mode := reregistrationModeDefault
-	if settings, sErr := db.GetDscSettings(database); sErr == nil && validReregistrationMode(settings.ReregistrationMode) {
-		mode = settings.ReregistrationMode
+	if !persistent {
+		mode = ephemeralReregistrationModeDefault
+	}
+	if settings, sErr := db.GetDscSettings(database); sErr == nil {
+		if persistent && validReregistrationMode(settings.ReregistrationMode) {
+			mode = settings.ReregistrationMode
+		} else if !persistent && validReregistrationMode(settings.EphemeralReregistrationMode) {
+			mode = settings.EphemeralReregistrationMode
+		}
 	}
 	dec.mode = mode
 
@@ -134,8 +147,14 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 		dec.outcome = "denied"
 	}
 
-	// Chaque tentative de ré-enregistrement d'un nœud persistant est auditée.
-	auditReregistration(database, driver, agentId, nodeName, oldThumb, newThumb, ip, mode, dec.outcome)
+	// Audit : tout mode qui restreint effectivement le nœud est tracé, ainsi que
+	// le mode allow pour un nœud persistant (héritage : le mode permissif reste
+	// observable). Pour un nœud éphémère en mode allow (défaut), on ne trace
+	// rien : le ré-enregistrement libre est le comportement historique, on le
+	// préserve à l'identique (aucune entrée d'audit ajoutée).
+	if persistent || mode != reregistrationModeAllow {
+		auditReregistration(database, driver, agentId, nodeName, oldThumb, newThumb, ip, mode, dec.outcome)
+	}
 	return dec
 }
 

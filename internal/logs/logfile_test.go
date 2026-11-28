@@ -121,3 +121,43 @@ func TestWriteLogFileWritesCategoryFile(t *testing.T) {
 		t.Fatalf("combined log does not contain the message. got:\n%s", string(combinedData))
 	}
 }
+
+// TestWriteLogFileCategoryRoutesDSC vérifie qu'une ligne d'accès HTTP du serveur
+// DSC core (requête agent -> DSC) est routée explicitement vers le fichier dedié
+// à la catégorie dsc, et non vers celui de l'UI (régression : le marqueur
+// générique "[HTTP]" la classait à tort comme UI).
+func TestWriteLogFileCategoryRoutesDSC(t *testing.T) {
+	prev := global.AppConfig
+	global.AppConfig = &schema.AppConfig{}
+	t.Cleanup(func() { global.AppConfig = prev })
+
+	const msg = "INFO [HTTP] POST /PSDSCPullServer.svc/Nodes(AgentId='946D6360-05A4-11F1-872F-005056B8707A')/SendReport 10.2.36.168:58687 200"
+	if err := WriteLogFileCategory(msg, CategoryDSC); err != nil {
+		t.Fatalf("WriteLogFileCategory: %v", err)
+	}
+
+	dscPath, err := categoryLogPath(CategoryDSC)
+	if err != nil {
+		t.Fatalf("categoryLogPath(DSC): %v", err)
+	}
+	data, err := os.ReadFile(dscPath)
+	if err != nil {
+		t.Fatalf("read DSC log: %v", err)
+	}
+	if !strings.Contains(string(data), msg) {
+		t.Fatalf("DSC log does not contain the message. got:\n%s", string(data))
+	}
+
+	// La ligne ne doit PAS atterrir dans le fichier de l'UI.
+	uiPath, err := categoryLogPath(CategoryUI)
+	if err != nil {
+		t.Fatalf("categoryLogPath(UI): %v", err)
+	}
+	uiData, err := os.ReadFile(uiPath)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatalf("read UI log: %v", err)
+	}
+	if strings.Contains(string(uiData), msg) {
+		t.Fatalf("DSC access log leaked into the UI log file")
+	}
+}
