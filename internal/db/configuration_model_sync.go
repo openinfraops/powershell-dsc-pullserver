@@ -58,7 +58,12 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 			if _, err := tx.Exec(`INSERT INTO configuration_model (name, original_name, previous_id, uploaded_by, mof_file) VALUES (?, ?, ?, ?, ?)`, name, name, previousID, "configuration_repo", config.Data); err != nil {
 				return 0, err
 			}
-			if _, err := tx.Exec(`UPDATE agents SET state = 'pending_apply' WHERE agent_id IN (SELECT agent_id FROM agent_configurations WHERE configuration_name = ?)`, name); err != nil {
+			// Un nœud pré-enrôlé ne passe pas en pending_apply à la réception
+			// d'une configuration : il reste en pré-enrollement jusqu'à sa
+			// registration effective (register.go). On couvre l'état courant
+			// waiting_for_registration et l'état legacy pending_enroll (écrit
+			// par d'anciennes versions).
+			if _, err := tx.Exec(`UPDATE agents SET state = 'pending_apply' WHERE agent_id IN (SELECT agent_id FROM agent_configurations WHERE configuration_name = ?) AND LOWER(COALESCE(state, '')) NOT IN ('waiting_for_registration','pending_enroll')`, name); err != nil {
 				return 0, err
 			}
 			changed++
@@ -67,7 +72,10 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 			if _, err := tx.Exec(`INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentID, name); err != nil {
 				return 0, err
 			}
-			if _, err := tx.Exec(`UPDATE agents SET state = 'pending_apply' WHERE agent_id = ?`, agentID); err != nil {
+			// Idem : ne pas faire sortir un nœud pré-enrôlé de son état
+			// (waiting_for_registration / pending_enroll legacy) quand la
+			// configuration lui est assignée.
+			if _, err := tx.Exec(`UPDATE agents SET state = 'pending_apply' WHERE agent_id = ? AND LOWER(COALESCE(state, '')) NOT IN ('waiting_for_registration','pending_enroll')`, agentID); err != nil {
 				return 0, err
 			}
 		}

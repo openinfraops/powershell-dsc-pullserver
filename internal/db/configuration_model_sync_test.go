@@ -86,3 +86,108 @@ func TestImportCompiledConfigurationsVersionsChanges(t *testing.T) {
 		t.Fatalf("unchanged MOF was not assigned: configuration=%q, state=%q", assignedName, assignedState)
 	}
 }
+
+// Un nœud pré-enrôlé (waiting_for_registration) qui reçoit une configuration ne
+// doit pas passer en pending_apply : il reste en pré-enrollement jusqu'à sa
+// registration effective. La liaison de configuration est néanmoins créée pour
+// que la config soit prête au premier pull.
+func TestImportCompiledConfigurationsKeepsPreEnrolledInPreEnrollment(t *testing.T) {
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	database.SetMaxOpenConns(1)
+
+	for _, statement := range []string{
+		`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, previous_id INTEGER, upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT NOT NULL, mof_file BLOB NOT NULL, last_usage TIMESTAMP NULL)`,
+		`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, state TEXT NOT NULL)`,
+		`CREATE TABLE agent_configurations (agent_id TEXT NOT NULL, configuration_name TEXT NOT NULL)`,
+		`INSERT INTO agents (agent_id, state) VALUES ('TEMP-pre', 'waiting_for_registration')`,
+		`INSERT INTO agents (agent_id, state) VALUES ('node-1', 'compliant')`,
+	} {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	compiled := []service.CompiledConfiguration{{Name: "example", Data: []byte("mof-v1")}}
+
+	// 1. Un nœud pré-enrôlé reçoit la configuration : il reste en pré-enrollement.
+	changed, err := ImportCompiledConfigurationsAndAssign(database, compiled, map[string]string{"example": "TEMP-pre"})
+	if err != nil || changed != 1 {
+		t.Fatalf("first assigned import = (%d, %v), want (1, nil)", changed, err)
+	}
+	var state string
+	if err := database.QueryRow(`SELECT state FROM agents WHERE agent_id = 'TEMP-pre'`).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "waiting_for_registration" {
+		t.Fatalf("pre-enrolled agent must stay waiting_for_registration, got %q", state)
+	}
+	var assoc int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM agent_configurations WHERE agent_id = 'TEMP-pre' AND configuration_name = 'example'`).Scan(&assoc); err != nil {
+		t.Fatal(err)
+	}
+	if assoc != 1 {
+		t.Fatalf("pre-enrolled agent should still be associated with the config, got %d", assoc)
+	}
+
+	// 2. Un nœud normal (non pré-enrôlé) passe bien en pending_apply.
+	if _, err := database.Exec(`DELETE FROM agent_configurations`); err != nil {
+		t.Fatal(err)
+	}
+	changed, err = ImportCompiledConfigurationsAndAssign(database, compiled, map[string]string{"example": "node-1"})
+	if err != nil || changed != 0 {
+		t.Fatalf("unchanged assigned import = (%d, %v), want (0, nil)", changed, err)
+	}
+	if err := database.QueryRow(`SELECT state FROM agents WHERE agent_id = 'node-1'`).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "pending_apply" {
+		t.Fatalf("regular agent should be pending_apply, got %q", state)
+	}
+}
+
+// Un nœud stocké en état legacy 'pending_enroll' (écrit par d'anciennes versions)
+// doit être traité comme un pré-enrôlé : il ne passe pas en pending_apply à la
+// réception d'une configuration.
+func TestImportCompiledConfigurationsKeepsLegacyPendingEnrollInPreEnrollment(t *testing.T) {
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	database.SetMaxOpenConns(1)
+
+	for _, statement := range []string{
+		`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, previous_id INTEGER, upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT NOT NULL, mof_file BLOB NOT NULL, last_usage TIMESTAMP NULL)`,
+		`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, state TEXT NOT NULL)`,
+		`CREATE TABLE agent_configurations (agent_id TEXT NOT NULL, configuration_name TEXT NOT NULL)`,
+		`INSERT INTO agents (agent_id, state) VALUES ('TEMP-legacy', 'pending_enroll')`,
+	} {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	compiled := []service.CompiledConfiguration{{Name: "example", Data: []byte("mof-v1")}}
+	changed, err := ImportCompiledConfigurationsAndAssign(database, compiled, map[string]string{"example": "TEMP-legacy"})
+	if err != nil || changed != 1 {
+		t.Fatalf("assigned import = (%d, %v), want (1, nil)", changed, err)
+	}
+	var state string
+	if err := database.QueryRow(`SELECT state FROM agents WHERE agent_id = 'TEMP-legacy'`).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "pending_enroll" {
+		t.Fatalf("legacy pre-enrolled agent must stay pending_enroll, got %q", state)
+	}
+	var assoc int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM agent_configurations WHERE agent_id = 'TEMP-legacy' AND configuration_name = 'example'`).Scan(&assoc); err != nil {
+		t.Fatal(err)
+	}
+	if assoc != 1 {
+		t.Fatalf("legacy pre-enrolled agent should still be associated with the config, got %d", assoc)
+	}
+}

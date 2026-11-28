@@ -87,8 +87,10 @@ func ConfigurationModelRevertHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. Marquer les nœuds liés pour réapplication.
-	_, _ = dbConn.Exec(`UPDATE agents SET needs_recompile = 1, state = 'pending_apply' WHERE agent_id IN (SELECT agent_id FROM agent_configurations WHERE configuration_name = ?)`, base)
+	// 3. Marquer les nœuds liés pour réapplication. Les nœuds pré-enrôlés
+	// (waiting_for_registration / pending_enroll legacy) restent en
+	// pré-enrollement : ils ne sont pas encore enrôlés, donc rien à réappliquer.
+	_, _ = dbConn.Exec(`UPDATE agents SET needs_recompile = 1, state = 'pending_apply' WHERE agent_id IN (SELECT agent_id FROM agent_configurations WHERE configuration_name = ?) AND LOWER(COALESCE(state, '')) NOT IN ('waiting_for_registration','pending_enroll')`, base)
 
 	// 4. Audit.
 	uploadedBy := "?"

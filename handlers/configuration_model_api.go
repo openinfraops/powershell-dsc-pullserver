@@ -129,9 +129,12 @@ func CreateConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 	driverName := global.AppConfig.Database.Driver
 	_ = db.InsertAudit(dbConn, driverName, uploadedBy, "create", "configuration_model", "Created configuration: "+name, "")
 
-	// Met à jour le statut des agents liés à cette configuration
+	// Met à jour le statut des agents liés à cette configuration. Les nœuds
+	// pré-enrôlés (waiting_for_registration / pending_enroll legacy) restent en
+	// pré-enrollement : ils ne passent en pending_apply qu'à leur registration
+	// effective.
 	var res sql.Result
-	res, err = dbConn.Exec("UPDATE agents SET state = 'pending_apply' WHERE agent_id IN (SELECT agent_id FROM agent_configurations WHERE configuration_name = ?)", name)
+	res, err = dbConn.Exec("UPDATE agents SET state = 'pending_apply' WHERE agent_id IN (SELECT agent_id FROM agent_configurations WHERE configuration_name = ?) AND LOWER(COALESCE(state, '')) NOT IN ('waiting_for_registration','pending_enroll')", name)
 	if err != nil {
 		logs.WriteLogFile("[ERROR] Error updating agents pending_apply: " + err.Error())
 	} else {
