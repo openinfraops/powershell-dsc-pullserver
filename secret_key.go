@@ -10,7 +10,7 @@ import (
 
 // secretEncryptionCN est le Common Name du certificat auto-signé dédié au
 // chiffrement des secrets de configuration (CMS / Protect-CmsMessage).
-const secretEncryptionCN = "dsc-secret-encryption"
+const secretEncryptionCN = "dsc-secret-encryption" // #nosec G101 -- Common Name du certificat, pas une identifiant
 
 // runInitSecretKey gère la sous-commande CLI "init-secret-key". Elle génère un
 // certificat X.509 auto-signé (RSA) utilisé pour le chiffrement des secrets de
