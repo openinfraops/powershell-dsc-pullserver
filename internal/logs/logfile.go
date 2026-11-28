@@ -21,6 +21,100 @@ const (
 
 var logMu sync.Mutex
 
+// Category identifie un flux de log logique, utilisé pour router chaque message
+// vers un fichier dédié tout en conservant le log combiné.
+type Category string
+
+const (
+	CategoryUI        Category = "ui"
+	CategoryDSC       Category = "dsc"
+	CategoryScheduler Category = "scheduler"
+	CategoryCore      Category = "core"
+)
+
+// categoryMarkers associe un marqueur de préfixe (comparé sans distinction de
+// casse, n'importe où dans le message) à sa catégorie. Les marqueurs les plus
+// spécifiques précèdent les plus génériques (ex. "[DSC CORE SERVER]" avant
+// "[DSC]") pour éviter les faux positifs.
+var categoryMarkers = []struct {
+	marker   string
+	category Category
+}{
+	// Tâches planifiées (scheduler).
+	{marker: "[SCHEDULER]", category: CategoryScheduler},
+	{marker: "[REPORT CLEANUP]", category: CategoryScheduler},
+	{marker: "[AGENT PURGE]", category: CategoryScheduler},
+	{marker: "[CONFIG VERSION CLEANUP]", category: CategoryScheduler},
+	{marker: "[ERROR DETECTION]", category: CategoryScheduler},
+	{marker: "[RELEASE CHECK]", category: CategoryScheduler},
+	{marker: "[INDEX MAINTENANCE]", category: CategoryScheduler},
+	{marker: "[LOG ROTATION]", category: CategoryScheduler},
+	{marker: "[CONFIGURATION REPO]", category: CategoryScheduler},
+
+	// Interface web / API.
+	{marker: "[HTTP]", category: CategoryUI},
+	{marker: "[DSC WEBUI]", category: CategoryUI},
+	{marker: "[API]", category: CategoryUI},
+	{marker: "[SEARCH]", category: CategoryUI},
+	{marker: "[ABOUT]", category: CategoryUI},
+	{marker: "[SAML]", category: CategoryUI},
+
+	// Protocole DSC côté nœud.
+	{marker: "[DSC CORE SERVER]", category: CategoryDSC},
+	{marker: "[REGISTER]", category: CategoryDSC},
+	{marker: "[RECOMPILE]", category: CategoryDSC},
+	{marker: "[GETDSCACTION-NODE]", category: CategoryDSC},
+	{marker: "[CERTROTATION]", category: CategoryDSC},
+	{marker: "[REREGISTRATION]", category: CategoryDSC},
+	{marker: "[IDENTITY]", category: CategoryDSC},
+	{marker: "[CONFIGURATIONCONTENT]", category: CategoryDSC},
+	{marker: "[DSC]", category: CategoryDSC},
+}
+
+// classifyMessage détermine la catégorie d'un message à partir de son préfixe.
+// Les messages sans marqueur reconnu vont dans le bucket "core".
+func classifyMessage(msg string) Category {
+	upper := strings.ToUpper(msg)
+	for _, m := range categoryMarkers {
+		if strings.Contains(upper, m.marker) {
+			return m.category
+		}
+	}
+	return CategoryCore
+}
+
+// categoryLogPath renvoie le chemin du fichier de log dédié à une catégorie.
+func categoryLogPath(cat Category) (string, error) {
+	exePath, err := utils.ExePath()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(exePath)
+	switch cat {
+	case CategoryUI:
+		return filepath.Join(dir, "dsc-pull-server-ui.log"), nil
+	case CategoryDSC:
+		return filepath.Join(dir, "dsc-pull-server-dsc.log"), nil
+	case CategoryScheduler:
+		return filepath.Join(dir, "dsc-pull-server-scheduler.log"), nil
+	case CategoryCore:
+		return filepath.Join(dir, "dsc-pull-server-core.log"), nil
+	default:
+		return filepath.Join(dir, "dsc-pull-server.log"), nil
+	}
+}
+
+// categoryLogsEnabled indique si les fichiers de log par catégorie sont écrits
+// en plus du log combiné. Activé par défaut ; désactivable via
+// dsc_pull_server.disable_category_logs=true.
+func categoryLogsEnabled() bool {
+	cfg := global.AppConfig
+	if cfg == nil {
+		return true
+	}
+	return !cfg.DSCPullServer.DisableCategoryLogs
+}
+
 func currentLogPath() (string, error) {
     exePath, err := utils.ExePath()
     if err != nil {
@@ -46,26 +140,48 @@ func writeFileLine(message string) error {
 	logMu.Lock()
 	defer logMu.Unlock()
 
-    logPath, err := currentLogPath()
-    if err != nil {
-        return err
-    }
+	now := time.Now().Format("2006-01-02 15:04:05")
+	logLine := fmt.Sprintf("[%s] %s\n", now, SanitizeLogMessage(message))
 
-	if err := rotateLogIfNeeded(logPath); err != nil {
+	// Le log combiné est toujours écrit (rétrocompatibilité, outillage existant).
+	combinedPath, err := currentLogPath()
+	if err != nil {
+		return err
+	}
+	if err := appendLogLine(combinedPath, logLine); err != nil {
 		return err
 	}
 
-    f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-    if err != nil {
-        return fmt.Errorf("[LOG] Impossible d'ouvrir le fichier log: %v", err)
-    }
-    defer f.Close()
-    now := time.Now().Format("2006-01-02 15:04:05")
-    logLine := fmt.Sprintf("[%s] %s\n", now, SanitizeLogMessage(message))
-    if _, err := f.WriteString(logLine); err != nil {
-        return fmt.Errorf("[LOG] Impossible d'écrire dans le fichier log: %v", err)
-    }
-    return nil
+	// Selon la classification du préfixe, on écrit aussi le fichier dédié.
+	if categoryLogsEnabled() {
+		catPath, err := categoryLogPath(classifyMessage(message))
+		if err != nil {
+			return err
+		}
+		if catPath != combinedPath {
+			if err := appendLogLine(catPath, logLine); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// appendLogLine écrit une ligne (déjà formatée et assainie) dans un fichier de
+// log, en appliquant d'abord la rotation si nécessaire.
+func appendLogLine(logPath, logLine string) error {
+	if err := rotateLogIfNeeded(logPath); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return fmt.Errorf("[LOG] Impossible d'ouvrir le fichier log: %v", err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(logLine); err != nil {
+		return fmt.Errorf("[LOG] Impossible d'écrire dans le fichier log: %v", err)
+	}
+	return nil
 }
 
 func rotateLogIfNeeded(logPath string) error {
@@ -178,16 +294,38 @@ func cleanupOldLogBackups(logPath string) (int, error) {
     return deletedCount, nil
 }
 
-// RunLogBackupCleanupNow removes expired and excess rotated log files immediately.
+// RunLogBackupCleanupNow supprime immédiatement les fichiers de log tournés
+// expirés/excédentaires, pour le log combiné et pour chaque catégorie.
 func RunLogBackupCleanupNow() (int, error) {
 	logMu.Lock()
 	defer logMu.Unlock()
 
-	logPath, err := currentLogPath()
+	paths := make([]string, 0, 5)
+	combinedPath, err := currentLogPath()
 	if err != nil {
 		return 0, err
 	}
-    return rotateAndCleanupIfNeeded(logPath)
+	paths = append(paths, combinedPath)
+
+	if categoryLogsEnabled() {
+		for _, cat := range []Category{CategoryUI, CategoryDSC, CategoryScheduler, CategoryCore} {
+			p, err := categoryLogPath(cat)
+			if err != nil {
+				return 0, err
+			}
+			paths = append(paths, p)
+		}
+	}
+
+	total := 0
+	for _, p := range paths {
+		deleted, err := rotateAndCleanupIfNeeded(p)
+		if err != nil {
+			return total, err
+		}
+		total += deleted
+	}
+	return total, nil
 }
 
 func logRotationConfig() (enabled bool, maxSizeBytes int64, maxBackups int, maxAgeDays int) {

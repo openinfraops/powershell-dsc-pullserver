@@ -54,6 +54,7 @@ This page describes all configuration options available in `config.json` for the
 | log_rotate_max_size_mb     | int     | Rotate log file when size reaches this value (MB)   | `10`                   |
 | log_rotate_max_backups     | int     | Number of rotated log backups to keep               | `5`                    |
 | log_rotate_max_age_days    | int     | Delete rotated log backups older than this age       | `30`                   |
+| disable_category_logs      | bool    | Disable per-category log files (in addition to the combined log) | `false`        |
 | enable_configuration_repo_sync | bool | Enable the configuration repository sync (legacy)  | `false`                |
 | configuration_repo_url     | string  | Git repository URL (legacy, better set via UI)       | `""`                   |
 | configuration_repo_branch  | string  | Branch to sync (legacy)                             | `"main"`               |
@@ -168,6 +169,7 @@ The Git-backed **configuration repository** settings are **stored in the databas
     "log_rotate_max_size_mb": 10,
     "log_rotate_max_backups": 5,
     "log_rotate_max_age_days": 30,
+    "disable_category_logs": false,
     "report_retention_days": 90,
     "report_cleanup_interval_mins": 1440,
     "enable_index_maintenance": false,
@@ -216,6 +218,22 @@ The Git-backed **configuration repository** settings are **stored in the databas
 ```
 
 ---
+
+## Log files
+
+The server writes application logs to files **next to the executable** (same directory as `config.json`). In addition to the combined `dsc-pull-server.log`, it splits messages into **per-category** files so you can follow a specific area without digging through the whole log:
+
+| File | Content |
+|---|---|
+| `dsc-pull-server.log` | Combined log — **all** messages (kept for backward compatibility and existing tooling). |
+| `dsc-pull-server-ui.log` | Web UI & REST API: `[HTTP]`, `[DSC WebUI]`, `[API]`, `[SEARCH]`, `[ABOUT]`, `[SAML]`. |
+| `dsc-pull-server-dsc.log` | DSC protocol & node-facing traffic: `[DSC]`, `[DSC Core Server]`, `[REGISTER]`, `[RECOMPILE]`, `[CERTROTATION]`, `[REREGISTRATION]`, `[IDENTITY]`. |
+| `dsc-pull-server-scheduler.log` | Scheduler & scheduled tasks: `[SCHEDULER]`, `[REPORT CLEANUP]`, `[AGENT PURGE]`, `[CONFIG VERSION CLEANUP]`, `[ERROR DETECTION]`, `[RELEASE CHECK]`, `[INDEX MAINTENANCE]`, `[LOG ROTATION]`, `[CONFIGURATION REPO]`. |
+| `dsc-pull-server-core.log` | Startup/shutdown, DB/schema, security and any message without a recognized category: `[INITDB]`, `[SERVER]`, `[SHUTDOWN]`, `[SERVICE]`, `[APP]`, `[BUILD]`, `[SYSLOG]`, `[SECURITY]`. |
+
+> Classification is based on the message prefix and is **best-effort**: a message without a recognized marker is routed to the `core` file but always also appears in the combined log. Each file rotates independently (same `enable_log_rotation`/`log_rotate_*` settings) and cleanup runs on the combined log and every category file.
+
+> To keep only the combined log and drop the per-category files, set `dsc_pullserver.disable_category_logs: true`.
 
 > For any changes, restart the server to apply new configuration values.
 

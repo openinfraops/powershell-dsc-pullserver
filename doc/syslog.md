@@ -1,10 +1,11 @@
 # Forwarding logs and audit events to a syslog server
 
-The DSC Admin Console writes its application logs to a local file
-(`dsc-pull-server.log`, next to the executable) with an optional rotation
-worker. In production, operators often need to centralise these logs in a SIEM,
-Graylog, rsyslog or Zabbix so they survive a server compromise or disk loss and
-can be correlated across systems.
+The DSC Admin Console writes its application logs to local files
+(next to the executable) with an optional rotation worker: a combined
+`dsc-pull-server.log` plus per-category files (`dsc-pull-server-{ui,dsc,scheduler,core}.log`,
+see [Log files](Configuration.md#log-files)). In production, operators often need to centralise
+these logs in a SIEM, Graylog, rsyslog or Zabbix so they survive a server compromise
+or disk loss and can be correlated across systems.
 
 This page describes the optional **syslog output**: it forwards application log
 records and audit events to a remote syslog server (RFC 5424) **in addition to**
@@ -110,8 +111,8 @@ Each forwarded message is an RFC 5424 record:
   the local file.
 - **Reconnection with backoff.** The worker reconnects automatically with an
   exponential backoff (500 ms → 30 s).
-- **Local file keeps working.** The local `dsc-pull-server.log` is always
-  written, whether or not syslog succeeds.
+- **Local files keep working.** The local `dsc-pull-server.log` (and the
+  per-category log files) are always written, whether or not syslog succeeds.
 - **Windows service.** The syslog output uses only standard network/TLS primitives
   — no dependency on the console, the interactive session or the Windows Event
   Log.

@@ -3,6 +3,7 @@
 *.exe
 *.log
 dsc-pull-server.log*
+dsc-pull-server-*.log*
 *.db
 *.crt
 *.pem

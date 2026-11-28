@@ -18,7 +18,7 @@ The server is a single self-contained **Go** executable (no Go runtime required 
   - DSC pull server port (`8484` in the example configs).
   - Web UI / API port (`443` in the example configs).
   - Open these in the firewall. In HTTPS mode bind the ports to a trusted certificate.
-- **Service account** (when installing as a Windows service): a least-privilege account is recommended (see [Best practices](#windows-deployment-best-practices)). It needs **read** access to the executable, `config.json`, the certificates, and the `web/`, `templates/`, and `db/` (schema) directories; and **write** access to the **installation directory** (where the SQLite `dsc.db` file and the `dsc-pull-server.log` file are created) and the configuration-repository checkout directory (if used).
+- **Service account** (when installing as a Windows service): a least-privilege account is recommended (see [Best practices](#windows-deployment-best-practices)). It needs **read** access to the executable, `config.json`, the certificates, and the `web/`, `templates/`, and `db/` (schema) directories; and **write** access to the **installation directory** (where the SQLite `dsc.db` file and the log files `dsc-pull-server.log` + `dsc-pull-server-*.log` are created) and the configuration-repository checkout directory (if used).
 
 ## Steps
 
@@ -113,7 +113,7 @@ The server is a single self-contained **Go** executable (no Go runtime required 
    - Authenticate and manage agents, modules, and configurations.
 
 ## Troubleshooting
-- Check the `dsc-pull-server.log` file (written next to the executable) for errors.
+- Check the `dsc-pull-server.log` file (written next to the executable) for errors. Logs are also split by area into `dsc-pull-server-{ui,dsc,scheduler,core}.log` (see [Log files](Configuration.md#log-files)).
 - Ensure all ports are open and certificates are valid.
 - Review `config.json` for correct paths and settings.
 
@@ -126,12 +126,12 @@ The server is a single self-contained **Go** executable (no Go runtime required 
 
 - **Run as a least-privilege service account**, not `LocalSystem`. Grant only the permissions the server needs:
   - read: the executable, `config.json`, the TLS certificate/key, the SAML SP key/cert, and the `web/`, `templates/`, and `db/` (schema) directories;
-  - write: the **installation directory** (for the SQLite `dsc.db` file and the `dsc-pull-server.log` file), and the configuration-repository checkout directory (if used).
+  - write: the **installation directory** (for the SQLite `dsc.db` file and the log files `dsc-pull-server.log` + `dsc-pull-server-*.log`), and the configuration-repository checkout directory (if used).
   - If the account does not have rights to `C:\Windows\System32\...` etc., that is expected — do not widen permissions.
 - **Restrict file permissions.** Set `config.json` to `0600` (it holds secrets and the DB password). Protect the TLS private key and the SAML SP key the same way. The server writes `config.json` with `0600` when it persists settings.
 - **Use a properly formed HTTPS certificate.** The certificate hostname/SAN must match the hostname or IP the clients use. For the DSC endpoint the certificate is presented to the node LCM; for the web UI it is presented to browsers. The server warns at startup when HTTPS is disabled, and **refuses to start** (fail-closed) if `enable_client_cert_validation` is enabled while the DSC endpoint is served over plain HTTP (see [DSC security](dscpull/security.md)).
 - **Open only the needed ports** in the firewall (DSC `8484`, web UI `443`). Do not expose plain HTTP to the network.
-- **Enable log rotation** (`enable_log_rotation: true`) and monitor the size of `dsc-pull-server.log` and its rotated backups.
+- **Enable log rotation** (`enable_log_rotation: true`) and monitor the size of the log files (`dsc-pull-server.log` and the per-category `dsc-pull-server-*.log`) and their rotated backups. To keep only the combined log, set `dsc_pullserver.disable_category_logs: true`.
 - **Graceful shutdown.** Stopping the Windows service lets in-flight requests finish and the scheduler tasks stop cleanly (the service uses a cancellable context): prefer `sc.exe stop DSC-Console` over killing the process. Avoid `taskkill /F`, which tears down requests mid-flight. On **non-Windows** (Docker, systemd), send **`SIGTERM`** or **`SIGINT`** so the process shuts down gracefully (it drains in-flight requests within the 10 s shutdown window) instead of `SIGKILL`.
 - **Upgrade procedure.** Back up the database and `config.json` first. Apply the relevant `db/migration_*.sql` script, replace the executable, then restart the service. Verify schema initialisation in `dsc-pull-server.log`.
 - **Back up the database** (and the configuration-repository checkout if used) before any upgrade or maintenance.

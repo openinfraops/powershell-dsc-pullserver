@@ -38,6 +38,10 @@ type HTTPConfig struct {
 	LogRotateMaxSizeMB                      int    `json:"log_rotate_max_size_mb"`
 	LogRotateMaxBackups                     int    `json:"log_rotate_max_backups"`
 	LogRotateMaxAgeDays                     int    `json:"log_rotate_max_age_days"`
+	// DisableCategoryLogs désactive l'écriture des fichiers de log par catégorie
+	// (dsc-pull-server-{ui,dsc,scheduler,core}.log) en plus du log combiné
+	// dsc-pull-server.log. Absent/false (défaut) => fichiers par catégorie actifs.
+	DisableCategoryLogs bool `json:"disable_category_logs"`
 	LegacyConfigurationRepoEnabled          bool   `json:"enable_configuration_repo_sync"`
 	LegacyConfigurationRepoURL              string `json:"configuration_repo_url"`
 	LegacyConfigurationRepoBranch           string `json:"configuration_repo_branch"`
