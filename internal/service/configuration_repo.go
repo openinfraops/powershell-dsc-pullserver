@@ -36,7 +36,15 @@ type ConfigurationRepoConfig struct {
 	PowerShellExecutable string
 	RepositoryUsername   string
 	RepositoryPassword   string
-	NodeContexts         []NodeCompilationContext
+	// SecretCertificateFile est le chemin du certificat public (.cer) de
+	// chiffrement des secrets. S'il est renseigné, il est passé au script
+	// compilateur via l'argument -PublicKeyPath, et l'empreinte
+	// SecretCertificateThumbprint est exposée via la variable d'environnement
+	// DSC_SECRET_CERT_THUMBPRINT pour que le script puisse déchiffrer les
+	// valeurs [Encrypted] (Unprotect-CmsMessage).
+	SecretCertificateFile       string
+	SecretCertificateThumbprint string
+	NodeContexts                []NodeCompilationContext
 	// ResolveNodeContexts, si non nul, est appelé pour produire les contextes de
 	// compilation **seulement lorsque le dépôt a changé** (c'est-à-dire quand on
 	// va réellement compiler). Permet au worker périodique d'éviter de résoudre
@@ -183,8 +191,19 @@ func SyncAndCompileConfigurationsForNodeContext(config ConfigurationRepoConfig, 
 		defer os.Remove(contextPath)
 		args = append(args, "-NodeContextPath", contextPath)
 	}
+	// Clé de chiffrement des secrets : le certificat public est passé en
+	// argument visible (demande utilisateur), l'empreinte du certificat privé
+	// (installé dans le magasin LocalMachine "My") est transmise via une
+	// variable d'environnement pour que le script puisse déchiffrer les
+	// valeurs [Encrypted] (Unprotect-CmsMessage). Aucun secret n'est exposé
+	// dans la ligne de commande du process.
+	secretArgs, secretEnv := secretKeyCommandExtras(config)
+	args = append(args, secretArgs...)
 	cmd := exec.CommandContext(ctx, config.PowerShellExecutable, args...)
 	cmd.Dir = repoDir
+	if len(secretEnv) > 0 {
+		cmd.Env = append(os.Environ(), secretEnv...)
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, fmt.Errorf("open PowerShell stdout: %w", err)
@@ -315,6 +334,21 @@ func writeNodeCompilationContext(nodes []NodeCompilationContext, names []string)
 		return "", err
 	}
 	return file.Name(), nil
+}
+
+// secretKeyCommandExtras produit les arguments et variables d'environnement
+// supplémentaires à fournir au script compilateur pour le déchiffrement des
+// secrets [Encrypted]. Le certificat public passe en argument visible ; la
+// variable d'environnement ne transporte que l'empreinte (jamais la clé privée),
+// le certificat privé étant déjà installé dans le magasin LocalMachine "My".
+func secretKeyCommandExtras(config ConfigurationRepoConfig) (extraArgs []string, envVars []string) {
+	if config.SecretCertificateFile != "" {
+		extraArgs = append(extraArgs, "-PublicKeyPath", config.SecretCertificateFile)
+	}
+	if config.SecretCertificateThumbprint != "" {
+		envVars = append(envVars, "DSC_SECRET_CERT_THUMBPRINT="+config.SecretCertificateThumbprint)
+	}
+	return extraArgs, envVars
 }
 
 func SyncGitRepository(repoDir, repositoryURL, branch string) (bool, error) {

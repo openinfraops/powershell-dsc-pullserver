@@ -331,13 +331,15 @@ func logCleanupTask(cfg schema.HTTPConfig) service.ScheduledTask {
 func configurationRepoSyncTask(repoSettings db.ConfigurationRepoSettings) service.ScheduledTask {
 	interval := intervalFromMins(repoSettings.SyncIntervalMins, 60)
 	repoCfg := service.ConfigurationRepoConfig{
-		URL:                  repoSettings.URL,
-		Branch:               repoSettings.Branch,
-		Directory:            repoSettings.Directory,
-		CompilerScript:       repoSettings.CompilerScript,
-		PowerShellExecutable: repoSettings.PowerShellExecutable,
-		RepositoryUsername:   repoSettings.RepositoryUsername,
-		RepositoryPassword:   repoSettings.RepositoryPassword,
+		URL:                         repoSettings.URL,
+		Branch:                      repoSettings.Branch,
+		Directory:                   repoSettings.Directory,
+		CompilerScript:              repoSettings.CompilerScript,
+		PowerShellExecutable:        repoSettings.PowerShellExecutable,
+		RepositoryUsername:          repoSettings.RepositoryUsername,
+		RepositoryPassword:          repoSettings.RepositoryPassword,
+		SecretCertificateFile:       global.SecretCertFile(),
+		SecretCertificateThumbprint: global.SecretCertThumbprint(),
 	}
 	if repoSettings.Enabled {
 		logs.WriteLogFile(fmt.Sprintf("INFO [CONFIGURATION REPO] Enabled: interval=%d minute(s)", interval/time.Minute))

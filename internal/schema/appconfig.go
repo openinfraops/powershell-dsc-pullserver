@@ -11,12 +11,22 @@ type HTTPConfig struct {
 	// headers, ReadTimeout the whole request, WriteTimeout the response (kept
 	// generous so large MOF/module downloads are not cut off), IdleTimeout the
 	// keep-alive idle time.
-	ReadHeaderTimeoutSeconds                int    `json:"read_header_timeout_seconds"`
-	ReadTimeoutSeconds                      int    `json:"read_timeout_seconds"`
-	WriteTimeoutSeconds                     int    `json:"write_timeout_seconds"`
-	IdleTimeoutSeconds                      int    `json:"idle_timeout_seconds"`
-	EnableClientCertValidation              bool   `json:"enable_client_cert_validation"`
-	BypassCAValidation                      bool   `json:"bypass_ca_validation"`
+	ReadHeaderTimeoutSeconds   int  `json:"read_header_timeout_seconds"`
+	ReadTimeoutSeconds         int  `json:"read_timeout_seconds"`
+	WriteTimeoutSeconds        int  `json:"write_timeout_seconds"`
+	IdleTimeoutSeconds         int  `json:"idle_timeout_seconds"`
+	EnableClientCertValidation bool `json:"enable_client_cert_validation"`
+	BypassCAValidation         bool `json:"bypass_ca_validation"`
+	// SecretCertificateFile est le chemin du certificat PUBLIC (.cer) utilisé
+	// pour chiffrer les secrets de la configuration (Convert-PasswordForDSC).
+	// Il est passé au script compilateur via l'argument -PublicKeyPath.
+	SecretCertificateFile string `json:"secret_certificate_file"`
+	// SecretCertificateThumbprint est l'empreinte SHA1 du certificat de
+	// chiffrement (avec sa clé privée) installé dans le magasin LocalMachine
+	// "My". Le script compilateur s'en sert pour déchiffrer les valeurs
+	// [Encrypted] via Unprotect-CmsMessage. Optionnel : vide => pas de
+	// déchiffrement de secrets.
+	SecretCertificateThumbprint             string `json:"secret_certificate_thumbprint"`
 	RegistrationKey                         string `json:"registrationKey"`
 	SharedAccessSecret                      string `json:"shared_secret"`
 	EnableReportAutoCleanup                 bool   `json:"enable_report_auto_cleanup"`

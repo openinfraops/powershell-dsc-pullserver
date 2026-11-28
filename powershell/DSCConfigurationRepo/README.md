@@ -24,3 +24,52 @@ Configure the repository URL, branch, checkout path, compiler script, PowerShell
 When compile-on-registration is enabled, a new agent compiles its assigned configuration names using a temporary JSON context containing the node name, assigned configuration names, and server-side tags. The compiler selects matching layers and overrides the merged `NodeName` parameter with the registering node's name. If no configuration is assigned, the node name is used as the configuration name. Existing agents that re-register do not trigger this behavior.
 
 For the historical layout, the node tags must include `OS`, `Environnement`, `Application`, `Composant`, and `Hostgroup` (one or more values); aliases such as `OperatingSystem`, `Environment`, and `Component` are accepted. Hostgroups may also be supplied as a comma- or semicolon-separated value. This console stores generic tags and does not infer these values from the legacy infrastructure database, so populate the tags before compiling. The scheduler refresh compiles one node-specific MOF for each registered node and associates the MOF name with its agent; DSC checks the generated MOF checksum on its next poll.
+
+## Secrets (`[Encrypted]`)
+
+Secrets ne doivent jamais être stockés en clair dans un PSD1 versionné en git. Utilisez le format `[Encrypted]<blob CMS>`, analogue au chiffrement Puppet/Hiera : la valeur est chiffrée avec le certificat **public**, seuls les détenteurs du certificat **privé** (le serveur pull) peuvent la déchiffrer.
+
+### Générer la clé
+
+Sur le serveur pull, lancez :
+
+```
+dsc-pullserver.exe init-secret-key
+```
+
+Cela crée un certificat X.509 auto-signé `CN=dsc-secret-encryption`, l'installe dans `Cert:\LocalMachine\My` (avec sa clé privée) et exporte le certificat public en `.cer`. Le terminal affiche le thumbprint (SHA1) à reporter dans `config.json` :
+
+```json
+"dsc_pullserver": {
+  "secret_certificate_file": "dsc-secret-encryption.cer",
+  "secret_certificate_thumbprint": "AABBCCDDEEFF00112233445566778899AABBCCDD"
+}
+```
+
+Le fichier `.cer` (certificat public) peut être partagé/copié ; il ne permet que de chiffrer. La clé privée reste dans le magasin du serveur. **Régénérer la clé invalide les `[Encrypted]` déjà produits** : il faut alors les re-chiffrer avec le nouveau certificat.
+
+### Chiffrer une valeur
+
+Le module `DSCPullServer` fournit le helper `Convert-PasswordForDSC` :
+
+```powershell
+Convert-PasswordForDSC -Value 'P@ssw0rd!' -PublicKeyPath .\dsc-secret-encryption.cer
+# -> '[Encrypted]<MIAGCSqGSIb3DQEHA6CAMIACAQAxggFoMII...>'
+```
+
+Collez la sortie comme **valeur** d'un paramètre dans le PSD1 (versionné en git) :
+
+```powershell
+Parameters = @{
+    # ...
+    'default::MyResource' = @(
+        @{ Name = 'MyResource'; PSDscAllowPlainTextPassword = $false; Password = '[Encrypted]<MIAG...>' }
+    )
+}
+```
+
+### Déchiffrement à la compilation
+
+`Compile-Configurations.ps1` reçoit `-PublicKeyPath <chemin .cer>` (argument visible) et lit l'empreinte via la variable d'environnement `DSC_SECRET_CERT_THUMBPRINT`. Le serveur fournit automatiquement ces deux éléments depuis les réglages de `config.json`. Lorsqu'un paramètre commence par `[Encrypted]`, le compilateur le déchiffre (`Unprotect-CmsMessage`), le convertit en `[SecureString]`, puis DSC le rechiffre dans le MOF avec le certificat du nœud.
+
+Pour que DSC puisse rechiffrer, la ressource doit déclarer le paramètre comme `[SecureString]` (ou `[PSCredential]`), et la configuration doit être compilée avec le `-CertificateID` (thumbprint du certificat du nœud). Sans cela, DSC ne peut pas chiffrer une valeur `[SecureString]` dans le MOF. Les valeurs non préfixées par `[Encrypted]` sont laissées telles quelles. Si une valeur `[Encrypted]` est rencontrée sans certificat de déchiffrement disponible, la compilation échoue volontairement.

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"go-dsc-pull/internal/db"
+	"go-dsc-pull/internal/global"
 	"go-dsc-pull/internal/logs"
 	"go-dsc-pull/internal/service"
 )
@@ -40,13 +41,15 @@ func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
 		configNames = append(configNames, nodeName)
 	}
 	repoConfig := service.ConfigurationRepoConfig{
-		URL:                  repoSettings.URL,
-		Branch:               repoSettings.Branch,
-		Directory:            repoSettings.Directory,
-		CompilerScript:       repoSettings.CompilerScript,
-		PowerShellExecutable: repoSettings.PowerShellExecutable,
-		RepositoryUsername:   repoSettings.RepositoryUsername,
-		RepositoryPassword:   repoSettings.RepositoryPassword,
+		URL:                         repoSettings.URL,
+		Branch:                      repoSettings.Branch,
+		Directory:                   repoSettings.Directory,
+		CompilerScript:              repoSettings.CompilerScript,
+		PowerShellExecutable:        repoSettings.PowerShellExecutable,
+		RepositoryUsername:          repoSettings.RepositoryUsername,
+		RepositoryPassword:          repoSettings.RepositoryPassword,
+		SecretCertificateFile:       global.SecretCertFile(),
+		SecretCertificateThumbprint: global.SecretCertThumbprint(),
 	}
 	_, compileErr := service.RunConfigurationRepoSyncForNodeContext(repoConfig, configNames, nodeName, nodeTags, func(compiled []service.CompiledConfiguration) (int, error) {
 		assignments := make(map[string]string, len(compiled)+1)

@@ -17,6 +17,8 @@
     "key_file": "dsc-dev.local.key",
     "port": 8484,
     "registrationKey": "AnyString",
+    "secret_certificate_file": "dsc-secret-encryption.cer",
+    "secret_certificate_thumbprint": "AABBCCDDEEFF00112233445566778899AABBCCDD",
     "read_header_timeout_seconds": 10,
     "read_timeout_seconds": 120,
     "write_timeout_seconds": 180,

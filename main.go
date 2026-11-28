@@ -110,6 +110,12 @@ func main() {
 		os.Exit(runInitBootstrapAdmin())
 	}
 
+	// Mode CLI : gÃ©nÃ©ration de la clÃ© de chiffrement des secrets de
+	// configuration (CMS / Protect-CmsMessage pour [Encrypted]).
+	if hasSubcommand(os.Args, "init-secret-key") {
+		os.Exit(runInitSecretKey())
+	}
+
 	runApp := func(ctx context.Context) error {
 		logs.WriteLogFile(fmt.Sprintf("INFO [BUILD] %s", buildinfo.Short()))
 		// RÃ©sout dynamiquement les chemins de cert/key si nÃ©cessaire

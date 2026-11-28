@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory = $true)][string]$SourcePath,
     [Parameter(Mandatory = $true)][string]$OutputPath,
     [string]$NodeContextPath = '',
-    [string]$ConfigurationNamesJson = ''
+    [string]$ConfigurationNamesJson = '',
+    [string]$PublicKeyPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +36,97 @@ function ConvertTo-Hashtable {
         }
         return $InputObject
     }
+}
+
+function Resolve-SecretCertificate {
+    param(
+        [string]$Thumbprint,
+        [string]$PublicKeyPath
+    )
+
+    # L'empreinte est fournie soit via DSC_SECRET_CERT_THUMBPRINT, soit déduite
+    # du certificat public passé par -PublicKeyPath.
+    if ([string]::IsNullOrWhiteSpace($Thumbprint) -and -not [string]::IsNullOrWhiteSpace($PublicKeyPath) -and (Test-Path -LiteralPath $PublicKeyPath -PathType Leaf)) {
+        try {
+            $publicCert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($PublicKeyPath)
+            if (-not [string]::IsNullOrWhiteSpace($publicCert.Thumbprint)) {
+                $Thumbprint = $publicCert.Thumbprint
+            }
+        } catch {
+            Write-Warning "Unable to load public certificate '$PublicKeyPath': $($_.Exception.Message)"
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($Thumbprint)) {
+        return $null
+    }
+
+    $match = Get-ChildItem -LiteralPath 'Cert:\LocalMachine\My' |
+        Where-Object { [string]::Equals($_.Thumbprint, $Thumbprint, [System.StringComparison]::OrdinalIgnoreCase) } |
+        Select-Object -First 1
+    if ($match -and $match.HasPrivateKey) {
+        return $match
+    }
+    return $null
+}
+
+function ConvertFrom-EncryptedValue {
+    param([Parameter(Mandatory = $true)][string]$Value)
+
+    if (-not $script:SecretCertificate) {
+        throw "Encountered an [Encrypted] secret value but no secret-encryption certificate is available. Run 'init-secret-key' on the pull server, then set 'secret_certificate_file' and 'secret_certificate_thumbprint' in config.json (dsc_pullserver section), and recompile."
+    }
+    try {
+        $plain = Unprotect-CmsMessage -Certificate $script:SecretCertificate -Content $Value
+    } catch {
+        throw "Failed to decrypt [Encrypted] value with certificate thumbprint '$($script:SecretCertThumbprint)': $($_.Exception.Message). The value was likely encrypted with a previous key; re-encrypt it with the current public certificate (Convert-PasswordForDSC)."
+    }
+    return (ConvertTo-SecureString -String $plain -AsPlainText -Force)
+}
+
+function Resolve-SecretValues {
+    param($InputObject)
+
+    if ($InputObject -is [string]) {
+        if ($InputObject.StartsWith('[Encrypted]')) {
+            $cipher = $InputObject.Substring('[Encrypted]'.Length)
+            if ([string]::IsNullOrWhiteSpace($cipher)) {
+                throw '[Encrypted] secret value is empty.'
+            }
+            return (ConvertFrom-EncryptedValue -Value $cipher)
+        }
+        return $InputObject
+    }
+    if ($InputObject -is [System.Collections.IDictionary]) {
+        $result = @{}
+        foreach ($key in $InputObject.Keys) {
+            $result[$key] = Resolve-SecretValues $InputObject[$key]
+        }
+        return $result
+    }
+    if ($InputObject -is [pscustomobject]) {
+        $result = @{}
+        foreach ($property in $InputObject.PSObject.Properties) {
+            $result[$property.Name] = Resolve-SecretValues $property.Value
+        }
+        return $result
+    }
+    if ($InputObject -is [array]) {
+        return ,@($InputObject | ForEach-Object { Resolve-SecretValues $_ })
+    }
+    return $InputObject
+}
+
+# Résout le certificat de déchiffrement des secrets [Encrypted] :
+#   - priorité à l'empreinte reçue via DSC_SECRET_CERT_THUMBPRINT ;
+#   - sinon déduite du certificat public passé via -PublicKeyPath.
+# Le certificat privé correspondant doit être installé dans le magasin
+# LocalMachine "My" (c'est ainsi que l'installe 'init-secret-key').
+$secretThumbprint = if ([string]::IsNullOrWhiteSpace($env:DSC_SECRET_CERT_THUMBPRINT)) { '' } else { $env:DSC_SECRET_CERT_THUMBPRINT.Trim() }
+$script:SecretCertificate = Resolve-SecretCertificate -Thumbprint $secretThumbprint -PublicKeyPath $PublicKeyPath
+$script:SecretCertThumbprint = if ($script:SecretCertificate) { $script:SecretCertificate.Thumbprint } else { '' }
+if (-not $script:SecretCertificate) {
+    Write-Warning "No secret-encryption certificate found (thumbprint DSC_SECRET_CERT_THUMBPRINT='$secretThumbprint', -PublicKeyPath='$PublicKeyPath'). [Encrypted] values will fail compilation; plaintext values are left unchanged."
 }
 
 $sourceRoot = (Resolve-Path -LiteralPath $SourcePath).Path
@@ -216,6 +308,7 @@ function Invoke-LegacyDSCCompilation {
         Write-Warning "No legacy definitions found for '$NodeName'; skipping this node."
         return
     }
+    $merged = Resolve-SecretValues $merged
 
     foreach ($moduleFile in Get-ChildItem -LiteralPath $ConfigurationsRoot -Filter '*.psm1' -File) {
         Write-Host "Loading PSM1: $($moduleFile.FullName)"
@@ -332,6 +425,8 @@ foreach ($configurationName in $configurationNames) {
     if (-not [string]::IsNullOrWhiteSpace($nodeName) -and $mergedParameters.ContainsKey('NodeName')) {
         $mergedParameters['NodeName'] = $nodeName
     }
+    $mergedParameters = Resolve-SecretValues $mergedParameters
+
     $targetPath = Join-Path $outputRoot $configurationName
     New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
     & $command -OutputPath $targetPath @mergedParameters
