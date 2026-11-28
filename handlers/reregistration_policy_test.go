@@ -77,6 +77,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 			certificate_renewal_days INTEGER DEFAULT 30,
 			legacy_imported INTEGER DEFAULT 0,
 			reregistration_mode TEXT DEFAULT 'deny',
+			default_persistent INTEGER DEFAULT 1,
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE TABLE audit (

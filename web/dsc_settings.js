@@ -12,7 +12,8 @@ $(function() {
         return {
             certificate_rotation_enabled: !!c.certificate_rotation_enabled,
             certificate_renewal_days: c.certificate_renewal_days || 30,
-            reregistration_mode: c.reregistration_mode || 'deny'
+            reregistration_mode: c.reregistration_mode || 'deny',
+            default_persistent: !!c.default_persistent
         };
     }
 
@@ -23,6 +24,7 @@ $(function() {
                 $('#reregistration_mode').val(cfg.reregistration_mode);
                 $('#certificate_rotation_enabled').prop('checked', cfg.certificate_rotation_enabled);
                 $('#certificate_renewal_days').val(cfg.certificate_renewal_days);
+                $('#default_persistent').prop('checked', cfg.default_persistent);
             })
             .fail(function() {
                 showStatus('Unable to load settings.', 'red');
@@ -39,7 +41,8 @@ $(function() {
         const payload = {
             certificate_rotation_enabled: $('#certificate_rotation_enabled').prop('checked'),
             certificate_renewal_days: renewDays,
-            reregistration_mode: $('#reregistration_mode').val()
+            reregistration_mode: $('#reregistration_mode').val(),
+            default_persistent: $('#default_persistent').prop('checked')
         };
         $.ajax({
             url: '/api/v1/dsc/settings',

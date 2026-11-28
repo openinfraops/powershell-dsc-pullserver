@@ -84,6 +84,7 @@ func setupDscSettingsDB(database *sql.DB, enabled bool) error {
 		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
 		legacy_imported INTEGER NOT NULL DEFAULT 0,
 		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
+		default_persistent INTEGER NOT NULL DEFAULT 1,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		return err
 	}

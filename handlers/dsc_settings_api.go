@@ -13,6 +13,7 @@ type DscSettingsDTO struct {
 	CertificateRotationEnabled bool   `json:"certificate_rotation_enabled"`
 	CertificateRenewalDays     int    `json:"certificate_renewal_days"`
 	ReregistrationMode         string `json:"reregistration_mode"`
+	DefaultPersistent          bool   `json:"default_persistent"`
 }
 
 // DscSettingsAPIHandler expose en lecture/écriture les réglages DSC stockés en
@@ -39,6 +40,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			CertificateRotationEnabled: settings.CertificateRotationEnabled,
 			CertificateRenewalDays:     settings.CertificateRenewalDays,
 			ReregistrationMode:         settings.ReregistrationMode,
+			DefaultPersistent:          settings.DefaultPersistent,
 		})
 
 	case http.MethodPut:
@@ -61,6 +63,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			CertificateRotationEnabled: req.CertificateRotationEnabled,
 			CertificateRenewalDays:     req.CertificateRenewalDays,
 			ReregistrationMode:         req.ReregistrationMode,
+			DefaultPersistent:          req.DefaultPersistent,
 			LegacyImported:             true,
 		}); err != nil {
 			http.Error(w, "Failed to save DSC settings", http.StatusInternalServerError)

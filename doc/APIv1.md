@@ -192,16 +192,17 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 
 ### GET `/api/v1/dsc/settings`
 - **Admin only.** Read the current DSC settings stored in the `dsc_settings` table (single row `id=1`).
-- Response: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string }`.
+- Response: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "default_persistent": boolean }`.
 
 ### PUT `/api/v1/dsc/settings`
 - **Admin only.** Update the DSC settings.
-- Body: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string }`.
+- Body: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "default_persistent": boolean }`.
 - `certificate_renewal_days` must be `> 0` (otherwise `400`).
 - `reregistration_mode` must be one of `deny`, `approval`, `proof`, `window`, `allow` (otherwise `400`).
 - Stored in the database — **no service restart required**.
+- `default_persistent` (`true` by default) controls whether a **newly registered** node is created persistent (subject to `reregistration_mode`). Existing nodes keep their current value unless overridden per node.
 
-> **Scope:** these settings control server-initiated certificate rotation and the re-registration policy. `certificate_rotation_enabled` (default `false`) turns on the `DSC-certificateRotation: True` response header for nodes whose certificate is inside the renewal window; `certificate_renewal_days` (default `30`) is that window in days before `certificate_notafter`. `reregistration_mode` (default `deny`) gates re-registration of **persistent** nodes (#87) — see [Re-registration policy for persistent nodes](dscpull/security.md#re-registration-policy-for-persistent-nodes) and [Configuration](dscpull/configuration.md).
+> **Scope:** these settings control server-initiated certificate rotation and the re-registration policy. `certificate_rotation_enabled` (default `false`) turns on the `DSC-certificateRotation: True` response header for nodes whose certificate is inside the renewal window; `certificate_renewal_days` (default `30`) is that window in days before `certificate_notafter`. `reregistration_mode` (default `deny`) gates re-registration of **persistent** nodes (#87). `default_persistent` (default `true`) makes a **newly registered** node persistent by default. See [Re-registration policy for persistent nodes](dscpull/security.md#re-registration-policy-for-persistent-nodes) and [Configuration](dscpull/configuration.md).
 
 ---
 

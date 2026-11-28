@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS dsc_settings (
     certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
     legacy_imported INTEGER NOT NULL DEFAULT 0,
     reregistration_mode TEXT NOT NULL DEFAULT 'deny',
+    default_persistent INTEGER NOT NULL DEFAULT 1,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported) VALUES (1, 0, 30, 1);

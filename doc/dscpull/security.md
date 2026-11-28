@@ -94,6 +94,10 @@ By default the server accepts a re-registration from an **already-registered** `
 
 The re-registration policy (#87) lets an operator **pin** a node so that this silent overwrite no longer happens. A node is marked **persistent** (`agents.persistent = 1`) via the admin API `PUT /api/v1/agents/{id}/persistent` (admin-only). From then on, every re-registration attempt of that node is gated by the `dsc_settings.reregistration_mode` policy.
 
+**Default for new nodes.** The `dsc_settings.default_persistent` setting (default `1`/`true`) makes a **newly registered** node persistent by default, so the operator does not have to pin each node individually. It is applied at the `RegisterHandler` insert (and the `TEMP-*` → real-ID migration). It only affects **new** nodes — existing nodes keep their current `persistent` value (override per node on the node page or via `PUT /api/v1/agents/{id}/persistent`). Because this makes new nodes persistent, it **tightens** the fleet by default; it does **not** retroactively change already-enrolled nodes.
+
+> **Coupling with `reregistration_mode` (important).** With `default_persistent=true` and `reregistration_mode=deny` (the defaults), a newly registered **persistent** node's **second** registration with a **different** certificate thumbprint is **rejected** (`403`). This is the most secure posture, but it will block a node that legitimately rolls its certificate via re-registration (e.g. a classic Windows LCM rollover — see the "Windows LCM caveat" note in [Node Certificate Lifecycle & Renewal](#node-certificate-lifecycle--renewal)). To allow that while keeping identity protection, switch to `proof` (accept only when the thumbprint is unchanged, e.g. re-registration of the same certificate) or `window` / `approval` (approve the one-off change). Server-driven `CertificateRotation` is **not** affected — see [Node Certificate Lifecycle & Renewal](#node-certificate-lifecycle--renewal).
+
 ### Where the policy applies
 
 The gate runs in `RegisterHandler`, **before** the upsert, and reads the node's `persistent` flag and old thumbprint in its pre-modification state. It applies **only** to:
@@ -132,6 +136,8 @@ Approval is a **admin-only** action: `POST /api/v1/agents/{id}/approve-reregistr
 | Mark / unmark a node persistent | `PUT /api/v1/agents/{id}/persistent` (admin) | Sets `agents.persistent`. Unmarking also clears any open re-registration window. |
 | Approve a pending re-registration | `POST /api/v1/agents/{id}/approve-reregistration` (admin) | Lifts `pending_reregistration`, re-serves configuration. |
 | Open a re-registration window | `POST /api/v1/agents/{id}/reregistration-window` (admin) | Sets `agents.reregistration_window_until` (`{"hours": N}` or `{"until": "RFC3339"}`), used by `window` mode. |
+
+These three actions are also exposed as **admin-only buttons on the node detail page** (`Make persistent` / `Make non-persistent` / `Open re-registration window` / `Approve re-registration`), together with the displayed persistent status. The global `default_persistent` setting is edited on the admin **DSC Settings** page (see [Configuration](configuration.md#settings-stored-in-the-database-not-configjson)).
 
 ### Audit
 

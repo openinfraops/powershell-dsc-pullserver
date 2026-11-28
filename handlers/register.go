@@ -56,6 +56,14 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	// Charger la config DB
 	database := db.Shared()
 	driver := global.AppConfig.Database.Driver
+	// Défaut de persistance pour les NOUVEAUX nœuds (#87) : un nœud nouvellement
+	// enregistré naît « persistant » lorsque dsc_settings.default_persistent est
+	// vrai. Le ré-enregistrement ultérieur d'un nœud persistant est soumis à la
+	// politique de ré-enregistrement (applyReregistrationPolicy).
+	defaultPersistent := false
+	if settings, sErr := db.GetDscSettings(database); sErr == nil {
+		defaultPersistent = settings.DefaultPersistent
+	}
 	var existingAgentCount int
 	_ = database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ?`, agentId).Scan(&existingAgentCount)
 	isNewNode := existingAgentCount == 0
@@ -118,7 +126,7 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		// de contrainte (constaté en production sur MSSQL). On insère donc une
 		// nouvelle ligne avec l'ID réel, on ré-attache les lignes enfants, puis on
 		// supprime la ligne TEMP, le tout dans une transaction.
-		if migrateErr := migrateTempAgentToRealID(database, driver, tempAgentId, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo); migrateErr != nil {
+		if migrateErr := migrateTempAgentToRealID(database, driver, tempAgentId, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, defaultPersistent); migrateErr != nil {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Migration of TEMP agent %s to %s failed: %v", tempAgentId, agentId, migrateErr))
 		} else {
 			agentOK = true
@@ -126,7 +134,7 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Upsert de la ligne principale de l'agent (enrôlement ou
 		// ré-enregistrement / renouvellement de certificat).
-		err = upsertAgent(database, driver, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, isNewNode)
+		err = upsertAgent(database, driver, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, isNewNode, defaultPersistent)
 		if err != nil {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error upserting agent: %v", err))
 		} else {
@@ -215,15 +223,22 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 //     (thumbprint, subject, issuer, notbefore, notafter) SANS écraser
 //     registered_at, last_communication, has_error_last_report, needs_recompile,
 //     state ni deleted_at. C'est ce qui permet le renouvellement de certificat.
-func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, isNewNode bool) error {
+func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, isNewNode, defaultPersistent bool) error {
 	if isNewNode {
+		// Un nouveau nœud naît « persistant » selon le réglage global
+		// dsc_settings.default_persistent (#87). Le ré-enregistrement suivant d'un
+		// nœud persistant sera soumis à la politique de ré-enregistrement.
+		persistentVal := 0
+		if defaultPersistent {
+			persistentVal = 1
+		}
 		if driver == "sqlite" {
-			_, err := database.Exec(`INSERT OR REPLACE INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, "pending_apply")
+			_, err := database.Exec(`INSERT OR REPLACE INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, persistent, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal, "pending_apply")
 			return err
 		}
-		_, err := database.Exec(`IF NOT EXISTS (SELECT 1 FROM agents WHERE agent_id = ?) INSERT INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, registered_at, last_communication, state, has_error_last_report) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETUTCDATE(), GETUTCDATE(), 'pending_apply', 0)`,
-			agentId, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo)
+		_, err := database.Exec(`IF NOT EXISTS (SELECT 1 FROM agents WHERE agent_id = ?) INSERT INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, persistent, registered_at, last_communication, state, has_error_last_report) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETUTCDATE(), GETUTCDATE(), 'pending_apply', 0)`,
+			agentId, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal)
 		return err
 	}
 	// Ré-enregistrement : mise à jour (le renouvellement de certificat aboutit ici).
@@ -238,19 +253,25 @@ func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, regist
 // agent après enregistrement authentifié. MSSQL refuse de modifier la PK agents.agent_id
 // référencée par les tables enfants, d'où l'insertion d'une nouvelle ligne puis la
 // ré-attribution des enfants et la suppression de la ligne TEMP, dans une transaction.
-func migrateTempAgentToRealID(database *sql.DB, driver, tempAgentID, realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string) error {
+func migrateTempAgentToRealID(database *sql.DB, driver, tempAgentID, realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, defaultPersistent bool) error {
 	tx, err := database.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
+	// Le nœud pré-inscrit (TEMP-*) migré vers son ID réel naît « persistant »
+	// selon le réglage global, comme tout autre nouvel enregistrement (#87).
+	persistentVal := 0
+	if defaultPersistent {
+		persistentVal = 1
+	}
 	if driver == "sqlite" {
-		_, err = tx.Exec(`INSERT OR REPLACE INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, "pending_apply")
+		_, err = tx.Exec(`INSERT OR REPLACE INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, persistent, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal, "pending_apply")
 	} else {
-		_, err = tx.Exec(`IF NOT EXISTS (SELECT 1 FROM agents WHERE agent_id = ?) INSERT INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, registered_at, last_communication, state, has_error_last_report) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETUTCDATE(), GETUTCDATE(), 'pending_apply', 0)`,
-			realAgentID, realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo)
+		_, err = tx.Exec(`IF NOT EXISTS (SELECT 1 FROM agents WHERE agent_id = ?) INSERT INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, persistent, registered_at, last_communication, state, has_error_last_report) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETUTCDATE(), GETUTCDATE(), 'pending_apply', 0)`,
+			realAgentID, realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal)
 	}
 	if err != nil {
 		return fmt.Errorf("insert real agent %s: %w", realAgentID, err)

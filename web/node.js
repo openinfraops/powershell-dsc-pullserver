@@ -24,9 +24,44 @@ function renderNodeActionBlock() {
             html += '<button id="rotate-cert-btn" class="btn btn-info btn-sm mr-1">Renew certificate</button>';
         }
     }
+    // Politique de persistance (#87) : marquer/démarquer un nœud persistant, et
+    // (pour un nœud persistant) ouvrir une fenêtre de ré-enregistrement ou
+    // approuver une tentative en attente. Admin uniquement.
+    if (isAdmin) {
+        if (state.agent.persistent) {
+            html += '<button id="unmark-persistent-btn" class="btn btn-outline-secondary btn-sm mr-1">Make non-persistent</button>';
+            html += '<button id="open-rereg-window-btn" class="btn btn-outline-warning btn-sm mr-1">Open re-registration window</button>';
+            if (String(state.agent.state || '').toLowerCase() === 'pending_reregistration') {
+                html += '<button id="approve-rereg-btn" class="btn btn-success btn-sm mr-1">Approve re-registration</button>';
+            }
+        } else {
+            html += '<button id="mark-persistent-btn" class="btn btn-outline-secondary btn-sm mr-1">Make persistent</button>';
+        }
+    }
     // Deletion: admin only.
     if (isAdmin) {
         html += '<button id="delete-node-btn" class="btn btn-danger btn-sm">Delete this node</button>';
+    }
+    return html;
+}
+
+// Bloc d'information sur la politique de persistance / ré-enregistrement (#87) :
+// état « en attente d'approbation » et fenêtre de ré-enregistrement ouverte.
+function renderReregBlock() {
+    if (!state.agent) return '';
+    const a = state.agent;
+    let html = '';
+    const isPending = String(a.state || '').toLowerCase() === 'pending_reregistration';
+    if (isPending) {
+        html += '<div class="alert alert-warning py-2 px-3 mt-2" style="max-width:520px;">' +
+            '<strong>⏳ Pending re-registration approval</strong>' +
+            '<div class="small">This persistent node attempted to re-register; its configuration is not served until an admin approves it.</div>' +
+            '</div>';
+    }
+    if (a.reregistration_window_until) {
+        html += '<div class="alert alert-info py-2 px-3 mt-2" style="max-width:520px;">' +
+            '<strong>🪟 Re-registration window open until:</strong> ' + escapeHtml(formatDateTime(a.reregistration_window_until)) +
+            '</div>';
     }
     return html;
 }
@@ -172,6 +207,91 @@ $(document).on('click', '#cancel-rotate-cert-btn', function() {
     });
 });
 
+// Marque le nœud comme persistant (#87) : son identité sera protégée par la
+// politique de ré-enregistrement.
+$(document).on('click', '#mark-persistent-btn', function() {
+    const nodeId = getNodeIdFromUrl();
+    if (!nodeId) return;
+    if (!confirm('Mark this node as persistent?\n\nIts identity will be protected by the re-registration policy (its second registration with a different certificate thumbprint may be rejected).')) return;
+    $.ajax({
+        url: '/api/v1/agents/' + encodeURIComponent(nodeId) + '/persistent',
+        type: 'PUT',
+        contentType: 'application/json',
+        data: JSON.stringify({ persistent: true }),
+        success: function() {
+            showNodeMessage('Node marked as persistent.', 'success');
+            refreshAgent();
+        },
+        error: function(xhr) {
+            showNodeMessage('Update error: ' + (xhr.responseText || xhr.status), 'error');
+        }
+    });
+});
+
+// Démarque le nœud (non-persistant) : il redevient libre de ré-enregistrement
+// sans contrôle de politique.
+$(document).on('click', '#unmark-persistent-btn', function() {
+    const nodeId = getNodeIdFromUrl();
+    if (!nodeId) return;
+    if (!confirm('Remove persistent protection from this node?\n\nIt will no longer be gated by the re-registration policy.')) return;
+    $.ajax({
+        url: '/api/v1/agents/' + encodeURIComponent(nodeId) + '/persistent',
+        type: 'PUT',
+        contentType: 'application/json',
+        data: JSON.stringify({ persistent: false }),
+        success: function() {
+            showNodeMessage('Persistent protection removed.', 'success');
+            refreshAgent();
+        },
+        error: function(xhr) {
+            showNodeMessage('Update error: ' + (xhr.responseText || xhr.status), 'error');
+        }
+    });
+});
+
+// Ouvre une fenêtre de ré-enregistrement (mode window) : le nœud persistant
+// pourra se ré-enregistrer dans les 4 prochaines heures.
+$(document).on('click', '#open-rereg-window-btn', function() {
+    const nodeId = getNodeIdFromUrl();
+    if (!nodeId) return;
+    const hours = window.prompt('Open a re-registration window for this persistent node.\n\nDuration in hours (default 4):', '4');
+    if (hours === null) return;
+    const h = parseInt(hours, 10);
+    if (!h || h <= 0) { showNodeMessage('Invalid duration.', 'error'); return; }
+    $.ajax({
+        url: '/api/v1/agents/' + encodeURIComponent(nodeId) + '/reregistration-window',
+        type: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ hours: h }),
+        success: function() {
+            showNodeMessage('Re-registration window opened.', 'success');
+            refreshAgent();
+        },
+        error: function(xhr) {
+            showNodeMessage('Update error: ' + (xhr.responseText || xhr.status), 'error');
+        }
+    });
+});
+
+// Approuve une tentative de ré-enregistrement d'un nœud persistant en attente :
+// la configuration redevient servie.
+$(document).on('click', '#approve-rereg-btn', function() {
+    const nodeId = getNodeIdFromUrl();
+    if (!nodeId) return;
+    if (!confirm('Approve the pending re-registration of this persistent node?')) return;
+    $.ajax({
+        url: '/api/v1/agents/' + encodeURIComponent(nodeId) + '/approve-reregistration',
+        type: 'POST',
+        success: function() {
+            showNodeMessage('Re-registration approved; configuration will be served again.', 'success');
+            refreshAgent();
+        },
+        error: function(xhr) {
+            showNodeMessage('Approve error: ' + (xhr.responseText || xhr.status), 'error');
+        }
+    });
+});
+
 // Recharge l'agent courant et re-rend la page.
 function refreshAgent() {
     const nodeId = getNodeIdFromUrl();
@@ -273,6 +393,9 @@ function fillAgentInfo() {
         $('#agent-name').text('Error loading');
         $('#agent-thumbprint').text('');
         $('#agent-lastcomm').text('');
+        $('#agent-persistent').text('');
+        $('#agent-persistent-badge').html('');
+        $('#agent-rereg-block').html('');
         $('#agent-config-block').html('');
         $('#agent-reboot-block').html('');
         return;
@@ -316,6 +439,16 @@ function fillAgentInfo() {
     }
     $('#agent-thumbprint').text(certExp + daysLeft);
     $('#agent-lastcomm').text(lastComm);
+    // Statut de persistance (#87) : « persistant » = l'identité du nœud est
+    // protégée par la politique de ré-enregistrement.
+    if (state.agent.persistent) {
+        $('#agent-persistent').text('Yes');
+        $('#agent-persistent-badge').html('<span class="badge badge-success">protected</span>');
+    } else {
+        $('#agent-persistent').text('No');
+        $('#agent-persistent-badge').html('<span class="badge badge-secondary">not protected</span>');
+    }
+    $('#agent-rereg-block').html(renderReregBlock());
     if (Array.isArray(state.agent.configurations) && state.agent.configurations.length > 0) {
         let html = `<strong>Associated configuration${state.agent.configurations.length > 1 ? 's' : ''}:</strong> ` +
             state.agent.configurations.map(c => `<span class="badge badge-info mr-1">${c}</span>`).join(' ');

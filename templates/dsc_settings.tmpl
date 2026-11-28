@@ -39,6 +39,21 @@
             </small>
           </div>
           <div class="form-group form-check">
+            <input type="checkbox" class="form-check-input" id="default_persistent" name="default_persistent">
+            <label class="form-check-label" for="default_persistent">New nodes are persistent by default</label>
+            <small class="form-text text-muted">
+              When checked, every <em>newly registered</em> node is created with
+              <code>agents.persistent = 1</code> and is therefore gated by the
+              re-registration policy above. Existing nodes keep their current
+              value (override per node on the node page).
+              <strong>Caution:</strong> with <code>deny</code> (default), a new
+              persistent node's <em>second</em> registration with a <em>different</em>
+              certificate thumbprint is rejected — use <code>proof</code>/<code>window</code>/<code>approval</code>
+              for nodes that must roll their certificate via re-registration
+              (e.g. classic Windows LCM rollover).
+            </small>
+          </div>
+          <div class="form-group form-check">
             <input type="checkbox" class="form-check-input" id="certificate_rotation_enabled" name="certificate_rotation_enabled">
             <label class="form-check-label" for="certificate_rotation_enabled">Enable certificate rotation</label>
             <small class="form-text text-muted">Emit the <code>DSC-certificateRotation</code> header (&sect;2.2.2.8 of MS-DSCPM) to nodes whose certificate is within the renewal window. Opt-in (default off).</small>
