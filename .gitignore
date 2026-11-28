@@ -17,3 +17,7 @@ examples/*
 # Local Go build/tooling directories (used to avoid AV quarantine in CI/dev)
 .gotmp/
 .gopath/
+
+# Go coverage output (never commit; CI may regenerate it)
+coverage.out
+coverage.*
