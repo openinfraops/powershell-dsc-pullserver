@@ -192,17 +192,25 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 
 ### GET `/api/v1/dsc/settings`
 - **Admin only.** Read the current DSC settings stored in the `dsc_settings` table (single row `id=1`).
-- Response: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "default_persistent": boolean }`.
+- Response: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string|null }`.
 
 ### PUT `/api/v1/dsc/settings`
 - **Admin only.** Update the DSC settings.
-- Body: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "default_persistent": boolean }`.
+- Body: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string }`.
 - `certificate_renewal_days` must be `> 0` (otherwise `400`).
 - `reregistration_mode` must be one of `deny`, `approval`, `proof`, `window`, `allow` (otherwise `400`).
 - Stored in the database — **no service restart required**.
 - `default_persistent` (`true` by default) controls whether a **newly registered** node is created persistent (subject to `reregistration_mode`). Existing nodes keep their current value unless overridden per node.
+- `persistent_name_regex` (optional, default `""`/`null`) is a RE2 regex applied to `node_name` that **marks** matching nodes persistent (see below). Empty/`null` disables the rule; a non-empty value must be a valid regex (otherwise `400`). Matching is done in Go (RE2, linear-time — no ReDoS).
 
-> **Scope:** these settings control server-initiated certificate rotation and the re-registration policy. `certificate_rotation_enabled` (default `false`) turns on the `DSC-certificateRotation: True` response header for nodes whose certificate is inside the renewal window; `certificate_renewal_days` (default `30`) is that window in days before `certificate_notafter`. `reregistration_mode` (default `deny`) gates re-registration of **persistent** nodes (#87). `default_persistent` (default `true`) makes a **newly registered** node persistent by default. See [Re-registration policy for persistent nodes](dscpull/security.md#re-registration-policy-for-persistent-nodes) and [Configuration](dscpull/configuration.md).
+### POST `/api/v1/dsc/settings/persistent-rule/apply`
+- **Admin only.** Apply (or preview) the persistent name rule (#2): mark **persistent** (`agents.persistent = 1`) every **non-persistent** node whose `node_name` matches the rule. The rule only **tightens** — it never un-marks a node.
+- Body: `{ "dry_run": boolean, "regex": string }`. Both optional. `regex` defaults to the stored `persistent_name_regex`; `dry_run` (default `false`) only counts matches without writing.
+- Response: `{ "matched": int, "applied": int, "dry_run": boolean }`.
+- Returns `400` when no rule is configured (neither stored nor provided) or the provided regex is invalid.
+- Audited (actor, source IP) with the `agent.persistent_rule_apply` action (only when `dry_run` is `false` and at least one node is applied).
+
+> **Scope:** these settings control server-initiated certificate rotation and the re-registration policy. `certificate_rotation_enabled` (default `false`) turns on the `DSC-certificateRotation: True` response header for nodes whose certificate is inside the renewal window; `certificate_renewal_days` (default `30`) is that window in days before `certificate_notafter`. `reregistration_mode` (default `deny`) gates re-registration of **persistent** nodes (#87). `default_persistent` (default `true`) makes a **newly registered** node persistent by default, and `persistent_name_regex` (optional) marks matching nodes persistent by name. See [Re-registration policy for persistent nodes](dscpull/security.md#re-registration-policy-for-persistent-nodes) and [Configuration](dscpull/configuration.md).
 
 ---
 

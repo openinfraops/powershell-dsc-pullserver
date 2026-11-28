@@ -15,6 +15,10 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 			return err
 		}
 		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'default_persistent') ALTER TABLE dsc_settings ADD default_persistent BIT NOT NULL DEFAULT 1`)
+		if err != nil {
+			return err
+		}
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'persistent_name_regex') ALTER TABLE dsc_settings ADD persistent_name_regex NVARCHAR(500) NULL`)
 		return err
 	}
 	_, err := database.Exec(`ALTER TABLE dsc_settings ADD COLUMN reregistration_mode TEXT NOT NULL DEFAULT 'deny'`)
@@ -24,6 +28,12 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 		return err
 	}
 	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN default_persistent INTEGER NOT NULL DEFAULT 1`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// colonne déjà présente : on passe à la suivante
+	} else if err != nil {
+		return err
+	}
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN persistent_name_regex TEXT NULL`)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return nil
 	}

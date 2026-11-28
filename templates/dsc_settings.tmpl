@@ -53,6 +53,26 @@
               (e.g. classic Windows LCM rollover).
             </small>
           </div>
+          <div class="form-group">
+            <label for="persistent_name_regex">Persistent name rule (regex, optional)</label>
+            <input type="text" class="form-control" id="persistent_name_regex" name="persistent_name_regex"
+                   placeholder="e.g. ^(prod|dc1-).*" spellcheck="false">
+            <small class="form-text text-muted">
+              Any node whose name matches this RE2 regex is marked
+              <em>persistent</em> (subject to the re-registration policy above),
+              in addition to the <em>default</em> setting. The rule only
+              <strong>tightens</strong>: it never un-marks a node. It applies to
+              newly registered nodes and, on demand, to existing non-persistent
+              nodes (buttons below). Because <code>node_name</code> is supplied
+              by the node, a node can pick a name that avoids the rule. Go's
+              RE2 is linear-time (no ReDoS).
+            </small>
+            <div class="mt-2">
+              <button type="button" id="persistent-rule-preview-btn" class="btn btn-outline-secondary btn-sm">Preview matched nodes</button>
+              <button type="button" id="persistent-rule-apply-btn" class="btn btn-outline-warning btn-sm">Mark matching non-persistent nodes</button>
+              <span id="persistent-rule-status" class="ml-2"></span>
+            </div>
+          </div>
           <div class="form-group form-check">
             <input type="checkbox" class="form-check-input" id="certificate_rotation_enabled" name="certificate_rotation_enabled">
             <label class="form-check-label" for="certificate_rotation_enabled">Enable certificate rotation</label>

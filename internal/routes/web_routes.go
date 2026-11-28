@@ -97,6 +97,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("PUT /api/v1/scheduler/config", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerConfigAPIHandler))))
 	mux.Handle("GET /api/v1/dsc/settings", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.DscSettingsAPIHandler))))
 	mux.Handle("PUT /api/v1/dsc/settings", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.DscSettingsAPIHandler))))
+	mux.Handle("POST /api/v1/dsc/settings/persistent-rule/apply", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.PersistentRuleApplyHandler))))
 	// Scheduler tasks and history are read-only and visible to any authenticated
 	// user; execution (POST .../run) and configuration (GET/PUT .../config, which
 	// may contain secrets) stay admin-only.

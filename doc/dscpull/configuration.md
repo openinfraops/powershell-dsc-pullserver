@@ -154,10 +154,11 @@ Some DSC behaviour is **not** configured in `config.json` but in the **`dsc_sett
 | `certificate_renewal_days` | `30` | Renewal window in days before certificate expiration at which the server solicits rotation. |
 | `reregistration_mode` | `deny` | Re-registration policy for **persistent** nodes (`#87`): `deny`, `approval`, `proof`, `window`, `allow`. |
 | `default_persistent` | `1` (`true`) | Whether a **newly registered** node is created **persistent** by default (sets `agents.persistent`), i.e. subject to the `reregistration_mode` policy. Existing nodes keep their current value. |
+| `persistent_name_regex` | `null` | Optional RE2 regex applied to `node_name` that marks matching nodes **persistent** (`#2`). Only tightens — never un-marks. Applied to new registrations and, on demand, to existing non-persistent nodes (`POST /api/v1/dsc/settings/persistent-rule/apply`). |
 
 In addition, a **per-node** override exists regardless of these settings: an admin can request an ASAP renewal for a specific node from the node page (or `POST` / `DELETE /api/v1/agents/{id}/rotate-certificate`), which sets `agents.force_cert_rotation`. See [Security](security.md).
 
-> **Persistent nodes.** A node is marked **persistent** via the admin API `PUT /api/v1/agents/{id}/persistent` (sets `agents.persistent`), or is created persistent by default when `default_persistent` is on. Only persistent nodes are subject to the `reregistration_mode` policy at re-registration; new enrollments, non-persistent nodes and `TEMP-*` migrations bypass it. See [Re-registration policy for persistent nodes](security.md#re-registration-policy-for-persistent-nodes).
+> **Persistent nodes.** A node is marked **persistent** via the admin API `PUT /api/v1/agents/{id}/persistent` (sets `agents.persistent`), is created persistent by default when `default_persistent` is on, or matches the optional `persistent_name_regex` rule (#2). Only persistent nodes are subject to the `reregistration_mode` policy at re-registration; new enrollments, non-persistent nodes and `TEMP-*` migrations bypass it. See [Re-registration policy for persistent nodes](security.md#re-registration-policy-for-persistent-nodes).
 
 ### Reading / setting the renewal window
 
@@ -166,14 +167,27 @@ In addition, a **per-node** override exists regardless of these settings: an adm
 ```bash
 # Read current settings
 curl -k -H "Authorization: Bearer <jwt>" https://dsc-console:443/api/v1/dsc/settings
-# {"certificate_rotation_enabled":true,"certificate_renewal_days":30,"reregistration_mode":"deny","default_persistent":true}
+# {"certificate_rotation_enabled":true,"certificate_renewal_days":30,"reregistration_mode":"deny","default_persistent":true,"persistent_name_regex":null}
 
-# Enable rotation, widen the window to 45 days, switch the re-registration policy to "proof"
-# and keep the default "new nodes are persistent".
+# Enable rotation, widen the window to 45 days, switch the re-registration policy to "proof",
+# keep the default "new nodes are persistent", and add a name rule (#2) that marks
+# any node whose name starts with "prod-" as persistent.
 curl -k -X PUT -H "Authorization: Bearer <jwt>" \
   -H "Content-Type: application/json" \
-  -d '{"certificate_rotation_enabled":true,"certificate_renewal_days":45,"reregistration_mode":"proof","default_persistent":true}' \
+  -d '{"certificate_rotation_enabled":true,"certificate_renewal_days":45,"reregistration_mode":"proof","default_persistent":true,"persistent_name_regex":"^prod-"}' \
   https://dsc-console:443/api/v1/dsc/settings
+
+# Preview how many non-persistent nodes the stored rule would mark (no write).
+curl -k -X POST -H "Authorization: Bearer <jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"dry_run":true}' \
+  https://dsc-console:443/api/v1/dsc/settings/persistent-rule/apply
+
+# Apply the rule to existing non-persistent nodes.
+curl -k -X POST -H "Authorization: Bearer <jwt>" \
+  -H "Content-Type: application/json" \
+  -d '{"dry_run":false}' \
+  https://dsc-console:443/api/v1/dsc/settings/persistent-rule/apply
 ```
 
 > These settings are editable from the **admin "DSC Settings" page** and through the admin API `GET`/`PUT /api/v1/dsc/settings` (admin-only, `jwtAuthMiddleware + adminOnly`). The per-node "renew now" button (which sets `force_cert_rotation`) and the persistent/`window`/`approve` controls are on the node detail page.

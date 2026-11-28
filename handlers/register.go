@@ -14,6 +14,7 @@ import (
 	utils "go-dsc-pull/utils"
 	"log"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -61,8 +62,19 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	// vrai. Le ré-enregistrement ultérieur d'un nœud persistant est soumis à la
 	// politique de ré-enregistrement (applyReregistrationPolicy).
 	defaultPersistent := false
+	var nameRegex *regexp.Regexp
 	if settings, sErr := db.GetDscSettings(database); sErr == nil {
 		defaultPersistent = settings.DefaultPersistent
+		// Règle de nom « persistant » (#2) : une regex stockée dans
+		// dsc_settings.persistent_name_regex marque persistant tout nœud dont le
+		// nom matche. Ne fait que durcir. RE2 = temps linéaire, pas de ReDoS.
+		if settings.PersistentNameRegex != nil && strings.TrimSpace(*settings.PersistentNameRegex) != "" {
+			if re, rErr := regexp.Compile(strings.TrimSpace(*settings.PersistentNameRegex)); rErr == nil {
+				nameRegex = re
+			} else {
+				logs.WriteLogFile(fmt.Sprintf("[REGISTER][CONFIG] invalid persistent_name_regex %q ignored: %v", *settings.PersistentNameRegex, rErr))
+			}
+		}
 	}
 	var existingAgentCount int
 	_ = database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ?`, agentId).Scan(&existingAgentCount)
@@ -72,6 +84,13 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	// un corps vide). Les champs manquants prennent la valeur zéro.
 	agentInfo, _ := req["AgentInformation"].(map[string]interface{})
 	nodeName, _ := agentInfo["NodeName"].(string)
+	// Défaut de persistance EFFECTIF pour un nouveau nœud : persistant si le
+	// réglage global default_persistent est vrai OU si son nom matche la règle
+	// de nom « persistant » (#2). La règle ne fait que durcir (jamais démarquer).
+	newNodePersistent := defaultPersistent
+	if nameRegex != nil && nameRegex.MatchString(nodeName) {
+		newNodePersistent = true
+	}
 	lcmVersion, _ := agentInfo["LCMVersion"].(string)
 	regInfo, _ := req["RegistrationInformation"].(map[string]interface{})
 	certInfo, _ := regInfo["CertificateInformation"].(map[string]interface{})
@@ -126,7 +145,7 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		// de contrainte (constaté en production sur MSSQL). On insère donc une
 		// nouvelle ligne avec l'ID réel, on ré-attache les lignes enfants, puis on
 		// supprime la ligne TEMP, le tout dans une transaction.
-		if migrateErr := migrateTempAgentToRealID(database, driver, tempAgentId, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, defaultPersistent); migrateErr != nil {
+		if migrateErr := migrateTempAgentToRealID(database, driver, tempAgentId, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, newNodePersistent); migrateErr != nil {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Migration of TEMP agent %s to %s failed: %v", tempAgentId, agentId, migrateErr))
 		} else {
 			agentOK = true
@@ -134,7 +153,7 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Upsert de la ligne principale de l'agent (enrôlement ou
 		// ré-enregistrement / renouvellement de certificat).
-		err = upsertAgent(database, driver, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, isNewNode, defaultPersistent)
+		err = upsertAgent(database, driver, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, isNewNode, newNodePersistent)
 		if err != nil {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error upserting agent: %v", err))
 		} else {
@@ -223,13 +242,14 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 //     (thumbprint, subject, issuer, notbefore, notafter) SANS écraser
 //     registered_at, last_communication, has_error_last_report, needs_recompile,
 //     state ni deleted_at. C'est ce qui permet le renouvellement de certificat.
-func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, isNewNode, defaultPersistent bool) error {
+func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, isNewNode, persistent bool) error {
 	if isNewNode {
 		// Un nouveau nœud naît « persistant » selon le réglage global
-		// dsc_settings.default_persistent (#87). Le ré-enregistrement suivant d'un
-		// nœud persistant sera soumis à la politique de ré-enregistrement.
+		// dsc_settings.default_persistent et/ou la règle de nom « persistant »
+		// (#2/#87). Le ré-enregistrement suivant d'un nœud persistant sera soumis
+		// à la politique de ré-enregistrement.
 		persistentVal := 0
-		if defaultPersistent {
+		if persistent {
 			persistentVal = 1
 		}
 		if driver == "sqlite" {
@@ -253,7 +273,7 @@ func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, regist
 // agent après enregistrement authentifié. MSSQL refuse de modifier la PK agents.agent_id
 // référencée par les tables enfants, d'où l'insertion d'une nouvelle ligne puis la
 // ré-attribution des enfants et la suppression de la ligne TEMP, dans une transaction.
-func migrateTempAgentToRealID(database *sql.DB, driver, tempAgentID, realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, defaultPersistent bool) error {
+func migrateTempAgentToRealID(database *sql.DB, driver, tempAgentID, realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, persistent bool) error {
 	tx, err := database.Begin()
 	if err != nil {
 		return err
@@ -261,9 +281,10 @@ func migrateTempAgentToRealID(database *sql.DB, driver, tempAgentID, realAgentID
 	defer tx.Rollback()
 
 	// Le nœud pré-inscrit (TEMP-*) migré vers son ID réel naît « persistant »
-	// selon le réglage global, comme tout autre nouvel enregistrement (#87).
+	// selon le réglage global et/ou la règle de nom (#2/#87), comme tout autre
+	// nouvel enregistrement.
 	persistentVal := 0
-	if defaultPersistent {
+	if persistent {
 		persistentVal = 1
 	}
 	if driver == "sqlite" {

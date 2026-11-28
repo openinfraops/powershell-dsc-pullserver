@@ -13,7 +13,8 @@ $(function() {
             certificate_rotation_enabled: !!c.certificate_rotation_enabled,
             certificate_renewal_days: c.certificate_renewal_days || 30,
             reregistration_mode: c.reregistration_mode || 'deny',
-            default_persistent: !!c.default_persistent
+            default_persistent: !!c.default_persistent,
+            persistent_name_regex: c.persistent_name_regex || ''
         };
     }
 
@@ -25,6 +26,7 @@ $(function() {
                 $('#certificate_rotation_enabled').prop('checked', cfg.certificate_rotation_enabled);
                 $('#certificate_renewal_days').val(cfg.certificate_renewal_days);
                 $('#default_persistent').prop('checked', cfg.default_persistent);
+                $('#persistent_name_regex').val(cfg.persistent_name_regex);
             })
             .fail(function() {
                 showStatus('Unable to load settings.', 'red');
@@ -42,7 +44,8 @@ $(function() {
             certificate_rotation_enabled: $('#certificate_rotation_enabled').prop('checked'),
             certificate_renewal_days: renewDays,
             reregistration_mode: $('#reregistration_mode').val(),
-            default_persistent: $('#default_persistent').prop('checked')
+            default_persistent: $('#default_persistent').prop('checked'),
+            persistent_name_regex: $('#persistent_name_regex').val().trim()
         };
         $.ajax({
             url: '/api/v1/dsc/settings',
@@ -57,6 +60,46 @@ $(function() {
             .fail(function(xhr) {
                 const msg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Failed to save settings.';
                 showStatus(msg, 'red');
+            });
+    });
+
+    // Aperçu (aucune écriture) : combien de nœuds NON persistants matchent la
+    // règle saisie. La regex du formulaire est envoyée, pas celle stockée.
+    $('#persistent-rule-preview-btn').on('click', function() {
+        const regex = $('#persistent_name_regex').val().trim();
+        if (!regex) { showStatus('Enter a name rule first.', 'red'); return; }
+        $.ajax({
+            url: '/api/v1/dsc/settings/persistent-rule/apply',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ dry_run: true, regex: regex })
+        })
+            .done(function(res) {
+                showStatus('Matched: ' + res.matched + ' non-persistent node(s).', 'blue');
+            })
+            .fail(function(xhr) {
+                showStatus('Error: ' + (xhr.responseText || xhr.status), 'red');
+            });
+    });
+
+    // Application réelle : marque persistant les nœuds NON persistants dont le
+    // nom matche la règle. La règle ne fait que durcir (jamais démarquer).
+    $('#persistent-rule-apply-btn').on('click', function() {
+        const regex = $('#persistent_name_regex').val().trim();
+        if (!regex) { showStatus('Enter a name rule first.', 'red'); return; }
+        if (!confirm("Mark ALL currently non-persistent nodes whose name matches this rule as persistent?\n\nRule: " + regex + "\n\nThe rule only tightens; it never un-marks a node.")) return;
+        $.ajax({
+            url: '/api/v1/dsc/settings/persistent-rule/apply',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ dry_run: false, regex: regex })
+        })
+            .done(function(res) {
+                showStatus('Applied rule: matched ' + res.matched + ', marked ' + res.applied + ' persistent.', 'green');
+                loadSettings();
+            })
+            .fail(function(xhr) {
+                showStatus('Error: ' + (xhr.responseText || xhr.status), 'red');
             });
     });
 

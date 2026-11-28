@@ -173,6 +173,7 @@ CREATE TABLE dsc_settings (
     legacy_imported BIT NOT NULL DEFAULT 0,
     reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'deny',
     default_persistent BIT NOT NULL DEFAULT 1,
+    persistent_name_regex NVARCHAR(500) NULL,
     updated_at DATETIME NOT NULL DEFAULT GETUTCDATE()
 );
 IF NOT EXISTS (SELECT 1 FROM dsc_settings WHERE id = 1)

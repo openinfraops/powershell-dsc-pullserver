@@ -78,6 +78,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 			legacy_imported INTEGER DEFAULT 0,
 			reregistration_mode TEXT DEFAULT 'deny',
 			default_persistent INTEGER DEFAULT 1,
+			persistent_name_regex TEXT NULL,
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE TABLE audit (

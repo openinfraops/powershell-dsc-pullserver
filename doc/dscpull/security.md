@@ -98,6 +98,17 @@ The re-registration policy (#87) lets an operator **pin** a node so that this si
 
 > **Coupling with `reregistration_mode` (important).** With `default_persistent=true` and `reregistration_mode=deny` (the defaults), a newly registered **persistent** node's **second** registration with a **different** certificate thumbprint is **rejected** (`403`). This is the most secure posture, but it will block a node that legitimately rolls its certificate via re-registration (e.g. a classic Windows LCM rollover — see the "Windows LCM caveat" note in [Node Certificate Lifecycle & Renewal](#node-certificate-lifecycle--renewal)). To allow that while keeping identity protection, switch to `proof` (accept only when the thumbprint is unchanged, e.g. re-registration of the same certificate) or `window` / `approval` (approve the one-off change). Server-driven `CertificateRotation` is **not** affected — see [Node Certificate Lifecycle & Renewal](#node-certificate-lifecycle--renewal).
 
+### Persistent name rule (regex)
+
+In addition to the global `default_persistent` and the per-node override, an operator can set an optional **name rule** in `dsc_settings.persistent_name_regex` (#2): a RE2 regex applied to `agents.node_name` that **marks** a matching node persistent. This lets you protect a **subset** of the fleet by name (e.g. `^prod-`) without pinning each node individually.
+
+- **Applied at registration**: a **new** node whose name matches the rule is created persistent, in addition to the `default_persistent` default.
+- **Existing nodes**: an admin applies the rule to current non-persistent nodes (dry-run preview then real apply) via `POST /api/v1/dsc/settings/persistent-rule/apply` (admin-only) — or from the **DSC Settings** page ("Preview matched nodes" / "Mark matching non-persistent nodes"). The operation is audited (`agent.persistent_rule_apply`).
+- **Only tightens**: the rule never un-marks a node. Over-matching is the safe failure mode (it may gate a re-registration, which an admin can resolve via `window`/`approval`); a rule that fails to match simply leaves the node as-is. To exclude a specific node, adjust the regex so its name does not match.
+- **Precedence**: the rule and `default_persistent` are combined (a node is persistent if **either** matches/enables it); this is strictly looser-or-equal than an explicit per-node unmark at registration time, but because it only ever *raises* `persistent`, it can re-mark a node that an admin had explicitly unmarked. Treat the rule as a hardener that wins over an individual unmark.
+- **Threat model**: `node_name` is supplied by the node at registration, so a host can choose a name that avoids the rule. The rule is a convenience/defense-in-depth, **not** a security boundary — use it to reduce toil, not to enforce policy against a hostile node.
+- **Matching is done in Go** with the `regexp` package (RE2, linear time): there is no SQL `REGEXP` operator portable across SQLite/MSSQL, and RE2 is immune to catastrophic backtracking (ReDoS).
+
 ### Where the policy applies
 
 The gate runs in `RegisterHandler`, **before** the upsert, and reads the node's `persistent` flag and old thumbprint in its pre-modification state. It applies **only** to:
@@ -136,8 +147,9 @@ Approval is a **admin-only** action: `POST /api/v1/agents/{id}/approve-reregistr
 | Mark / unmark a node persistent | `PUT /api/v1/agents/{id}/persistent` (admin) | Sets `agents.persistent`. Unmarking also clears any open re-registration window. |
 | Approve a pending re-registration | `POST /api/v1/agents/{id}/approve-reregistration` (admin) | Lifts `pending_reregistration`, re-serves configuration. |
 | Open a re-registration window | `POST /api/v1/agents/{id}/reregistration-window` (admin) | Sets `agents.reregistration_window_until` (`{"hours": N}` or `{"until": "RFC3339"}`), used by `window` mode. |
+| Apply the persistent name rule | `POST /api/v1/dsc/settings/persistent-rule/apply` (admin) | Marks matching non-persistent nodes persistent (`{"dry_run": false}`), or previews the count (`{"dry_run": true}`). |
 
-These three actions are also exposed as **admin-only buttons on the node detail page** (`Make persistent` / `Make non-persistent` / `Open re-registration window` / `Approve re-registration`), together with the displayed persistent status. The global `default_persistent` setting is edited on the admin **DSC Settings** page (see [Configuration](configuration.md#settings-stored-in-the-database-not-configjson)).
+These actions are also exposed as **admin-only buttons**: the first three on the **node detail page** (`Make persistent` / `Make non-persistent` / `Open re-registration window` / `Approve re-registration`), together with the displayed persistent status. The global `default_persistent` setting and the `persistent_name_regex` rule (with its "Preview matched nodes" / "Mark matching non-persistent nodes" buttons) are edited on the admin **DSC Settings** page (see [Configuration](configuration.md#settings-stored-in-the-database-not-configjson)).
 
 ### Audit
 
