@@ -20,19 +20,17 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// setupDSCRegisterDB crée une base SQLite en mémoire DÉDIÉE (connexion unique,
-// SetMaxOpenConns(1)) avec toutes les tables nécessaires au flux d'enregistrement
+// setupDSCRegisterDB crée une base SQLite en mémoire en cache partagé
+// (cache=shared) avec toutes les tables nécessaires au flux d'enregistrement
 // DSC, y compris celles ré-attachées par migrateTempAgentToRealID
-// (agent_tags, agent_ips, node_properties). Avec ":memory:", chaque connexion du
-// pool serait une base vide distincte ; forcer une connexion unique garantit que
-// les requêtes successives voient le même schéma et les mêmes données.
+// (agent_tags, agent_ips, node_properties). Le cache partagé garantit que toutes
+// les connexions du pool voient le même schéma et les mêmes données.
 func setupDSCRegisterDB(t *testing.T) *sql.DB {
 	t.Helper()
-	database, err := sql.Open("sqlite", ":memory:")
+	database, err := sql.Open("sqlite", uniqueMemoryDSN(t))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	database.SetMaxOpenConns(1)
 	t.Cleanup(func() {
 		database.Close()
 		db.SetShared(nil)

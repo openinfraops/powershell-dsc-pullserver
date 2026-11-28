@@ -17,9 +17,8 @@ import (
 func setupErrorHandlerDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database := setupAgentsDB(t)
-	// Force une seule connexion : avec ":memory:", chaque connexion a sa propre
-	// base, et les handlers enchaînent plusieurs requêtes.
-	database.SetMaxOpenConns(1)
+	// setupAgentsDB renvoie une base :memory: en cache partagé (cache=shared) :
+	// les handlers peuvent enchaîner plusieurs requêtes sans risque de base vide.
 	stmts := []string{
 		`CREATE TABLE error_groups (
 			fingerprint TEXT PRIMARY KEY,

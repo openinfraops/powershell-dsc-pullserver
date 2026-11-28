@@ -15,10 +15,9 @@ import (
 func setupIdentityAuditDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database := setupAgentsDB(t)
-	// Avec ":memory:", chaque connexion du pool est une base VIDE distincte. On
-	// force une connexion unique pour que les requêtes successives (SELECT de
-	// l'ancienne empreinte puis des collisions) voient le même schéma.
-	database.SetMaxOpenConns(1)
+	// setupAgentsDB renvoie une base :memory: en cache partagé (cache=shared) :
+	// toutes les connexions du pool voient le même schéma, ce qui permet aux
+	// SELECT successifs (ancienne empreinte puis collisions) de rester cohérents.
 	if _, err := database.Exec(`CREATE TABLE audit (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_email TEXT,

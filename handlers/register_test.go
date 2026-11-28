@@ -12,7 +12,7 @@ import (
 // table agent_configurations référencée par la clé étrangère).
 func setupAgentsDB(t *testing.T) *sql.DB {
 	t.Helper()
-	database, err := sql.Open("sqlite", ":memory:")
+	database, err := sql.Open("sqlite", uniqueMemoryDSN(t))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}

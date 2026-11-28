@@ -22,12 +22,9 @@ import (
 func setupTagTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database := setupAgentsDB(t)
-	// Avec ":memory:", chaque connexion du pool est une base VIDE distincte.
-	// Le handler de pré-enrôlement lance une compilation en arrière-plan qui
-	// ouvre une seconde connexion (base vide, sans schéma), ce qui ferait
-	// échouer les requêtes suivantes du test ("no such table"). On force donc
-	// une connexion unique pour que toutes partagent le même schéma.
-	database.SetMaxOpenConns(1)
+	// setupAgentsDB renvoie une base :memory: en cache partagé (cache=shared) :
+	// toutes les connexions du pool voient le même schéma, y compris la
+	// connexion ouverte en arrière-plan par la compilation du pré-enrôlement.
 	stmts := []string{
 		`CREATE TABLE agent_tags (
 			agent_id TEXT NOT NULL,

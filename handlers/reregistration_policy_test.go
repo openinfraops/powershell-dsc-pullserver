@@ -26,14 +26,12 @@ import (
 // et configure global.AppConfig (pilote sqlite + clé d'enregistrement DSC).
 func setupReregDB(t *testing.T) *sql.DB {
 	t.Helper()
-	database, err := sql.Open("sqlite", ":memory:")
+	database, err := sql.Open("sqlite", uniqueMemoryDSN(t))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	// Avec ":memory:", chaque connexion du pool est une base VIDE distincte. On
-	// force une connexion unique pour que les requêtes successives voient le
-	// même schéma et les mêmes données.
-	database.SetMaxOpenConns(1)
+	// uniqueMemoryDSN renvoie une base :memory: en cache partagé (cache=shared) :
+	// toutes les connexions du pool voient le même schéma et les mêmes données.
 	t.Cleanup(func() {
 		database.Close()
 		db.SetShared(nil)

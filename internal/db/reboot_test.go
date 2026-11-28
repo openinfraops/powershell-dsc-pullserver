@@ -12,7 +12,7 @@ import (
 // colonnes d'état dérivé du redémarrage.
 func setupRebootDB(t *testing.T) *sql.DB {
 	t.Helper()
-	database, err := sql.Open("sqlite", ":memory:")
+	database, err := sql.Open("sqlite", uniqueMemoryDBDSN(t))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
