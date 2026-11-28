@@ -109,6 +109,21 @@ agent stored with `pending_apply` + certificate, configuration re-attached),
 registration stays accepted when client-cert validation is disabled, and a
 checksum mismatch / missing MOF returns `GetConfiguration` instead of an error.
 
+### Fix: suppress a false-positive gosec finding on the certificate CN
+
+The CI `gosec -severity=high` scan flagged `secretEncryptionCN` (the Common
+Name of the self-signed certificate used for CMS secret encryption) as a
+potential hardcoded credential (G101). It is a certificate name, not a
+credential, so the constant is annotated `#nosec G101` and the scan is green
+again. No runtime behaviour change.
+
+### Docs: link the log-files page from the main README
+
+The repository's main `README.md` now links `doc/logging.md` (combined and
+per-category log files, message prefixes, rotation and the
+`disable_category_logs` toggle) from the Quick Navigation section, so the log
+files are discoverable from the root README and not only from the docs home.
+
 ## Impacted files
 
 - `handlers/register.go`
@@ -119,6 +134,7 @@ checksum mismatch / missing MOF returns `GetConfiguration` instead of an error.
 - `internal/schema/appconfig.go`
 - `internal/logs/logfile.go`
 - `internal/db/reboot_test.go`
+- `secret_key.go`
 - `handlers/*_test.go` (register, monitoring, audit_sensitive,
   scheduler_noregression, agent_tags, agent_identity_audit, error_groups,
   reregistration_policy, dsc_noregression, testdb)
@@ -127,6 +143,7 @@ checksum mismatch / missing MOF returns `GetConfiguration` instead of an error.
   `web/scheduler_config.js`
 - `powershell/DSCConfigurationRepo/...` (secret encryption helpers)
 - `build/version.json`
+- `README.md`
 - `doc/Configuration.md`, `doc/installation.md`, `doc/syslog.md`,
   `doc/logging.md`, `doc/README.md`, `doc/APIv1.md`, `doc/Integrations.md`,
   `doc/dscpull/configuration-repo.md`
