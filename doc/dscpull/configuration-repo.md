@@ -1,6 +1,6 @@
 # Configuration Repository (Git) & Scheduler
 
-This page describes how the DSC Pull Server syncs a **Git-backed configuration repository**, compiles it into MOF files, and imports them into the configuration model store. These settings are **stored in the database** (`configuration_repo_settings`) and managed from the **Scheduler administration page** (`/web/admin/scheduler`) or the admin API — they are **not** edited in `config.json`.
+This page describes how the DSC Pull Server syncs a **Git-backed configuration repository**, compiles it into MOF files, and imports them into the configuration model store. These settings are **stored in the database** (`configuration_repo_settings`) and managed from the **Scheduler page** (`/web/scheduler`, admin only for changes) or the admin API — they are **not** edited in `config.json`.
 
 > The `configuration_repo_*` keys that exist in `config.json` are a **legacy migration source only**. On first startup they are read once into the `configuration_repo_settings` table (`legacy_imported`), after which the Scheduler page is the source of truth.
 
@@ -13,11 +13,11 @@ This page describes how the DSC Pull Server syncs a **Git-backed configuration r
 | `GET` | `/api/v1/scheduler/config` | Read the scheduler + configuration-repo settings (admin) |
 | `PUT` | `/api/v1/scheduler/config` | Save the scheduler + configuration-repo settings (admin) |
 | `POST` | `/api/v1/scheduler/configuration-repo/run` | Trigger a manual sync + compile (admin) |
-| `GET` | `/api/v1/scheduler/tasks` | List scheduled background tasks (admin) |
-| `GET` | `/api/v1/scheduler/tasks/{task}/history` | Task execution history (admin) |
+| `GET` | `/api/v1/scheduler/tasks` | List scheduled background tasks (read-only, any authenticated user) |
+| `GET` | `/api/v1/scheduler/tasks/{task}/history` | Task execution history (read-only, any authenticated user) |
 | `POST` | `/api/v1/scheduler/index-maintenance/run` | Trigger a manual index optimization (admin). SQLite: `PRAGMA optimize` + `REINDEX` (and `VACUUM` if `index_maintenance_vacuum` is set); MSSQL: online `REORGANIZE`. |
 
-Web UI: the settings live on **`/web/admin/scheduler`** (admin only).
+Web UI: the Scheduler page lives on **`/web/scheduler`** (any authenticated user). The task list and history are read-only; **modifying** the settings (and manual task execution) requires the admin role. The `GET`/`PUT /api/v1/scheduler/config` endpoints remain admin-only because the configuration may contain secrets.
 
 ---
 

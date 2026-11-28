@@ -88,7 +88,7 @@ A [Zabbix 7.0 template](../monitoring/zabbix_template.yml) for monitoring the pu
 | `dsc.pullserver.version.check` | `GET /api/v1/about` | Token `{$TOKEN_API}` |
 | `dsc.console.health` | `GET /health` | unauthenticated |
 | `dsc.metrics` | `GET /metrics` | Token `{$TOKEN_API}` |
-| `dsc.console.scheduler.tasks` | `GET /api/v1/scheduler/tasks` | Token `{$TOKEN_API}` (**admin**) |
+| `dsc.console.scheduler.tasks` | `GET /api/v1/scheduler/tasks` | Token `{$TOKEN_API}` (read-only) |
 
 The template exposes derived metric items (compliant/failed/pending node counts, certificate and TLS expiry, report staleness) plus two Discovery rules:
 
@@ -119,7 +119,7 @@ The template declares two empty host macros that **must** be set on the host (or
 | `{$HOST_URL}` | Base URL of the DSC admin console, **without a trailing slash** (e.g. `https://dsc.example.com`) |
 | `{$TOKEN_API}` | API token carrying read access to the `/api/v1/*` and `/metrics` endpoints (`Authorization: Token <token>`) |
 
-> The `/metrics` endpoint requires the same user API token (it does not have its own token). Ensure the token belongs to a user with at least read access to the monitoring data. The `GET /api/v1/scheduler/tasks` endpoint is **admin-only**, so for the scheduled-task item and the `DSC Scheduler Task Discovery` rule to work, `{$TOKEN_API}` must belong to an **admin** user (a plain `user`-role token returns `403 Forbidden` on that endpoint).
+> The `/metrics` endpoint requires the same user API token (it does not have its own token). Ensure the token belongs to a user with at least read access to the monitoring data. `GET /api/v1/scheduler/tasks` is **read-only and available to any authenticated user** (admin is not required), so the scheduled-task item and the `DSC Scheduler Task Discovery` rule work with a plain `user`-role token. The mutating scheduler endpoints (`POST .../run`, `GET`/`PUT /api/v1/scheduler/config`) remain admin-only.
 
 ### Triggers
 

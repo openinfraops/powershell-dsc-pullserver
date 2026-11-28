@@ -8,7 +8,10 @@ import (
 	"go-dsc-pull/utils"
 )
 
-// WebSchedulerConfigHandler serves scheduler administration page.
+// WebSchedulerConfigHandler serves the scheduler page. It is reachable by any
+// authenticated user; the read-only task list and history are shown to all,
+// while configuration and manual task execution are gated to admins (see
+// web/scheduler_config.js).
 func WebSchedulerConfigHandler(w http.ResponseWriter, r *http.Request) {
 	exeDir, err := utils.ExePath()
 	if err != nil {

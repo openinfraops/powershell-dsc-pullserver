@@ -97,8 +97,11 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("PUT /api/v1/scheduler/config", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerConfigAPIHandler))))
 	mux.Handle("GET /api/v1/dsc/settings", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.DscSettingsAPIHandler))))
 	mux.Handle("PUT /api/v1/dsc/settings", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.DscSettingsAPIHandler))))
-	mux.Handle("GET /api/v1/scheduler/tasks", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerTasksAPIHandler))))
-	mux.Handle("GET /api/v1/scheduler/tasks/{task}/history", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerTaskHistoryAPIHandler))))
+	// Scheduler tasks and history are read-only and visible to any authenticated
+	// user; execution (POST .../run) and configuration (GET/PUT .../config, which
+	// may contain secrets) stay admin-only.
+	mux.Handle("GET /api/v1/scheduler/tasks", jwtAuthMiddleware(http.HandlerFunc(handlers.SchedulerTasksAPIHandler)))
+	mux.Handle("GET /api/v1/scheduler/tasks/{task}/history", jwtAuthMiddleware(http.HandlerFunc(handlers.SchedulerTaskHistoryAPIHandler)))
 	mux.Handle("POST /api/v1/scheduler/cleanup/run", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerRunCleanupAPIHandler))))
 	mux.Handle("POST /api/v1/scheduler/release-check/run", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerRunReleaseCheckAPIHandler))))
 	mux.Handle("POST /api/v1/scheduler/configuration-repo/run", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerRunConfigurationRepoAPIHandler))))
@@ -108,7 +111,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("POST /api/v1/scheduler/index-maintenance/run", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SchedulerRunIndexMaintenanceAPIHandler))))
 	// Web UI for SAML config (admin only)
 	mux.Handle("GET /web/saml_config", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebSAMLConfigHandler))))
-	mux.Handle("GET /web/admin/scheduler", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebSchedulerConfigHandler))))
+	mux.Handle("GET /web/scheduler", handlers.WebJWTAuthMiddleware(http.HandlerFunc(handlers.WebSchedulerConfigHandler)))
 	mux.Handle("GET /web/admin/dsc_settings", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebDscSettingsHandler))))
 	if samlMiddleware != nil {
 		mux.Handle("/saml/", samlMiddleware)

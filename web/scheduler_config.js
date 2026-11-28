@@ -11,6 +11,12 @@ $(function() {
     const historyLimit = 20;
     let historyHasMore = false;
 
+    // The Scheduler page is read-only for non-admin users: they see the task
+    // list and history, while configuration and manual run actions are hidden.
+    // window.currentUser is populated asynchronously by user_session.js (which
+    // dispatches the userReady event), so we init once it is available.
+    const view = { isAdmin: false, initialized: false };
+
     const taskRunEndpoints = {
         report_cleanup: '/api/v1/scheduler/cleanup/run',
         release_check: '/api/v1/scheduler/release-check/run',
@@ -148,34 +154,7 @@ $(function() {
         return '<span class="badge badge-secondary">' + (status || 'Idle') + '</span>';
     }
 
-    function isTaskEnabled(taskName) {
-        const cfg = normalizeConfig(schedulerConfig);
-        if (taskName === 'report_cleanup') {
-            return !!cfg.enable_report_auto_cleanup;
-        }
-        if (taskName === 'release_check') {
-            return !!cfg.enable_release_check;
-        }
-        if (taskName === 'log_cleanup') {
-            return !!cfg.enable_log_rotation;
-        }
-        if (taskName === 'configuration_repo_sync') {
-            return !!cfg.enable_configuration_repo_sync;
-        }
-        if (taskName === 'agent_purge') {
-            return !!cfg.enable_agent_purge;
-        }
-        if (taskName === 'configuration_version_cleanup') {
-            return !!cfg.enable_configuration_version_cleanup;
-        }
-        if (taskName === 'index_maintenance') {
-            return !!cfg.enable_index_maintenance;
-        }
-        return true;
-    }
-
-    function enabledBadge(taskName) {
-        const enabled = isTaskEnabled(taskName);
+    function enabledBadge(enabled) {
         if (enabled) {
             return '<span class="badge badge-success">Enabled</span>';
         }
@@ -242,17 +221,19 @@ $(function() {
                 const rows = tasks.map(function(task) {
                     const runBtnDisabled = taskRunEndpoints[task.task_name] ? '' : 'disabled';
                     const note = task.last_message ? '<div class="small text-muted">' + safe(task.last_message) + '</div>' : '';
+                    let actions = '<button type="button" class="btn btn-sm btn-outline-primary js-task-history" data-task="' + safeAttr(task.task_name) + '">History</button>';
+                    if (view.isAdmin) {
+                        actions += ' ' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary js-task-configure" data-task="' + safeAttr(task.task_name) + '">Configure</button> ' +
+                            '<button type="button" class="btn btn-sm btn-outline-success js-task-run" data-task="' + safeAttr(task.task_name) + '" ' + runBtnDisabled + '>Run</button>';
+                    }
                     return '<tr>' +
                         '<td>' + safe(task.display_name || task.task_name) + '</td>' +
-                        '<td>' + enabledBadge(task.task_name) + '</td>' +
+                        '<td>' + enabledBadge(task.enabled) + '</td>' +
                         '<td>' + formatDateWithTimezone(task.next_run_at) + '</td>' +
                         '<td>' + formatDateWithTimezone(task.last_run_at) + '</td>' +
                         '<td>' + statusBadge(task.last_status) + note + '</td>' +
-                        '<td>' +
-                            '<button type="button" class="btn btn-sm btn-outline-primary js-task-history" data-task="' + safeAttr(task.task_name) + '">History</button> ' +
-                            '<button type="button" class="btn btn-sm btn-outline-secondary js-task-configure" data-task="' + safeAttr(task.task_name) + '">Configure</button> ' +
-                            '<button type="button" class="btn btn-sm btn-outline-success js-task-run" data-task="' + safeAttr(task.task_name) + '" ' + runBtnDisabled + '>Run</button>' +
-                        '</td>' +
+                        '<td>' + actions + '</td>' +
                     '</tr>';
                 }).join('');
                 $tasksBody.html(rows);
@@ -337,6 +318,9 @@ $(function() {
             })
             .fail(function() {
                 showStatus('Unable to load configuration.', 'red');
+                // The task list does not depend on the configuration (the
+                // enabled state comes from the API), so still render it.
+                loadTasks();
             });
     }
 
@@ -489,6 +473,24 @@ $(function() {
         runTask($(this).data('task'));
     });
 
-    loadConfig();
-    loadTasks();
+    function init() {
+        if (view.initialized) {
+            return;
+        }
+        view.initialized = true;
+        view.isAdmin = !!(window.currentUser && window.currentUser.role === 'admin');
+        // The task list and history are read-only and available to all users;
+        // only admins load the (secret-bearing) configuration and can run tasks.
+        if (view.isAdmin) {
+            loadConfig();
+        } else {
+            loadTasks();
+        }
+    }
+
+    // user_session.js dispatches userReady once window.currentUser is populated.
+    window.addEventListener('userReady', init);
+    if (window.currentUser) {
+        init();
+    }
 });

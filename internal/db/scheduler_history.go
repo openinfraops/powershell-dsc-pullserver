@@ -14,6 +14,11 @@ type SchedulerTaskInfo struct {
 	LastRunAt   *string `json:"last_run_at,omitempty"`
 	LastStatus  string  `json:"last_status"`
 	LastMessage string  `json:"last_message,omitempty"`
+	// Enabled reports whether the task is enabled per the current server
+	// configuration. It is populated by the API handler (which has access to
+	// the config) so the Scheduler page can display the enabled state without
+	// exposing the (secret-bearing) scheduler configuration to non-admin users.
+	Enabled bool `json:"enabled"`
 }
 
 type SchedulerTaskRun struct {

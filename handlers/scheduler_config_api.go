@@ -159,6 +159,32 @@ func resolveConfigPath() (string, error) {
 	return internal.ConfigFilePath("config.json")
 }
 
+// schedulerEnabledFromConfig reports whether a scheduled task is enabled under
+// the current server configuration. It mirrors schedulerNextRunFromConfig so
+// the Scheduler page can show the enabled state without exposing the scheduler
+// configuration (which may contain secrets) to non-admin users.
+func schedulerEnabledFromConfig(taskName string) bool {
+	switch taskName {
+	case schedulerTaskReportCleanup:
+		return global.AppConfig.DSCPullServer.EnableReportAutoCleanup
+	case schedulerTaskReleaseCheck:
+		return global.AppConfig.DSCPullServer.EnableReleaseCheck
+	case schedulerTaskLogCleanup:
+		return global.AppConfig.DSCPullServer.EnableLogRotation
+	case schedulerTaskConfigurationRepoSync:
+		settings, err := db.GetConfigurationRepoSettings(db.Shared())
+		return err == nil && settings.Enabled
+	case schedulerTaskAgentPurge:
+		return global.AppConfig.DSCPullServer.EnableAgentPurge
+	case schedulerTaskConfigurationVersionCleanup:
+		return global.AppConfig.DSCPullServer.EnableConfigurationVersionCleanup
+	case schedulerTaskIndexMaintenance:
+		return global.AppConfig.DSCPullServer.EnableIndexMaintenance
+	default:
+		return true
+	}
+}
+
 func schedulerActorEmail(r *http.Request) string {
 	if r.Context().Value("userId") != nil {
 		if sub, ok := r.Context().Value("userId").(string); ok && sub != "" {
@@ -755,6 +781,9 @@ func SchedulerTasksAPIHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "Failed to list tasks", http.StatusInternalServerError)
 		return
+	}
+	for i := range tasks {
+		tasks[i].Enabled = schedulerEnabledFromConfig(tasks[i].TaskName)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(tasks)
