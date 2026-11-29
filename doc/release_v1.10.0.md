@@ -27,12 +27,21 @@ the matching private key, decrypts it at apply time.
   `KeyEncipherment`. Otherwise the compiler **strips the credentials** and
   produces an **anonymous** MOF rather than failing. (DSC rejects a certificate
   with only `DigitalSignature`, even when RSA + EKU are correct.)
-- **Rotation.** `certificate_der` is refreshed on re-registration. After a forced
-  `CertificateRotation` the TLS certificate presented is the **old** one, so the
-  DER stays stale; the server compares `sha1(der)` to `certificate_thumbprint`
-  and, on mismatch, **skips the credential** (with a warning) until the node
-  re-registers — so the MOF is never encrypted with a key the node no longer
-  holds.
+- **Rotation.** `certificate_der` is refreshed at registration/re-registration and
+  is **resynchronized opportunistically** whenever the node next contacts the
+  server presenting its current certificate (the cert↔node binding check). After
+  a forced `CertificateRotation` the TLS certificate presented is the **old** one,
+  so the DER is updated on the node's **next** request once it presents the new
+  certificate; in the brief window between rotation and that next contact the
+  server compares `sha1(der)` to `certificate_thumbprint` and, on mismatch,
+  **skips the credential** (with a warning) — the MOF is never encrypted with a
+  key the node no longer holds.
+- **Single source of truth.** At registration/re-registration the certificate
+  identity (`certificate_thumbprint`, `subject`, `issuer`, `notbefore`/`notafter`)
+  is derived from the **presented mTLS certificate** (so `thumbprint ==
+  sha1(certificate_der) == certificate_public_key` by construction), falling back
+  to the node-declared `CertificateInformation` only when no certificate is
+  presented (HTTP cleartext / validation disabled).
 
 ## Change: rename the helper `Convert-PasswordForDSC` → `Convert-DSCPassword`
 

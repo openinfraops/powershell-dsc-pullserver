@@ -100,7 +100,7 @@ Set-DscLocalConfigurationManager -Path ./PullLCMConfig
 
 #### Certificate renewal / rollover
 
-The node's certificate information (thumbprint, subject, issuer, `notBefore`/`notAfter`) is captured **at registration** from `RegistrationInformation.CertificateInformation` and stored in the `agents` table. When a node's certificate is renewed, the node **re-registers** with the pull server (same registration endpoint, same registration key): the stored certificate information is refreshed and the new thumbprint becomes the one checked by the middleware.
+The node's certificate information (thumbprint, subject, issuer, `notBefore`/`notAfter`) is captured **at registration** and stored in the `agents` table. **Single source of truth:** when a certificate is presented at the TLS handshake, the server derives the stored identity from the **presented certificate** (`thumbprint == sha1(raw)`); the `RegistrationInformation.CertificateInformation` block is used only as a fallback when no certificate is presented (HTTP cleartext / validation disabled). When a node's certificate is renewed, the node **re-registers** with the pull server (same registration endpoint, same registration key): the stored certificate information is refreshed and the new thumbprint becomes the one checked by the middleware.
 
 > **Backend behaviour on re-registration (both SQLite and MSSQL):**
 > - A **new** agent (first enrollment) is **inserted** with `state = pending_apply`.

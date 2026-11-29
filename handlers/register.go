@@ -95,14 +95,27 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	regInfo, _ := req["RegistrationInformation"].(map[string]interface{})
 	certInfo, _ := regInfo["CertificateInformation"].(map[string]interface{})
 	registrationType, _ := regInfo["RegistrationMessageType"].(string)
-	thumbprint, _ := certInfo["Thumbprint"].(string)
+	// Valeurs déclarées par le nœud dans le payload (CertificateInformation).
+	// Elles servent de repli lorsqu'aucun certificat n'est présenté au TLS
+	// (HTTP clair / validation client désactivée).
+	declaredThumbprint, _ := certInfo["Thumbprint"].(string)
 	// Normalise l'empreinte en minuscules : la base la compare sans LOWER()
 	// (index-friendly) et la requête du middleware DSC s'appuie dessus.
-	thumbprint = strings.ToLower(thumbprint)
-	subject, _ := certInfo["Subject"].(string)
-	issuer, _ := certInfo["Issuer"].(string)
-	notbefore, _ := certInfo["NotBefore"].(string)
-	notafter, _ := certInfo["NotAfter"].(string)
+	declaredThumbprint = strings.ToLower(declaredThumbprint)
+	declaredSubject, _ := certInfo["Subject"].(string)
+	declaredIssuer, _ := certInfo["Issuer"].(string)
+	declaredNotBefore, _ := certInfo["NotBefore"].(string)
+	declaredNotAfter, _ := certInfo["NotAfter"].(string)
+
+	// Source de vérité : le certificat réellement présenté au TLS. On dérive
+	// l'identité du certificat COURANT afin que certificate_thumbprint ==
+	// sha1(certificate_der) == certificate_public_key (une seule source,
+	// cohérente). On ne retombe sur les valeurs déclarées que si aucun
+	// certificat n'a été présenté.
+	thumbprint, subject, issuer, notbefore, notafter := declaredThumbprint, declaredSubject, declaredIssuer, declaredNotBefore, declaredNotAfter
+	if ct, cs, ci, cnb, cna := clientCertInfo(r); ct != "" {
+		thumbprint, subject, issuer, notbefore, notafter = ct, cs, ci, cnb, cna
+	}
 
 	// Clé publique du certificat client présenté au TLS (le certificat COURANT).
 	// Stockée (nullable) pour un futur chiffrement de secret par nœud — non

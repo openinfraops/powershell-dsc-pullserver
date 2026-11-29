@@ -64,7 +64,21 @@ When compiling a node's configuration, the server supplies the node's **certific
 
 - **Not a path:** the certificate material is passed **by value** (from the DB), not as a `.cer` path supplied by the caller. The temporary `.cer` is internal to the compiler and deleted after compilation.
 - **Certificate requirements:** the node certificate must be **RSA** (`1.2.840.113549.1.1.1`), carry the **Document Encryption** EKU (`1.3.6.1.4.1.311.80.1`), **and** have a **KeyUsage** (OID `2.5.29.15`) containing **`DataEncipherment` OR `KeyEncipherment`** (DSC rejects a cert with only `DigitalSignature`, even if RSA + EKU are correct). Otherwise `Test-CertificateForDSCEncryption` returns `$false` and the compiler **strips the credentials**, producing an **anonymous** MOF rather than failing.
-- **Rotation:** `certificate_der` is refreshed on **re-registration**. After a forced `CertificateRotation` it remains the **old** certificate (the TLS cert presented is the old one; the new cert arrives only as SPKI in the body), so the server compares `sha1(certificate_der)` to `certificate_thumbprint` and, on mismatch, **skips the credential** (with a warning) until the node re-registers — preventing the MOF from being encrypted with a key the node no longer holds.
+- **Single source of truth.** At registration/re-registration the certificate
+  identity (`certificate_thumbprint`, `subject`, `issuer`, `notbefore`/`notafter`)
+  is derived from the **presented mTLS certificate**, so `thumbprint ==
+  sha1(certificate_der) == certificate_public_key` by construction. The
+  node-declared `CertificateInformation` is used only as a fallback when no
+  certificate is presented (HTTP cleartext / validation disabled).
+- **Rotation:** `certificate_der` is refreshed at registration/re-registration and
+  **resynchronized opportunistically** whenever the node next contacts the server
+  presenting its current certificate (the cert↔node binding check). After a forced
+  `CertificateRotation` it briefly remains the **old** certificate (the TLS cert
+  presented is the old one; the new cert arrives only as SPKI in the body), so
+  the server compares `sha1(certificate_der)` to `certificate_thumbprint` and, on
+  mismatch, **skips the credential** (with a warning) until the node's next
+  contact presents the new certificate — preventing the MOF from being encrypted
+  with a key the node no longer holds.
 
 The operator-side secret (`[Encrypted]` in the `.psd1`) is a separate, first layer (see `DSCConfigurationRepo/README.md`).
 

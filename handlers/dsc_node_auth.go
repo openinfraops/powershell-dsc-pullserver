@@ -11,10 +11,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"go-dsc-pull/internal/global"
+	"go-dsc-pull/internal/logs"
 )
 
 // clientCertThumbprint renvoie l'empreinte SHA-1 (hex, minuscule) du premier
@@ -38,6 +41,26 @@ func clientCertificateDER(r *http.Request) string {
 		return ""
 	}
 	return base64.StdEncoding.EncodeToString(r.TLS.PeerCertificates[0].Raw)
+}
+
+// clientCertInfo renvoie l'identité complète du certificat client présenté au
+// TLS (empreinte SHA-1 hex minuscule, subject, issuer, NotBefore, NotAfter).
+// C'est la source de vérité du certificat COURANT du nœud : l'empreinte vaut
+// sha1(raw), ce qui garantit la cohérence avec certificate_der et
+// certificate_public_key (tous dérivés du même certificat). Renvoie des chaînes
+// vides si aucun certificat n'a été présenté (ex. HTTP clair).
+func clientCertInfo(r *http.Request) (thumbprint, subject, issuer, notbefore, notafter string) {
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return "", "", "", "", ""
+	}
+	pc := r.TLS.PeerCertificates[0]
+	sum := sha1.Sum(pc.Raw)
+	thumbprint = strings.ToLower(hex.EncodeToString(sum[:]))
+	subject = pc.Subject.String()
+	issuer = pc.Issuer.String()
+	notbefore = pc.NotBefore.UTC().Format(time.RFC3339)
+	notafter = pc.NotAfter.UTC().Format(time.RFC3339)
+	return thumbprint, subject, issuer, notbefore, notafter
 }
 
 // publicKeyAlgorithm renvoie le nom de l'algorithme d'une clé publique
@@ -142,5 +165,35 @@ func verifyNodeCertBinding(r *http.Request, dbConn *sql.DB, agentId string) (boo
 	if !strings.EqualFold(registered, presented) {
 		return false, "client certificate does not match node"
 	}
+	// Le certificat présenté est bien le certificat courant du nœud (son
+	// empreinte == celle enregistrée) : on resynchronise opportunément le DER
+	// afin qu'il reste cohérent avec l'empreinte après une rotation de
+	// certificat. Sans cela, certificate_der resterait l'ANCIEN certificat tant
+	// que le nœud ne fait pas un ré-enrôlement complet, et le compilateur
+	// refuserait d'injecter le credential (MOF anonyme).
+	refreshAgentCertificateDER(dbConn, agentId, clientCertificateDER(r))
 	return true, ""
+}
+
+// refreshAgentCertificateDER resynchronise agents.certificate_der avec le
+// certificat présenté au TLS si, et seulement si, la valeur stockée diffère.
+// Le certificat présenté vient d'être validé (empreinte == certificate_thumbprint),
+// il est donc bien le certificat courant du nœud. Écriture minimale : on ne
+// touche la base que lorsque le DER change (ex. après une rotation), pas à
+// chaque requête.
+func refreshAgentCertificateDER(dbConn *sql.DB, agentId, presentedDER string) {
+	if dbConn == nil || agentId == "" || presentedDER == "" {
+		return
+	}
+	var storedDER sql.NullString
+	if err := dbConn.QueryRow(`SELECT certificate_der FROM agents WHERE agent_id = ?`, agentId).Scan(&storedDER); err != nil {
+		// Colonne absente (schéma antérieur) ou ligne absente : on ignore.
+		return
+	}
+	if storedDER.Valid && storedDER.String == presentedDER {
+		return
+	}
+	if _, err := dbConn.Exec(`UPDATE agents SET certificate_der = ? WHERE agent_id = ?`, presentedDER, agentId); err != nil {
+		_ = logs.WriteLogFile(fmt.Sprintf("[ERROR][DSC][CERT] Error refreshing agent certificate DER: %v (agentId=%s)", err, agentId))
+	}
 }

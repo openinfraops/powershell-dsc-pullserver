@@ -90,3 +90,115 @@ func TestPublicKeyAlgorithm_RSA(t *testing.T) {
 		t.Fatalf("expected RSA, got %q", algo)
 	}
 }
+
+// TestClientCertInfo_FromTLSCert vérifie qu'on dérive l'identité complète du
+// certificat client présenté au TLS (empreinte == sha1(raw), subject, issuer,
+// NotBefore, NotAfter). C'est la source de vérité qui garantit la cohérence
+// certificate_thumbprint == sha1(certificate_der) == certificate_public_key.
+func TestClientCertInfo_FromTLSCert(t *testing.T) {
+	cert := genDSCClientCert(t)
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+
+	thumb, subject, issuer, nb, na := clientCertInfo(req)
+	if thumb != thumbprintOf(t, cert) {
+		t.Fatalf("expected thumbprint %q, got %q", thumbprintOf(t, cert), thumb)
+	}
+	if subject == "" || issuer == "" || nb == "" || na == "" {
+		t.Fatalf("expected non-empty identity, got subject=%q issuer=%q nb=%q na=%q", subject, issuer, nb, na)
+	}
+}
+
+func TestClientCertInfo_NoTLS(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	thumb, subject, issuer, nb, na := clientCertInfo(req)
+	if thumb != "" || subject != "" || issuer != "" || nb != "" || na != "" {
+		t.Fatalf("expected all empty for no TLS, got %q/%q/%q/%q/%q", thumb, subject, issuer, nb, na)
+	}
+}
+
+// TestRefreshAgentCertificateDER_UpdatesStale vérifie que le DER est resynchronisé
+// avec le certificat présenté (comportement post-rotation, cf. F2).
+func TestRefreshAgentCertificateDER_UpdatesStale(t *testing.T) {
+	database := setupAgentsDB(t)
+	if _, err := database.Exec(`ALTER TABLE agents ADD COLUMN certificate_der TEXT`); err != nil {
+		t.Fatalf("add certificate_der column: %v", err)
+	}
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint) VALUES (?, ?, ?)`, "agent-1", "node-1", "thumb"); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+
+	refreshAgentCertificateDER(database, "agent-1", "NEWDER")
+	var der string
+	if err := database.QueryRow(`SELECT certificate_der FROM agents WHERE agent_id = ?`, "agent-1").Scan(&der); err != nil {
+		t.Fatalf("query der: %v", err)
+	}
+	if der != "NEWDER" {
+		t.Fatalf("expected DER 'NEWDER', got %q", der)
+	}
+}
+
+// TestRefreshAgentCertificateDER_NoWriteWhenSame vérifie qu'on n'écrit pas en base
+// si le DER stocké est déjà celui du certificat présenté (pas de write à chaque requête).
+func TestRefreshAgentCertificateDER_NoWriteWhenSame(t *testing.T) {
+	database := setupAgentsDB(t)
+	if _, err := database.Exec(`ALTER TABLE agents ADD COLUMN certificate_der TEXT`); err != nil {
+		t.Fatalf("add certificate_der column: %v", err)
+	}
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint, certificate_der) VALUES (?, ?, ?, ?)`, "agent-1", "node-1", "thumb", "SAME"); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+
+	refreshAgentCertificateDER(database, "agent-1", "SAME")
+	var der string
+	if err := database.QueryRow(`SELECT certificate_der FROM agents WHERE agent_id = ?`, "agent-1").Scan(&der); err != nil {
+		t.Fatalf("query der: %v", err)
+	}
+	if der != "SAME" {
+		t.Fatalf("expected DER unchanged 'SAME', got %q", der)
+	}
+}
+
+// TestRefreshAgentCertificateDER_MissingColumnIgnored vérifie qu'un schéma sans
+// colonne certificate_der (base antérieure) est ignoré sans paniquer.
+func TestRefreshAgentCertificateDER_MissingColumnIgnored(t *testing.T) {
+	database := setupAgentsDB(t)
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name) VALUES (?, ?)`, "agent-1", "node-1"); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+	refreshAgentCertificateDER(database, "agent-1", "DER") // ne doit pas paniquer
+}
+
+// TestVerifyNodeCertBinding_RefreshesStaleDER vérifie le déclencheur F2 : après
+// une rotation, le nœud présente son nouveau certificat dont l'empreinte ==
+// certificate_thumbprint ; la liaison réussit et le DER est resynchronisé.
+func TestVerifyNodeCertBinding_RefreshesStaleDER(t *testing.T) {
+	database := setupAgentsDB(t)
+	if _, err := database.Exec(`ALTER TABLE agents ADD COLUMN certificate_der TEXT`); err != nil {
+		t.Fatalf("add certificate_der column: %v", err)
+	}
+	injectShared(t, database, true)
+
+	cert := genDSCClientCert(t)
+	thumb := thumbprintOf(t, cert)
+	const agentID = "agent-1"
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint, certificate_der) VALUES (?, ?, ?, ?)`,
+		agentID, "node-1", thumb, ""); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+
+	ok, cause := verifyNodeCertBinding(req, database, agentID)
+	if !ok {
+		t.Fatalf("expected binding ok, got cause=%q", cause)
+	}
+	var der string
+	if err := database.QueryRow(`SELECT certificate_der FROM agents WHERE agent_id = ?`, agentID).Scan(&der); err != nil {
+		t.Fatalf("query der: %v", err)
+	}
+	if der != clientCertificateDER(req) {
+		t.Fatalf("expected DER refreshed to presented cert, got %q", der)
+	}
+}
