@@ -58,6 +58,20 @@ func auditNodeNameCollision(database *sql.DB, driver, agentId, nodeName, existin
 	logs.WriteLogFile(fmt.Sprintf("[IDENTITY] ALERT %s", details))
 }
 
+// auditAgentIdentityMerge trace la fusion de l'identité d'un nœud éphémère :
+// une ligne existante (même node_name, non persistante) a été remplacée par une
+// nouvelle identité (agent_id + empreinte) lors d'un ré-enregistrement. Les tags
+// et configurations assignés sont conservés ; l'ancien certificat est rejeté
+// (l'empreinte a changé).
+func auditAgentIdentityMerge(database *sql.DB, driver, oldAgentID, newAgentID, nodeName, newThumb, ip string) {
+	details := fmt.Sprintf(
+		"Ephemeral identity merge for node_name=%s: agent_id %s -> %s (certificate_thumbprint=%s)",
+		nodeName, oldAgentID, newAgentID, newThumb,
+	)
+	_ = db.InsertAudit(database, driver, nodeActor(newAgentID), "agent.identity_merge", "agent", details, ip)
+	logs.WriteLogFile(fmt.Sprintf("[IDENTITY] %s", details))
+}
+
 // detectAndAuditIdentityChange analyse l'enregistrement entrant et trace les
 // écrasements d'identité / collisions de nom. Elle doit être appelée AVANT
 // l'upsert : l'ancienne empreinte est lue dans l'état pré-modification.

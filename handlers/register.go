@@ -119,11 +119,14 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
 	detectAndAuditIdentityChange(database, driver, agentId, nodeName, thumbprint, registrationType, ip, isNewNode, tempAgentId)
 
-	// Politique de ré-enregistrement des nœuds persistants (#87) : le verdict est
-	// calculé AVANT l'upsert pour lire l'ancienne empreinte dans son état
-	// pré-modification. Un rejet stoppe l'enregistrement ; un passage en
-	// 'pending_reregistration' bloque le service de la configuration tant qu'un
-	// admin n'a pas approuvé.
+	// Politique de ré-enregistrement (#87) : le verdict est calculé AVANT
+	// l'upsert pour lire l'ancienne empreinte dans son état pré-modification. Un
+	// rejet stoppe l'enregistrement ; un passage en 'pending_reregistration'
+	// bloque le service de la configuration tant qu'un admin n'a pas approuvé.
+	//
+	// Pour un nœud éphémère qui se ré-enregistre sous le même node_name avec un
+	// nouvel agent_id (perte d'état LCM), la politique est appliquée à la ligne
+	// éphémère existante (cible de la fusion) : voir mergeTargetID ci-dessous.
 	dec := applyReregistrationPolicy(database, driver, agentId, nodeName, thumbprint, ip, isNewNode, tempAgentId)
 	if dec.action == reregReject {
 		logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] Rejected re-registration of node agent_id=%s node_name=%s (mode=%s)", agentId, nodeName, dec.mode))
@@ -131,8 +134,30 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Cible de fusion d'identité éphémère. Un nœud non persistant qui perd son
+	// état LCM se ré-enregistre sous le MÊME node_name avec un NOUVEL agent_id :
+	// au lieu de créer un doublon, on fusionne la nouvelle identité dans la ligne
+	// éphémère existante (même node_name, persistent=0). L'agent_id et l'empreinte
+	// sont remplacés, les tags/configurations assignés sont conservés. Un nœud
+	// PERSISTANT n'est jamais fusionné : il ne peut pas être converti en éphémère
+	// par une requête d'enregistrement.
+	mergeTargetID := ""
+	if isNewNode && tempAgentId == "" && strings.TrimSpace(nodeName) != "" {
+		_ = database.QueryRow(`SELECT agent_id FROM agents WHERE node_name = ? AND agent_id != ? AND agent_id NOT LIKE 'TEMP-%' AND deleted_at IS NULL AND persistent = 0 ORDER BY registered_at DESC`, nodeName, agentId).Scan(&mergeTargetID)
+	}
+	if mergeTargetID != "" {
+		// La politique s'applique à la ligne éphémère existante, pas au nouvel
+		// agent_id (qui est inconnu : verdict not_applicable).
+		dec = applyReregistrationPolicy(database, driver, mergeTargetID, nodeName, thumbprint, ip, false, "")
+		if dec.action == reregReject {
+			logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] Rejected merged re-registration of ephemeral node agent_id=%s node_name=%s (mode=%s)", mergeTargetID, nodeName, dec.mode))
+			http.Error(w, "Forbidden: re-registration of this node is rejected by policy", http.StatusForbidden)
+			return
+		}
+	}
+
 	// agentOK indique si la ligne de l'agent existe réellement en base après
-	// l'étape d'upsert/migration. On n'assigne de configuration
+	// l'étape d'upsert/migration/fusion. On n'assigne de configuration
 	// (agent_configurations) que si l'agent existe, sinon l'INSERT violerait la
 	// FOREIGN KEY (constaté en production : "Failed to assign node
 	// configuration" sur MSSQL, agent_id orphelin).
@@ -145,10 +170,29 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		// de contrainte (constaté en production sur MSSQL). On insère donc une
 		// nouvelle ligne avec l'ID réel, on ré-attache les lignes enfants, puis on
 		// supprime la ligne TEMP, le tout dans une transaction.
-		if migrateErr := migrateTempAgentToRealID(database, driver, tempAgentId, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, newNodePersistent); migrateErr != nil {
+		if migrateErr := replaceAgentIdentity(database, driver, tempAgentId, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, newNodePersistent); migrateErr != nil {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Migration of TEMP agent %s to %s failed: %v", tempAgentId, agentId, migrateErr))
 		} else {
 			agentOK = true
+		}
+	} else if mergeTargetID != "" {
+		// Fusion d'identité éphémère : remplace l'ancienne identité (agent_id +
+		// empreinte) par la nouvelle en conservant tags/configs/ips/properties.
+		mergeErr := replaceAgentIdentity(database, driver, mergeTargetID, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, false)
+		if mergeErr != nil {
+			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Identity merge of ephemeral agent %s to %s failed: %v", mergeTargetID, agentId, mergeErr))
+		} else {
+			agentOK = true
+			// Audit explicite de la fusion d'identité.
+			auditAgentIdentityMerge(database, driver, mergeTargetID, agentId, nodeName, thumbprint, ip)
+			if dec.action == reregPending {
+				// Mode approval (#87) appliqué à la cible éphémère.
+				if stateErr := db.SetAgentState(database, driver, agentId, "pending_reregistration"); stateErr != nil {
+					logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error setting pending_reregistration state: %v", stateErr))
+				} else {
+					logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] Ephemeral node agent_id=%s set to pending_reregistration (mode=approval)", agentId))
+				}
+			}
 		}
 	} else {
 		// Upsert de la ligne principale de l'agent (enrôlement ou
@@ -213,7 +257,7 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if agentOK && isNewNode && len(extractedConfigNames) == 0 {
+	if agentOK && isNewNode && mergeTargetID == "" && len(extractedConfigNames) == 0 {
 		if driver == "sqlite" {
 			_, err = database.Exec(`INSERT OR REPLACE INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, nodeName)
 		} else {
@@ -269,33 +313,46 @@ func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, regist
 	return err
 }
 
-// migrateTempAgentToRealID remplace une pré-inscription TEMP-* par l'ID réel d'un
-// agent après enregistrement authentifié. MSSQL refuse de modifier la PK agents.agent_id
-// référencée par les tables enfants, d'où l'insertion d'une nouvelle ligne puis la
-// ré-attribution des enfants et la suppression de la ligne TEMP, dans une transaction.
-func migrateTempAgentToRealID(database *sql.DB, driver, tempAgentID, realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, persistent bool) error {
+// replaceAgentIdentity remplace l'identité d'un agent existant (oldAgentID) par
+// une nouvelle identité (newAgentID) après un enregistrement authentifié. MSSQL
+// refuse de modifier la PK agents.agent_id référencée par les tables enfants,
+// d'où l'insertion d'une nouvelle ligne puis la ré-attribution des enfants
+// (agent_tags, agent_configurations, agent_ips, node_properties) et la
+// suppression de l'ancienne ligne, le tout dans une transaction.
+//
+// Deux usages :
+//   - Migration TEMP-* → ID réel (pré-inscription qui s'enregistre).
+//   - Fusion d'identité éphémère : un nœud non persistant qui perd son état LCM
+//     et se ré-enregistre sous le même node_name avec un nouvel agent_id. La
+//     nouvelle identité remplace l'ancienne (agent_id + empreinte) tandis que
+//     les tags / configurations assignés sont conservés.
+//
+// `persistent` est la valeur à appliquer à la nouvelle ligne : pour une
+// migration TEMP c'est le défaut calculé (newNodePersistent), pour une fusion
+// éphémère c'est false (on conserve le caractère non persistant du nœud).
+func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, persistent bool) error {
 	tx, err := database.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	// Le nœud pré-inscrit (TEMP-*) migré vers son ID réel naît « persistant »
-	// selon le réglage global et/ou la règle de nom (#2/#87), comme tout autre
-	// nouvel enregistrement.
+	// La nouvelle ligne porte la persistance demandée : pour une migration TEMP
+	// c'est le défaut calculé (newNodePersistent) ; pour une fusion éphémère c'est
+	// false, afin de conserver le caractère non persistant du nœud (#2/#87).
 	persistentVal := 0
 	if persistent {
 		persistentVal = 1
 	}
 	if driver == "sqlite" {
 		_, err = tx.Exec(`INSERT OR REPLACE INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, persistent, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal, "pending_apply")
+			newAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal, "pending_apply")
 	} else {
 		_, err = tx.Exec(`IF NOT EXISTS (SELECT 1 FROM agents WHERE agent_id = ?) INSERT INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, persistent, registered_at, last_communication, state, has_error_last_report) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETUTCDATE(), GETUTCDATE(), 'pending_apply', 0)`,
-			realAgentID, realAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal)
+			newAgentID, newAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal)
 	}
 	if err != nil {
-		return fmt.Errorf("insert real agent %s: %w", realAgentID, err)
+		return fmt.Errorf("insert new agent %s: %w", newAgentID, err)
 	}
 
 	for _, q := range []string{
@@ -304,13 +361,13 @@ func migrateTempAgentToRealID(database *sql.DB, driver, tempAgentID, realAgentID
 		`UPDATE agent_ips SET agent_id = ? WHERE agent_id = ?`,
 		`UPDATE node_properties SET node_id = ? WHERE node_id = ?`,
 	} {
-		if _, err := tx.Exec(q, realAgentID, tempAgentID); err != nil {
-			return fmt.Errorf("migrate children from %s: %w", tempAgentID, err)
+		if _, err := tx.Exec(q, newAgentID, oldAgentID); err != nil {
+			return fmt.Errorf("reattach children from %s to %s: %w", oldAgentID, newAgentID, err)
 		}
 	}
 
-	if _, err := tx.Exec(`DELETE FROM agents WHERE agent_id = ?`, tempAgentID); err != nil {
-		return fmt.Errorf("delete temp agent %s: %w", tempAgentID, err)
+	if _, err := tx.Exec(`DELETE FROM agents WHERE agent_id = ?`, oldAgentID); err != nil {
+		return fmt.Errorf("delete replaced agent %s: %w", oldAgentID, err)
 	}
 	return tx.Commit()
 }
