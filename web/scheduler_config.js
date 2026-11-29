@@ -10,6 +10,7 @@ $(function() {
     let historyOffset = 0;
     const historyLimit = 20;
     let historyHasMore = false;
+    let tasksRefreshTimer = null;
 
     // The Scheduler page is read-only for non-admin users: they see the task
     // list and history, while configuration and manual run actions are hidden.
@@ -513,6 +514,12 @@ $(function() {
         } else {
             loadTasks();
         }
+        // Auto-refresh the task table so a running task's status updates live
+        // (launching a task also refreshes immediately via runTask's loadTasks).
+        if (tasksRefreshTimer) {
+            clearInterval(tasksRefreshTimer);
+        }
+        tasksRefreshTimer = setInterval(loadTasks, 1000);
     }
 
     // user_session.js dispatches userReady once window.currentUser is populated.

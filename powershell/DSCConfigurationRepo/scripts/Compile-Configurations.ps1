@@ -193,7 +193,7 @@ function ConvertFrom-EncryptedValue {
         throw "Encountered an [Encrypted] secret value but no secret-encryption certificate is available. Run 'init-secret-key' on the pull server, then set 'secret_certificate_file' and 'secret_certificate_thumbprint' in config.json (dsc_pullserver section), and recompile."
     }
     try {
-        $plain = Unprotect-CmsMessage -Certificate $script:SecretCertificate -Content $Value
+        $plain = Unprotect-CmsMessage -To $script:SecretCertificate -Content $Value
     } catch {
         throw "Failed to decrypt [Encrypted] value with certificate thumbprint '$($script:SecretCertThumbprint)': $($_.Exception.Message). The value was likely encrypted with a previous key; re-encrypt it with the current public certificate (Convert-DSCPassword)."
     }
@@ -493,13 +493,32 @@ if (Test-Path -LiteralPath (Join-Path $sourceRoot 'configs/definitions') -PathTy
 } elseif (Test-Path -LiteralPath (Join-Path $sourceRoot 'definitions') -PathType Container) {
     $legacyRoot = $sourceRoot
 }
+# Cumul des échecs de compilation par nœud / par configuration. Un échec
+# isolé ne doit pas faire échouer toute la compilation (le scheduler compile
+# plusieurs nœuds à la fois) : on journalise et on continue, puis on résume.
+$compileFailures = 0
 if ($legacyRoot) {
     if ($nodeContext.nodes) {
         foreach ($node in $nodeContext.nodes) {
-            Invoke-LegacyDSCCompilation -DefinitionsRoot (Join-Path $legacyRoot 'definitions') -ConfigurationsRoot (Join-Path $legacyRoot 'configurations') -NodeName ([string]$node.node_name) -Tags $node.tags -CertificateDER ([string]$node.certificate_der) -OutputPath $outputRoot
+            $currentNodeName = [string]$node.node_name
+            try {
+                Invoke-LegacyDSCCompilation -DefinitionsRoot (Join-Path $legacyRoot 'definitions') -ConfigurationsRoot (Join-Path $legacyRoot 'configurations') -NodeName $currentNodeName -Tags $node.tags -CertificateDER ([string]$node.certificate_der) -OutputPath $outputRoot
+            } catch {
+                $compileFailures++
+                Write-Warning "Compilation failed for node '$currentNodeName': $($_.Exception.Message)"
+            }
         }
     } else {
-        Invoke-LegacyDSCCompilation -DefinitionsRoot (Join-Path $legacyRoot 'definitions') -ConfigurationsRoot (Join-Path $legacyRoot 'configurations') -NodeName $nodeName -Tags $nodeTags -CertificateDER ([string]$nodeContext.certificate_der) -OutputPath $outputRoot
+        $currentNodeName = [string]$nodeName
+        try {
+            Invoke-LegacyDSCCompilation -DefinitionsRoot (Join-Path $legacyRoot 'definitions') -ConfigurationsRoot (Join-Path $legacyRoot 'configurations') -NodeName $currentNodeName -Tags $nodeTags -CertificateDER ([string]$nodeContext.certificate_der) -OutputPath $outputRoot
+        } catch {
+            $compileFailures++
+            Write-Warning "Compilation failed for node '$currentNodeName': $($_.Exception.Message)"
+        }
+    }
+    if ($compileFailures -gt 0) {
+        Write-Warning "Legacy compilation completed with $compileFailures node(s) failing. Review the warnings above."
     }
     return
 }
@@ -563,54 +582,63 @@ foreach ($configurationName in $configurationNames) {
     } | Sort-Object Priority, Name)
     if ($selected.Count -eq 0) {
         if ($hasNodeContext) {
-            throw "No manifests match configuration '$configurationName' and the node tags."
+            $compileFailures++
+            Write-Warning "No manifests match configuration '$configurationName' and the node tags."
         }
         continue
     }
+    try {
+        $configurationFunction = $selected[0].Configuration
+        if (@($selected | Where-Object { $_.Configuration -ne $configurationFunction -or $_.Module -ne $selected[0].Module }).Count -gt 0) {
+            throw "Manifests selected for '$configurationName' must use the same Configuration function and module."
+        }
+        $mergedParameters = @{}
+        foreach ($item in $selected) {
+            Merge-ConfigurationData -Target $mergedParameters -Overlay $item.Parameters
+        }
 
-    $configurationFunction = $selected[0].Configuration
-    if (@($selected | Where-Object { $_.Configuration -ne $configurationFunction -or $_.Module -ne $selected[0].Module }).Count -gt 0) {
-        throw "Manifests selected for '$configurationName' must use the same Configuration function and module."
-    }
-    $mergedParameters = @{}
-    foreach ($item in $selected) {
-        Merge-ConfigurationData -Target $mergedParameters -Overlay $item.Parameters
-    }
+        $modulePath = Join-Path $sourceRoot (Join-Path 'modules' $selected[0].Module)
+        if (-not (Test-Path -LiteralPath $modulePath -PathType Leaf)) {
+            throw "Configuration module not found: $modulePath"
+        }
+        foreach ($requiredModule in $selected.RequiredModules | Select-Object -Unique) {
+            Write-Host "Loading required DSC module: $requiredModule"
+            Import-Module -Name $requiredModule -ErrorAction Stop
+        }
+        Write-Host "Loading PSM1: $modulePath"
+        Import-Module -Name $modulePath -Force -ErrorAction Stop
+        $command = Get-Command -Name $configurationFunction -ErrorAction SilentlyContinue
+        if (-not $command) {
+            throw "Configuration function '$configurationFunction' was not loaded from the selected modules"
+        }
+        if (-not [string]::IsNullOrWhiteSpace($nodeName) -and $mergedParameters.ContainsKey('NodeName')) {
+            $mergedParameters['NodeName'] = $nodeName
+        }
+        $mergedParameters = Resolve-SecretValues $mergedParameters
 
-    $modulePath = Join-Path $sourceRoot (Join-Path 'modules' $selected[0].Module)
-    if (-not (Test-Path -LiteralPath $modulePath -PathType Leaf)) {
-        throw "Configuration module not found: $modulePath"
+        $targetPath = Join-Path $outputRoot $configurationName
+        New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
+        if (-not $manifestConfigData) {
+            Remove-CredentialProperties -Data $mergedParameters
+        }
+        if ($manifestConfigData) {
+            & $command -OutputPath $targetPath -ConfigurationData $manifestConfigData @mergedParameters
+        } else {
+            & $command -OutputPath $targetPath @mergedParameters
+        }
+        $generatedMofs = @(Get-ChildItem -LiteralPath $targetPath -Filter '*.mof' -File -Recurse)
+        if ($generatedMofs.Count -ne 1) {
+            throw "Configuration '$configurationName' must generate exactly one MOF; found $($generatedMofs.Count)"
+        }
+        Move-Item -LiteralPath $generatedMofs[0].FullName -Destination (Join-Path $outputRoot ($configurationName + '.mof')) -Force
+    } catch {
+        $compileFailures++
+        Write-Warning "Compilation failed for configuration '$configurationName': $($_.Exception.Message)"
     }
-    foreach ($requiredModule in $selected.RequiredModules | Select-Object -Unique) {
-        Write-Host "Loading required DSC module: $requiredModule"
-        Import-Module -Name $requiredModule -ErrorAction Stop
-    }
-    Write-Host "Loading PSM1: $modulePath"
-    Import-Module -Name $modulePath -Force -ErrorAction Stop
-    $command = Get-Command -Name $configurationFunction -ErrorAction SilentlyContinue
-    if (-not $command) {
-        throw "Configuration function '$configurationFunction' was not loaded from the selected modules"
-    }
-    if (-not [string]::IsNullOrWhiteSpace($nodeName) -and $mergedParameters.ContainsKey('NodeName')) {
-        $mergedParameters['NodeName'] = $nodeName
-    }
-    $mergedParameters = Resolve-SecretValues $mergedParameters
+}
 
-    $targetPath = Join-Path $outputRoot $configurationName
-    New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
-    if (-not $manifestConfigData) {
-        Remove-CredentialProperties -Data $mergedParameters
-    }
-    if ($manifestConfigData) {
-        & $command -OutputPath $targetPath -ConfigurationData $manifestConfigData @mergedParameters
-    } else {
-        & $command -OutputPath $targetPath @mergedParameters
-    }
-    $generatedMofs = @(Get-ChildItem -LiteralPath $targetPath -Filter '*.mof' -File -Recurse)
-    if ($generatedMofs.Count -ne 1) {
-        throw "Configuration '$configurationName' must generate exactly one MOF; found $($generatedMofs.Count)"
-    }
-    Move-Item -LiteralPath $generatedMofs[0].FullName -Destination (Join-Path $outputRoot ($configurationName + '.mof')) -Force
+if ($compileFailures -gt 0) {
+    Write-Warning "Compilation completed with $compileFailures configuration(s) failing. Review the warnings above."
 }
 
 if ($manifestCertFile) {

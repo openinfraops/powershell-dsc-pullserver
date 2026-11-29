@@ -68,17 +68,49 @@ The branch is restored, matching the production `dsc-config` script.
 credential encryption, the certificate requirements (RSA + Document Encryption
 EKU + data/key encipherment KeyUsage) and the rotation-stale behavior.
 
+## Fix: scheduler configuration repo "run now" passes the secret certificate
+
+The manual **Run** action for the `configuration_repo_sync` task
+(`SchedulerRunConfigurationRepoAPIHandler`) built its `ConfigurationRepoConfig`
+without `SecretCertificateFile` / `SecretCertificateThumbprint`, so a manual
+sync compile would fail on any `[Encrypted]` value ("no secret-encryption
+certificate is available") even though the certificate was correctly configured
+and installed. It now passes both values, matching the scheduled worker and the
+per-node registration compile paths.
+
+## Fix: one failing node / configuration no longer aborts the whole compile
+
+The compiler previously let any single node or configuration failure abort the
+entire batch, so a single bad definition (e.g. a missing module, an unresolved
+`[Encrypted]` value, a manifest mismatch) caused every other node to fail too.
+`Compile-Configurations.ps1` now catches failures per node (legacy layout) and
+per configuration (manifest layout), logs a warning for each one and continues,
+then reports a count of failures at the end. The compile still succeeds as long
+as at least one valid MOF is produced; a hard failure only occurs on a fatal
+setup error (missing compiler script, no node context, etc.).
+
+## Fix: scheduler task table auto-refresh
+
+The scheduler page (`web/scheduler_config.js`) now refreshes the task table
+immediately when a task is launched and auto-refreshes every **1 second**, so a
+running task's status (`Running` -> `Success`/`Error`) and `last_run_at` update
+live without a manual page reload. The table reuses the existing
+`/api/v1/scheduler/tasks` endpoint; the assets are served from disk with
+`Cache-Control: no-cache` so the browser picks up the change on next load.
+
 ## Impacted files
 
 - `db/schema_sqlite.sql`, `db/schema_mssql.sql`
 - `internal/db/agent_schema_ensure.go`, `internal/db/configuration_nodes.go`
 - `handlers/dsc_node_auth.go`, `handlers/register.go`,
-  `handlers/agent_config_compile.go`
+  `handlers/agent_config_compile.go`,
+  `handlers/scheduler_config_api.go`
 - `internal/service/configuration_repo.go`
 - `internal/schema/appconfig.go`, `secret_key.go`
 - `powershell/DSCPullServer/DSCPullServer.psm1`, `DSCPullServer.psd1`
 - `powershell/DSCConfigurationRepo/scripts/Compile-Configurations.ps1`
 - `powershell/DSCConfigurationRepo/README.md`
+- `web/scheduler_config.js`
 - `doc/dscpull/security.md`, `doc/dscpull/configuration-repo.md`,
   `doc/dscpull/protocol-implementation.md`, `doc/DatabaseSchema.md`
 - `doc/release_v1.10.0.md`
