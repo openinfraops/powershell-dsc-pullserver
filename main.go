@@ -415,24 +415,7 @@ func main() {
 		}
 
 		// Bloque jusqu'Ã  l'arrÃªt, puis ferme gracieusement les deux serveurs.
-		var runErr error
-		select {
-		case <-ctx.Done():
-			runErr = nil
-		case err := <-srvErr:
-			logs.WriteLogFile(fmt.Sprintf("ERROR [SERVER] A listener failed, shutting down: %v", err))
-			runErr = err
-		}
-		// Signale aux consommateurs (GET /health) que le processus s'arrÃªte :
-		// pendant la fenÃªtre de shutdown gracieux, workers.alive passe Ã  false.
-		monitor.SetShutdown()
-		logs.WriteLogFile("INFO [SHUTDOWN] Shutdown requested, closing HTTP servers ...")
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer shutdownCancel()
-		_ = dscServer.Shutdown(shutdownCtx)
-		_ = webServer.Shutdown(shutdownCtx)
-		logs.WriteLogFile("INFO [SHUTDOWN] HTTP servers stopped cleanly.")
-		return runErr
+		return shutdownServers(ctx, srvErr, dscServer, webServer)
 	}
 
 	if runtime.GOOS == "windows" {
