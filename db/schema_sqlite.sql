@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS agents (
     certificate_notafter TEXT,
     certificate_public_key TEXT NULL,
     certificate_key_algorithm TEXT NULL,
+    certificate_der TEXT NULL,
     registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     last_communication TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     has_error_last_report BOOLEAN DEFAULT 0,

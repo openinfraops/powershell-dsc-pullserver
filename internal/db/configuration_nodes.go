@@ -1,7 +1,10 @@
 package db
 
 import (
+	"crypto/sha1"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -10,20 +13,22 @@ import (
 )
 
 func ListNodeCompilationContextsWithAgentIDs(database *sql.DB) ([]service.NodeCompilationContext, map[string]string, error) {
-	rows, err := database.Query(`SELECT agent_id, node_name FROM agents WHERE node_name IS NOT NULL AND node_name <> '' AND deleted_at IS NULL ORDER BY node_name`)
+	rows, err := database.Query(`SELECT agent_id, node_name, certificate_der, certificate_thumbprint FROM agents WHERE node_name IS NOT NULL AND node_name <> '' AND deleted_at IS NULL ORDER BY node_name`)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer rows.Close()
 
 	type nodeAgent struct {
-		agentID  string
-		nodeName string
+		agentID   string
+		nodeName  string
+		certDER   *string
+		certThumb *string
 	}
 	var agents []nodeAgent
 	for rows.Next() {
 		var agent nodeAgent
-		if err := rows.Scan(&agent.agentID, &agent.nodeName); err != nil {
+		if err := rows.Scan(&agent.agentID, &agent.nodeName, &agent.certDER, &agent.certThumb); err != nil {
 			return nil, nil, err
 		}
 		agents = append(agents, agent)
@@ -42,10 +47,54 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB) ([]service.NodeCo
 		if err != nil {
 			return nil, nil, err
 		}
-		contexts = append(contexts, service.NodeCompilationContext{NodeName: agent.nodeName, Tags: tags})
+		context := service.NodeCompilationContext{NodeName: agent.nodeName, Tags: tags}
+		if certDER := validCurrentCertificateDER(agent.certDER, agent.certThumb); certDER != "" {
+			context.CertificateDER = certDER
+		}
+		contexts = append(contexts, context)
 		agentIDs[strings.ToLower(strings.TrimSpace(agent.nodeName))] = agent.agentID
 	}
 	return contexts, agentIDs, nil
+}
+
+// GetAgentCurrentCertificateDER renvoie le DER (base64) du certificat COURANT
+// d'un agent, s'il est valide (empreinte cohérente). Sinon "" (le compilateur ne
+// devra pas injecter de credential pour ce nœud). Utilisé par le déclencheur de
+// compilation par nœud (compileNodeConfig).
+func GetAgentCurrentCertificateDER(database *sql.DB, agentID string) (string, error) {
+	var derB64, thumb sql.NullString
+	if err := database.QueryRow(`SELECT certificate_der, certificate_thumbprint FROM agents WHERE agent_id = ?`, agentID).Scan(&derB64, &thumb); err != nil {
+		return "", err
+	}
+	var derPtr, thumbPtr *string
+	if derB64.Valid {
+		derPtr = &derB64.String
+	}
+	if thumb.Valid {
+		thumbPtr = &thumb.String
+	}
+	return validCurrentCertificateDER(derPtr, thumbPtr), nil
+}
+
+// validCurrentCertificateDER renvoie le DER (base64) si, et seulement si, il
+// correspond au certificat COURANT du nœud (son empreinte SHA-1 = celle stockée
+// dans certificate_thumbprint). Après une rotation forcée, certificate_der reste
+// l'ANCIEN certificat alors que certificate_thumbprint a été mis à jour : on
+// retourne alors "" afin que le compilateur N'injecte PAS de credential (sinon
+// le MOF serait chiffré avec une clé que le nœud ne détient plus).
+func validCurrentCertificateDER(derB64, thumbprint *string) string {
+	if derB64 == nil || thumbprint == nil || strings.TrimSpace(*derB64) == "" || strings.TrimSpace(*thumbprint) == "" {
+		return ""
+	}
+	der, err := base64.StdEncoding.DecodeString(*derB64)
+	if err != nil {
+		return ""
+	}
+	sum := sha1.Sum(der)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), strings.TrimSpace(*thumbprint)) {
+		return ""
+	}
+	return *derB64
 }
 
 func GetLegacyCompilationTags(database *sql.DB, agentID string) (map[string][]string, error) {

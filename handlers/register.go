@@ -108,6 +108,12 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	// Stockée (nullable) pour un futur chiffrement de secret par nœud — non
 	// consommée aujourd'hui.
 	pubKey, keyAlgo := clientPublicKeyInfo(r)
+	// Certificat complet (DER, base64) présenté au TLS : c'est le certificat
+	// COURANT du nœud. Stocké (nullable) pour permettre à DSC de chiffrer les
+	// credentials dans le MOF (CertificateFile). En revanche, pendant une
+	// ROTATION de certificat, le certificat TLS présenté est l'ANCIEN, donc on
+	// ne le stocke pas ici (voir certificate_rotation.go).
+	certDER := clientCertificateDER(r)
 
 	// Vérifie si NodeName existe avec un AgentId TEMP
 	var tempAgentId string
@@ -212,6 +218,19 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 					logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] Persistent node agent_id=%s set to pending_reregistration (mode=approval)", agentId))
 				}
 			}
+		}
+	}
+
+	// Stoque le certificat complet (DER) du nœud, de manière ADDITIVE et
+	// séparée de l'upsert : la ligne vient d'être créée/migrée/fusionnée (agentOK
+	// == true). On ne modifie pas les requêtes INSERT/UPDATE existantes afin de
+	// ne rien casser (enregistrement, fusion, migration TEMP). Le DER ne doit
+	// être stocké QUE lorsque le certificat présenté au TLS est le certificat
+	// courant (c'est le cas ici). La rotation forcée, elle, ne fournit pas le
+	// nouveau DER (voir certificate_rotation.go).
+	if agentOK && certDER != "" {
+		if _, derErr := database.Exec(`UPDATE agents SET certificate_der = ? WHERE agent_id = ?`, certDER, agentId); derErr != nil {
+			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error storing agent certificate DER: %v (agentId=%s)", derErr, agentId))
 		}
 	}
 

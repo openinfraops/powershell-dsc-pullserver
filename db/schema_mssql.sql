@@ -211,6 +211,7 @@ CREATE TABLE agents (
     certificate_notafter NVARCHAR(50) NULL,
     certificate_public_key NVARCHAR(MAX) NULL,
     certificate_key_algorithm NVARCHAR(16) NULL,
+    certificate_der NVARCHAR(MAX) NULL,
     registered_at DATETIME DEFAULT GETUTCDATE(),
     last_communication DATETIME DEFAULT GETUTCDATE(),
     needs_recompile BIT NOT NULL DEFAULT 0,

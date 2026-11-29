@@ -51,7 +51,11 @@ func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
 		SecretCertificateFile:       global.SecretCertFile(),
 		SecretCertificateThumbprint: global.SecretCertThumbprint(),
 	}
-	_, compileErr := service.RunConfigurationRepoSyncForNodeContext(repoConfig, configNames, nodeName, nodeTags, func(compiled []service.CompiledConfiguration) (int, error) {
+	// Certificat COURANT du nœud (DER base64) pour chiffrer les credentials du
+	// MOF. Vide si indisponible/obsolète (le compilateur n'injectera alors
+	// aucune valeur chiffrée, sans casser la compilation).
+	certDER, _ := db.GetAgentCurrentCertificateDER(database, agentId)
+	_, compileErr := service.RunConfigurationRepoSyncForNodeContext(repoConfig, configNames, nodeName, nodeTags, certDER, func(compiled []service.CompiledConfiguration) (int, error) {
 		assignments := make(map[string]string, len(compiled)+1)
 		assignments[strings.ToLower(strings.TrimSpace(nodeName))] = agentId
 		for _, configuration := range compiled {

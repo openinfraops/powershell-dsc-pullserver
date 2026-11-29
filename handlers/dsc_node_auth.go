@@ -28,6 +28,18 @@ func clientCertThumbprint(r *http.Request) string {
 	return strings.ToLower(hex.EncodeToString(sum[:]))
 }
 
+// clientCertificateDER renvoie le certificat client (DER) présenté par le nœud
+// lors du handshake TLS, encodé en base64 standard (une ligne), ou "" si aucun
+// certificat n'a été présenté. Ce DER est le certificat COURANT du nœud (celui
+// dont la clé privée est détenue par le nœud), utilisé par le serveur pour
+// reconstituer un .cer afin que DSC chiffre les credentials dans le MOF.
+func clientCertificateDER(r *http.Request) string {
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(r.TLS.PeerCertificates[0].Raw)
+}
+
 // publicKeyAlgorithm renvoie le nom de l'algorithme d'une clé publique
 // (RSA / ECDSA / Ed25519), ou "UNKNOWN" pour un type non reconnu.
 func publicKeyAlgorithm(pub crypto.PublicKey) string {

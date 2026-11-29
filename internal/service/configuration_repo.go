@@ -57,6 +57,11 @@ type ConfigurationRepoConfig struct {
 type NodeCompilationContext struct {
 	NodeName string              `json:"node_name"`
 	Tags     map[string][]string `json:"tags"`
+	// CertificateDER est le certificat du nœud (DER, base64) à utiliser comme
+	// CertificateFile dans le ConfigurationData afin que DSC chiffre les
+	// credentials dans le MOF. Vide si le nœud n'a pas de certificat courant
+	// stocké (l'appelant ne doit alors pas injecter de credential).
+	CertificateDER string `json:"certificate_der,omitempty"`
 }
 
 type CompiledConfiguration struct {
@@ -74,14 +79,14 @@ func RunConfigurationRepoSyncForNames(config ConfigurationRepoConfig, names []st
 }
 
 func RunConfigurationRepoSyncForNode(config ConfigurationRepoConfig, names []string, nodeName string, process func([]CompiledConfiguration) (int, error)) (int, error) {
-	return RunConfigurationRepoSyncForNodeContext(config, names, nodeName, nil, process)
+	return RunConfigurationRepoSyncForNodeContext(config, names, nodeName, nil, "", process)
 }
 
-func RunConfigurationRepoSyncForNodeContext(config ConfigurationRepoConfig, names []string, nodeName string, tags map[string][]string, process func([]CompiledConfiguration) (int, error)) (int, error) {
+func RunConfigurationRepoSyncForNodeContext(config ConfigurationRepoConfig, names []string, nodeName string, tags map[string][]string, certDER string, process func([]CompiledConfiguration) (int, error)) (int, error) {
 	configurationRepoSyncMu.Lock()
 	defer configurationRepoSyncMu.Unlock()
 	_ = logs.WriteLogFile("INFO [CONFIGURATION REPO] Sync and compile started")
-	compiled, err := SyncAndCompileConfigurationsForNodeContext(config, names, nodeName, tags)
+	compiled, err := SyncAndCompileConfigurationsForNodeContext(config, names, nodeName, tags, certDER)
 	if err != nil {
 		_ = logs.WriteLogFile(fmt.Sprintf("ERROR [CONFIGURATION REPO] Sync or compilation failed: %v", err))
 		return 0, err
@@ -109,10 +114,10 @@ func SyncAndCompileConfigurationsForNames(config ConfigurationRepoConfig, names 
 }
 
 func SyncAndCompileConfigurationsForNode(config ConfigurationRepoConfig, names []string, nodeName string) ([]CompiledConfiguration, error) {
-	return SyncAndCompileConfigurationsForNodeContext(config, names, nodeName, nil)
+	return SyncAndCompileConfigurationsForNodeContext(config, names, nodeName, nil, "")
 }
 
-func SyncAndCompileConfigurationsForNodeContext(config ConfigurationRepoConfig, names []string, nodeName string, tags map[string][]string) ([]CompiledConfiguration, error) {
+func SyncAndCompileConfigurationsForNodeContext(config ConfigurationRepoConfig, names []string, nodeName string, tags map[string][]string, certDER string) ([]CompiledConfiguration, error) {
 	if strings.TrimSpace(config.URL) == "" || strings.TrimSpace(config.Directory) == "" || strings.TrimSpace(config.CompilerScript) == "" {
 		return nil, fmt.Errorf("repository URL, working directory, and compiler script are required")
 	}
@@ -180,8 +185,8 @@ func SyncAndCompileConfigurationsForNodeContext(config ConfigurationRepoConfig, 
 		}
 		nodeContexts = append(nodeContexts, resolved...)
 	}
-	if nodeName != "" || len(tags) > 0 {
-		nodeContexts = append(nodeContexts, NodeCompilationContext{NodeName: nodeName, Tags: tags})
+	if nodeName != "" || len(tags) > 0 || certDER != "" {
+		nodeContexts = append(nodeContexts, NodeCompilationContext{NodeName: nodeName, Tags: tags, CertificateDER: certDER})
 	}
 	if len(nodeContexts) > 0 {
 		contextPath, err := writeNodeCompilationContext(nodeContexts, names)
@@ -309,11 +314,13 @@ func writeNodeCompilationContext(nodes []NodeCompilationContext, names []string)
 		NodeName           string                   `json:"node_name,omitempty"`
 		ConfigurationNames []string                 `json:"configuration_names"`
 		Tags               map[string][]string      `json:"tags,omitempty"`
+		CertificateDER     string                   `json:"certificate_der,omitempty"`
 		Nodes              []NodeCompilationContext `json:"nodes,omitempty"`
 	}{ConfigurationNames: names, Nodes: nodes}
 	if len(nodes) == 1 {
 		contextData.NodeName = nodes[0].NodeName
 		contextData.Tags = nodes[0].Tags
+		contextData.CertificateDER = nodes[0].CertificateDER
 		contextData.Nodes = nil
 	}
 	data, err := json.Marshal(contextData)
