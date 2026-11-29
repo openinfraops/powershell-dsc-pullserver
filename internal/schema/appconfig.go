@@ -18,7 +18,7 @@ type HTTPConfig struct {
 	EnableClientCertValidation bool `json:"enable_client_cert_validation"`
 	BypassCAValidation         bool `json:"bypass_ca_validation"`
 	// SecretCertificateFile est le chemin du certificat PUBLIC (.cer) utilisé
-	// pour chiffrer les secrets de la configuration (Convert-PasswordForDSC).
+	// pour chiffrer les secrets de la configuration (Convert-DSCPassword).
 	// Il est passé au script compilateur via l'argument -PublicKeyPath.
 	SecretCertificateFile string `json:"secret_certificate_file"`
 	// SecretCertificateThumbprint est l'empreinte SHA1 du certificat de

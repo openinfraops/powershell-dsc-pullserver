@@ -174,11 +174,48 @@ function Get-DSCPullServerReport {
     )
     if (-not $AgentId) { throw "AgentId requis" }
     if (-not $script:DSCPullServerSession.Token) {
-            throw "Vous devez d'abord appeler Connect-DSCPullServer."
+        throw "Vous devez d'abord appeler Connect-DSCPullServer."
     }
-        $uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/agents/$AgentId/reports"
+    $uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/agents/$AgentId/reports"
     $authType = $script:DSCPullServerSession.AuthType
     Invoke-RestMethod -Uri $uri -Method GET -Headers @{ Authorization = "$authType $($script:DSCPullServerSession.Token)" }
 }
 
-    Export-ModuleMember -Function Get-DSCPullServerAgent,Get-DSCPullServerReport,Connect-DSCPullServer,Add-DSCPullServerModule,Get-DSCPullServerModule,Remove-DSCPullServerModule,Get-DSCPullServerConfiguration,Add-DSCPullServerConfiguration,Remove-DSCPullServerConfiguration
+function Convert-DSCPassword {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Value,
+        [Parameter(Mandatory = $true)][string]$PublicKeyPath
+    )
+
+    $ErrorActionPreference = 'Stop'
+
+    if (-not (Test-Path -LiteralPath $PublicKeyPath -PathType Leaf)) {
+        throw "Public key certificate not found: $PublicKeyPath"
+    }
+
+    # Charge le certificat public (seule la clé publique est nécessaire pour chiffrer).
+    try {
+        $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($PublicKeyPath)
+    } catch {
+        throw "Failed to load the public certificate '$PublicKeyPath': $($_.Exception.Message)"
+    }
+
+    # Chiffre via CMS.
+    try {
+        $protected = Protect-CmsMessage -To $cert -Content $Value
+    } catch {
+        throw "Protect-CmsMessage failed (is '$PublicKeyPath' a valid certificate?): $($_.Exception.Message)"
+    }
+
+    # Compacte le bloc CMS sur UNE SEULE LIGNE en CONSERVANT les marqueurs
+    # -----BEGIN/END CMS-----. Unprotect-CmsMessage ne déchiffre pas un base64
+    # sans marqueurs (vérifié). Sortie prête à coller dans un PSD1 entre quotes : '...'
+    $singleLine = ($protected -replace "`r`n", " " -replace "`n", " " -replace "`r", " ") -replace "\s+", " "
+
+    return "[Encrypted]$singleLine"
+}
+
+
+
+Export-ModuleMember -Function Get-DSCPullServerAgent,Get-DSCPullServerReport,Connect-DSCPullServer,Add-DSCPullServerModule,Get-DSCPullServerModule,Remove-DSCPullServerModule,Get-DSCPullServerConfiguration,Add-DSCPullServerConfiguration,Remove-DSCPullServerConfiguration,Convert-DSCPassword

@@ -58,8 +58,9 @@ DSC nodes (agents). Also stores the node certificate used for client-cert authen
 | certificate_issuer        | TEXT    | Certificate issuer                       |
 | certificate_notbefore     | TEXT    | Certificate validity start (raw)         |
 | certificate_notafter      | TEXT    | Certificate validity end (raw)           |
-| certificate_public_key    | TEXT    | Node cert public key, PEM `PUBLIC KEY` (nullable). Captured from the presented mTLS client cert at registration, and from the `CertificateInformation.PublicKey` field on `CertificateRotation`. Not consumed yet — reserved for per-node secret encryption. |
+| certificate_public_key    | TEXT    | Node cert public key, PEM `PUBLIC KEY` (nullable). Captured from the presented mTLS client cert at registration, and from the `CertificateInformation.PublicKey` field on `CertificateRotation`. Informational only — **not** the encryption path. |
 | certificate_key_algorithm | TEXT    | Node cert public-key algorithm: `RSA`/`ECDSA`/`Ed25519` (nullable). `RSA` supports direct encryption; `ECDSA` would require key agreement (ECDH). |
+| certificate_der           | TEXT    | Full **DER** of the node cert, base64-encoded (nullable). Captured from the presented mTLS client cert at registration/re-registration. Consumed at compile time to encrypt the `[PSCredential]` in the MOF: the compiler writes a temporary `.cer` and passes it as `CertificateFile` via `-ConfigurationData`. Compared (`sha1(der)` vs `certificate_thumbprint`) for freshness — after a forced `CertificateRotation` the DER is stale (the TLS cert presented is the old one), so the credential is skipped until the node re-registers. |
 | registered_at             | TIMESTAMP | Registration timestamp (default now)  |
 | last_communication        | TIMESTAMP | Last check-in timestamp (default now) |
 | has_error_last_report     | BOOLEAN | Whether the last report had errors       |

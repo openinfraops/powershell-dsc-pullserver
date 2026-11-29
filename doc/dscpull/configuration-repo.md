@@ -58,6 +58,16 @@ The sync flow:
 >
 > To match this, the **node compilation context is resolved lazily** on the scheduled worker: each node's properties/tags (`Node properties resolved`) are read **only when the repository has changed and a compilation is about to run**. When the repository is up to date (the common case), the periodic worker makes **no** per-node resolution pass.
 
+### Credential encryption (per-node certificate)
+
+When compiling a node's configuration, the server supplies the node's **certificate DER** (base64, from `agents.certificate_der` — captured at registration over mTLS) in the compilation context (`certificate_der`). The compiler writes it to a temporary `.cer`, and passes it to DSC as `CertificateFile` via `-ConfigurationData`, so DSC **encrypts every `[PSCredential]`/`[SecureString]` in the MOF** with the node's public certificate (CMS envelope). The node, holding the matching private key, decrypts it at apply time; `PSDscAllowPlainTextPassword` stays `$false` (no plaintext in the MOF).
+
+- **Not a path:** the certificate material is passed **by value** (from the DB), not as a `.cer` path supplied by the caller. The temporary `.cer` is internal to the compiler and deleted after compilation.
+- **Certificate requirements:** the node certificate must be **RSA** (`1.2.840.113549.1.1.1`) and carry the **Document Encryption** EKU (`1.3.6.1.4.1.311.80.1`). Otherwise `Test-CertificateForDSCEncryption` returns `$false` and the compiler **strips the credentials**, producing an **anonymous** MOF rather than failing.
+- **Rotation:** `certificate_der` is refreshed on **re-registration**. After a forced `CertificateRotation` it remains the **old** certificate (the TLS cert presented is the old one; the new cert arrives only as SPKI in the body), so the server compares `sha1(certificate_der)` to `certificate_thumbprint` and, on mismatch, **skips the credential** (with a warning) until the node re-registers — preventing the MOF from being encrypted with a key the node no longer holds.
+
+The operator-side secret (`[Encrypted]` in the `.psd1`) is a separate, first layer (see `DSCConfigurationRepo/README.md`).
+
 ### Requirements
 
 - **Windows** and **PowerShell** on the server (`pwsh` — PowerShell 7 — recommended; Windows PowerShell 5.1 via `powershell.exe` also works).

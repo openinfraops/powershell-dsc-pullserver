@@ -20,7 +20,7 @@ const secretEncryptionCN = "dsc-secret-encryption" // #nosec G101 -- Common Name
 //     compilateur s'en sert pour déchiffrer les [Encrypted] via
 //     Unprotect-CmsMessage) ;
 //   - le certificat PUBLIC est exporté en .cer : il sert à chiffrer les secrets
-//     (Convert-PasswordForDSC) et est passé au script compilateur via
+//     (Convert-DSCPassword) et est passé au script compilateur via
 //     l'argument -PublicKeyPath.
 //
 // La génération délègue à New-SelfSignedCertificate (PowerShell Windows) car
@@ -78,8 +78,8 @@ Write-Output $cert.Thumbprint
 	fmt.Printf("  \"secret_certificate_file\": \"%s\",\n", absPublicKey)
 	fmt.Printf("  \"secret_certificate_thumbprint\": \"%s\"\n", thumbprint)
 	fmt.Println("")
-	fmt.Println("Use Convert-PasswordForDSC with the public certificate to encrypt secrets:")
-	fmt.Printf("  Convert-PasswordForDSC -Value 'Secret123' -PublicKeyPath '%s'\n", absPublicKey)
+	fmt.Println("Use Convert-DSCPassword with the public certificate to encrypt secrets:")
+	fmt.Printf("  Convert-DSCPassword -Value 'Secret123' -PublicKeyPath '%s'\n", absPublicKey)
 	fmt.Println("  -> paste the resulting [Encrypted]<...> value into the PSD1 (stored in git).")
 	fmt.Println("=============================================================")
 	return 0

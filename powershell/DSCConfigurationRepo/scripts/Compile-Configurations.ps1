@@ -24,6 +24,9 @@ function ConvertTo-Hashtable {
             }
             return $result
         }
+        if ($InputObject -is [string]) {
+            return $InputObject
+        }
         if ($InputObject -is [pscustomobject]) {
             $result = @{}
             foreach ($property in $InputObject.PSObject.Properties) {
@@ -35,6 +38,98 @@ function ConvertTo-Hashtable {
             return ,@($InputObject | ForEach-Object { ConvertTo-Hashtable $_ })
         }
         return $InputObject
+    }
+}
+
+# Convertit le certificat du nœud (DER base64, stocké en base) en fichier .cer
+# temporaire utilisable comme CertificateFile dans le ConfigurationData DSC.
+# Retourne le chemin, ou $null si le DER est absent/illisible.
+function ConvertTo-NodeCertificateFile {
+    param([string]$CertificateDER)
+
+    if ([string]::IsNullOrWhiteSpace($CertificateDER)) {
+        return $null
+    }
+    try {
+        $bytes = [Convert]::FromBase64String($CertificateDER.Trim())
+        $path = Join-Path ([System.IO.Path]::GetTempPath()) ('dsc-node-cert-' + [guid]::NewGuid().ToString('N') + '.cer')
+        [System.IO.File]::WriteAllBytes($path, $bytes)
+        return $path
+    } catch {
+        Write-Warning "Failed to decode node certificate DER: $($_.Exception.Message)"
+        return $null
+    }
+}
+
+# Vérifie qu'un .cer est utilisable par DSC pour chiffrer un [PSCredential] dans
+# le MOF. DSC exige un certificat RSA portant l'EKU « Chiffrement des documents »
+# (1.3.6.1.4.1.311.80.1). Retourne $true/$false. Si $false, le credential sera
+# ignoré (accès anonyme) plutôt que de faire échouer la compilation.
+function Test-CertificateForDSCEncryption {
+    param([string]$CertificateFile)
+
+    if ([string]::IsNullOrWhiteSpace($CertificateFile) -or -not (Test-Path -LiteralPath $CertificateFile -PathType Leaf)) {
+        return $false
+    }
+    try {
+        $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($CertificateFile)
+        # 1.2.840.113549.1.1.1 = rsaEncryption. Seul RSA convient au chiffrement
+        # CMS par transport de clé utilisé par DSC.
+        if ($cert.PublicKey.Oid.Value -ne '1.2.840.113549.1.1.1') {
+            Write-Warning "Node certificate is not RSA; cannot encrypt DSC credentials."
+            return $false
+        }
+        $hasDocEnc = $false
+        foreach ($ext in $cert.Extensions) {
+            if ($ext.Oid.Value -eq '2.5.29.37') {
+                $eku = [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]$ext
+                foreach ($oid in $eku.EnhancedKeyUsages) {
+                    if ($oid.Value -eq '1.3.6.1.4.1.311.80.1') {
+                        $hasDocEnc = $true
+                    }
+                }
+            }
+        }
+        if (-not $hasDocEnc) {
+            Write-Warning "Node certificate lacks the Document Encryption EKU (1.3.6.1.4.1.311.80.1); DSC cannot encrypt credentials with it."
+            return $false
+        }
+        return $true
+    } catch {
+        Write-Warning "Failed to load node certificate for DSC encryption: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+# Supprime les propriétés Username/Password des entrées de ressources (paires de
+# credentials) quand aucun certificat utilisable n'est disponible, afin que la
+# configuration ne tente pas d'injecter un [PSCredential] que DSC ne pourrait pas
+# chiffrer. On ne retire le couple que si les DEUX clés sont présentes (sinon le
+# garde-fou de la configuration gère déjà le cas). Les valeurs peuvent être des
+# chaînes ou des SecureString (après Resolve-SecretValues) : on ne teste que la
+# présence des clés, pas le type.
+function Remove-CredentialProperties {
+    param([System.Collections.IDictionary]$Data)
+
+    foreach ($key in @($Data.Keys)) {
+        $value = $Data[$key]
+        if ($value -is [System.Collections.IDictionary]) {
+            if ($value.Contains('Username') -and $value.Contains('Password')) {
+                $value.Remove('Username')
+                $value.Remove('Password')
+            }
+            Remove-CredentialProperties -Data $value
+        } elseif ($value -is [array]) {
+            foreach ($item in $value) {
+                if ($item -is [System.Collections.IDictionary]) {
+                    if ($item.Contains('Username') -and $item.Contains('Password')) {
+                        $item.Remove('Username')
+                        $item.Remove('Password')
+                    }
+                    Remove-CredentialProperties -Data $item
+                }
+            }
+        }
     }
 }
 
@@ -79,7 +174,7 @@ function ConvertFrom-EncryptedValue {
     try {
         $plain = Unprotect-CmsMessage -Certificate $script:SecretCertificate -Content $Value
     } catch {
-        throw "Failed to decrypt [Encrypted] value with certificate thumbprint '$($script:SecretCertThumbprint)': $($_.Exception.Message). The value was likely encrypted with a previous key; re-encrypt it with the current public certificate (Convert-PasswordForDSC)."
+        throw "Failed to decrypt [Encrypted] value with certificate thumbprint '$($script:SecretCertThumbprint)': $($_.Exception.Message). The value was likely encrypted with a previous key; re-encrypt it with the current public certificate (Convert-DSCPassword)."
     }
     return (ConvertTo-SecureString -String $plain -AsPlainText -Force)
 }
@@ -273,6 +368,7 @@ function Invoke-LegacyDSCCompilation {
         [string]$ConfigurationsRoot,
         [string]$NodeName,
         [System.Collections.IDictionary]$Tags,
+        [string]$CertificateDER,
         [string]$OutputPath
     )
 
@@ -333,12 +429,41 @@ function Invoke-LegacyDSCCompilation {
 
     $nodeOutput = Join-Path $OutputPath $NodeName
     New-Item -ItemType Directory -Path $nodeOutput -Force | Out-Null
-    NodeDefinition -NodeName $NodeName -Configurations $merged -OutputPath $nodeOutput
+
+    # Certificat du nœud → CertificateFile (chiffrement des credentials dans le
+    # MOF). Si aucun certificat utilisable, on retire les credentials pour éviter
+    # un échec de compilation (accès anonyme, conformément au choix « ignorer le
+    # credential »).
+    $certFile = ConvertTo-NodeCertificateFile -CertificateDER $CertificateDER
+    $configData = $null
+    if ($certFile) {
+        if (Test-CertificateForDSCEncryption -CertificateFile $certFile) {
+            $configData = @{ AllNodes = @(@{ NodeName = $NodeName; CertificateFile = $certFile }) }
+        } else {
+            Write-Warning "Node certificate for '$NodeName' is unusable for DSC encryption; credentials will be ignored (anonymous access)."
+            Remove-CredentialProperties -Data $merged
+            Remove-Item -LiteralPath $certFile -Force -ErrorAction SilentlyContinue
+            $certFile = $null
+        }
+    } else {
+        Write-Warning "No node certificate stored for '$NodeName'; credentials will be ignored (anonymous access)."
+        Remove-CredentialProperties -Data $merged
+    }
+
+    if ($configData) {
+        NodeDefinition -NodeName $NodeName -Configurations $merged -OutputPath $nodeOutput -ConfigurationData $configData
+    } else {
+        NodeDefinition -NodeName $NodeName -Configurations $merged -OutputPath $nodeOutput
+    }
     $mofFiles = @(Get-ChildItem -LiteralPath $nodeOutput -Filter '*.mof' -File -Recurse)
     if ($mofFiles.Count -ne 1) {
         throw "Legacy compiler must generate exactly one MOF for '$NodeName'; found $($mofFiles.Count)."
     }
     Move-Item -LiteralPath $mofFiles[0].FullName -Destination (Join-Path $OutputPath ($NodeName + '.mof')) -Force
+
+    if ($certFile) {
+        Remove-Item -LiteralPath $certFile -Force -ErrorAction SilentlyContinue
+    }
 }
 
 $legacyRoot = ''
@@ -350,10 +475,10 @@ if (Test-Path -LiteralPath (Join-Path $sourceRoot 'configs/definitions') -PathTy
 if ($legacyRoot) {
     if ($nodeContext.nodes) {
         foreach ($node in $nodeContext.nodes) {
-            Invoke-LegacyDSCCompilation -DefinitionsRoot (Join-Path $legacyRoot 'definitions') -ConfigurationsRoot (Join-Path $legacyRoot 'configurations') -NodeName ([string]$node.node_name) -Tags $node.tags -OutputPath $outputRoot
+            Invoke-LegacyDSCCompilation -DefinitionsRoot (Join-Path $legacyRoot 'definitions') -ConfigurationsRoot (Join-Path $legacyRoot 'configurations') -NodeName ([string]$node.node_name) -Tags $node.tags -CertificateDER ([string]$node.certificate_der) -OutputPath $outputRoot
         }
     } else {
-        Invoke-LegacyDSCCompilation -DefinitionsRoot (Join-Path $legacyRoot 'definitions') -ConfigurationsRoot (Join-Path $legacyRoot 'configurations') -NodeName $nodeName -Tags $nodeTags -OutputPath $outputRoot
+        Invoke-LegacyDSCCompilation -DefinitionsRoot (Join-Path $legacyRoot 'definitions') -ConfigurationsRoot (Join-Path $legacyRoot 'configurations') -NodeName $nodeName -Tags $nodeTags -CertificateDER ([string]$nodeContext.certificate_der) -OutputPath $outputRoot
     }
     return
 }
@@ -385,6 +510,29 @@ if ($hasNodeContext -and $configurationNames.Count -eq 0 -and -not [string]::IsN
 }
 if ($configurationNames.Count -eq 0) {
     $configurationNames = @($manifests.ConfigurationName | Select-Object -Unique)
+}
+
+# Certificat du nœud → CertificateFile pour le chiffrement des credentials du MOF
+# (chemin manifest). Si aucun certificat utilisable, on retire les credentials.
+$manifestCertFile = ConvertTo-NodeCertificateFile -CertificateDER ([string]$nodeContext.certificate_der)
+$manifestConfigData = $null
+if ($manifestCertFile -and -not [string]::IsNullOrWhiteSpace($nodeName)) {
+    if (Test-CertificateForDSCEncryption -CertificateFile $manifestCertFile) {
+        $manifestConfigData = @{ AllNodes = @(@{ NodeName = $nodeName; CertificateFile = $manifestCertFile }) }
+    } else {
+        Write-Warning "Node certificate for '$nodeName' is unusable for DSC encryption; credentials will be ignored (anonymous access)."
+        Remove-Item -LiteralPath $manifestCertFile -Force -ErrorAction SilentlyContinue
+        $manifestCertFile = $null
+    }
+}
+if (-not $manifestConfigData) {
+    if ($manifestCertFile) {
+        Remove-Item -LiteralPath $manifestCertFile -Force -ErrorAction SilentlyContinue
+        $manifestCertFile = $null
+    }
+    if (-not [string]::IsNullOrWhiteSpace($nodeName)) {
+        Write-Warning "No usable node certificate for '$nodeName'; credentials will be ignored (anonymous access)."
+    }
 }
 
 foreach ($configurationName in $configurationNames) {
@@ -429,10 +577,21 @@ foreach ($configurationName in $configurationNames) {
 
     $targetPath = Join-Path $outputRoot $configurationName
     New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
-    & $command -OutputPath $targetPath @mergedParameters
+    if (-not $manifestConfigData) {
+        Remove-CredentialProperties -Data $mergedParameters
+    }
+    if ($manifestConfigData) {
+        & $command -OutputPath $targetPath -ConfigurationData $manifestConfigData @mergedParameters
+    } else {
+        & $command -OutputPath $targetPath @mergedParameters
+    }
     $generatedMofs = @(Get-ChildItem -LiteralPath $targetPath -Filter '*.mof' -File -Recurse)
     if ($generatedMofs.Count -ne 1) {
         throw "Configuration '$configurationName' must generate exactly one MOF; found $($generatedMofs.Count)"
     }
     Move-Item -LiteralPath $generatedMofs[0].FullName -Destination (Join-Path $outputRoot ($configurationName + '.mof')) -Force
+}
+
+if ($manifestCertFile) {
+    Remove-Item -LiteralPath $manifestCertFile -Force -ErrorAction SilentlyContinue
 }

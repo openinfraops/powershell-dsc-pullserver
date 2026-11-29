@@ -50,11 +50,11 @@ Le fichier `.cer` (certificat public) peut être partagé/copié ; il ne permet 
 
 ### Chiffrer une valeur
 
-Le module `DSCPullServer` fournit le helper `Convert-PasswordForDSC` :
+Le module `DSCPullServer` fournit le helper `Convert-DSCPassword` :
 
 ```powershell
-Convert-PasswordForDSC -Value 'P@ssw0rd!' -PublicKeyPath .\dsc-secret-encryption.cer
-# -> '[Encrypted]<MIAGCSqGSIb3DQEHA6CAMIACAQAxggFoMII...>'
+Convert-DSCPassword -Value 'P@ssw0rd!' -PublicKeyPath .\dsc-secret-encryption.cer
+# -> '[Encrypted]-----BEGIN CMS-----MIIBnw...-----END CMS-----'  (une seule ligne)
 ```
 
 Collez la sortie comme **valeur** d'un paramètre dans le PSD1 (versionné en git) :
@@ -68,8 +68,22 @@ Parameters = @{
 }
 ```
 
-### Déchiffrement à la compilation
+### Déchiffrement à la compilation (secret opérateur, couche 1)
 
-`Compile-Configurations.ps1` reçoit `-PublicKeyPath <chemin .cer>` (argument visible) et lit l'empreinte via la variable d'environnement `DSC_SECRET_CERT_THUMBPRINT`. Le serveur fournit automatiquement ces deux éléments depuis les réglages de `config.json`. Lorsqu'un paramètre commence par `[Encrypted]`, le compilateur le déchiffre (`Unprotect-CmsMessage`), le convertit en `[SecureString]`, puis DSC le rechiffre dans le MOF avec le certificat du nœud.
+`Compile-Configurations.ps1` reçoit `-PublicKeyPath <chemin .cer>` (argument visible) et lit l'empreinte via la variable d'environnement `DSC_SECRET_CERT_THUMBPRINT`. Le serveur fournit automatiquement ces deux éléments depuis les réglages de `config.json`. Lorsqu'un paramètre commence par `[Encrypted]`, le compilateur le déchiffre (`Unprotect-CmsMessage`) avec le certificat privé de l'opérateur (`dsc-secret-encryption`) et le convertit en `[SecureString]`. Les valeurs non préfixées par `[Encrypted]` sont laissées telles quelles. Si une valeur `[Encrypted]` est rencontrée sans certificat de déchiffrement disponible, la compilation échoue volontairement.
 
-Pour que DSC puisse rechiffrer, la ressource doit déclarer le paramètre comme `[SecureString]` (ou `[PSCredential]`), et la configuration doit être compilée avec le `-CertificateID` (thumbprint du certificat du nœud). Sans cela, DSC ne peut pas chiffrer une valeur `[SecureString]` dans le MOF. Les valeurs non préfixées par `[Encrypted]` sont laissées telles quelles. Si une valeur `[Encrypted]` est rencontrée sans certificat de déchiffrement disponible, la compilation échoue volontairement.
+### Chiffrement du credential dans le MOF (certificat du nœud, couche 2)
+
+Une fois le secret déchiffré, `Compile-Configurations.ps1` passe le **certificat du nœud** (clé publique, au format `CertificateFile`) dans le `ConfigurationData` DSC via le paramètre `-ConfigurationData` :
+
+```powershell
+-ConfigurationData @{ AllNodes = @(@{ NodeName = $nodeName; CertificateFile = <chemin .cer> }) }
+```
+
+DSC utilise alors ce certificat pour chiffrer chaque `[PSCredential]`/`[SecureString]` dans le **MOF** (enveloppe CMS). Le nœud, détenteur de la **clé privée** correspondante, peut le déchiffrer à l'application.
+
+**Source du certificat : stocké en base, pas un chemin de fichier.** Le serveur conserve le **DER** du certificat de nœud (base64) dans `agents.certificate_der`, récupéré au moment de l'enregistrement mTLS. Le compilateur reçoit ce DER dans le contexte du nœud (`certificate_der`), l'écrit dans un `.cer` temporaire et s'en sert comme `CertificateFile`. Aucun chemin n'est fourni par l'appelant ; le `.cer` temporaire est supprimé en fin de compilation (les valeurs de clé publique restent en base, seul le chemin est interne au compilateur).
+
+**Exigences du certificat pour le chiffrement.** DSC ne chiffre un `[PSCredential]` dans le MOF qu'avec un certificat **RSA** (`1.2.840.113549.1.1.1`) portant l'EKU « Chiffrement des documents » (`1.3.6.1.4.1.311.80.1`). Si le certificat du nœud n'est pas utilisable (non-RSA, sans EKU, ou absent), `Test-CertificateForDSCEncryption` retourne `$false` et le compilateur **retire les credentials** de la configuration : le MOF est alors compilé en **accès anonyme** (aucun échec), conformément au choix « ignorer le credential ».
+
+**Rotation du certificat.** `certificate_der` est rafraîchi à l'**enregistrement** (re-registration) du nœud. Lors d'une **rotation forcée** (`CertificateRotation`), le certificat présenté au TLS est l'**ancien** (le nouveau n'arrive que sous forme de SPKI dans le corps), donc `certificate_der` reste l'ancien. Le serveur compare alors `sha1(certificate_der)` à `certificate_thumbprint` : en cas de divergence, le compilateur **ignore le credential** (avec un avertissement) jusqu'à ce que le nœud se ré-enregistre — pour ne pas chiffrer le MOF avec une clé que le nœud ne détient plus.
