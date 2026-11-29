@@ -94,6 +94,27 @@ function Test-CertificateForDSCEncryption {
             Write-Warning "Node certificate lacks the Document Encryption EKU (1.3.6.1.4.1.311.80.1); DSC cannot encrypt credentials with it."
             return $false
         }
+        # KeyUsage : DSC exige « Chiffrement des données OU Chiffrement de la clé »
+        # (DataEncipherment/KeyEncipherment). Un certificat avec seulement
+        # DigitalSignature (0x80) passe RSA+EKU mais fait ÉCHOUER la compilation :
+        # "Impossible d'utiliser le certificat ... pour le chiffrement". On rejette
+        # donc aussi les certificats dont l'extension KeyUsage est absente (choix
+        # conservateur : credential ignoré -> accès anonyme plutôt qu'échec).
+        $encMask = [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyEncipherment -bor `
+            [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DataEncipherment
+        $hasEncipher = $false
+        foreach ($ext in $cert.Extensions) {
+            if ($ext.Oid.Value -eq '2.5.29.15') {
+                $ku = [System.Security.Cryptography.X509Certificates.X509KeyUsageExtension]$ext
+                if (([int]$ku.KeyUsages -band [int]$encMask) -ne 0) {
+                    $hasEncipher = $true
+                }
+            }
+        }
+        if (-not $hasEncipher) {
+            Write-Warning "Node certificate lacks a KeyUsage allowing data/key encipherment; DSC cannot encrypt credentials with it."
+            return $false
+        }
         return $true
     } catch {
         Write-Warning "Failed to load node certificate for DSC encryption: $($_.Exception.Message)"
