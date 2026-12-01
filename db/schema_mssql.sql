@@ -37,6 +37,29 @@ CREATE TABLE audit (
     created_at DATETIME DEFAULT GETUTCDATE()
 );
 
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='security_notifications' AND xtype='U')
+CREATE TABLE security_notifications (
+    id INT IDENTITY(1,1) PRIMARY KEY,
+    fingerprint NVARCHAR(64) NOT NULL,
+    action NVARCHAR(128) NOT NULL,
+    target NVARCHAR(255) NULL,
+    actor NVARCHAR(255) NULL,
+    severity NVARCHAR(32) NULL,
+    details NVARCHAR(MAX) NULL,
+    status NVARCHAR(32) NOT NULL DEFAULT 'open',
+    occurrence_count INT NOT NULL DEFAULT 1,
+    first_seen DATETIME NULL,
+    last_seen DATETIME NULL,
+    acknowledged_by NVARCHAR(255) NULL,
+    acknowledged_at DATETIME NULL,
+    created_at DATETIME DEFAULT GETUTCDATE(),
+    updated_at DATETIME DEFAULT GETUTCDATE()
+);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_security_notif_status' AND object_id = OBJECT_ID('security_notifications'))
+    CREATE INDEX idx_security_notif_status ON security_notifications(status, last_seen);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_security_notif_fingerprint' AND object_id = OBJECT_ID('security_notifications'))
+    CREATE INDEX idx_security_notif_fingerprint ON security_notifications(fingerprint);
+
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='user_api_tokens' AND xtype='U')
 CREATE TABLE user_api_tokens (
     id INT IDENTITY(1,1) PRIMARY KEY,

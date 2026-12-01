@@ -38,6 +38,12 @@ func InsertAuditBeforeAfter(db *sql.DB, driverName string, userEmail, action, ta
 	// Forwards the audit event to syslog (if enabled) as a separate
 	// stream, regardless of the result of the database write.
 	logs.WriteAudit(userEmail, action, target, details, ip)
+	// Materialize a reviewable security notification for sensitive actions
+	// (best-effort; never breaks the audit write). Only when the audit row was
+	// actually persisted.
+	if err == nil {
+		maybeGenerateSecurityNotification(db, driverName, userEmail, action, target, details)
+	}
 	return err
 }
 

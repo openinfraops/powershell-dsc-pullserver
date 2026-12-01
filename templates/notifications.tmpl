@@ -1,0 +1,63 @@
+{{define "content"}}
+<div class="container-fluid mt-4 px-3">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h2 class="mb-0">Security notifications</h2>
+        <button id="sn-refresh" class="btn btn-outline-primary btn-sm" type="button">Refresh</button>
+    </div>
+
+    <!-- Filters -->
+    <div class="card mb-3">
+        <div class="card-body py-3">
+            <div class="form-row align-items-start">
+                <div class="form-group col-md-3 mb-2">
+                    <label class="mb-1" for="sn-filter-status">Status</label>
+                    <select id="sn-filter-status" class="form-control form-control-sm">
+                        <option value="">All</option>
+                        <option value="open">Open</option>
+                        <option value="acknowledged">Acknowledged</option>
+                    </select>
+                </div>
+                <div class="form-group col-md-3 mb-2">
+                    <label class="mb-1" for="sn-filter-severity">Severity</label>
+                    <select id="sn-filter-severity" class="form-control form-control-sm">
+                        <option value="">All</option>
+                        <option value="high">High</option>
+                        <option value="medium">Medium</option>
+                    </select>
+                </div>
+                <div class="form-group col-md-6 mb-2 d-flex align-items-end">
+                    <button id="sn-filter-apply" class="btn btn-primary btn-sm mr-1" type="button">Filter</button>
+                    <button id="sn-filter-reset" class="btn btn-outline-secondary btn-sm" type="button">Reset</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Table -->
+    <div class="card">
+        <div class="card-body">
+            <div id="sn-count" class="text-muted mb-2"></div>
+            <div class="table-responsive">
+                <table id="sn-table" class="table table-bordered table-sm table-hover" style="width:100%">
+                    <thead>
+                        <tr>
+                            <th style="width:80px;">Severity</th>
+                            <th style="width:150px;">Action</th>
+                            <th style="width:110px;">Actor</th>
+                            <th>Details</th>
+                            <th style="width:60px;">Occurrences</th>
+                            <th style="width:140px;">Last seen</th>
+                            <th style="width:90px;">Status</th>
+                            <th style="width:120px;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sn-tbody"></tbody>
+                </table>
+            </div>
+            <div id="sn-pagination" class="mt-2"></div>
+        </div>
+    </div>
+</div>
+
+<script src="/web/notifications_page.js"></script>
+{{end}}

@@ -15,6 +15,13 @@
             </div>
             <div id="global-search-results" class="dropdown-menu show" style="display:none;position:absolute;right:0;top:100%;width:360px;max-height:420px;overflow-y:auto;z-index:1050;"></div>
         </li>
+        <li class="nav-item dropdown mr-2" id="notifTray" style="display:none;">
+            <a class="nav-link d-flex align-items-center justify-content-center" data-toggle="dropdown" href="#" id="notifBell" title="Notifications" style="position:relative;width:34px;height:34px;padding:0;">
+                <i class="far fa-bell"></i>
+                <span class="badge badge-danger navbar-badge" id="notifBadge" style="display:none;font-size:10px;position:absolute;top:0;right:0;padding:1px 4px;">0</span>
+            </a>
+            <div class="dropdown-menu dropdown-menu-right notif-dropdown" id="notifMenu" style="width:380px;max-height:520px;overflow-y:auto;padding:0;"></div>
+        </li>
         <li class="nav-item dropdown mr-2">
             <a class="nav-link d-flex align-items-center justify-content-center border rounded-circle" data-toggle="dropdown" href="#" id="aboutDropdown" style="width:34px;height:34px;padding:0;">
                 <i class="fas fa-question"></i>
@@ -60,6 +67,7 @@
 </div>
 <script src="/web/user_session.js"></script>
 <script src="/web/global_search.js"></script>
+<script src="/web/notifications.js"></script>
 <aside class="main-sidebar sidebar-dark-primary elevation-4 sidebar-modern">
     <a href="/web" class="brand-link">
         <span class="brand-text font-weight-light">DSC Admin Console</span>
@@ -128,6 +136,12 @@
                             <a href="/web/admin/audit" class="nav-link">
                                 <i class="fas fa-list-alt nav-icon"></i>
                                 <p>Audit</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="/web/admin/notifications" class="nav-link">
+                                <i class="fas fa-bell nav-icon"></i>
+                                <p>Security notifications</p>
                             </a>
                         </li>
                         <li class="nav-item">

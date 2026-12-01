@@ -256,3 +256,26 @@ CREATE TABLE IF NOT EXISTS audit (
     ip_address TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+-- Security notifications needing review (generated from sensitive audit events:
+-- identity overwrite/collision/merge, denied re-registration, failed login).
+-- Mirrors the error_groups workflow: an open notification is acknowledged, and
+-- a new occurrence of the same incident re-opens it (bumps occurrence_count).
+CREATE TABLE IF NOT EXISTS security_notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fingerprint TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT,
+    actor TEXT,
+    severity TEXT,
+    details TEXT,
+    status TEXT DEFAULT 'open',
+    occurrence_count INTEGER DEFAULT 1,
+    first_seen TIMESTAMP,
+    last_seen TIMESTAMP,
+    acknowledged_by TEXT,
+    acknowledged_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_security_notif_status ON security_notifications(status, last_seen);
+CREATE INDEX IF NOT EXISTS idx_security_notif_fingerprint ON security_notifications(fingerprint);
