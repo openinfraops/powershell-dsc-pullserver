@@ -81,6 +81,7 @@ output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Scheduler configuration update                     | `update`                               | `scheduler_config`   |
 | Manual scheduler task run                          | `run`                                  | `scheduler_task`     |
 | Successful user login                              | `login`                                | `users`              |
+| Failed user login                                  | `login.failed`                         | `users`              |
 
 ---
 
@@ -151,13 +152,13 @@ Audit entries and the log file do **not** contain secrets:
 
 The feature was reviewed against the points in [issue #95](https://github.com/openinfraops/powershell-dsc-pullserver/issues/95)
 (Document and review the audit trail). The gaps below were identified; each is
-tracked as a follow-up task under that issue.
+tracked as a follow-up task under that issue. Gaps **#1**, **#5** and **#6** have
+since been **resolved** on the `v1.11.0` branch; the rest remain open.
 
-### 1. Failed logins are not audited
-Only **successful** logins are recorded (`UpdateLastLogon` → `InsertAudit`).
-Failed login attempts (unknown user, wrong password, SAML-source password
-attempt) only increment the in-memory rate limiter and return `401` — no audit
-entry. This is a security-monitoring gap.
+### 1. Failed logins are not audited — **resolved**
+Failed login attempts (unknown user, wrong password, password auth on a
+SAML-source account) now write a `login.failed` audit entry with the attempted
+username, the reason, and the source IP. Resolved on the `v1.11.0` branch.
 
 ### 2. DSC node registration is not audited
 `RegisterHandler` (`PUT`/`POST /PSDSCPullServer.svc/{node}`) — the actual DSC
@@ -173,20 +174,14 @@ of *who* pulled *what*.
 `AgentRotateCertificateHandler` (`POST`/`DELETE /api/v1/agents/{id}/rotate-certificate`)
 changes `agents.force_cert_rotation` without writing an audit entry.
 
-### 5. ZIP module upload audit uses a stale schema (bug)
-The `.zip` path in `module_upload.go` executes
-`INSERT INTO audit (user, action, object, details, extra, timestamp)`, which
-does **not** match the real `audit` table
-(`user_email, action, target, details, ip_address, created_at`). The insert
-fails and is silently ignored, so ZIP module uploads are effectively **not**
-audited (the `.nupkg` path is correct).
+### 5. ZIP module upload audit used a stale schema (bug) — **resolved**
+The `.zip` path in `module_upload.go` now goes through `db.InsertAudit`, so the
+entry matches the real `audit` table. Resolved on the `v1.11.0` branch.
 
-### 6. Audit table is not created on SQLite (bug)
-The `audit` table DDL exists only in `migration_v0.0.6_to_v1.0.0.sql`
-(MSSQL syntax). Neither `db/schema_sqlite.sql` nor `db/schema_mssql.sql`
-defines it. On a SQLite deployment the table is absent, so every `InsertAudit`
-errors out and is swallowed (`_ = InsertAudit(...)`) — the audit trail is
-effectively unavailable on SQLite.
+### 6. Audit table was not created on SQLite (bug) — **resolved**
+`db/schema_sqlite.sql` now creates the `audit` table (`CREATE TABLE IF NOT
+EXISTS audit`), so the trail works on SQLite deployments. Resolved on the
+`v1.11.0` branch.
 
 ### 7. No structured before/after value
 The audit table has no `before`/`after` columns; only a free-text `details`
