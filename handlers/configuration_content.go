@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"go-dsc-pull/internal/auth"
 	"go-dsc-pull/internal/db"
 	"go-dsc-pull/internal/global"
 	"go-dsc-pull/utils"
@@ -77,6 +78,11 @@ func ConfigurationContentHandler(w http.ResponseWriter, r *http.Request) {
 	// Compute the SHA256 checksum
 	hash := sha256.Sum256(data)
 	checksum := hex.EncodeToString(hash[:])
+	// Audit the MOF download by the node (gap #3 of #95): record who pulled
+	// what configuration and when.
+	_ = db.InsertAudit(dbConn, global.AppConfig.Database.Driver, nodeActor(agentId), "configuration.download", "configuration_model",
+		fmt.Sprintf("Configuration (MOF) downloaded by node: config_name=%s checksum=%s", configName, checksum),
+		auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
 	// Notify the node, if applicable, that its certificate is within the renewal
 	// window (DSC-certificateRotation header, §2.2.2.8).
 	maybeSetCertificateRotationHeader(w, dbConn, agentId)

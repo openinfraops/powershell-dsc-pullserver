@@ -2,7 +2,12 @@ package handlers
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
+
+	"go-dsc-pull/internal/auth"
+	internaldb "go-dsc-pull/internal/db"
+	"go-dsc-pull/internal/global"
 )
 
 // DSC Handler: serves the DSC module (zip) if name, version, checksum match
@@ -40,6 +45,20 @@ func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 				}
 			}
 		}
+		// Audit the module download (gap #3 of #95): attribute the pull to the
+		// requesting node when its client certificate identifies one, else to the
+		// client IP. Guarded on the config being loaded (it is nil in some unit
+		// test setups, where there is no audit table either).
+		actor := nodeIDForRequestCert(r, db)
+		if actor == "" {
+			actor = "node"
+		}
+		if global.AppConfig != nil {
+			_ = internaldb.InsertAudit(db, global.AppConfig.Database.Driver, actor, "module.download", "module",
+				fmt.Sprintf("Module downloaded: %s v%s (checksum=%s)", name, version, checksum),
+				auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+		}
+
 		w.Header().Set("Checksum", dbChecksum)
 		w.Header().Set("ChecksumAlgorithm", "SHA-256")
 		w.Header().Set("Content-Type", "application/octet-stream")
@@ -48,4 +67,20 @@ func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 		w.Write(zipBlob)
 	}
+}
+
+// nodeIDForRequestCert resolves the node (agent_id) from the client certificate
+// presented at TLS, if any, so a module download can be attributed to the
+// requesting node. Returns "" when no certificate is presented or no node
+// matches (the caller then falls back to a generic actor).
+func nodeIDForRequestCert(r *http.Request, database *sql.DB) string {
+	ct, _, _, _, _ := clientCertInfo(r)
+	if ct == "" {
+		return ""
+	}
+	var id string
+	if err := database.QueryRow(`SELECT agent_id FROM agents WHERE certificate_thumbprint = ?`, ct).Scan(&id); err != nil {
+		return ""
+	}
+	return nodeActor(id)
 }

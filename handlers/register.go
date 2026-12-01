@@ -302,6 +302,20 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		triggerNodeRecompileAsync(agentId, nodeName)
 	}
 
+	// Audit the actual enrollment / re-registration (gap #2 of #95): the node
+	// actions are otherwise only recorded as log lines. The identity
+	// overwrite/collision/merge and re-registration policy events are audited
+	// separately by detectAndAuditIdentityChange.
+	if agentOK {
+		if isNewNode {
+			_ = db.InsertAudit(database, driver, nodeActor(agentId), "agent.register", "agent",
+				fmt.Sprintf("Node enrollment: agent_id=%s node_name=%s registration_type=%s", agentId, nodeName, registrationType), ip)
+		} else {
+			_ = db.InsertAudit(database, driver, nodeActor(agentId), "agent.register", "agent",
+				fmt.Sprintf("Node re-registration (certificate renewal): agent_id=%s node_name=%s registration_type=%s thumbprint=%s", agentId, nodeName, registrationType, thumbprint), ip)
+		}
+	}
+
 	resp := schema.RegisterResponse{AgentId: agentId}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("ProtocolVersion", "2.0")

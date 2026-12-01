@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"go-dsc-pull/internal/auth"
 	"go-dsc-pull/internal/db"
+	"go-dsc-pull/internal/global"
 )
 
 // AgentRotateCertificateHandler forces the renewal of a node's certificate
@@ -35,6 +37,11 @@ func AgentRotateCertificateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Read the current state so the audit records the before/after value
+	// (gap #4 of #95).
+	var current int
+	_ = database.QueryRow(`SELECT CAST(force_cert_rotation AS INT) FROM agents WHERE agent_id = ?`, agentId).Scan(&current)
+
 	value := 0
 	if r.Method == http.MethodPost {
 		value = 1
@@ -53,6 +60,14 @@ func AgentRotateCertificateHandler(w http.ResponseWriter, r *http.Request) {
 	if value == 0 {
 		status = "renewal_cancelled"
 	}
+	before := fmt.Sprintf("%d", current)
+	after := fmt.Sprintf("%d", value)
+	// Audit the admin-initiated forced certificate rotation (gap #4 of #95).
+	_ = db.InsertAuditBeforeAfter(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
+		"agent.cert_rotation", "agent",
+		fmt.Sprintf("Forced certificate rotation for agent %s: %s (force_cert_rotation %s -> %s)", agentId, status, before, after),
+		before, after, auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": status, "agent_id": agentId, "force_cert_rotation": value == 1})
 }
