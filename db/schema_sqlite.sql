@@ -244,3 +244,13 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT DEFAULT 'user',
     source TEXT DEFAULT 'local'
 );
+-- Table for the user audit trail
+CREATE TABLE IF NOT EXISTS audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_email TEXT,
+    action TEXT NOT NULL,
+    target TEXT,
+    details TEXT,
+    ip_address TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
