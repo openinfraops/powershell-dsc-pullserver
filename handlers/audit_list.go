@@ -403,3 +403,142 @@ func AuditExportCSVHandler(w http.ResponseWriter, r *http.Request) {
 		_ = cw.Write([]string{email, action, target, details, createdAt})
 	}
 }
+
+// auditExportJSONEntry is a machine-friendly JSON shape for the bulk audit
+// export, using snake_case keys and including the structured before/after
+// values (gap #7). It is distinct from schema.Audit so the existing
+// DataTables payload is left untouched.
+type auditExportJSONEntry struct {
+	ID          int64  `json:"id"`
+	UserEmail   string `json:"user_email"`
+	Action      string `json:"action"`
+	Target      string `json:"target"`
+	Details     string `json:"details"`
+	BeforeValue string `json:"before_value"`
+	AfterValue  string `json:"after_value"`
+	IPAddress   string `json:"ip_address"`
+	CreatedAt   string `json:"created_at"`
+}
+
+// AuditExportJSONHandler exports the full audit trail as a JSON array
+// (GET /api/v1/audit/export/json) for SIEM / machine consumption. It applies
+// the same optional filters as the list endpoint and supports an `after_id`
+// parameter so a consumer can read the trail incrementally (rows with id >
+// after_id, ordered by id ascending). Admin only.
+func AuditExportJSONHandler(w http.ResponseWriter, r *http.Request) {
+	database := db.Shared()
+	driverName := global.AppConfig.Database.Driver
+
+	afterID := int64(0)
+	if raw := strings.TrimSpace(r.URL.Query().Get("after_id")); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || parsed < 0 {
+			http.Error(w, "Invalid after_id", http.StatusBadRequest)
+			return
+		}
+		afterID = parsed
+	}
+
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	users := splitCSVValues(r.URL.Query().Get("users"))
+	actions := splitCSVValues(r.URL.Query().Get("actions"))
+
+	dateFrom, hasDateFrom := parseDateParam(r.URL.Query().Get("date_from"))
+	if raw := strings.TrimSpace(r.URL.Query().Get("date_from")); raw != "" && !hasDateFrom {
+		http.Error(w, "Invalid date_from", http.StatusBadRequest)
+		return
+	}
+	dateTo, hasDateTo := parseDateParam(r.URL.Query().Get("date_to"))
+	if raw := strings.TrimSpace(r.URL.Query().Get("date_to")); raw != "" && !hasDateTo {
+		http.Error(w, "Invalid date_to", http.StatusBadRequest)
+		return
+	}
+
+	whereParts := make([]string, 0)
+	args := make([]interface{}, 0)
+
+	if afterID > 0 {
+		whereParts = append(whereParts, "id > ?")
+		args = append(args, afterID)
+	}
+	if len(users) > 0 {
+		whereParts = append(whereParts, inClause(lowerExpr(driverName, "user_email"), len(users)))
+		for _, u := range users {
+			args = append(args, strings.ToLower(u))
+		}
+	}
+	if len(actions) > 0 {
+		whereParts = append(whereParts, inClause(lowerExpr(driverName, "action"), len(actions)))
+		for _, a := range actions {
+			args = append(args, strings.ToLower(a))
+		}
+	}
+	if hasDateFrom {
+		whereParts = append(whereParts, "created_at >= ?")
+		args = append(args, dateFilterArg(driverName, dateFrom))
+	}
+	if hasDateTo {
+		whereParts = append(whereParts, "created_at <= ?")
+		args = append(args, dateFilterArg(driverName, dateTo))
+	}
+	if search != "" {
+		like := "%" + strings.ToLower(search) + "%"
+		whereParts = append(whereParts, strings.TrimPrefix(auditSearchClause(driverName), " WHERE "))
+		args = append(args, like, like, like, like, like)
+	}
+
+	whereClause := ""
+	if len(whereParts) > 0 {
+		whereClause = " WHERE " + strings.Join(whereParts, " AND ")
+	}
+
+	query := "SELECT id, user_email, action, target, details, before_value, after_value, ip_address, created_at FROM audit" + whereClause + " ORDER BY id ASC"
+	rows, err := database.Query(query, args...)
+	if err != nil {
+		http.Error(w, "DB query error", http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", "attachment; filename=\"audit_export.json\"")
+
+	// Stream a JSON array (compact), then a trailing newline.
+	if _, err := w.Write([]byte("[")); err != nil {
+		return
+	}
+	first := true
+	for rows.Next() {
+		var a schema.Audit
+		if err := rows.Scan(&a.ID, &a.UserEmail, &a.Action, &a.Target, &a.Details, &a.BeforeValue, &a.AfterValue, &a.IPAddress, &a.CreatedAt); err != nil {
+			continue
+		}
+		b, err := json.Marshal(auditExportJSONEntry{
+			ID:          a.ID,
+			UserEmail:   a.UserEmail,
+			Action:      a.Action,
+			Target:      a.Target,
+			Details:     a.Details,
+			BeforeValue: a.BeforeValue,
+			AfterValue:  a.AfterValue,
+			IPAddress:   a.IPAddress,
+			CreatedAt:   a.CreatedAt,
+		})
+		if err != nil {
+			continue
+		}
+		if !first {
+			if _, err := w.Write([]byte(",")); err != nil {
+				return
+			}
+		}
+		first = false
+		if _, err := w.Write(b); err != nil {
+			return
+		}
+	}
+	if _, err := w.Write([]byte("]")); err != nil {
+		return
+	}
+	_, _ = w.Write([]byte("\n"))
+}
