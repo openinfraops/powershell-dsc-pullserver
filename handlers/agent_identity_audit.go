@@ -42,7 +42,7 @@ func auditNodeIdentityOverwrite(database *sql.DB, driver, agentId, nodeName, old
 		"Identity overwrite for node_name=%s agent_id=%s: certificate thumbprint changed %s -> %s (registration_type=%s)",
 		nodeName, agentId, oldThumb, newThumb, regType,
 	)
-	_ = db.InsertAudit(database, driver, nodeActor(agentId), "agent.overwrite", "agent", details, ip)
+	_ = db.InsertAuditBeforeAfter(database, driver, nodeActor(agentId), "agent.overwrite", "agent", details, oldThumb, newThumb, ip)
 	logs.WriteLogFile(fmt.Sprintf("[IDENTITY] %s", details))
 }
 
