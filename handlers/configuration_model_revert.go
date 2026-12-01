@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"go-dsc-pull/internal/auth"
 	"go-dsc-pull/internal/db"
 	"go-dsc-pull/internal/global"
 )
@@ -92,14 +93,18 @@ func ConfigurationModelRevertHandler(w http.ResponseWriter, r *http.Request) {
 	// pre-enrollment: they are not yet enrolled, so nothing to re-apply.
 	_, _ = dbConn.Exec(`UPDATE agents SET needs_recompile = 1, state = 'pending_apply' WHERE agent_id IN (SELECT agent_id FROM agent_configurations WHERE configuration_name = ?) AND LOWER(COALESCE(state, '')) NOT IN ('waiting_for_registration','pending_enroll')`, base)
 
-	// 4. Audit.
+	// 4. Audit (gap #7 of #95): record the active version that was replaced
+	// (before) and the version promoted to active (after).
 	uploadedBy := "?"
 	if r.Context().Value("userId") != nil {
 		if sub, ok := r.Context().Value("userId").(string); ok && sub != "" {
 			uploadedBy = sub
 		}
 	}
-	_ = db.InsertAudit(dbConn, global.AppConfig.Database.Driver, uploadedBy, "revert", "configuration_model", "Reverted configuration to version: "+base, strconv.FormatInt(id, 10))
+	_ = db.InsertAuditBeforeAfter(dbConn, global.AppConfig.Database.Driver, uploadedBy, "revert", "configuration_model",
+		"Reverted configuration to version: "+base,
+		strconv.FormatInt(activeID, 10), strconv.FormatInt(id, 10),
+		auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

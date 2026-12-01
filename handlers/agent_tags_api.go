@@ -56,10 +56,10 @@ func AgentTagsSetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	// A tag change makes the node's configuration stale.
 	_, _ = database.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, agentId)
-	_ = db.InsertAudit(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
+	_ = db.InsertAuditBeforeAfter(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
 		"tag.set", "agent",
 		fmt.Sprintf("Set tag %s=%s on agent %s (previous: %s)", req.Key, req.Value, agentId, prev),
-		auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+		prev, req.Value, auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -102,10 +102,10 @@ func AgentTagsDeleteHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = database.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, agentId)
-		_ = db.InsertAudit(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
+		_ = db.InsertAuditBeforeAfter(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
 			"tag.delete", "agent",
 			fmt.Sprintf("Delete tag %s=%s on agent %s (previous: %s)", key, value, agentId, prev),
-			auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+			prev, "(removed)", auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
 	} else {
 		prev := allTagsForAudit(database, agentId)
 		if err := db.DeleteAllAgentTags(database, agentId); err != nil {
@@ -114,10 +114,10 @@ func AgentTagsDeleteHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = database.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, agentId)
-		_ = db.InsertAudit(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
+		_ = db.InsertAuditBeforeAfter(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
 			"tag.delete", "agent",
 			fmt.Sprintf("Delete all tags on agent %s (previous: %s)", agentId, prev),
-			auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+			prev, "(removed)", auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
