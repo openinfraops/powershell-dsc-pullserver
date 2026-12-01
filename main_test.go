@@ -59,6 +59,24 @@ func TestShutdownServers_GracefulCancel(t *testing.T) {
 		_ = srv.Serve(ln)
 	}()
 
+	// Wait until the server actually accepts connections: http.Server only
+	// registers the listener (trackListener) once Serve starts, so Shutdown may
+	// otherwise run before the listener is tracked and fail to close it. A
+	// successful dial proves Serve is past that point, making the shutdown
+	// deterministic.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		probe, err := net.DialTimeout("tcp", addr, 50*time.Millisecond)
+		if err == nil {
+			probe.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server did not start accepting connections in time: %v", addr)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
 	srvErr := make(chan error, 2)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // already cancelled: graceful shutdown path
