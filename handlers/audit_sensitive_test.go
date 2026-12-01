@@ -38,6 +38,8 @@ func newAuditTestDB(t *testing.T) *sql.DB {
 			action TEXT,
 			target TEXT,
 			details TEXT,
+			before_value TEXT,
+			after_value TEXT,
 			ip_address TEXT,
 			created_at TIMESTAMP
 		)`,

@@ -34,6 +34,8 @@ CREATE TABLE audit (
     action NVARCHAR(128) NOT NULL,
     target NVARCHAR(255) NULL,
     details NVARCHAR(MAX) NULL,
+    before_value NVARCHAR(MAX) NULL,
+    after_value NVARCHAR(MAX) NULL,
     ip_address NVARCHAR(45) NULL,
     created_at DATETIME DEFAULT GETDATE()
 );

@@ -47,6 +47,11 @@ func InitDB(cfg *schema.DBConfig) {
         os.Exit(1)
     }
 
+	if err := EnsureAuditSchema(database, cfg.Driver); err != nil {
+		logs.WriteLogFile("ERROR [INITDB] Failed to ensure audit schema columns/triggers: " + err.Error())
+		os.Exit(1)
+	}
+
 	if err := EnsureInfraSchema(database, cfg.Driver); err != nil {
 		logs.WriteLogFile("ERROR [INITDB] Failed to ensure infra schema columns: " + err.Error())
 		os.Exit(1)

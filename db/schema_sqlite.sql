@@ -251,6 +251,8 @@ CREATE TABLE IF NOT EXISTS audit (
     action TEXT NOT NULL,
     target TEXT,
     details TEXT,
+    before_value TEXT,
+    after_value TEXT,
     ip_address TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

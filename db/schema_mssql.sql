@@ -24,6 +24,19 @@ CREATE TABLE users (
     source NVARCHAR(50) DEFAULT 'local'
 );
 
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='audit' AND xtype='U')
+CREATE TABLE audit (
+    id INT IDENTITY(1,1) PRIMARY KEY,
+    user_email NVARCHAR(255) NULL,
+    action NVARCHAR(128) NOT NULL,
+    target NVARCHAR(255) NULL,
+    details NVARCHAR(MAX) NULL,
+    before_value NVARCHAR(MAX) NULL,
+    after_value NVARCHAR(MAX) NULL,
+    ip_address NVARCHAR(45) NULL,
+    created_at DATETIME DEFAULT GETUTCDATE()
+);
+
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='user_api_tokens' AND xtype='U')
 CREATE TABLE user_api_tokens (
     id INT IDENTITY(1,1) PRIMARY KEY,

@@ -239,10 +239,10 @@ func AuditListHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	query := "SELECT id, user_email, action, target, details, ip_address, created_at FROM audit" + whereClause + orderClause + " LIMIT ? OFFSET ?"
+	query := "SELECT id, user_email, action, target, details, before_value, after_value, ip_address, created_at FROM audit" + whereClause + orderClause + " LIMIT ? OFFSET ?"
 	args := append(filterArgs, limit+1, offset)
 	if global.AppConfig.Database.Driver == "mssql" || global.AppConfig.Database.Driver == "sqlserver" {
-		query = fmt.Sprintf("SELECT id, user_email, action, target, details, ip_address, created_at FROM audit%s%s OFFSET ? ROWS FETCH NEXT ? ROWS ONLY", whereClause, orderClause)
+		query = fmt.Sprintf("SELECT id, user_email, action, target, details, before_value, after_value, ip_address, created_at FROM audit%s%s OFFSET ? ROWS FETCH NEXT ? ROWS ONLY", whereClause, orderClause)
 		args = append(filterArgs, offset, limit+1)
 	}
 
@@ -256,7 +256,7 @@ func AuditListHandler(w http.ResponseWriter, r *http.Request) {
 	audits := make([]schema.Audit, 0)
 	for rows.Next() {
 		var a schema.Audit
-		if err := rows.Scan(&a.ID, &a.UserEmail, &a.Action, &a.Target, &a.Details, &a.IPAddress, &a.CreatedAt); err == nil {
+		if err := rows.Scan(&a.ID, &a.UserEmail, &a.Action, &a.Target, &a.Details, &a.BeforeValue, &a.AfterValue, &a.IPAddress, &a.CreatedAt); err == nil {
 			audits = append(audits, a)
 		}
 	}

@@ -16,15 +16,24 @@ import (
 	 _ "github.com/denisenkom/go-mssqldb"
 )
 
-// Insert an audit entry (generic)
+// InsertAudit inserts an audit entry (generic, without structured before/after
+// values). It is a convenience wrapper around InsertAuditBeforeAfter.
 func InsertAudit(db *sql.DB, driverName string, userEmail, action, target, details, ip string) error {
+	return InsertAuditBeforeAfter(db, driverName, userEmail, action, target, details, "", "", ip)
+}
+
+// InsertAuditBeforeAfter inserts an audit entry, optionally with the structured
+// before/after value of the changed field (see audit #95 review gap #7). The
+// free-text `details` message is always present; before_value/after_value let a
+// reviewer see the old vs. new value without parsing details.
+func InsertAuditBeforeAfter(db *sql.DB, driverName string, userEmail, action, target, details, before, after, ip string) error {
 	var err error
 	if driverName == "mssql" || driverName == "sqlserver" {
-		_, err = db.Exec("INSERT INTO audit (user_email, action, target, details, ip_address, created_at) VALUES (?, ?, ?, ?, ?, "+NowExpr(driverName)+")",
-			userEmail, action, target, details, ip)
+		_, err = db.Exec("INSERT INTO audit (user_email, action, target, details, before_value, after_value, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, "+NowExpr(driverName)+")",
+			userEmail, action, target, details, before, after, ip)
 	} else {
-		_, err = db.Exec("INSERT INTO audit (user_email, action, target, details, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-			userEmail, action, target, details, ip, time.Now().Format("2006-01-02 15:04:05"))
+		_, err = db.Exec("INSERT INTO audit (user_email, action, target, details, before_value, after_value, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			userEmail, action, target, details, before, after, ip, time.Now().Format("2006-01-02 15:04:05"))
 	}
 	// Forwards the audit event to syslog (if enabled) as a separate
 	// stream, regardless of the result of the database write.
