@@ -1,33 +1,33 @@
 $(document).ready(function() {
-    // Affiche le nombre total de configurations
+    // Displays the total number of configurations
     $.getJSON('/api/v1/configuration_models?count=1', function(data) {
         if (data && typeof data.count !== 'undefined') {
             $('#total-configurations').text(data.count);
         }
     });
 
-    // Affiche le nombre total d'agents
+    // Displays the total number of agents
     $.getJSON('/api/v1/agents?count=1', function(data) {
         if (data && typeof data.count !== 'undefined') {
             $('#total-agents').text(data.count);
         }
     });
 
-    // Affiche le nombre total de modules
+    // Displays the total number of modules
     $.getJSON('/api/v1/modules?count=1', function(data) {
         if (data && typeof data.count !== 'undefined') {
             $('#total-modules').text(data.count);
         }
     });
 
-    // Camembert : répartition de l'état des agents (Configuration Status Overview)
+    // Pie chart: breakdown of agent status (Configuration Status Overview)
     $.getJSON('/api/v1/agents?stats', function(stats) {
         let ok = (stats && typeof stats.compliant !== 'undefined') ? stats.compliant : 0;
         let err = (stats && typeof stats.failed !== 'undefined') ? stats.failed : 0;
         let pendingEnroll = (stats && typeof stats.pending_enroll !== 'undefined') ? stats.pending_enroll : 0;
         let pendingApply = (stats && typeof stats.pending_apply !== 'undefined') ? stats.pending_apply : 0;
 
-        // Badge "certificats à risque" (expirés + expirant sous 30 jours)
+        // "At-risk certificates" badge (expired + expiring within 30 days)
         let certsExpired = (stats && typeof stats.certs_expired !== 'undefined') ? stats.certs_expired : 0;
         let certsExpiring = (stats && typeof stats.certs_expiring !== 'undefined') ? stats.certs_expiring : 0;
         let totalAtRisk = certsExpired + certsExpiring;
@@ -53,7 +53,7 @@ $(document).ready(function() {
             }
         });
 
-        // Gestion sélection légende custom
+        // Custom legend selection handling
         function updatePieVisibility() {
             let showOk = $('#legend-ok').hasClass('active');
             let showErr = $('#legend-err').hasClass('active');
@@ -79,7 +79,7 @@ $(document).ready(function() {
             $(this).toggleClass('active');
             updatePieVisibility();
         });
-        // Style visuel pour .active
+        // Visual style for .active
         $('<style>.legend-selectable{opacity:0.6;} .legend-selectable.active{font-weight:bold;opacity:1;text-decoration:underline;}</style>').appendTo('head');
     });
 });

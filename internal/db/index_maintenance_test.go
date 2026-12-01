@@ -39,7 +39,7 @@ func TestRunIndexMaintenanceSQLite(t *testing.T) {
 	if !strings.Contains(msg, "REINDEX") {
 		t.Fatalf("expected REINDEX in message, got %q", msg)
 	}
-	// La table doit toujours être interrogeable après maintenance.
+	// The table must still be queryable after maintenance.
 	if _, err := database.Query(`SELECT COUNT(*) FROM agents`); err != nil {
 		t.Fatalf("query after maintenance: %v", err)
 	}
@@ -57,8 +57,8 @@ func TestRunIndexMaintenanceSQLiteVacuum(t *testing.T) {
 }
 
 func TestRunIndexMaintenanceMSSQLUnsupportedDriverIsTreatedAsSQLite(t *testing.T) {
-	// Le driver par défaut (tout ce qui n'est pas mssql/sqlserver) est traité comme
-	// SQLite : vérifie qu'un driver inconnu aboutit au chemin SQLite sans erreur.
+	// The default driver (anything not mssql/sqlserver) is treated as SQLite:
+	// verifies that an unknown driver goes down the SQLite path without error.
 	database := newIndexMaintenanceDB(t)
 	if _, err := RunIndexMaintenance(database, "mariadb", false); err != nil {
 		t.Fatalf("unknown driver should fall back to sqlite path: %v", err)

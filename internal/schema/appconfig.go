@@ -17,15 +17,14 @@ type HTTPConfig struct {
 	IdleTimeoutSeconds         int  `json:"idle_timeout_seconds"`
 	EnableClientCertValidation bool `json:"enable_client_cert_validation"`
 	BypassCAValidation         bool `json:"bypass_ca_validation"`
-	// SecretCertificateFile est le chemin du certificat PUBLIC (.cer) utilisé
-	// pour chiffrer les secrets de la configuration (Convert-DSCPassword).
-	// Il est passé au script compilateur via l'argument -PublicKeyPath.
+	// SecretCertificateFile is the path of the PUBLIC (.cer) certificate used to
+	// encrypt the configuration secrets (Convert-DSCPassword). It is passed to the
+	// compiler script via the -PublicKeyPath argument.
 	SecretCertificateFile string `json:"secret_certificate_file"`
-	// SecretCertificateThumbprint est l'empreinte SHA1 du certificat de
-	// chiffrement (avec sa clé privée) installé dans le magasin LocalMachine
-	// "My". Le script compilateur s'en sert pour déchiffrer les valeurs
-	// [Encrypted] via Unprotect-CmsMessage. Optionnel : vide => pas de
-	// déchiffrement de secrets.
+	// SecretCertificateThumbprint is the SHA1 thumbprint of the encryption
+	// certificate (with its private key) installed in the LocalMachine "My" store.
+	// The compiler script uses it to decrypt the [Encrypted] values via
+	// Unprotect-CmsMessage. Optional: empty => no secret decryption.
 	SecretCertificateThumbprint             string `json:"secret_certificate_thumbprint"`
 	RegistrationKey                         string `json:"registrationKey"`
 	SharedAccessSecret                      string `json:"shared_secret"`
@@ -38,9 +37,9 @@ type HTTPConfig struct {
 	LogRotateMaxSizeMB                      int    `json:"log_rotate_max_size_mb"`
 	LogRotateMaxBackups                     int    `json:"log_rotate_max_backups"`
 	LogRotateMaxAgeDays                     int    `json:"log_rotate_max_age_days"`
-	// DisableCategoryLogs désactive l'écriture des fichiers de log par catégorie
-	// (dsc-pull-server-{ui,dsc,scheduler,core}.log) en plus du log combiné
-	// dsc-pull-server.log. Absent/false (défaut) => fichiers par catégorie actifs.
+	// DisableCategoryLogs disables writing the per-category log files
+	// (dsc-pull-server-{ui,dsc,scheduler,core}.log) in addition to the combined
+	// dsc-pull-server.log. Absent/false (default) => per-category files active.
 	DisableCategoryLogs bool `json:"disable_category_logs"`
 	LegacyConfigurationRepoEnabled          bool   `json:"enable_configuration_repo_sync"`
 	LegacyConfigurationRepoURL              string `json:"configuration_repo_url"`
@@ -51,19 +50,18 @@ type HTTPConfig struct {
 	LegacyConfigurationRepoUsername         string `json:"configuration_repo_username"`
 	LegacyConfigurationRepoPassword         string `json:"configuration_repo_password"`
 	LegacyConfigurationRepoSyncIntervalMins int    `json:"configuration_repo_sync_interval_mins"`
-	// MetricsToken est un jeton optionnel qui protège le endpoint GET /metrics
-	// (format texte Prometheus). S'il est défini, une requête doit présenter ce
-	// jeton via un en-tête "Authorization: Bearer <token>" ou un paramètre
-	// "?token=<token>". Le endpoint /metrics accepte aussi un token API
-	// utilisateur valide (le même que /api/v1/*, "Authorization: Token
-	// <token>"), même lorsque MetricsToken est vide. Le endpoint /health reste,
-	// lui, non authentifié.
+	// MetricsToken is an optional token protecting the GET /metrics endpoint
+	// (Prometheus text format). If set, a request must present the token via an
+	// "Authorization: Bearer <token>" header or a "?token=<token>" parameter.
+	// The /metrics endpoint also accepts a valid user API token (the same as
+	// /api/v1/*, "Authorization: Token <token>"), even when MetricsToken is empty.
+	// The /health endpoint stays unauthenticated.
 	MetricsToken string `json:"metrics_token"`
-	// TrustedProxies liste les adresses IP ou CIDR des reverse-proxies de
-	// confiance. Si le client direct appartient à cette liste, les en-têtes
-	// X-Forwarded-For / X-Real-IP sont honorés pour déduire l'IP réelle d'un
-	// client ; sinon ces en-têtes sont ignorés (anti-contournement du
-	// rate-limit par spoofing).
+	// TrustedProxies lists the IP addresses or CIDR ranges of trusted
+	// reverse-proxies. If the direct client belongs to this list, the
+	// X-Forwarded-For / X-Real-IP headers are honored to deduce a client's real
+	// IP; otherwise these headers are ignored (anti-bypass of the rate limit via
+	// spoofing).
 	TrustedProxies                          []string `json:"trusted_proxies"`
 	EnableAgentPurge                        bool     `json:"enable_agent_purge"`
 	AgentPurgeRetentionDays                 int      `json:"agent_purge_retention_days"`
@@ -71,68 +69,67 @@ type HTTPConfig struct {
 	EnableConfigurationVersionCleanup       bool     `json:"enable_configuration_version_cleanup"`
 	ConfigurationVersionMaxKeep             int      `json:"configuration_version_max_keep"`
 	ConfigurationVersionCleanupIntervalMins int      `json:"configuration_version_cleanup_interval_mins"`
-	// EnableEphemeralNodeCleanup active la tâche planifiée qui met en corbeille
-	// (soft-delete) les nœuds éphémères (agents.persistent=0) inactifs. Désactivée
-	// par défaut : les nœuds éphémères sont laissés en place jusqu'à la purge
-	// définitive de la tâche « agent purge ».
+	// EnableEphemeralNodeCleanup enables the scheduled task that soft-deletes
+	// inactive ephemeral nodes (agents.persistent=0). Disabled by default: the
+	// ephemeral nodes are left in place until the definitive purge of the
+	// "agent purge" task.
 	EnableEphemeralNodeCleanup bool `json:"enable_ephemeral_node_cleanup"`
-	// EphemeralNodeInactiveDays est la durée d'inactivité (en jours, basée sur
-	// agents.last_communication) avant de mettre un nœud éphémère en corbeille.
-	// 0/absent -> défaut 30.
+	// EphemeralNodeInactiveDays is the inactivity duration (in days, based on
+	// agents.last_communication) before an ephemeral node is soft-deleted.
+	// 0/absent -> default 30.
 	EphemeralNodeInactiveDays int `json:"ephemeral_node_inactive_days"`
-	// EphemeralNodeCleanupIntervalMins est la fréquence (en minutes) de la tâche.
-	// 0/absent -> défaut 1440 (1x/jour).
+	// EphemeralNodeCleanupIntervalMins is the frequency (in minutes) of the task.
+	// 0/absent -> default 1440 (1x/day).
 	EphemeralNodeCleanupIntervalMins int `json:"ephemeral_node_cleanup_interval_mins"`
-	// RebootLoopThreshold est le nombre N de rapports consécutifs demandant un
-	// redémarrage au-delà duquel un nœud est marqué en "boucle de redémarrage"
-	// (reboot_loop). 0/absent -> défaut 3.
+	// RebootLoopThreshold is the number N of consecutive reports requesting a
+	// reboot beyond which a node is flagged as in a "reboot loop" (reboot_loop).
+	// 0/absent -> default 3.
 	RebootLoopThreshold int `json:"reboot_loop_threshold"`
-	// RebootLoopWindowMins est la fenêtre minimale (en minutes) sur laquelle les
-	// N rapports doivent se produire pour déclencher la détection de boucle.
-	// 0/absent -> défaut 60.
+	// RebootLoopWindowMins is the minimum window (in minutes) within which the N
+	// reports must occur to trigger loop detection. 0/absent -> default 60.
 	RebootLoopWindowMins int `json:"reboot_loop_window_mins"`
-	// EnableErrorDetection active la tâche périodique de détection d'erreurs
-	// (spike, nouvelle erreur, erreur après déploiement).
+	// EnableErrorDetection enables the periodic error-detection task
+	// (spike, new error, error after deployment).
 	EnableErrorDetection bool `json:"enable_error_detection"`
-	// ErrorDetectionIntervalMins est la fréquence (en minutes) de la tâche de
-	// détection. 0/absent -> défaut 5.
+	// ErrorDetectionIntervalMins is the frequency (in minutes) of the detection
+	// task. 0/absent -> default 5.
 	ErrorDetectionIntervalMins int `json:"error_detection_interval_mins"`
-	// ErrorSpikeMinNodes est le nombre N minimal de nœuds touchés sur la dernière
-	// heure pour déclencher un « spike ». 0/absent -> défaut 5.
+	// ErrorSpikeMinNodes is the minimum number N of nodes affected over the last
+	// hour to trigger a "spike". 0/absent -> default 5.
 	ErrorSpikeMinNodes int `json:"error_spike_min_nodes"`
-	// ErrorSpikePercent est le pourcentage X des nœuds actifs qui, s'il donne un
-	// seuil supérieur à N, remplace N. 0/absent -> défaut 10.
+	// ErrorSpikePercent is the percentage X of active nodes which, if it gives a
+	// threshold above N, replaces N. 0/absent -> default 10.
 	ErrorSpikePercent int `json:"error_spike_percent"`
-	// ErrorNewWindowHours est la fenêtre (en heures) sous laquelle une première
-	// apparition est considérée comme une « nouvelle erreur ». 0 -> défaut 24.
+	// ErrorNewWindowHours is the window (in hours) within which a first occurrence
+	// is considered a "new error". 0 -> default 24.
 	ErrorNewWindowHours int `json:"error_new_window_hours"`
-	// ErrorDeploymentWindowMins est la fenêtre (en minutes) après la publication
-	// de la dernière configuration dans laquelle une erreur est considérée comme
-	// « apparue après déploiement ». 0 -> défaut 60.
+	// ErrorDeploymentWindowMins is the window (in minutes) after the publication
+	// of the last configuration within which an error is considered to have
+	// "appeared after deployment". 0 -> default 60.
 	ErrorDeploymentWindowMins int `json:"error_deployment_window_mins"`
-	// ErrorFingerprintDailyLimit borne le nombre d'empreintes distinctes qu'un
-	// nœud peut créer par jour. 0/absent -> défaut 1000.
+	// ErrorFingerprintDailyLimit bounds the number of distinct fingerprints a node
+	// can create per day. 0/absent -> default 1000.
 	ErrorFingerprintDailyLimit int `json:"error_fingerprint_daily_limit"`
-	// ErrorCategories est la liste ordonnée (premier match gagnant) des règles de
-	// catégorisation. Absente -> règles par défaut embarquées.
+	// ErrorCategories is the ordered list (first match wins) of categorization
+	// rules. Absent -> embedded default rules.
 	ErrorCategories []CategoryRule `json:"error_categories"`
-	// ErrorDetectionRepeatMinutes est le délai minimal entre deux alertes pour une
-	// même empreinte. 0 -> aucune déduplication temporelle.
+	// ErrorDetectionRepeatMinutes is the minimum delay between two alerts for the
+	// same fingerprint. 0 -> no temporal deduplication.
 	ErrorDetectionRepeatMinutes int `json:"error_detection_repeat_minutes"`
-	// ErrorDetectionGraceMinutes est la période de grâce après le démarrage d'un
-	// nœud pendant laquelle une nouvelle erreur n'est pas alertée. 0 -> défaut 5.
+	// ErrorDetectionGraceMinutes is the grace period after a node starts during
+	// which a new error is not alerted. 0 -> default 5.
 	ErrorDetectionGraceMinutes int `json:"error_detection_grace_minutes"`
-	// EnableIndexMaintenance active la tâche planifiée d'optimisation des index
-	// (et, si IndexMaintenanceVacuum est vrai, le compactage du fichier SQLite).
-	// Opt-in : désactivé par défaut. 0/absent -> désactivé.
+	// EnableIndexMaintenance enables the scheduled index-optimization task (and,
+	// if IndexMaintenanceVacuum is true, the SQLite file compaction). Opt-in:
+	// disabled by default. 0/absent -> disabled.
 	EnableIndexMaintenance bool `json:"enable_index_maintenance"`
-	// IndexMaintenanceIntervalMins est la fréquence (en minutes) de la tâche
-	// d'optimisation des index. 0/absent -> défaut 1440 (1x/jour).
+	// IndexMaintenanceIntervalMins is the frequency (in minutes) of the
+	// index-optimization task. 0/absent -> default 1440 (1x/day).
 	IndexMaintenanceIntervalMins int `json:"index_maintenance_interval_mins"`
-	// IndexMaintenanceVacuum demande, en plus de l'optimisation, un VACUUM SQLite
-	// (récupération des pages libres / réduction de la taille du fichier). Cette
-	// opération requiert un accès exclusif et peut bloquer le serveur pendant son
-	// exécution : réservée aux fenêtres de faible activité. Ignorée pour MSSQL.
+	// IndexMaintenanceVacuum requests, in addition to the optimization, a SQLite
+	// VACUUM (reclaiming free pages / reducing the file size). This operation
+	// requires exclusive access and may block the server during its execution:
+	// reserved for low-activity windows. Ignored for MSSQL.
 	IndexMaintenanceVacuum bool `json:"index_maintenance_vacuum"`
 }
 
@@ -149,37 +146,36 @@ type AppConfig struct {
 	Syslog        SyslogConfig `json:"syslog"`
 }
 
-// SyslogConfig configure l'envoi optionnel des logs applicatifs et des
-// événements d'audit vers un serveur syslog (RFC 5424), en plus du fichier
-// local. Désactivé par défaut pour ne pas affecter les installations
-// existantes. L'émission est non bloquante : un serveur syslog lent ou
-// injoignable n'impacte jamais les requêtes ni le cycle de pull DSC.
+// SyslogConfig configures the optional sending of the application logs and audit
+// events to a syslog server (RFC 5424), in addition to the local file. Disabled
+// by default so it does not affect existing installations. Emission is
+// non-blocking: a slow or unreachable syslog server never impacts requests nor
+// the DSC pull cycle.
 type SyslogConfig struct {
-	// Enabled active l'envoi vers syslog (défaut: false).
+	// Enabled enables sending to syslog (default: false).
 	Enabled bool `json:"enabled"`
-	// Network est le transport: "udp", "tcp" ou "tcp+tls" (RFC 5425, recommandé).
+	// Network is the transport: "udp", "tcp" or "tcp+tls" (RFC 5425, recommended).
 	Network string `json:"network"`
-	// Address est l'adresse hôte:port du serveur syslog (ex: "syslog.local:6514").
+	// Address is the host:port address of the syslog server (e.g. "syslog.local:6514").
 	Address string `json:"address"`
-	// Facility est la facility syslog (ex: "local0", "local7", "auth", "daemon").
-	// Vide -> local0.
+	// Facility is the syslog facility (e.g. "local0", "local7", "auth", "daemon").
+	// Empty -> local0.
 	Facility string `json:"facility"`
-	// AppName est le champ APP-NAME RFC 5424 (max 48 caractères). Vide ->
+	// AppName is the RFC 5424 APP-NAME field (max 48 chars). Empty ->
 	// "dsc-pull-server".
 	AppName string `json:"app_name"`
-	// MinLevel est le niveau minimal transmis: debug|info|warning|error|critical.
-	// Vide -> info.
+	// MinLevel is the minimum level forwarded: debug|info|warning|error|critical.
+	// Empty -> info.
 	MinLevel string `json:"min_level"`
-	// CAFile est un chemin vers un bundle PEM d'autorités pour valider le
-	// serveur syslog en tcp+tls. Vide -> magasin d'autorités système.
+	// CAFile is a path to a PEM authority bundle to validate the syslog server in
+	// tcp+tls. Empty -> system authority store.
 	CAFile string `json:"ca_file"`
-	// ClientCertFile / ClientKeyFile : paire de certificat client optionnelle
-	// pour le mTLS en tcp+tls. Doivent être renseignés ensemble.
+	// ClientCertFile / ClientKeyFile: optional client certificate pair for mTLS
+	// in tcp+tls. Must be provided together.
 	ClientCertFile string `json:"client_cert_file"`
 	ClientKeyFile  string `json:"client_key_file"`
-	// InsecureSkipVerify désactive la vérification du certificat du serveur
-	// syslog (tcp+tls). À n'utiliser qu'en dernier recours ; déclenche un WARN
-	// au démarrage.
+	// InsecureSkipVerify disables the verification of the syslog server
+	// certificate (tcp+tls). Use only as a last resort; triggers a startup WARN.
 	InsecureSkipVerify bool `json:"insecure_skip_verify"`
 }
 

@@ -3,7 +3,7 @@ package schema
 import "net/http"
 
 // statusRecorder wraps http.ResponseWriter to capture status code
-// Centralisé pour usage middleware
+// Centralized for middleware use
 
 type StatusRecorder struct {
 	http.ResponseWriter

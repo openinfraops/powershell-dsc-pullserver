@@ -10,49 +10,49 @@ import (
 	"go-dsc-pull/internal/logs"
 )
 
-// reregistrationModeDefault est le mode appliqué aux nœuds persistants quand
-// dsc_settings n'en porte pas. deny est le plus sûr : aucun ré-enregistrement
-// d'un nœud persistant n'est accepté sans contrôle explicite (#87).
+// reregistrationModeDefault is the mode applied to persistent nodes when
+// dsc_settings does not carry one. deny is the safest: no re-registration of a
+// persistent node is accepted without explicit control (#87).
 const reregistrationModeDefault = "deny"
 
-// ephemeralReregistrationModeDefault est le mode appliqué aux nœuds éphémères
-// (non persistants) quand dsc_settings n'en porte pas. allow : un nœud éphémère
-// se ré-enregistre librement (comportement historique), l'opérateur peut durcir.
+// ephemeralReregistrationModeDefault is the mode applied to ephemeral nodes
+// (non-persistent) when dsc_settings does not carry one. allow: an ephemeral node
+// re-registers freely (historical behavior); the operator can tighten it.
 const ephemeralReregistrationModeDefault = "allow"
 
-// reregistrationModeAllow est le mode le plus permissif : tout ré-enregistrement
-// d'un nœud persistant est accepté (avec audit renforcé).
+// reregistrationModeAllow is the most permissive mode: any re-registration of a
+// persistent node is accepted (with reinforced audit).
 const reregistrationModeAllow = "allow"
 
-// reregAction est le verdict de l'application de la politique de ré-enregistrement
-// d'un nœud persistant (#87).
+// reregAction is the verdict of applying the re-registration policy of a
+// persistent node (#87).
 type reregAction int
 
 const (
-	// reregAllow : l'enregistrement est accepté, le flux normal continue.
+	// reregAllow: the registration is accepted, the normal flow continues.
 	reregAllow reregAction = iota
-	// reregPending : l'enregistrement est accepté mais le nœud passe en
-	// 'pending_reregistration' ; la configuration n'est plus servie tant qu'un
-	// admin n'a pas approuvé.
+	// reregPending: the registration is accepted but the node moves to
+	// 'pending_reregistration'; its configuration is no longer served until an
+	// admin approves it.
 	reregPending
-	// reregReject : l'enregistrement est refusé (HTTP 403).
+	// reregReject: the registration is refused (HTTP 403).
 	reregReject
 )
 
-// reregDecision résume le verdict de la politique de ré-enregistrement.
+// reregDecision summarizes the verdict of the re-registration policy.
 type reregDecision struct {
-	// action est le verdict (allow / pending / reject).
+	// action is the verdict (allow / pending / reject).
 	action reregAction
-	// mode est le mode de politique appliqué (deny/approval/proof/window/allow).
+	// mode is the applied policy mode (deny/approval/proof/window/allow).
 	mode string
-	// outcome est l'issue consignée dans l'audit (allowed/denied/pending/...).
+	// outcome is the result recorded in the audit (allowed/denied/pending/...).
 	outcome string
-	// oldThumb est l'ancienne empreinte de certificat du nœud (état pré-modif).
+	// oldThumb is the node's previous certificate thumbprint (pre-modification state).
 	oldThumb string
 }
 
-// validReregistrationMode vérifie qu'un mode de politique de ré-enregistrement
-// est reconnu (#87).
+// validReregistrationMode checks that a re-registration policy mode is
+// recognized (#87).
 func validReregistrationMode(mode string) bool {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "deny", "approval", "proof", "window", "allow":
@@ -61,36 +61,36 @@ func validReregistrationMode(mode string) bool {
 	return false
 }
 
-// applyReregistrationPolicy applique la politique de ré-enregistrement (#87) à un
-// nœud, persistant comme éphémère. Elle doit être appelée AVANT l'upsert, pour
-// que l'ancienne empreinte soit lue dans son état pré-modification.
+// applyReregistrationPolicy applies the re-registration policy (#87) to a node,
+// persistent or ephemeral. It must be called BEFORE the upsert, so the old
+// thumbprint is read in its pre-modification state.
 //
-// Le mode est choisi selon la persistance du nœud :
-//   - nœud persistant    : dsc_settings.reregistration_mode (défaut deny).
-//   - nœud éphémère      : dsc_settings.ephemeral_reregistration_mode (défaut allow).
+// The mode is chosen according to the node's persistence:
+//   - persistent node: dsc_settings.reregistration_mode (default deny).
+//   - ephemeral node : dsc_settings.ephemeral_reregistration_mode (default allow).
 //
-// Le verdict dépend du mode :
-//   - deny    : rejette tout ré-enregistrement (persistant : défaut).
-//   - approval: accepte mais passe le nœud en 'pending_reregistration' ; la
-//     configuration n'est plus servie tant qu'un admin n'a pas approuvé.
-//   - proof   : accepte seulement si l'empreinte entrante == l'empreinte
-//     précédemment enrôlée ; sinon rejette.
-//   - window  : accepte seulement si la fenêtre temporelle ouverte par un admin
-//     (agents.reregistration_window_until) est encore ouverte ; sinon rejette.
-//   - allow   : accepte (audit renforcé + avertissement au démarrage).
+// The verdict depends on the mode:
+//   - deny    : rejects any re-registration (persistent: default).
+//   - approval: accepts but moves the node to 'pending_reregistration'; its
+//     configuration is no longer served until an admin approves it.
+//   - proof   : accepts only if the incoming thumbprint == the previously
+//     enrolled thumbprint; otherwise rejects.
+//   - window  : accepts only if the time window opened by an admin
+//     (agents.reregistration_window_until) is still open; otherwise rejects.
+//   - allow   : accepts (reinforced audit + warning at startup).
 //
-// Un nouvel enrôlement (agent_id inconnu) ou une migration TEMP ne sont pas
-// soumis à la politique : on autorise le flux normal. Chaque tentative concernée
-// est auditée (agent.reregistration) avec l'ancienne et la nouvelle empreinte,
-// l'adresse IP, le mode et l'issue.
+// A new enrollment (unknown agent_id) or a TEMP migration is not subject to the
+// policy: we allow the normal flow. Each affected attempt is audited
+// (agent.reregistration) with the old and new thumbprint, the IP address, the
+// mode and the outcome.
 func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newThumb, ip string, isNewNode bool, tempAgentID string) reregDecision {
 	dec := reregDecision{action: reregAllow, mode: "", outcome: "not_applicable"}
 	if database == nil || isNewNode || tempAgentID != "" || strings.TrimSpace(nodeName) == "" {
 		return dec
 	}
 
-	// Lire l'état pré-modification du nœud : marqueur persistant, ancienne
-	// empreinte, état courant, borne de fenêtre de ré-enregistrement.
+	// Read the node's pre-modification state: persistent flag, old thumbprint,
+	// current state, re-registration window bound.
 	var persistent bool
 	var oldThumb, state string
 	var windowUntil sql.NullString
@@ -98,14 +98,14 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 		SELECT persistent, COALESCE(certificate_thumbprint, ''), COALESCE(state, ''), COALESCE(reregistration_window_until, '')
 		FROM agents WHERE agent_id = ?`, agentId).Scan(&persistent, &oldThumb, &state, &windowUntil)
 	if err != nil {
-		// Nœud introuvable (course entre deux requêtes) : on laisse passer, le
-		// flux d'upsert créera la ligne.
+		// Node not found (race between two requests): let it pass, the upsert
+		// flow will create the row.
 		return dec
 	}
 	dec.oldThumb = oldThumb
 
-	// Mode par défaut selon la persistance : deny pour un nœud persistant (le
-	// plus sûr), allow pour un nœud éphémère (comportement historique conservé).
+	// Default mode based on persistence: deny for a persistent node (the safest),
+	// allow for an ephemeral node (historical behavior preserved).
 	mode := reregistrationModeDefault
 	if !persistent {
 		mode = ephemeralReregistrationModeDefault
@@ -142,25 +142,25 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 			dec.action = reregReject
 			dec.outcome = "window_closed"
 		}
-	default: // deny (et tout mode inconnu)
+	default: // deny (and any unknown mode)
 		dec.action = reregReject
 		dec.outcome = "denied"
 	}
 
-	// Audit : tout mode qui restreint effectivement le nœud est tracé, ainsi que
-	// le mode allow pour un nœud persistant (héritage : le mode permissif reste
-	// observable). Pour un nœud éphémère en mode allow (défaut), on ne trace
-	// rien : le ré-enregistrement libre est le comportement historique, on le
-	// préserve à l'identique (aucune entrée d'audit ajoutée).
+	// Audit: every mode that effectively restricts the node is logged, as is the
+	// allow mode for a persistent node (legacy: the permissive mode remains
+	// observable). For an ephemeral node in allow mode (default), we log nothing:
+	// free re-registration is the historical behavior, preserved as-is (no audit
+	// entry added).
 	if persistent || mode != reregistrationModeAllow {
 		auditReregistration(database, driver, agentId, nodeName, oldThumb, newThumb, ip, mode, dec.outcome)
 	}
 	return dec
 }
 
-// reregWindowOpen détermine si la fenêtre de ré-enregistrement d'un nœud est
-// encore ouverte à l'instant `now`. Une fenêtre absente ou non parsable est
-// considérée fermée (aucun ré-enregistrement de secours).
+// reregWindowOpen determines whether a node's re-registration window is still
+// open at instant `now`. A missing or unparsable window is considered closed
+// (no fallback re-registration).
 func reregWindowOpen(until sql.NullString, now time.Time) bool {
 	if !until.Valid || strings.TrimSpace(until.String) == "" {
 		return false
@@ -179,9 +179,9 @@ func reregWindowOpen(until sql.NullString, now time.Time) bool {
 	return now.Before(t) || now.Equal(t)
 }
 
-// auditReregistration consigne une tentative de ré-enregistrement d'un nœud
-// persistant : ancienne/nouvelle empreinte, IP, mode et issue. L'acteur est le
-// nœud lui-même (node:<agent_id>).
+// auditReregistration records a re-registration attempt of a persistent node:
+// old/new thumbprint, IP, mode and outcome. The actor is the node itself
+// (node:<agent_id>).
 func auditReregistration(database *sql.DB, driver, agentId, nodeName, oldThumb, newThumb, ip, mode, outcome string) {
 	details := fmt.Sprintf(
 		"Reregistration policy for node_name=%s agent_id=%s: mode=%s outcome=%s certificate_thumbprint %s -> %s",

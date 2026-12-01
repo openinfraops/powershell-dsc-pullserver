@@ -75,9 +75,9 @@ func TestFlexBoolUnmarshalJSON(t *testing.T) {
 	}
 }
 
-// TestFlexBoolMarshalJSON vérifie que FlexBool s'encode comme un booléen JSON
-// natif (pas comme une chaîne), ce qui garantit que les endpoints /reports
-// renvoient `RebootRequested` sous forme de true/false.
+// TestFlexBoolMarshalJSON verifies that FlexBool encodes as a native JSON
+// boolean (not as a string), which guarantees the /reports endpoints return
+// `RebootRequested` as true/false.
 func TestFlexBoolMarshalJSON(t *testing.T) {
 	if b, err := json.Marshal(FlexBool(true)); err != nil || string(b) != "true" {
 		t.Fatalf("marshal true = %s, err=%v; want true", b, err)
@@ -87,8 +87,8 @@ func TestFlexBoolMarshalJSON(t *testing.T) {
 	}
 }
 
-// TestDscReportRebootRoundTrip vérifie qu'un rapport DSC avec RebootRequested
-// au format chaîne "True"/"False" se normalise puis se ré-encode en booléen.
+// TestDscReportRebootRoundTrip verifies that a DSC report with RebootRequested
+// in "True"/"False" string format is normalized then re-encoded as a boolean.
 func TestDscReportRebootRoundTrip(t *testing.T) {
 	body := `{"JobId":"j1","ReportFormatVersion":"2.0","RebootRequested":"True","StatusData":["{\"RebootRequested\":\"True\",\"ModuleName\":\"M\",\"ResourceId\":\"R\"}"]}`
 	var report DscReport

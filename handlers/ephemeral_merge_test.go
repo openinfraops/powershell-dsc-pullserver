@@ -9,10 +9,10 @@ import (
 	"go-dsc-pull/internal/db"
 )
 
-// setupMergeDB construit une base pour tester la fusion d'identité éphémère :
-// la base de ré-enregistrement (agents, dsc_settings, audit,
-// agent_configurations) complétée des tables enfants ré-attachées par
-// replaceAgentIdentity (agent_tags, agent_ips, node_properties).
+// setupMergeDB builds a DB to test the ephemeral identity merge: the
+// re-registration base (agents, dsc_settings, audit, agent_configurations)
+// completed with the child tables re-attached by replaceAgentIdentity
+// (agent_tags, agent_ips, node_properties).
 func setupMergeDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database := setupReregDB(t)
@@ -28,19 +28,18 @@ func setupMergeDB(t *testing.T) *sql.DB {
 	return database
 }
 
-// TestRegisterHandler_EphemeralMergeReplacesIdentity couvre le cœur de la
-// fusion : un nœud éphémère (persistent=0) qui se ré-enregistre sous le même
-// node_name avec un nouvel agent_id et une nouvelle empreinte. L'ancienne
-// identité est remplacée (agent_id + empreinte), les tags et configurations
-// assignés sont conservés, le nœud reste non persistant et l'ancienne empreinte
-// n'est plus enregistrée (ancien certificat rejeté).
+// TestRegisterHandler_EphemeralMergeReplacesIdentity covers the core of the merge:
+// an ephemeral node (persistent=0) that re-registers under the same node_name with
+// a new agent_id and a new thumbprint. The old identity is replaced (agent_id +
+// thumbprint), the assigned tags and configurations are kept, the node remains
+// non-persistent and the old thumbprint is no longer registered (old cert rejected).
 func TestRegisterHandler_EphemeralMergeReplacesIdentity(t *testing.T) {
 	database := setupMergeDB(t)
 	const oldAgentID = "old-ephemeral-agent"
 	const newAgentID = "33333333-4444-5555-6666-777777777777"
 
-	// Nœud éphémère existant (persistent=0) : même node_name, ancienne empreinte,
-	// un tag admin et une configuration assignée.
+	// Existing ephemeral node (persistent=0): same node_name, old thumbprint, an admin
+	// tag and an assigned configuration.
 	seedPersistentAgent(t, database, oldAgentID, dscRegNodeName, "oldthumb", "compliant", false, nil)
 	mustExec(t, database, `INSERT INTO agent_tags (agent_id, tag) VALUES (?, ?)`, oldAgentID, "environment=prod")
 	mustExec(t, database, `INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, oldAgentID, dscRegConfigName)
@@ -53,14 +52,14 @@ func TestRegisterHandler_EphemeralMergeReplacesIdentity(t *testing.T) {
 		t.Fatalf("expected 200 on ephemeral identity merge, got %d (body=%s)", w.Code, w.Body.String())
 	}
 
-	// L'ancienne ligne éphémère doit avoir été remplacée (supprimée).
+	// The old ephemeral row must have been replaced (removed).
 	var oldCount int
 	_ = database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ?`, oldAgentID).Scan(&oldCount)
 	if oldCount != 0 {
 		t.Fatalf("expected old ephemeral agent row removed, got %d", oldCount)
 	}
 
-	// La nouvelle ligne porte la nouvelle identité et reste non persistante.
+	// The new row carries the new identity and remains non-persistent.
 	var state, nodeName, storedThumb string
 	var persistent bool
 	if err := database.QueryRow(`SELECT state, node_name, certificate_thumbprint, persistent FROM agents WHERE agent_id = ?`, newAgentID).Scan(&state, &nodeName, &storedThumb, &persistent); err != nil {
@@ -79,28 +78,28 @@ func TestRegisterHandler_EphemeralMergeReplacesIdentity(t *testing.T) {
 		t.Fatalf("merged node must remain non-persistent (ephemeral)")
 	}
 
-	// Pas de doublon : un seul agent sous ce node_name.
+	// No duplicate: a single agent under this node_name.
 	var nameCount int
 	_ = database.QueryRow(`SELECT COUNT(*) FROM agents WHERE node_name = ? AND deleted_at IS NULL`, dscRegNodeName).Scan(&nameCount)
 	if nameCount != 1 {
 		t.Fatalf("expected exactly 1 live agent for node_name %q, got %d", dscRegNodeName, nameCount)
 	}
 
-	// Tag admin conservé sur la nouvelle identité.
+	// Admin tag kept on the new identity.
 	var tagCount int
 	_ = database.QueryRow(`SELECT COUNT(*) FROM agent_tags WHERE agent_id = ? AND tag = ?`, newAgentID, "environment=prod").Scan(&tagCount)
 	if tagCount != 1 {
 		t.Fatalf("expected admin tag preserved on merged identity, got %d", tagCount)
 	}
 
-	// Configuration assignée conservée.
+	// Assigned configuration kept.
 	var cfgCount int
 	_ = database.QueryRow(`SELECT COUNT(*) FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?`, newAgentID, dscRegConfigName).Scan(&cfgCount)
 	if cfgCount != 1 {
 		t.Fatalf("expected assigned config preserved on merged identity, got %d", cfgCount)
 	}
 
-	// Ancienne empreinte n'est plus enregistrée => l'ancien certificat est rejeté.
+	// Old thumbprint no longer registered => the old cert is rejected.
 	if ok, _ := db.IsCertificateThumbprintRegistered(database, "oldthumb"); ok {
 		t.Fatalf("old certificate thumbprint must be rejected after the swap")
 	}
@@ -108,15 +107,15 @@ func TestRegisterHandler_EphemeralMergeReplacesIdentity(t *testing.T) {
 		t.Fatalf("new certificate thumbprint must be registered")
 	}
 
-	// La fusion est tracée.
+	// The merge is audited.
 	if n := countAuditAction(t, database, "agent.identity_merge"); n != 1 {
 		t.Fatalf("expected 1 identity_merge audit, got %d", n)
 	}
 }
 
-// TestRegisterHandler_PersistentNodeNotMerged : acceptation #1 — un nœud
-// persistant ne peut pas être converti en éphémère par une requête
-// d'enregistrement. La fusion ne cible que les lignes persistent=0.
+// TestRegisterHandler_PersistentNodeNotMerged: acceptance #1 — a persistent node
+// cannot be converted to ephemeral by a registration request. The merge only
+// targets persistent=0 rows.
 func TestRegisterHandler_PersistentNodeNotMerged(t *testing.T) {
 	database := setupMergeDB(t)
 	const oldAgentID = "persistent-agent"
@@ -128,7 +127,7 @@ func TestRegisterHandler_PersistentNodeNotMerged(t *testing.T) {
 	w := httptest.NewRecorder()
 	RegisterHandler(w, newRegisterRequest(t, newAgentID, body, "test-registration-key"))
 
-	// Le nœud persistant d'origine doit rester persistant (non converti).
+	// The original persistent node must remain persistent (not converted).
 	var persistent bool
 	if err := database.QueryRow(`SELECT persistent FROM agents WHERE agent_id = ?`, oldAgentID).Scan(&persistent); err != nil {
 		t.Fatalf("query persistent node: %v", err)
@@ -137,7 +136,7 @@ func TestRegisterHandler_PersistentNodeNotMerged(t *testing.T) {
 		t.Fatalf("persistent node must not be converted to ephemeral")
 	}
 
-	// Aucune ligne éphémère ne doit exister pour ce node_name.
+	// No ephemeral row must exist for this node_name.
 	var ephCount int
 	_ = database.QueryRow(`SELECT COUNT(*) FROM agents WHERE node_name = ? AND persistent = 0 AND deleted_at IS NULL`, dscRegNodeName).Scan(&ephCount)
 	if ephCount != 0 {
@@ -145,9 +144,9 @@ func TestRegisterHandler_PersistentNodeNotMerged(t *testing.T) {
 	}
 }
 
-// TestRegisterHandler_EphemeralMergeDeniedByPolicy : la fusion respecte la
-// politique de ré-enregistrement des nœuds éphémères. En mode deny, la fusion
-// est refusée (403) et l'ancienne ligne reste intacte.
+// TestRegisterHandler_EphemeralMergeDeniedByPolicy: the merge respects the
+// ephemeral node re-registration policy. In deny mode, the merge is refused (403)
+// and the old row remains intact.
 func TestRegisterHandler_EphemeralMergeDeniedByPolicy(t *testing.T) {
 	database := setupMergeDB(t)
 	setEphemeralReregMode(t, database, "deny")
@@ -164,7 +163,7 @@ func TestRegisterHandler_EphemeralMergeDeniedByPolicy(t *testing.T) {
 		t.Fatalf("expected 403 when ephemeral re-registration is denied, got %d (body=%s)", w.Code, w.Body.String())
 	}
 
-	// L'ancienne ligne éphémère doit rester intacte (pas de fusion).
+	// The old ephemeral row must remain intact (no merge).
 	var oldCount int
 	_ = database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ?`, oldAgentID).Scan(&oldCount)
 	if oldCount != 1 {

@@ -2,17 +2,17 @@ package db
 
 import "strings"
 
-// NowExpr renvoie l'expression SQL du timestamp courant en UTC, cohérente entre
-// les pilotes.
+// NowExpr returns the SQL expression for the current UTC timestamp, consistent
+// across drivers.
 //
-//   - SQLite : CURRENT_TIMESTAMP renvoie déjà l'heure UTC.
-//   - MSSQL  : CURRENT_TIMESTAMP (≡ GETDATE()) renvoie l'heure LOCALE du serveur,
-//     ce qui décale tous les horodatages de l'offset UTC du serveur (ex. +1 h en
-//     France l'hiver) par rapport à l'affichage front qui suppose UTC. On utilise
-//     donc GETUTCDATE().
+//   - SQLite: CURRENT_TIMESTAMP already returns UTC time.
+//   - MSSQL: CURRENT_TIMESTAMP (≡ GETDATE()) returns the server LOCAL time,
+//     which shifts all timestamps by the server's UTC offset (e.g. +1 h in
+//     France in winter) compared to the front-end display that assumes UTC. So
+//     GETUTCDATE() is used.
 //
-// L'affichage (web/js parseUtc) et le scheduler (time.Now().UTC()) supposent déjà
-// un stockage UTC ; cette fonction aligne la couche de persistance MSSQL dessus.
+// The display (web/js parseUtc) and the scheduler (time.Now().UTC()) already
+// assume UTC storage; this function aligns the MSSQL persistence layer on it.
 func NowExpr(driver string) string {
 	if d := strings.ToLower(driver); d == "mssql" || d == "sqlserver" {
 		return "GETUTCDATE()"

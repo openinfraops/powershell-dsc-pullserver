@@ -10,16 +10,16 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// setupErrorDB crée une base SQLite en mémoire avec les tables nécessaires au
-// regroupement d'erreurs.
+// setupErrorDB creates an in-memory SQLite database with the tables needed for
+// error grouping.
 func setupErrorDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	// Force une seule connexion : avec ":memory:", chaque connexion possède sa
-	// propre base, donc plusieurs connexions verraient des tables différentes.
+	// Forces a single connection: with ":memory:", each connection has its own
+	// database, so multiple connections would see different tables.
 	database.SetMaxOpenConns(1)
 	t.Cleanup(func() { database.Close() })
 
@@ -107,7 +107,7 @@ func TestApplyErrorGroupsTx_GroupsIdenticalErrors(t *testing.T) {
 	database := setupErrorDB(t)
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	// Deux nœuds, même erreur (GUID et chemin différents) -> une seule empreinte.
+	// Two nodes, same error (different GUID and path) -> a single fingerprint.
 	for _, node := range []string{"n1", "n2"} {
 		seedErrAgent(t, database, node, base.Add(-time.Hour))
 		applyErrorGroups(t, database, ErrorGroupWriteInput{
@@ -181,8 +181,8 @@ func TestApplyErrorGroupsTx_DailyFingerprintLimit(t *testing.T) {
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	seedErrAgent(t, database, "n1", base.Add(-time.Hour))
 
-	// Limite à 2 empreintes/jour pour ce nœud : la 3e erreur distincte ne doit pas
-	// créer de groupe supplémentaire.
+	// Limit to 2 fingerprints/day for this node: the 3rd distinct error must not
+	// create an additional group.
 	limit := 2
 	for i := 0; i < 3; i++ {
 		applyErrorGroups(t, database, ErrorGroupWriteInput{
@@ -236,7 +236,7 @@ func TestUpdateErrorGroupStatus_Invalid(t *testing.T) {
 func TestRunErrorDetection_Spike(t *testing.T) {
 	database := setupErrorDB(t)
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	// Spike : 2 nœuds signalent la même erreur dans la dernière heure.
+	// Spike: 2 nodes report the same error within the last hour.
 	for _, node := range []string{"n1", "n2"} {
 		seedErrAgent(t, database, node, base.Add(-time.Hour))
 		applyErrorGroups(t, database, ErrorGroupWriteInput{
@@ -276,7 +276,7 @@ func TestRunErrorDetection_RepeatDelaySuppresses(t *testing.T) {
 		})
 	}
 
-	// Premier passage : alerté (last_alerted_at mis à jour).
+	// First pass: alerted (last_alerted_at updated).
 	first, err := RunErrorDetection(database, ErrorDetectionParams{
 		Now: base.Add(30 * time.Minute), SpikeMinNodes: 2, SpikePercent: 10,
 		NewWindow: 24 * time.Hour, DeploymentWindow: time.Hour, RepeatDelay: time.Hour, GracePeriod: 0,
@@ -288,7 +288,7 @@ func TestRunErrorDetection_RepeatDelaySuppresses(t *testing.T) {
 		t.Fatalf("first run should alert")
 	}
 
-	// Second passage immédiat (dans le repeat delay) : supprimé.
+	// Second immediate pass (within the repeat delay): suppressed.
 	second, err := RunErrorDetection(database, ErrorDetectionParams{
 		Now: base.Add(31 * time.Minute), SpikeMinNodes: 2, SpikePercent: 10,
 		NewWindow: 24 * time.Hour, DeploymentWindow: time.Hour, RepeatDelay: time.Hour, GracePeriod: 0,
@@ -310,12 +310,12 @@ func TestRunErrorDetection_AfterDeployment(t *testing.T) {
 	seedErrAgent(t, database, "n1", base.Add(-time.Hour))
 	seedErrAgent(t, database, "n2", base.Add(-time.Hour))
 
-	// Publie une configuration active : name == original_name.
+	// Publishes an active configuration: name == original_name.
 	if _, err := database.Exec(`INSERT INTO configuration_model (name, original_name, upload_date, uploaded_by) VALUES (?, ?, ?, ?)`, "cfg-1", "cfg-1", formatDBTime(base.Add(-time.Hour)), "admin"); err != nil {
 		t.Fatalf("insert config: %v", err)
 	}
 
-	// Une erreur ingérée après la publication -> first_config_version = cfg-1.
+	// An error ingested after publication -> first_config_version = cfg-1.
 	for _, node := range []string{"n1", "n2"} {
 		applyErrorGroups(t, database, ErrorGroupWriteInput{
 			AgentID: node, ReportID: 1,
@@ -349,7 +349,7 @@ func TestPurgeErrorOccurrences(t *testing.T) {
 	database := setupErrorDB(t)
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	seedErrAgent(t, database, "n1", base.Add(-time.Hour))
-	// Une occurrence ancienne (il y a 40 jours) et une récente.
+	// One old occurrence (40 days ago) and one recent one.
 	applyErrorGroups(t, database, ErrorGroupWriteInput{
 		AgentID: "n1", ReportID: 1,
 		Errors: []string{"old error"}, StatusData: []string{},
@@ -377,7 +377,7 @@ func TestPurgeEphemeralErrorOccurrences(t *testing.T) {
 		Errors: []string{"ephemeral error"}, StatusData: []string{},
 		Now: base, Rules: nil, DailyLimit: 1000,
 	})
-	// Supprime l'agent : l'occurrence devient orpheline.
+	// Deletes the agent: the occurrence becomes orphaned.
 	if _, err := database.Exec(`DELETE FROM agents WHERE agent_id = ?`, "n1"); err != nil {
 		t.Fatalf("delete agent: %v", err)
 	}

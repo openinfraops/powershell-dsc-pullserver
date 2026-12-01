@@ -11,14 +11,14 @@ import (
 	"time"
 )
 
-// maxActiveAPITokensPerUser borne le nombre de tokens API actifs qu'un même
-// utilisateur peut créer. L'auto-service (web/profile.js) permet à un
-// utilisateur de créer des tokens pour lui-même ; sans plafond, un utilisateur
-// pourrait multiplier les tokens et ralentir la vérification (qui compare
-// chaque token actif par bcrypt) jusqu'à provoquer un déni de service.
+// maxActiveAPITokensPerUser bounds the number of active API tokens a single
+// user can create. The self-service (web/profile.js) lets a user create tokens
+// for themselves; without a cap, a user could multiply the tokens and slow down
+// verification (which compares each active token with bcrypt) up to a denial of
+// service.
 const maxActiveAPITokensPerUser = 10
 
-// Génère un token API aléatoire (48 bytes, base64)
+// Generates a random API token (48 bytes, base64).
 func GenerateAPIToken() (string, error) {
 	tokenBytes := make([]byte, 48)
 	_, err := rand.Read(tokenBytes)
@@ -28,9 +28,9 @@ func GenerateAPIToken() (string, error) {
 	return base64.URLEncoding.EncodeToString(tokenBytes), nil
 }
 
-// Stocke le hash du token API pour un utilisateur
+// Stores the hash of the API token for a user.
 func StoreAPIToken(db *sql.DB, userId int64, plainToken, label string) error {
-	// Plafond de tokens actifs par utilisateur (voir maxActiveAPITokensPerUser).
+	// Active-token cap per user (see maxActiveAPITokensPerUser).
 	var activeCount int
 	_ = db.QueryRow(`SELECT COUNT(*) FROM user_api_tokens WHERE user_id = ? AND revoked_at IS NULL AND is_active = 1`, userId).Scan(&activeCount)
 	if activeCount >= maxActiveAPITokensPerUser {
@@ -57,7 +57,7 @@ func StoreAPIToken(db *sql.DB, userId int64, plainToken, label string) error {
 	return err
 }
 
-// Vérifie si un token API est valide et actif, retourne l'user_id si OK
+// Checks whether an API token is valid and active, returns the user_id if OK.
 func CheckAPIToken(db *sql.DB, token string) (int64, error) {
        rows, err := db.Query(`SELECT user_id, token_hash, is_active FROM user_api_tokens WHERE revoked_at IS NULL`)
        if err != nil {

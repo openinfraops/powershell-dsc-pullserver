@@ -2,20 +2,20 @@ function Test-DSCPullServerToken {
     [CmdletBinding()]
     param()
     if (-not $script:DSCPullServerSession.Token) {
-        Write-Host "Aucun token n'est stocké."
+        Write-Host "No token is stored."
         return $false
     }
     $headers = @{ Authorization = "$($script:DSCPullServerSession.AuthType) $($script:DSCPullServerSession.Token)" }
     try {
         $resp = Invoke-RestMethod -Uri "$($script:DSCPullServerSession.ServerUrl)/api/v1/my" -Headers $headers -Method GET -Verbose:$true
-        Write-Host "Token valide pour l'utilisateur $($resp.email)"
+        Write-Host "Token valid for user $($resp.email)"
         return $true
     } catch {
-        Write-Host "Token invalide ou expiré"
+        Write-Host "Invalid or expired token"
         return $false
     }
 }
-# Stocke la session courante dans une variable de module
+# Stores the current session in a module variable
 $script:DSCPullServerSession = @{}
 
 function Connect-DSCPullServer {
@@ -65,9 +65,9 @@ function Connect-DSCPullServer {
             return $true
         }
 
-        throw "Echec de l'authentification: aucun jeton JWT recu."
+        throw "Authentication failed: no JWT token received."
     } else {
-        throw "Vous devez fournir soit -Token, soit -Credential."
+        throw "You must provide either -Token or -Credential."
     }
 }
 

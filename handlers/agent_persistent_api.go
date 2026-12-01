@@ -13,9 +13,9 @@ import (
 	"go-dsc-pull/internal/logs"
 )
 
-// SetAgentPersistentHandler marque/démarque un nœud comme persistant (#87).
-// PUT /api/v1/agents/{id}/persistent, corps JSON {"persistent": true|false}.
-// Admin uniquement (filtré au niveau des routes).
+// SetAgentPersistentHandler marks/unmarks a node as persistent (#87).
+// PUT /api/v1/agents/{id}/persistent, JSON body {"persistent": true|false}.
+// Admin only (filtered at the route level).
 func SetAgentPersistentHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -32,7 +32,7 @@ func SetAgentPersistentHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	agentId := r.PathValue("id")
 	if agentId == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
 	var req struct {
@@ -45,7 +45,7 @@ func SetAgentPersistentHandler(w http.ResponseWriter, r *http.Request) {
 
 	var exists int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NULL`, agentId).Scan(&exists); err != nil || exists == 0 {
-		http.Error(w, "Agent non trouvé", http.StatusNotFound)
+		http.Error(w, "Agent not found", http.StatusNotFound)
 		return
 	}
 
@@ -56,8 +56,8 @@ func SetAgentPersistentHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// L'ouverture d'une fenêtre de ré-enregistrement n'a de sens que pour un
-	// nœud persistant ; si on démarque le nœud, on neutralise la fenêtre.
+	// Opening a re-registration window only makes sense for a persistent
+	// node; if we unmark the node, we disable the window.
 	if !req.Persistent {
 		_ = db.CloseAgentReregistrationWindow(database, driver, agentId)
 	}
@@ -71,9 +71,9 @@ func SetAgentPersistentHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"agent_id": agentId, "persistent": req.Persistent})
 }
 
-// ApproveReregistrationHandler lève l'état 'pending_reregistration' d'un nœud
-// persistant après approbation admin (#87). La configuration redevient servie.
-// POST /api/v1/agents/{id}/approve-reregistration. Admin uniquement.
+// ApproveReregistrationHandler clears the 'pending_reregistration' state of a
+// persistent node after admin approval (#87). The configuration is served again.
+// POST /api/v1/agents/{id}/approve-reregistration. Admin only.
 func ApproveReregistrationHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -90,19 +90,19 @@ func ApproveReregistrationHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	agentId := r.PathValue("id")
 	if agentId == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
 
 	var pendingCount int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NULL AND LOWER(COALESCE(state, '')) = 'pending_reregistration'`, agentId).Scan(&pendingCount); err != nil || pendingCount == 0 {
-		http.Error(w, "Agent non trouvé ou pas en attente de ré-enregistrement", http.StatusNotFound)
+		http.Error(w, "Agent not found or not awaiting re-registration", http.StatusNotFound)
 		return
 	}
 
 	driver := global.AppConfig.Database.Driver
-	// Repasse en état normal de traitement ; la configuration sera recalculée
-	// et redevient servie.
+	// Switches back to the normal processing state; the configuration will be
+	// recalculated and served again.
 	if err := db.SetAgentState(database, driver, agentId, "pending_apply"); err != nil {
 		logs.WriteLogFile(fmt.Sprintf("ERROR [API][APPROVE-REREG] Error clearing pending_reregistration on %s: %v", agentId, err))
 		http.Error(w, "DB update error", http.StatusInternalServerError)
@@ -126,11 +126,11 @@ func ApproveReregistrationHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"agent_id": agentId, "status": "approved"})
 }
 
-// SetReregistrationWindowHandler ouvre une fenêtre temporelle de
-// ré-enregistrement pour un nœud persistant (#87, mode window).
-// POST /api/v1/agents/{id}/reregistration-window, corps JSON
-// {"hours": 4} (durée à partir de maintenant) ou {"until": "RFC3339"} (borne).
-// Admin uniquement.
+// SetReregistrationWindowHandler opens a time window for re-registration of a
+// persistent node (#87, window mode).
+// POST /api/v1/agents/{id}/reregistration-window, JSON body
+// {"hours": 4} (duration from now) or {"until": "RFC3339"} (bound).
+// Admin only.
 func SetReregistrationWindowHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -147,7 +147,7 @@ func SetReregistrationWindowHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	agentId := r.PathValue("id")
 	if agentId == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
 	var req struct {
@@ -161,7 +161,7 @@ func SetReregistrationWindowHandler(w http.ResponseWriter, r *http.Request) {
 
 	var exists int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NULL`, agentId).Scan(&exists); err != nil || exists == 0 {
-		http.Error(w, "Agent non trouvé", http.StatusNotFound)
+		http.Error(w, "Agent not found", http.StatusNotFound)
 		return
 	}
 

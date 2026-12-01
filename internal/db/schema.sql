@@ -1,4 +1,4 @@
--- Table pour les tags clé/valeur par agent
+-- Table for key/value tags per agent
 CREATE TABLE IF NOT EXISTS agent_tags (
     agent_id TEXT,
     tag_key TEXT NOT NULL,
@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS agent_tags (
     FOREIGN KEY (agent_id) REFERENCES agents(agent_id)
 );
 
--- Table pour les tokens API utilisateurs
+-- Table for user API tokens
 CREATE TABLE IF NOT EXISTS user_api_tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS user_api_tokens (
     revoked_at TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
--- Table pour les modules DSC uploadés
+-- Table for uploaded DSC modules
 CREATE TABLE IF NOT EXISTS modules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS modules (
     zip_blob BLOB NOT NULL,
     uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
--- Table pour l'historique des rapports DSC
+-- Table for the DSC report history
 CREATE TABLE IF NOT EXISTS reports (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent_id TEXT,
@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS reports (
     raw_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_reports_agent_id ON reports(agent_id);
--- Table pour suivre les informations d'infrastructure DSC (version web, version db, date MAJ)
+-- Table to track DSC infrastructure information (web version, db version, update date)
 CREATE TABLE IF NOT EXISTS dsc_infra_info (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     web_version TEXT DEFAULT '0.0.1',
@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS dsc_infra_info (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 UPDATE dsc_infra_info SET db_version = '0.0.4', updated_at = CURRENT_TIMESTAMP WHERE id = 1;
--- Schéma pour la table agents
+-- Schema for the agents table
 
 CREATE TABLE IF NOT EXISTS agents (
     agent_id TEXT PRIMARY KEY,
@@ -76,19 +76,19 @@ CREATE TABLE IF NOT EXISTS agents (
     persistent INTEGER DEFAULT 0,
     reregistration_window_until TIMESTAMP NULL
 );
--- Index sur l'empreinte de certificat : le middleware DSC compare
--- certificate_thumbprint = ? (empreinte déjà en minuscules) à chaque requête,
--- l'index évite un scan complet de la table (issue #73).
+-- Index on the certificate thumbprint: the DSC middleware compares
+-- certificate_thumbprint = ? (thumbprint already lowercase) on every request,
+-- the index avoids a full table scan (issue #73).
 CREATE INDEX IF NOT EXISTS idx_agents_certificate_thumbprint ON agents(certificate_thumbprint);
--- Migration : ajout de la colonne has_error_last_report si besoin
--- N'exécuter que si la version de la db est antérieure à 0.0.3
--- Si la version était < 0.0.3, alors on ajoute la colonne
--- (Attention : SQLite ne supporte pas IF NOT EXISTS sur ALTER TABLE, donc il faut gérer l'erreur côté code ou script)
--- À exécuter manuellement ou via un script Go de migration :
+-- Migration: add the has_error_last_report column if needed
+-- Only run if the db version is earlier than 0.0.3
+-- If the version was < 0.0.3, then the column is added
+-- (Note: SQLite does not support IF NOT EXISTS on ALTER TABLE, so the error must be handled in code or script)
+-- To be run manually or via a Go migration script:
 -- ALTER TABLE agents ADD COLUMN has_error_last_report BOOLEAN DEFAULT 0;
 
 
--- Table de relation 1-n pour les noms de configuration
+-- 1-n relation table for configuration names
 CREATE TABLE IF NOT EXISTS agent_configurations (
     agent_id TEXT,
     configuration_name TEXT,
@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS configuration_model (
 );
 
 
--- Table pour les utilisateurs
+-- Table for users
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     first_name TEXT NOT NULL,

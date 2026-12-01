@@ -10,7 +10,7 @@ import (
 	internaldb "go-dsc-pull/internal/db"
 )
 
-// ModuleDeleteHandler supprime un module par id (admin seulement)
+// ModuleDeleteHandler deletes a module by id (admin only)
 func ModuleDeleteHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !auth.IsAdmin(r, db) {
@@ -24,7 +24,7 @@ func ModuleDeleteHandler(db *sql.DB) http.HandlerFunc {
 			w.Write([]byte("Invalid module id"))
 			return
 		}
-		   // Récupère les infos du module avant suppression
+		   // Fetch the module info before deletion
 		   var modName, modVersion string
 		   err = db.QueryRow(`SELECT name, version FROM modules WHERE id = ?`, id).Scan(&modName, &modVersion)
 		   if err != nil {
@@ -38,7 +38,7 @@ func ModuleDeleteHandler(db *sql.DB) http.HandlerFunc {
 			   w.Write([]byte("DB error"))
 			   return
 		   }
-		   // Audit suppression
+		   // Audit deletion
 		   driverName := global.AppConfig.Database.Driver
 		   user := "?"
 		   if r.Context().Value("userId") != nil {

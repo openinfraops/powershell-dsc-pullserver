@@ -11,7 +11,7 @@ import (
 	"net/http"
 )
 
-// GET /api/v1/agents/{id}/tags : liste tous les tags clé/valeur d'un agent
+// GET /api/v1/agents/{id}/tags : lists all key/value tags of an agent
 func AgentTagsListHandler(w http.ResponseWriter, r *http.Request) {
 	agentId := r.PathValue("id")
 	database := db.Shared()
@@ -25,7 +25,7 @@ func AgentTagsListHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(tags)
 }
 
-// PUT /api/v1/agents/{id}/tags : ajoute une valeur à un tag clé pour un agent
+// PUT /api/v1/agents/{id}/tags : adds a value to a key tag for an agent
 func AgentTagsSetHandler(w http.ResponseWriter, r *http.Request) {
 	agentId := r.PathValue("id")
 	database := db.Shared()
@@ -54,7 +54,7 @@ func AgentTagsSetHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "DB update error: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// Un changement de tag rend la configuration du nœud obsolète.
+	// A tag change makes the node's configuration stale.
 	_, _ = database.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, agentId)
 	_ = db.InsertAudit(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
 		"tag.set", "agent",
@@ -63,7 +63,7 @@ func AgentTagsSetHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// DELETE /api/v1/agents/{id}/tags : supprime une valeur précise d'un tag (key/value) ou tous les tags
+// DELETE /api/v1/agents/{id}/tags : removes a specific tag value (key/value) or all tags
 func AgentTagsDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	agentId := r.PathValue("id")
 	database := db.Shared()

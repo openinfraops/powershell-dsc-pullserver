@@ -8,8 +8,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// setupRebootDB crée une base SQLite en mémoire avec la table agents et les
-// colonnes d'état dérivé du redémarrage.
+// setupRebootDB creates an in-memory SQLite database with the agents table and
+// the derived reboot-state columns.
 func setupRebootDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database, err := sql.Open("sqlite", uniqueMemoryDBDSN(t))
@@ -31,7 +31,7 @@ func setupRebootDB(t *testing.T) *sql.DB {
 	return database
 }
 
-// applyReboot exécute ApplyRebootReportState dans une transaction et la commit.
+// applyReboot runs ApplyRebootReportState in a transaction and commits it.
 func applyReboot(t *testing.T, database *sql.DB, agentId string, requested bool, requester string, now time.Time, thr, win int) {
 	t.Helper()
 	tx, err := database.Begin()
@@ -47,7 +47,7 @@ func applyReboot(t *testing.T, database *sql.DB, agentId string, requested bool,
 	}
 }
 
-// seedAgent insère une ligne agent (état dérivé vide).
+// seedAgent inserts an agent row (empty derived state).
 func seedAgent(t *testing.T, database *sql.DB, agentId string) {
 	t.Helper()
 	if _, err := database.Exec(`INSERT INTO agents (agent_id) VALUES (?)`, agentId); err != nil {
@@ -55,9 +55,9 @@ func seedAgent(t *testing.T, database *sql.DB, agentId string) {
 	}
 }
 
-// rebootState lit l'état dérivé d'un agent. `since` est renvoyé sous forme de
-// time.Time (via parseDBTime) pour absorber la conversion du pilote SQLite qui
-// transforme une colonne TIMESTAMP en time.Time.
+// rebootState reads an agent's derived state. `since` is returned as a time.Time
+// (via parseDBTime) to absorb the SQLite driver conversion that turns a TIMESTAMP
+// column into a time.Time.
 func rebootState(t *testing.T, database *sql.DB, agentId string) (pending bool, since time.Time, requester string, loop bool, count int) {
 	t.Helper()
 	var pendingI, loopI, countI int
@@ -108,7 +108,7 @@ func TestApplyRebootReportState_ConsecutiveRequests(t *testing.T) {
 	if !pending {
 		t.Fatalf("pending = false, want true")
 	}
-	// pending_since reste figé sur la première requête de la série.
+	// pending_since stays frozen on the first request of the streak.
 	if !since.Equal(base) {
 		t.Fatalf("since = %v, want %v (unchanged)", since, base)
 	}
@@ -154,10 +154,10 @@ func TestApplyRebootReportState_LoopDetection(t *testing.T) {
 	seedAgent(t, database, "a1")
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	// Trois rapports consécutifs espacés de plus de 60 min -> boucle détectée.
+	// Three consecutive reports spaced more than 60 min apart -> loop detected.
 	applyReboot(t, database, "a1", true, "Mod:Res", base, 3, 60)
 	applyReboot(t, database, "a1", true, "Mod:Res", base.Add(30*time.Minute), 3, 60)
-	// À 61 min, count = 3 et la série dure >= 60 min.
+	// At 61 min, count = 3 and the streak has lasted >= 60 min.
 	applyReboot(t, database, "a1", true, "Mod:Res", base.Add(61*time.Minute), 3, 60)
 
 	_, _, _, loop, count := rebootState(t, database, "a1")
@@ -168,7 +168,7 @@ func TestApplyRebootReportState_LoopDetection(t *testing.T) {
 		t.Fatalf("count = %d, want 3", count)
 	}
 
-	// Un rapport sans demande efface la boucle.
+	// A report without a request clears the loop.
 	applyReboot(t, database, "a1", false, "", base.Add(62*time.Minute), 3, 60)
 	_, _, _, loop, count = rebootState(t, database, "a1")
 	if loop {
@@ -184,8 +184,8 @@ func TestApplyRebootReportState_LoopNotTriggeredByCountAlone(t *testing.T) {
 	seedAgent(t, database, "a1")
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	// Trois rapports rapprochés (< 60 min) : count atteint le seuil mais la
-	// fenêtre minimale n'est pas satisfaite -> pas de boucle.
+	// Three close reports (< 60 min): count reaches the threshold but the minimum
+	// window is not satisfied -> no loop.
 	applyReboot(t, database, "a1", true, "Mod:Res", base, 3, 60)
 	applyReboot(t, database, "a1", true, "Mod:Res", base.Add(time.Minute), 3, 60)
 	applyReboot(t, database, "a1", true, "Mod:Res", base.Add(2*time.Minute), 3, 60)
@@ -204,7 +204,7 @@ func TestApplyRebootReportState_DefaultThresholds(t *testing.T) {
 	seedAgent(t, database, "a1")
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	// thr=0 et win=0 doivent utiliser les défauts (3 / 60 min).
+	// thr=0 and win=0 must use the defaults (3 / 60 min).
 	applyReboot(t, database, "a1", true, "Mod:Res", base, 0, 0)
 	applyReboot(t, database, "a1", true, "Mod:Res", base.Add(61*time.Minute), 0, 0)
 	applyReboot(t, database, "a1", true, "Mod:Res", base.Add(62*time.Minute), 0, 0)
@@ -222,7 +222,7 @@ func TestApplyRebootReportState_AbsentAgentNoop(t *testing.T) {
 	database := setupRebootDB(t)
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	// Aucune ligne : l'appel ne doit pas créer d'état fantôme.
+	// No row: the call must not create phantom state.
 	applyReboot(t, database, "ghost", true, "Mod:Res", base, 3, 60)
 
 	var n int

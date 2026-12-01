@@ -5,10 +5,10 @@ import (
 	"strings"
 )
 
-// EnsureConfigurationRepoSettingsSchema ajoute les colonnes manquantes à la
-// table configuration_repo_settings pour les bases déjà créées (les CREATE TABLE
-// IF NOT EXISTS ne modifient pas les tables existantes). Chaque ajout est
-// idempotent : on ignore l'erreur si la colonne existe déjà.
+// EnsureConfigurationRepoSettingsSchema adds the missing columns to the
+// configuration_repo_settings table for already-created databases (CREATE TABLE
+// IF NOT EXISTS does not modify existing tables). Each addition is idempotent:
+// the error is ignored if the column already exists.
 func EnsureConfigurationRepoSettingsSchema(database *sql.DB, driver string) error {
 	if driver == "mssql" || driver == "sqlserver" {
 		for _, stmt := range []string{

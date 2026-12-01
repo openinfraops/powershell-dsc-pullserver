@@ -1,6 +1,6 @@
-// error_groups.js — page /web/errors (Erreurs DSC)
-// Consomme GET/PUT /api/v1/error_groups.
-// Le JWT est envoyé automatiquement via le cookie HttpOnly (jwt_ajax.js).
+// error_groups.js — page /web/errors (DSC errors)
+// Consumes GET/PUT /api/v1/error_groups.
+// The JWT is sent automatically via the HttpOnly cookie (jwt_ajax.js).
 
 const egState = {
     groups: [],
@@ -204,8 +204,8 @@ function egRenderDetailModal() {
     const g = egState.detail;
     $('#eg-detail-title').text('Error — ' + (g.category || ''));
     $('#eg-detail-body').html(egDetailBodyHtml());
-    // Re-rend les nœuds si leur réponse est arrivée avant le détail (course
-    // possible entre les deux appels AJAX de egOpenDetail).
+    // Re-renders the nodes if their response arrived before the detail (race
+    // possible between the two AJAX calls of egOpenDetail).
     egRenderDetailNodes();
     let footer = '<button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Close</button>';
     if (egIsAdmin()) {
@@ -260,7 +260,7 @@ function egChangeStatus(status) {
 }
 
 $(document).ready(function() {
-    // Clic sur une ligne : ouvre le détail.
+    // Click on a row: opens the detail.
     $(document).on('click', '#eg-tbody tr[data-fp]', function() {
         egOpenDetail($(this).attr('data-fp'));
     });
@@ -274,7 +274,7 @@ $(document).ready(function() {
         egLoadGroups(0);
     });
     $('#eg-refresh').on('click', function() { egLoadGroups(egState.offset); });
-    // Entrée dans un champ filtre déclenche aussi le filtrage.
+    // Typing in a filter field also triggers filtering.
     $('#eg-filter-category').on('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); egState.offset = 0; egLoadGroups(0); } });
     $('#eg-filter-minnodes').on('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); egState.offset = 0; egLoadGroups(0); } });
     egLoadGroups(0);

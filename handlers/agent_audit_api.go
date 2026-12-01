@@ -10,8 +10,8 @@ import (
 	"go-dsc-pull/internal/global"
 )
 
-// agentAuditEntry est la représentation JSON d'une entrée d'audit renvoyée par
-// l'historique de modifications d'un nœud.
+// agentAuditEntry is the JSON representation of an audit entry returned by
+// the modification history of a node.
 type agentAuditEntry struct {
 	ID        int64  `json:"id"`
 	UserEmail string `json:"user_email"`
@@ -22,17 +22,17 @@ type agentAuditEntry struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// maxAgentAuditEntries borne le nombre de lignes renvoyées par l'historique
-// d'un nœud (les plus récentes).
+// maxAgentAuditEntries caps the number of rows returned by a node's history
+// (the most recent ones).
 const maxAgentAuditEntries = 100
 
-// AgentAuditListHandler renvoie l'historique des modifications d'un agent
-// (GET /api/v1/agents/{id}/audit), de la plus récente à la plus ancienne.
+// AgentAuditListHandler returns the modification history of an agent
+// (GET /api/v1/agents/{id}/audit), from most recent to oldest.
 //
-// Réservé aux admins (l'audit est une information sensible) : la route est
-// enveloppée par adminOnly et on vérifie aussi auth.IsAdmin ici. Les entrées
-// sont identifiées via l'id du nœud, qui figure dans le message d'audit des
-// actions qui le concernent (preenroll, tag.set, tag.delete, trash, restore…).
+// Restricted to admins (audit is sensitive information): the route is
+// wrapped by adminOnly and auth.IsAdmin is also checked here. Entries
+// are looked up by the node id, which appears in the audit message of the
+// actions that concern it (preenroll, tag.set, tag.delete, trash, restore...).
 func AgentAuditListHandler(w http.ResponseWriter, r *http.Request) {
 	agentId := r.PathValue("id")
 	database := db.Shared()

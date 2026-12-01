@@ -5,18 +5,18 @@ function renderNodeActionBlock() {
     const isDeleted = !!state.agent.deleted_at;
     let html = '';
     if (isDeleted) {
-        // Nœud en corbeille : on ne peut que le restaurer (admin).
+        // Node in the trash: it can only be restored (admin).
         if (isAdmin) {
             html += '<button id="restore-node-btn" class="btn btn-success btn-sm">Restore this node</button>';
         }
         return html;
     }
-    // Recalcul de la configuration : admin uniquement, visible quand la config est obsolète.
+    // Recompute the configuration: admin only, visible when the config is stale.
     if (isAdmin && state.agent.needs_recompile) {
         html += '<button id="recompile-node-btn" class="btn btn-warning btn-sm mr-1">Recompute configuration</button>';
     }
-    // Renouvellement du certificat : admin uniquement, demande « ASAP » (le nœud
-    // est invité à présenter un nouveau certificat dès son prochain cycle).
+    // Certificate renewal: admin only, requests "ASAP" (the node
+    // is asked to present a new certificate at its next cycle).
     if (isAdmin) {
         if (state.agent.force_cert_rotation) {
             html += '<button id="cancel-rotate-cert-btn" class="btn btn-outline-info btn-sm mr-1">Rotation requested (cancel)</button>';
@@ -24,9 +24,9 @@ function renderNodeActionBlock() {
             html += '<button id="rotate-cert-btn" class="btn btn-info btn-sm mr-1">Renew certificate</button>';
         }
     }
-    // Politique de persistance (#87) : marquer/démarquer un nœud persistant, et
-    // (pour un nœud persistant) ouvrir une fenêtre de ré-enregistrement ou
-    // approuver une tentative en attente. Admin uniquement.
+    // Persistence policy (#87): mark/unmark a persistent node, and
+    // (for a persistent node) open a re-registration window or
+    // approve a pending attempt. Admin only.
     if (isAdmin) {
         if (state.agent.persistent) {
             html += '<button id="unmark-persistent-btn" class="btn btn-outline-secondary btn-sm mr-1">Make non-persistent</button>';
@@ -45,8 +45,8 @@ function renderNodeActionBlock() {
     return html;
 }
 
-// Bloc d'information sur la politique de persistance / ré-enregistrement (#87) :
-// état « en attente d'approbation » et fenêtre de ré-enregistrement ouverte.
+// Info block about the persistence / re-registration policy (#87):
+// "pending approval" state and open re-registration window.
 function renderReregBlock() {
     if (!state.agent) return '';
     const a = state.agent;
@@ -73,7 +73,7 @@ function showNodeMessage(msg, type) {
     $('#node-message-block').html('<div style="background:'+color+';color:'+txtColor+';padding:8px 12px;border-radius:4px;margin-bottom:8px;">'+msg+'</div>');
 }
 
-// Suppression : ouvre une modale demandant de retaper le nom d'hôte.
+// Delete: opens a modal asking to retype the host name.
 $(document).on('click', '#delete-node-btn', function() {
     const nodeId = getNodeIdFromUrl();
     if (!nodeId || !state.agent) return;
@@ -84,8 +84,8 @@ $(document).on('click', '#delete-node-btn', function() {
     $('#delete-node-modal').modal('show');
 });
 
-// Active le bouton "Supprimer définitivement" uniquement si le nom d'hôte a été retapé
-// (comparaison insensible à la casse et aux espaces).
+// Enables the "Delete permanently" button only if the host name has been retyped
+// (case- and whitespace-insensitive comparison).
 $(document).on('input', '#delete-confirm-input', function() {
     const requiredName = (state.agent && state.agent.node_name || '').trim();
     const typed = $(this).val().trim();
@@ -120,7 +120,7 @@ $(document).on('click', '#delete-node-confirm-btn', function() {
     });
 });
 
-// Restauration d'un nœud depuis la corbeille.
+// Restore a node from the trash.
 $(document).on('click', '#restore-node-btn', function() {
     const nodeId = getNodeIdFromUrl();
     if (!nodeId) return;
@@ -171,7 +171,7 @@ $(document).on('click', '#recompile-node-btn', function() {
     });
 });
 
-// Demande « ASAP » du renouvellement du certificat : lève force_cert_rotation.
+// "ASAP" certificate renewal request: raises force_cert_rotation.
 $(document).on('click', '#rotate-cert-btn', function() {
     const nodeId = getNodeIdFromUrl();
     if (!nodeId) return;
@@ -189,7 +189,7 @@ $(document).on('click', '#rotate-cert-btn', function() {
     });
 });
 
-// Annule la demande de renouvellement forcé.
+// Cancels the forced renewal request.
 $(document).on('click', '#cancel-rotate-cert-btn', function() {
     const nodeId = getNodeIdFromUrl();
     if (!nodeId) return;
@@ -207,8 +207,8 @@ $(document).on('click', '#cancel-rotate-cert-btn', function() {
     });
 });
 
-// Marque le nœud comme persistant (#87) : son identité sera protégée par la
-// politique de ré-enregistrement.
+// Marks the node as persistent (#87): its identity will be protected by the
+// re-registration policy.
 $(document).on('click', '#mark-persistent-btn', function() {
     const nodeId = getNodeIdFromUrl();
     if (!nodeId) return;
@@ -228,8 +228,8 @@ $(document).on('click', '#mark-persistent-btn', function() {
     });
 });
 
-// Démarque le nœud (non-persistant) : il redevient libre de ré-enregistrement
-// sans contrôle de politique.
+// Unmarks the node (non-persistent): it becomes free to re-register
+// without policy control.
 $(document).on('click', '#unmark-persistent-btn', function() {
     const nodeId = getNodeIdFromUrl();
     if (!nodeId) return;
@@ -249,8 +249,8 @@ $(document).on('click', '#unmark-persistent-btn', function() {
     });
 });
 
-// Ouvre une fenêtre de ré-enregistrement (mode window) : le nœud persistant
-// pourra se ré-enregistrer dans les 4 prochaines heures.
+// Opens a re-registration window (window mode): the persistent node
+// can re-register within the next 4 hours.
 $(document).on('click', '#open-rereg-window-btn', function() {
     const nodeId = getNodeIdFromUrl();
     if (!nodeId) return;
@@ -273,8 +273,8 @@ $(document).on('click', '#open-rereg-window-btn', function() {
     });
 });
 
-// Approuve une tentative de ré-enregistrement d'un nœud persistant en attente :
-// la configuration redevient servie.
+// Approves a pending re-registration attempt of a persistent node:
+// the configuration is served again.
 $(document).on('click', '#approve-rereg-btn', function() {
     const nodeId = getNodeIdFromUrl();
     if (!nodeId) return;
@@ -292,7 +292,7 @@ $(document).on('click', '#approve-rereg-btn', function() {
     });
 });
 
-// Recharge l'agent courant et re-rend la page.
+// Reloads the current agent and re-renders the page.
 function refreshAgent() {
     const nodeId = getNodeIdFromUrl();
     if (!nodeId) return;
@@ -304,13 +304,13 @@ function refreshAgent() {
             state.agent = agent;
             renderAll();
         },
-        error: function() { /* l'agent a pu être supprimé entre-temps */ }
+        error: function() { /* the agent may have been deleted meanwhile */ }
     });
 }
-// node.js (frontend) pour page /web/node/{id}
+// node.js (frontend) for page /web/node/{id}
 
 function getNodeIdFromUrl() {
-    // Extrait l'ID de l'URL /web/node/{id}
+    // Extracts the ID from the URL /web/node/{id}
     const match = window.location.pathname.match(/\/node\/([^\/]+)/);
     return match ? match[1] : null;
 }
@@ -439,8 +439,8 @@ function fillAgentInfo() {
     }
     $('#agent-thumbprint').text(certExp + daysLeft);
     $('#agent-lastcomm').text(lastComm);
-    // Statut de persistance (#87) : « persistant » = l'identité du nœud est
-    // protégée par la politique de ré-enregistrement.
+    // Persistence status (#87): "persistent" = the node's identity is
+    // protected by the re-registration policy.
     if (state.agent.persistent) {
         $('#agent-persistent').text('Yes');
         $('#agent-persistent-badge').html('<span class="badge badge-success">protected</span>');
@@ -468,7 +468,7 @@ function renderSelectedReport() {
                 <p><strong>Errors:</strong> <span id="report-errors"></span></p>
                 <pre id="report-json" style="background:#eee; padding:10px;"></pre>`;
     }
-    // Extraction des ressources en/desired state depuis StatusData
+    // Extract in/desired state resources from StatusData
     let resourcesInDesired = [];
     let resourcesNotInDesired = [];
     if (Array.isArray(report.StatusData) && report.StatusData.length > 0) {
@@ -487,7 +487,7 @@ function renderSelectedReport() {
     function renderResourceTable(resources, title) {
         if (!Array.isArray(resources) || resources.length === 0) return '';
         let cols = Object.keys(resources[0] || {});
-        // Retire la colonne StartDate, ModuleVersion, ResourceId et SourceInfo si présentes
+        // Removes the StartDate, ModuleVersion, ResourceId and SourceInfo columns if present
         cols = cols.filter(c => c !== 'StartDate' && c !== 'ModuleVersion' && c !== 'ResourceId' && c !== 'SourceInfo');
         let html = `<p><strong>${title}</strong></p><table style="width:100%" class="table table-bordered table-sm"><thead><tr>`;
         html += cols.map(c => `<th>${c}</th>`).join('');
@@ -516,7 +516,7 @@ function renderSelectedReport() {
         html += '</tbody></table>';
         return html;
     }
-    // Statut et infos génériques
+    // Status and generic info
     let statusValue = report.Status || report.status || '';
     let statusText = statusValue ? statusValue : 'Unknown';
     let statusClass = '';
@@ -541,8 +541,8 @@ function renderSelectedReport() {
     }
     let operationType = report.OperationType || report.operationType || '';
 
-    // Flag de redémarrage demandé par ce rapport ; l'endpoint détaillé renvoie
-    // "RebootRequested" (bool, DscReport), le résumé renvoie "reboot_requested".
+    // Restart flag requested by this report; the detail endpoint returns
+    // "RebootRequested" (bool, DscReport), the summary returns "reboot_requested".
     let rebootRequested = false;
     if (typeof report.RebootRequested === 'boolean') {
         rebootRequested = report.RebootRequested;
@@ -552,7 +552,7 @@ function renderSelectedReport() {
         rebootRequested = !!report.RebootRequested;
     }
 
-    // Partie détails/erreurs
+    // Details/errors section
     let hasErrors = Array.isArray(report.Errors) && report.Errors.length > 0;
     let errorsHtml = '';
     if (hasErrors) {
@@ -606,7 +606,7 @@ function renderSelectedReport() {
                                                 $(this).text('Hide raw data');
                                         }
                                 });
-                                // Gestion modale erreur détaillée
+                                // Detailed error modal handling
                                 $(document).off('click', '.show-error-modal').on('click', '.show-error-modal', function(e) {
                                         e.preventDefault();
                                         var err = decodeURIComponent($(this).data('error'));
@@ -626,7 +626,7 @@ function renderSelectedReport() {
                                                 '</div>';
                                                 $('body').append(modalHtml);
                                         }
-                                        // Formatage JSON si possible
+                                        // Format JSON if possible
                                         let formatted = err;
                                         try {
                                                 let obj = JSON.parse(err);
@@ -651,11 +651,11 @@ function renderReportsDropdown() {
         let status = (rep.Status || rep.status || '').toLowerCase();
         let bgColor = '';
         if (status === 'success') {
-            bgColor = 'background-color:#d4edda; color:#155724;'; // vert pâle
+            bgColor = 'background-color:#d4edda; color:#155724;'; // pale green
         } else if (status) {
-            bgColor = 'background-color:#f8d7da; color:#721c24;'; // rouge pâle
+            bgColor = 'background-color:#f8d7da; color:#721c24;'; // pale red
         } else {
-            bgColor = 'background-color:#e9ecef; color:#495057;'; // gris clair
+            bgColor = 'background-color:#e9ecef; color:#495057;'; // light gray
         }
         html += `<option value="${idx}"${state.selectedReportIdx === idx ? ' selected' : ''} style="${bgColor}">${label}</option>`;
     });
@@ -675,7 +675,7 @@ function renderStatusHistory() {
     $('#status-history-empty').hide();
     $(canvas).show();
 
-    // Les rapports sont triés par created_at DESC : on les remet en ordre chronologique.
+    // Reports are sorted by created_at DESC: we put them back in chronological order.
     var reps = state.reports.slice().reverse();
     var labels = [];
     var colors = [];
@@ -770,9 +770,9 @@ function renderAgentHistory() {
     $('#agent-history-block').html(html);
 }
 
-// Recharge l'historique des modifications du nœud (admin uniquement). Le bloc
-// n'est visible que pour un admin ; on réévalue la visibilité à chaque rendu et
-// au signal userReady (currentUser est peuplé de façon asynchrone).
+// Reloads the node's change history (admin only). The block
+// is only visible to an admin; we re-evaluate the visibility at each render and
+// at the userReady signal (currentUser is populated asynchronously).
 function loadAgentHistory() {
     const agentId = getNodeIdFromUrl();
     if (!agentId || !window.currentUser || window.currentUser.role !== 'admin') {
@@ -816,10 +816,10 @@ function renderAll() {
     renderAgentHistory();
 }
 
-// Ajout/suppression de tags réservé aux admins. window.currentUser est peuplé
-// de façon asynchrone (fetch /api/v1/my) : on réévalue donc la visibilité à
-// chaque rendu et surtout au signal userReady, sinon le formulaire reste caché
-// pour un admin (race condition).
+// Adding/removing tags is reserved for admins. window.currentUser is populated
+// asynchronously (fetch /api/v1/my): we therefore re-evaluate the visibility at
+// each render and especially at the userReady signal, otherwise the form stays hidden
+// for an admin (race condition).
 function applyTagFormVisibility() {
     if (window.currentUser && window.currentUser.role === 'admin') {
         $('#add-tag-form').show();
@@ -834,14 +834,14 @@ $(document).ready(function() {
     applyHistoryVisibility();
     window.addEventListener('userReady', applyTagFormVisibility);
     window.addEventListener('userReady', applyHistoryVisibility);
-    // Ne pas réécrire le HTML, juste remplir les valeurs
+    // Don't rewrite the HTML, just fill in the values
     renderAll();
     if (!agentId) {
         state.error = 'Agent ID not found in URL';
         renderAll();
         return;
     }
-    // Load agent info (utilise $.ajax pour profiter de la config globale JWT)
+    // Load agent info (uses $.ajax to benefit from the global JWT config)
     $.ajax({
         url: `/api/v1/agents/${agentId}`,
         method: 'GET',
@@ -869,7 +869,7 @@ $(document).ready(function() {
             renderAll();
         }
     });
-        // Ajout d'un tag
+        // Add a tag
         $(document).on('submit', '#add-tag-form', function(e) {
             e.preventDefault();
             const key = $('#tag-key').val().trim();
@@ -896,7 +896,7 @@ $(document).ready(function() {
                 }
             });
         });
-        // Suppression d'une valeur de tag
+        // Delete a tag value
         $(document).on('click', '.delete-tag-btn', function() {
             const key = $(this).data('key');
             const value = $(this).data('value');
@@ -919,7 +919,7 @@ $(document).ready(function() {
                 }
             });
         });
-    // Charger la liste des rapports
+    // Load the list of reports
     $.ajax({
         url: `/api/v1/agents/${agentId}/reports?mofapplied=1`,
         method: 'GET',
@@ -940,7 +940,7 @@ $(document).ready(function() {
         }
     });
 
-    // Export CSV des rapports du nœud (blob authentifié).
+    // Export the node's reports as CSV (authenticated blob).
     $(document).on('click', '#export-reports-csv-btn', function() {
         const url = `/api/v1/agents/${agentId}/reports/export`;
         const xhr = new XMLHttpRequest();
@@ -963,13 +963,13 @@ $(document).ready(function() {
         xhr.send();
     });
 
-    // Gestion du changement de sélection de rapport (delegation)
+    // Handle report selection change (delegation)
     $(document).on('change', '#report-select', function() {
         const idx = parseInt($(this).val(), 10);
         state.selectedReportIdx = idx;
         const rep = state.reports[idx];
         if (rep && rep.job_id) {
-            // Aller chercher le rapport détaillé
+            // Fetch the detailed report
             $.ajax({
                 url: `/api/v1/agents/${agentId}/reports/${rep.job_id}`,
                 method: 'GET',
@@ -989,7 +989,7 @@ $(document).ready(function() {
         }
     });
 
-       // Bouton gestion propriétés du nœud
+       // Node properties management button
        $(document).on('click', '#node-properties-link', function(e) {
            e.preventDefault();
            if(agentId) {

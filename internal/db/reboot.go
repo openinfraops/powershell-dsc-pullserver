@@ -51,22 +51,22 @@ func ApplyRebootReportState(tx *sql.Tx, agentId string, rebootRequested bool, re
 		return err
 	}
 
-	// Report sans demande de redémarrage : on efface l'état dérivé.
+	// Report without a restart request: clear the derived state.
 	if !rebootRequested {
 		_, err = tx.Exec(`UPDATE agents SET reboot_pending = 0, reboot_pending_since = NULL, reboot_requested_by = NULL, reboot_loop = 0, reboot_request_count = 0 WHERE agent_id = ?`, agentId)
 		return err
 	}
 
-	// Report avec demande de redémarrage.
+	// Report with a restart request.
 	if !pending || count < 1 {
-		// Nouvelle série : on repart de 1 et on fige l'horodatage de départ.
+		// New streak: start over at 1 and freeze the starting timestamp.
 		count = 1
 		pendingSince = now
 	} else {
 		count++
 	}
 
-	// Boucle : N rapports consécutifs sur une fenêtre d'au moins M minutes.
+	// Loop: N consecutive reports over a window of at least M minutes.
 	loop := false
 	if count >= loopThreshold {
 		if t, ok := parseDBTime(pendingSince); ok {

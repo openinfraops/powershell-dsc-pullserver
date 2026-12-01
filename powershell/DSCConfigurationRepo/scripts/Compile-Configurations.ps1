@@ -41,9 +41,9 @@ function ConvertTo-Hashtable {
     }
 }
 
-# Convertit le certificat du nœud (DER base64, stocké en base) en fichier .cer
-# temporaire utilisable comme CertificateFile dans le ConfigurationData DSC.
-# Retourne le chemin, ou $null si le DER est absent/illisible.
+# Converts the node certificate (DER base64, stored in the database) into a .cer file
+# usable as a temporary CertificateFile in the DSC ConfigurationData.
+# Returns the path, or $null if the DER is missing/unreadable.
 function ConvertTo-NodeCertificateFile {
     param([string]$CertificateDER)
 
@@ -61,10 +61,10 @@ function ConvertTo-NodeCertificateFile {
     }
 }
 
-# Vérifie qu'un .cer est utilisable par DSC pour chiffrer un [PSCredential] dans
-# le MOF. DSC exige un certificat RSA portant l'EKU « Chiffrement des documents »
-# (1.3.6.1.4.1.311.80.1). Retourne $true/$false. Si $false, le credential sera
-# ignoré (accès anonyme) plutôt que de faire échouer la compilation.
+# Verifies that a .cer can be used by DSC to encrypt a [PSCredential] in
+# the MOF. DSC requires an RSA certificate carrying the "Document Encryption" EKU
+# (1.3.6.1.4.1.311.80.1). Returns $true/$false. If $false, the credential will be
+# ignored (anonymous access) rather than failing the compilation.
 function Test-CertificateForDSCEncryption {
     param([string]$CertificateFile)
 
@@ -73,8 +73,8 @@ function Test-CertificateForDSCEncryption {
     }
     try {
         $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($CertificateFile)
-        # 1.2.840.113549.1.1.1 = rsaEncryption. Seul RSA convient au chiffrement
-        # CMS par transport de clé utilisé par DSC.
+        # 1.2.840.113549.1.1.1 = rsaEncryption. Only RSA is suitable for the
+        # key-transport CMS encryption used by DSC.
         if ($cert.PublicKey.Oid.Value -ne '1.2.840.113549.1.1.1') {
             Write-Warning "Node certificate is not RSA; cannot encrypt DSC credentials."
             return $false
@@ -94,12 +94,12 @@ function Test-CertificateForDSCEncryption {
             Write-Warning "Node certificate lacks the Document Encryption EKU (1.3.6.1.4.1.311.80.1); DSC cannot encrypt credentials with it."
             return $false
         }
-        # KeyUsage : DSC exige « Chiffrement des données OU Chiffrement de la clé »
-        # (DataEncipherment/KeyEncipherment). Un certificat avec seulement
-        # DigitalSignature (0x80) passe RSA+EKU mais fait ÉCHOUER la compilation :
-        # "Impossible d'utiliser le certificat ... pour le chiffrement". On rejette
-        # donc aussi les certificats dont l'extension KeyUsage est absente (choix
-        # conservateur : credential ignoré -> accès anonyme plutôt qu'échec).
+        # KeyUsage: DSC requires "Data encryption OR Key encryption"
+        # (DataEncipherment/KeyEncipherment). A certificate with only
+        # DigitalSignature (0x80) passes RSA+EKU but FAILS the compilation:
+        # "Cannot use the certificate ... for encryption". We therefore also reject
+        # certificates whose KeyUsage extension is absent (conservative choice:
+        # credential ignored -> anonymous access rather than failure).
         $encMask = [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyEncipherment -bor `
             [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DataEncipherment
         $hasEncipher = $false
@@ -122,13 +122,12 @@ function Test-CertificateForDSCEncryption {
     }
 }
 
-# Supprime les propriétés Username/Password des entrées de ressources (paires de
-# credentials) quand aucun certificat utilisable n'est disponible, afin que la
-# configuration ne tente pas d'injecter un [PSCredential] que DSC ne pourrait pas
-# chiffrer. On ne retire le couple que si les DEUX clés sont présentes (sinon le
-# garde-fou de la configuration gère déjà le cas). Les valeurs peuvent être des
-# chaînes ou des SecureString (après Resolve-SecretValues) : on ne teste que la
-# présence des clés, pas le type.
+# Removes the Username/Password properties from resource entries (credential
+# pairs) when no usable certificate is available, so the configuration does not
+# try to inject a [PSCredential] that DSC could not encrypt. We only remove the
+# pair if BOTH keys are present (otherwise the config's guard-rail already
+# handles it). The values can be strings or SecureString (after
+# Resolve-SecretValues): we only test the presence of the keys, not their type.
 function Remove-CredentialProperties {
     param([System.Collections.IDictionary]$Data)
 
@@ -160,8 +159,8 @@ function Resolve-SecretCertificate {
         [string]$PublicKeyPath
     )
 
-    # L'empreinte est fournie soit via DSC_SECRET_CERT_THUMBPRINT, soit déduite
-    # du certificat public passé par -PublicKeyPath.
+    # The thumbprint is provided either via DSC_SECRET_CERT_THUMBPRINT, or deduced
+    # from the public certificate passed via -PublicKeyPath.
     if ([string]::IsNullOrWhiteSpace($Thumbprint) -and -not [string]::IsNullOrWhiteSpace($PublicKeyPath) -and (Test-Path -LiteralPath $PublicKeyPath -PathType Leaf)) {
         try {
             $publicCert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($PublicKeyPath)
@@ -233,11 +232,11 @@ function Resolve-SecretValues {
     return $InputObject
 }
 
-# Résout le certificat de déchiffrement des secrets [Encrypted] :
-#   - priorité à l'empreinte reçue via DSC_SECRET_CERT_THUMBPRINT ;
-#   - sinon déduite du certificat public passé via -PublicKeyPath.
-# Le certificat privé correspondant doit être installé dans le magasin
-# LocalMachine "My" (c'est ainsi que l'installe 'init-secret-key').
+# Resolves the decryption certificate for [Encrypted] secrets:
+#   - priority to the thumbprint received via DSC_SECRET_CERT_THUMBPRINT;
+#   - otherwise deduced from the public certificate passed via -PublicKeyPath.
+# The corresponding private certificate must be installed in the
+# LocalMachine "My" store (that is how 'init-secret-key' installs it).
 $secretThumbprint = if ([string]::IsNullOrWhiteSpace($env:DSC_SECRET_CERT_THUMBPRINT)) { '' } else { $env:DSC_SECRET_CERT_THUMBPRINT.Trim() }
 $script:SecretCertificate = Resolve-SecretCertificate -Thumbprint $secretThumbprint -PublicKeyPath $PublicKeyPath
 $script:SecretCertThumbprint = if ($script:SecretCertificate) { $script:SecretCertificate.Thumbprint } else { '' }
@@ -451,10 +450,9 @@ function Invoke-LegacyDSCCompilation {
     $nodeOutput = Join-Path $OutputPath $NodeName
     New-Item -ItemType Directory -Path $nodeOutput -Force | Out-Null
 
-    # Certificat du nœud → CertificateFile (chiffrement des credentials dans le
-    # MOF). Si aucun certificat utilisable, on retire les credentials pour éviter
-    # un échec de compilation (accès anonyme, conformément au choix « ignorer le
-    # credential »).
+    # Node certificate -> CertificateFile (encryption of credentials in the MOF).
+    # If no usable certificate, we remove the credentials to avoid a compilation
+    # failure (anonymous access, per the "ignore the credential" choice).
     $certFile = ConvertTo-NodeCertificateFile -CertificateDER $CertificateDER
     $configData = $null
     if ($certFile) {
@@ -493,9 +491,9 @@ if (Test-Path -LiteralPath (Join-Path $sourceRoot 'configs/definitions') -PathTy
 } elseif (Test-Path -LiteralPath (Join-Path $sourceRoot 'definitions') -PathType Container) {
     $legacyRoot = $sourceRoot
 }
-# Cumul des échecs de compilation par nœud / par configuration. Un échec
-# isolé ne doit pas faire échouer toute la compilation (le scheduler compile
-# plusieurs nœuds à la fois) : on journalise et on continue, puis on résume.
+# Accumulates compilation failures per node / per configuration. An isolated
+# failure must not fail the whole compilation (the scheduler compiles several
+# nodes at once): we log and continue, then summarize.
 $compileFailures = 0
 if ($legacyRoot) {
     if ($nodeContext.nodes) {
@@ -552,8 +550,8 @@ if ($configurationNames.Count -eq 0) {
     $configurationNames = @($manifests.ConfigurationName | Select-Object -Unique)
 }
 
-# Certificat du nœud → CertificateFile pour le chiffrement des credentials du MOF
-# (chemin manifest). Si aucun certificat utilisable, on retire les credentials.
+# Node certificate -> CertificateFile for encrypting the MOF's credentials
+# (manifest path). If no usable certificate, we remove the credentials.
 $manifestCertFile = ConvertTo-NodeCertificateFile -CertificateDER ([string]$nodeContext.certificate_der)
 $manifestConfigData = $null
 if ($manifestCertFile -and -not [string]::IsNullOrWhiteSpace($nodeName)) {

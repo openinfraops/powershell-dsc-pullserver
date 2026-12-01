@@ -8,17 +8,17 @@ import (
 	"go-dsc-pull/internal/db"
 )
 
-// AgentRotateCertificateHandler force le renouvellement du certificat d'un nœud
-// « ASAP » : il lève le drapeau agents.force_cert_rotation, ce qui fait émettre
-// l'en-tête DSC-certificateRotation: True au prochain pull du nœud (même hors
-// fenêtre de renouvellement et même si l'activation globale en base est off —
-// la demande explicite d'un admin prime).
+// AgentRotateCertificateHandler forces the renewal of a node's certificate
+// "ASAP": it raises the agents.force_cert_rotation flag, which causes the
+// DSC-certificateRotation: True header to be emitted on the node's next pull
+// (even outside the renewal window and even if the global activation in the
+// database is off — an explicit admin request takes precedence).
 //
-// POST  -> lève le drapeau (demander le renouvellement).
-// DELETE -> retire le drapeau (annuler la demande).
+// POST  -> raises the flag (request renewal).
+// DELETE -> clears the flag (cancel the request).
 //
-// Réservé aux admins. Le drapeau est levé automatiquement quand le nœud a
-// effectivement renouvelé (CertificateRotation ou ré-enregistrement).
+// Restricted to admins. The flag is raised automatically once the node has
+// actually renewed (CertificateRotation or re-registration).
 func AgentRotateCertificateHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -26,7 +26,7 @@ func AgentRotateCertificateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	agentId := r.PathValue("id")
 	if agentId == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
 	database := db.Shared()
@@ -45,7 +45,7 @@ func AgentRotateCertificateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n, _ := result.RowsAffected(); n == 0 {
-		http.Error(w, "Agent non trouvé", http.StatusNotFound)
+		http.Error(w, "Agent not found", http.StatusNotFound)
 		return
 	}
 

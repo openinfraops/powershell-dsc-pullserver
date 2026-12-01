@@ -1,15 +1,15 @@
--- Migration v1.7.2 : colonnes nullable certificate_public_key / certificate_key_algorithm
--- sur la table agents + bump db_version.
+-- Migration v1.7.2: nullable certificate_public_key / certificate_key_algorithm columns
+-- on the agents table + bump db_version.
 --
--- Ces colonnes sont capturées depuis le certificat client mTLS du nœud (à
--- l'enregistrement / ré-enregistrement) ou depuis le corps du message
--- CertificateRotation (nouveau certificat). Elles ne sont pas encore consommées :
--- réservées à un futur chiffrement de secret par nœud (chiffrement asymétrique
--- avec la clé publique du certificat mTLS du nœud). Voir doc/dscpull/security.md.
+-- These columns are captured from the node's mTLS client certificate (at
+-- registration / re-registration) or from the body of the CertificateRotation
+-- message (new certificate). They are not yet consumed: reserved for future
+-- per-node secret encryption (asymmetric encryption with the node's mTLS
+-- certificate public key). See doc/dscpull/security.md.
 --
--- Le schéma (schema_mssql.sql) crée ces colonnes via CREATE TABLE ; ce script
--- est fourni pour les déploiements existants qui souhaitent matérialiser les
--- colonnes sans redémarrer sur le nouveau schéma.
+-- The schema (schema_mssql.sql) creates these columns via CREATE TABLE; this script
+-- is provided for existing deployments that want to materialize the columns
+-- without restarting on the new schema.
 
 IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'certificate_public_key')
     ALTER TABLE agents ADD certificate_public_key NVARCHAR(MAX) NULL;

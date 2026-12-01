@@ -11,9 +11,9 @@ var (
 	activeCompiles  = make(map[string]chan struct{})
 )
 
-// MarkNodeCompileStart signale qu'une compilation démarre pour nodeName et
-// retourne une fonction à appeler à la fin pour libérer les éventuelles attentes
-// de WaitForNodeCompile. Clé insensible à la casse et sans espaces.
+// MarkNodeCompileStart signals that a compilation is starting for nodeName and
+// returns a function to call at the end to release any pending
+// WaitForNodeCompile calls. Key is case-insensitive and without spaces.
 func MarkNodeCompileStart(nodeName string) func() {
 	key := strings.ToLower(strings.TrimSpace(nodeName))
 	ch := make(chan struct{})
@@ -30,9 +30,9 @@ func MarkNodeCompileStart(nodeName string) func() {
 	}
 }
 
-// WaitForNodeCompile bloque jusqu'à la fin de la compilation en cours pour
-// nodeName (ou jusqu'à timeout). Retourne immédiatement s'il n'y a pas de
-// compilation en cours pour ce nœud, ou si nodeName est vide.
+// WaitForNodeCompile blocks until the in-progress compilation for nodeName
+// finishes (or until timeout). Returns immediately if there is no compilation
+// in progress for this node, or if nodeName is empty.
 func WaitForNodeCompile(nodeName string, timeout time.Duration) {
 	key := strings.ToLower(strings.TrimSpace(nodeName))
 	if key == "" {

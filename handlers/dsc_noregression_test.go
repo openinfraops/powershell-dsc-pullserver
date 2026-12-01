@@ -20,11 +20,11 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// setupDSCRegisterDB crée une base SQLite en mémoire en cache partagé
-// (cache=shared) avec toutes les tables nécessaires au flux d'enregistrement
-// DSC, y compris celles ré-attachées par migrateTempAgentToRealID
-// (agent_tags, agent_ips, node_properties). Le cache partagé garantit que toutes
-// les connexions du pool voient le même schéma et les mêmes données.
+// setupDSCRegisterDB creates an in-memory SQLite DB in shared cache
+// (cache=shared) with all tables needed by the DSC registration flow, including
+// those re-attached by migrateTempAgentToRealID (agent_tags, agent_ips,
+// node_properties). The shared cache guarantees that all pool connections see the
+// same schema and data.
 func setupDSCRegisterDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database, err := sql.Open("sqlite", uniqueMemoryDSN(t))
@@ -100,18 +100,18 @@ func setupDSCRegisterDB(t *testing.T) *sql.DB {
 	return database
 }
 
-// TestRegisterHandler_PreEnrolledTempMigration est la non-régression clé du flux
-// d'enrôlement : un nœud pré-inscrit (agent TEMP-*, état waiting_for_registration)
-// qui s'enregistre doit être migré vers son identité réelle, sa pré-inscription
-// TEMP supprimée, son certificat stocké et sa configuration ré-attachée à l'ID
-// réel. Sans la migration, un nœud pré-enrôlé resterait coincé en pré-enrollement.
+// TestRegisterHandler_PreEnrolledTempMigration is the key non-regression of the
+// enrollment flow: a pre-enrolled node (agent TEMP-*, state waiting_for_registration)
+// that registers must be migrated to its real identity, its TEMP pre-enrollment
+// removed, its certificate stored and its configuration re-attached to the real
+// ID. Without the migration, a pre-enrolled node would stay stuck in pre-enrollment.
 func TestRegisterHandler_PreEnrolledTempMigration(t *testing.T) {
 	database := setupDSCRegisterDB(t)
 
 	const tempAgentID = "TEMP-pre-enroll"
 	const realAgentID = "22222222-3333-4444-5555-666666666666"
 
-	// Pré-inscription TEMP : même node_name que le nœud qui va s'enregistrer.
+	// TEMP pre-enrollment: same node_name as the node that is about to register.
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, state) VALUES (?, ?, ?)`,
 		tempAgentID, dscRegNodeName, "waiting_for_registration")
 	mustExec(t, database, `INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`,
@@ -129,7 +129,7 @@ func TestRegisterHandler_PreEnrolledTempMigration(t *testing.T) {
 		t.Fatalf("expected 200, got %d (body: %s)", rec.Code, rec.Body.String())
 	}
 
-	// La pré-inscription TEMP doit avoir été supprimée.
+	// The TEMP pre-enrollment must have been removed.
 	var tempCount int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ?`, tempAgentID).Scan(&tempCount); err != nil {
 		t.Fatalf("count temp agent: %v", err)
@@ -138,8 +138,8 @@ func TestRegisterHandler_PreEnrolledTempMigration(t *testing.T) {
 		t.Fatalf("expected TEMP pre-enrollment row to be removed, got %d", tempCount)
 	}
 
-	// L'agent réel doit exister avec l'état d'enrôlement, le node_name et le
-	// certificat du nœud.
+	// The real agent must exist with the enrollment state, the node_name and the
+	// node's certificate.
 	var state, nodeName, storedThumb string
 	if err := database.QueryRow(`SELECT state, node_name, certificate_thumbprint FROM agents WHERE agent_id = ?`, realAgentID).Scan(&state, &nodeName, &storedThumb); err != nil {
 		t.Fatalf("query real agent: %v", err)
@@ -154,7 +154,7 @@ func TestRegisterHandler_PreEnrolledTempMigration(t *testing.T) {
 		t.Fatalf("expected thumbprint %q, got %q", thumb, storedThumb)
 	}
 
-	// La configuration doit être ré-attachée à l'ID réel (et non rester sur TEMP-*).
+	// The configuration must be re-attached to the real ID (and not stay on TEMP-*).
 	var cfgCount int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?`, realAgentID, dscRegConfigName).Scan(&cfgCount); err != nil {
 		t.Fatalf("query re-attached config: %v", err)
@@ -164,10 +164,10 @@ func TestRegisterHandler_PreEnrolledTempMigration(t *testing.T) {
 	}
 }
 
-// TestGetDscAction_NeedsConfigWhenChecksumDiffers est la non-régression de la
-// query de configuration : quand le checksum SHA-256 envoyé par le nœud ne
-// correspond pas au MOF stocké, GetDscAction doit demander au nœud de tirer la
-// configuration (NodeStatus = "GetConfiguration"), pas lui dire qu'il est OK.
+// TestGetDscAction_NeedsConfigWhenChecksumDiffers is the non-regression of the
+// configuration query: when the SHA-256 checksum sent by the node does not match
+// the stored MOF, GetDscAction must tell the node to pull the configuration
+// (NodeStatus = "GetConfiguration"), not that it is OK.
 func TestGetDscAction_NeedsConfigWhenChecksumDiffers(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectShared(t, database, true)
@@ -183,7 +183,7 @@ func TestGetDscAction_NeedsConfigWhenChecksumDiffers(t *testing.T) {
 	mustExec(t, database, `INSERT INTO configuration_model (name, mof_file, uploaded_by) VALUES (?, ?, ?)`,
 		dscConfigName, mof, "test")
 
-	// Checksum délibérément erroné (≠ sha256(mof) stocké) : le nœud doit re-puller.
+	// Deliberately wrong checksum (≠ stored sha256(mof)): the node must re-pull.
 	body := fmt.Sprintf(`{"ClientStatus":[{"ConfigurationName":%q,"Checksum":%q,"ChecksumAlgorithm":"SHA-256"}]}`,
 		dscConfigName, "WRONGCHECKSUM0000000000")
 	req := httptest.NewRequest(http.MethodPost,
@@ -209,9 +209,9 @@ func TestGetDscAction_NeedsConfigWhenChecksumDiffers(t *testing.T) {
 	}
 }
 
-// TestGetDscAction_ConfigNotFound est la non-régression de la query de
-// configuration quand le MOF est absent de la base : le nœud doit recevoir
-// "GetConfiguration" (il n'a rien à appliquer), et non une erreur serveur.
+// TestGetDscAction_ConfigNotFound is the non-regression of the configuration
+// query when the MOF is absent from the DB: the node must receive
+// "GetConfiguration" (it has nothing to apply), and not a server error.
 func TestGetDscAction_ConfigNotFound(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectShared(t, database, true)
@@ -222,7 +222,7 @@ func TestGetDscAction_ConfigNotFound(t *testing.T) {
 		dscAgentID, dscNodeName, thumb, "compliant")
 	mustExec(t, database, `INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`,
 		dscAgentID, dscConfigName)
-	// Volontairement AUCUNE ligne configuration_model : le MOF est introuvable.
+	// Deliberately NO configuration_model row: the MOF cannot be found.
 
 	body := fmt.Sprintf(`{"ClientStatus":[{"ConfigurationName":%q,"Checksum":%q,"ChecksumAlgorithm":"SHA-256"}]}`,
 		dscConfigName, "DEADBEEF000000000000000000000000")
@@ -246,9 +246,9 @@ func TestGetDscAction_ConfigNotFound(t *testing.T) {
 	}
 }
 
-// TestRegisterHandler_CertValidationDisabledNonRegression garantit qu'avec la
-// validation du certificat client désactivée, un nouvel enregistrement reste
-// accepté (le flux ne dépend pas d'une empreinte déjà connue).
+// TestRegisterHandler_CertValidationDisabledNonRegression guarantees that, with
+// client cert validation disabled, a new registration is still accepted (the flow
+// does not depend on an already-known thumbprint).
 func TestRegisterHandler_CertValidationDisabledNonRegression(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectDSCShared(t, database, "sqlite", dscRegKey, false)

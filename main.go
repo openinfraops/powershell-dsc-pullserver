@@ -52,9 +52,9 @@ func httpServerTimeouts(cfg schema.HTTPConfig) (readHeader, read, write, idle ti
 	return readHeader, read, write, idle
 }
 
-// configPathFromArgs extrait la valeur du flag --config/-config de la ligne
-// de commande (formes "--config <path>" et "--config=<path>"). S'il est
-// absent, retourne "".
+// configPathFromArgs extracts the value of the --config/-config flag from the
+// command line (forms "--config <path>" and "--config=<path>"). If absent,
+// returns "".
 func configPathFromArgs(args []string) string {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -72,15 +72,15 @@ func configPathFromArgs(args []string) string {
 	return ""
 }
 
-// hasSubcommand indique si la ligne de commande contient la sous-commande
-// donnée. Les tirets de tête sont ignorés (--init-bootstrap-admin et
-// init-bootstrap-admin sont équivalents) et la valeur d'un flag --config est
-// ignorée pour ne pas la confondre avec une sous-commande.
+// hasSubcommand reports whether the command line contains the given subcommand.
+// Leading dashes are ignored (--init-bootstrap-admin and init-bootstrap-admin
+// are equivalent) and the value of a --config flag is ignored so it is not
+// mistaken for a subcommand.
 func hasSubcommand(args []string, cmd string) bool {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--config" || a == "-config" {
-			i++ // saute la valeur du flag
+			i++ // skip the flag value
 			continue
 		}
 		if strings.HasPrefix(a, "--config=") || strings.HasPrefix(a, "-config=") {
@@ -95,30 +95,30 @@ func hasSubcommand(args []string, cmd string) bool {
 
 func main() {
 
-	// L'emplacement du fichier de configuration peut être surchargé par
-	// --config/-config (chemin absolu ou relatif) ou par la variable
-	// d'environnement DSC_CONFIG. Sans surcharge, config.json est résolu à
-	// côté de l'exécutable, indépendamment du répertoire de travail (ce qui
-	// importe pour un service Windows démarré depuis System32).
+	// The configuration file location can be overridden by --config/-config
+	// (absolute or relative path) or by the DSC_CONFIG environment variable.
+	// Without an override, config.json is resolved next to the executable,
+	// independent of the working directory (important for a Windows service
+	// started from System32).
 	if cfgPath := configPathFromArgs(os.Args); cfgPath != "" {
 		internal.SetConfigFile(cfgPath)
 	}
 
-	// Mode CLI : crÃ©ation du compte administrateur initial en local, avec un
-	// mot de passe alÃ©atoire. InterceptÃ© avant le dÃ©marrage du serveur / service.
+	// CLI mode: local creation of the initial administrator account, with a
+	// random password. Intercepted before the server / service startup.
 	if hasSubcommand(os.Args, "init-bootstrap-admin") {
 		os.Exit(runInitBootstrapAdmin())
 	}
 
-	// Mode CLI : gÃ©nÃ©ration de la clÃ© de chiffrement des secrets de
-	// configuration (CMS / Protect-CmsMessage pour [Encrypted]).
+	// CLI mode: generation of the secret-encryption key for configuration
+	// secrets (CMS / Protect-CmsMessage for [Encrypted]).
 	if hasSubcommand(os.Args, "init-secret-key") {
 		os.Exit(runInitSecretKey())
 	}
 
 	runApp := func(ctx context.Context) error {
 		logs.WriteLogFile(fmt.Sprintf("INFO [BUILD] %s", buildinfo.Short()))
-		// RÃ©sout dynamiquement les chemins de cert/key si nÃ©cessaire
+		// Dynamically resolves the cert/key paths if necessary
 		resolveCertKeyPath := func(certFile, keyFile string) (string, string) {
 			if filepath.IsAbs(certFile) && filepath.IsAbs(keyFile) {
 				return certFile, keyFile
@@ -137,7 +137,7 @@ func main() {
 			return certFile, keyFile
 		}
 
-		// Chargement de la configuration globale (incluant SAML)
+		// Global configuration loading (including SAML)
 		appCfg, err := internal.LoadAppConfig("config.json")
 		if err != nil {
 			logs.WriteLogFile(fmt.Sprintf("ERROR [INIT] Failed to load global config: %v", err))
@@ -145,49 +145,48 @@ func main() {
 		}
 		global.AppConfig = appCfg
 
-		// Sortie syslog optionnelle (RFC 5424). Config invalide -> démarrage
-		// refusé ; désactivée par défaut. L'arrêt (normal ou via erreur de
-		// listener) vide la file au plus tard via CloseSyslog.
+		// Optional syslog output (RFC 5424). Invalid config -> refused startup;
+		// disabled by default. Shutdown (normal or via a listener error) drains
+		// the queue at the latest via CloseSyslog.
 		if err := logs.InitSyslog(global.AppConfig.Syslog); err != nil {
 			logs.WriteLogFile(fmt.Sprintf("ERROR [SYSLOG] %v", err))
 			os.Exit(1)
 		}
 		defer logs.CloseSyslog()
 
-		// --- VÃ©rifications de sÃ©curitÃ© au dÃ©marrage (S4) ---
-		// Fail-closed : certaines combinaisons de configuration sont refusÃ©es
-		// au dÃ©marrage (exit non-zÃ©ro) plutÃ´t que de dÃ©marrer avec une
-		// protection qui n'est en rÃ©alitÃ© pas active. On les traite avant les
-		// simples avertissements.
+		// --- Security checks at startup (S4) ---
+		// Fail-closed: some configuration combinations are refused at startup
+		// (non-zero exit) rather than starting with protection that is not in
+		// reality active. They are handled before the simple warnings.
 		if fatal := auth.FatalSecurityErrors(global.AppConfig); len(fatal) > 0 {
 			for _, f := range fatal {
 				logs.WriteLogFile(f)
 			}
 			os.Exit(1)
 		}
-		// Un secret JWT absent rendrait l'authentification web/API inopÃ©rante
-		// (erreur 500 Ã  la volÃ©e). On prÃ©vient dÃ¨s le boot.
+		// A missing JWT secret would make web/API authentication non-functional
+		// (on-the-fly 500 errors). We warn at boot time.
 		if auth.ResolveJWTSecret(global.AppConfig) == "" {
 			logs.WriteLogFile("WARN [SECURITY] shared_secret is not set (neither web_ui.shared_secret nor dsc_pullserver.shared_secret). Web/API authentication will fail until a value is configured.")
 		}
-		// Une clÃ© d'enregistrement vide empÃªche tout enrÃ´lement de nÅ“ud DSC.
+		// An empty registration key prevents any DSC node from enrolling.
 		if strings.TrimSpace(global.AppConfig.DSCPullServer.RegistrationKey) == "" {
 			logs.WriteLogFile("WARN [SECURITY] dsc_pullserver.registrationKey is empty. DSC nodes will not be able to register.")
 		}
-		// Secrets prÃ©sents mais trop faibles (placeholders, trop courts, faible
-		// diversitÃ© de caractÃ¨res) : on prÃ©vient dÃ¨s le boot.
+		// Secrets present but too weak (placeholders, too short, low character
+		// diversity): we warn at boot time.
 		for _, w := range auth.SecurityWarnings(global.AppConfig) {
 			logs.WriteLogFile(w)
 		}
 
-		// Initialisation SAML Service Provider si activÃ©
+		// SAML Service Provider initialization if enabled
 		samlMiddleware, err := auth.InitSamlMiddleware(global.AppConfig)
 		if err != nil {
 			logs.WriteLogFile(fmt.Sprintf("ERROR [SAML] %v", err))
 			os.Exit(1)
 		}
 
-		// Initialisation automatique de la base (CREATE IF NOT EXISTS)
+		// Automatic database initialization (CREATE IF NOT EXISTS)
 		dbCfg := &schema.DBConfig{
 			Driver:   global.AppConfig.Database.Driver,
 			Server:   global.AppConfig.Database.Server,
@@ -244,7 +243,7 @@ func main() {
 			repoSettings = db.ConfigurationRepoSettings{Branch: "main", Directory: "data/configuration-repository", CompilerScript: "scripts/Compile-Configurations.ps1", PowerShellExecutable: "pwsh", SyncIntervalMins: 60}
 		}
 
-		// Enregistre puis démarre les tâches planifiées via le registre.
+		// Registers then starts the scheduled tasks via the registry.
 		driver := global.AppConfig.Database.Driver
 		service.StartScheduledTasks(ctx, dbConn, driver, schedulerRecorder{dbConn: dbConn, driver: driver}, buildScheduledTasks(dbConn, repoSettings))
 
@@ -254,9 +253,9 @@ func main() {
 			logs.WriteLogFile("INFO [SAML] SAML Authentication deactivated (local auth)")
 		}
 
-		// VÃ©rifie si la table users est vide et guide l'opÃ©rateur. Le compte
-		// administrateur initial n'est plus crÃ©Ã© avec un mot de passe par dÃ©faut
-		// (vulnÃ©rabilitÃ© C1) : il doit Ãªtre gÃ©nÃ©rÃ© via "init-bootstrap-admin".
+		// Checks whether the users table is empty and guides the operator. The
+		// initial admin account is no longer created with a default password
+		// (vulnerability C1): it must be generated via "init-bootstrap-admin".
 		{
 			var count int
 			err := dbConn.QueryRow("SELECT COUNT(*) FROM users").Scan(&count)
@@ -269,10 +268,10 @@ func main() {
 			}
 		}
 
-		// --- Mux DSC (endpoints MS-DSCPM) ---
+		// --- DSC mux (MS-DSCPM endpoints) ---
 		dscMux := http.NewServeMux()
 		routes.RegisterDSCRoutes(dscMux, dbConn)
-		// Middleware pour logguer le certificat client DSC
+		// Middleware to log the DSC client certificate
 		dscCertLogMiddleware := func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
@@ -281,17 +280,17 @@ func main() {
 					h.Write(clientCert.Raw)
 					sha1sum := hex.EncodeToString(h.Sum(nil))
 					sha1sumLower := strings.ToLower(sha1sum)
-					// Neutralise les caractÃ¨res de contrÃ´le (retours Ã  la ligne,
-					// tabulationsâ€¦) du Subject du certificat client avant de
-					// l'Ã©crire dans le log, pour empÃªcher toute injection de ligne.
+					// Neutralizes control characters (line feeds, tabs...) in the
+					// client certificate Subject before writing it to the log, to
+					// prevent any log injection.
 					subject := logs.SanitizeLogMessage(clientCert.Subject.String())
 					logs.WriteLogFile(fmt.Sprintf("[DSC][TLS] Client certificate received: Subject=%s, Thumbprint=%s", subject, sha1sumLower))
-					// VÃ©rification de l'empreinte si la validation du certificat client est activÃ©e
-					// On ne fait PAS ce contrÃ´le pour la route de registration DSC (PUT /PSDSCPullServer.svc/{node})
+					// Thumbprint verification if client certificate validation is enabled
+					// We do NOT perform this check for the DSC registration route (PUT /PSDSCPullServer.svc/{node})
 					isRegister := r.Method == "PUT" && strings.HasPrefix(r.URL.Path, "/PSDSCPullServer.svc/") && len(strings.Split(r.URL.Path, "/")) == 3
 					if global.AppConfig.DSCPullServer.EnableClientCertValidation && !isRegister {
-						// VÃ©rifie la prÃ©sence de l'empreinte en base (les empreintes
-						// sont stockÃ©es en minuscules, la comparaison reste index-friendly).
+						// Checks the presence of the thumbprint in the database (thumbprints
+						// are stored in lowercase, the comparison stays index-friendly).
 						registered, err := db.IsCertificateThumbprintRegistered(dbConn, sha1sumLower)
 						if err != nil {
 							logs.WriteLogFile(fmt.Sprintf("[DSC][TLS] Error verifying thumbprint: %v", err))
@@ -308,30 +307,30 @@ func main() {
 				next.ServeHTTP(w, r)
 			})
 		}
-		// --- Mux Web/API/GUI ---
+		// --- Web/API/GUI mux ---
 		webMux := http.NewServeMux()
 		routes.RegisterWebRoutes(webMux, dbConn, auth.JwtOrAPITokenAuthMiddleware(dbConn), samlMiddleware)
 
-		// Ajout du logging middleware. La catégorie route chaque ligne d'accès
-		// HTTP vers le fichier dédié : le serveur DSC core (endpoints
-		// /PSDSCPullServer.svc/...) vers dsc-pull-server-dsc.log, le Web UI/API
-		// vers dsc-pull-server-ui.log.
+		// Add the logging middleware. The category routes each HTTP access line
+		// to the dedicated file: the core DSC server (endpoints
+		// /PSDSCPullServer.svc/...) to dsc-pull-server-dsc.log, the Web UI/API
+		// to dsc-pull-server-ui.log.
 		dscHandler := logs.LoggingMiddleware(monitor.StatusCodeMiddleware(dscCertLogMiddleware(dscMux)), logs.CategoryDSC)
 		webHandler := logs.LoggingMiddleware(monitor.StatusCodeMiddleware(webMux), logs.CategoryUI)
 
-		// Les goroutines de listener reportent leurs erreurs ici au lieu
-		// d'appeler os.Exit, afin qu'elles puissent être propagées et qu'un
-		// arrêt propre (serveurs, pool DB, flush logs) soit exécuté. Capacité 2
-		// pour que chaque serveur puisse émettre son erreur sans bloquer.
+		// The listener goroutines report their errors here instead of calling
+		// os.Exit, so they can be propagated and a clean shutdown (servers, DB
+		// pool, log flush) is performed. Capacity 2 so each server can emit its
+		// error without blocking.
 		srvErr := make(chan error, 2)
 
-		// --- Serveurs HTTP avec arrÃªt propre (drivÃ© par ctx.Done()) ---
-		// Chaque serveur est dÃ©marrÃ© dans une goroutine. Ã€ la rÃ©ception d'un
-		// Stop/Shutdown du service Windows (annulation du contexte), runApp
-		// dÃ©clenche un Shutdown gracieux des deux serveurs puis retourne, ce qui
-		// permet Ã  la couche service de finaliser l'arrÃªt sans tuer les requÃªtes.
+		// --- HTTP servers with clean shutdown (driven by ctx.Done()) ---
+		// Each server is started in a goroutine. Upon receiving a
+		// Stop/Shutdown from the Windows service (context cancellation), runApp
+		// triggers a graceful Shutdown of both servers then returns, which allows
+		// the service layer to finalize the shutdown without killing requests.
 
-		// Serveur DSC (endpoints MS-DSCPM)
+		// DSC server (MS-DSCPM endpoints)
 		dscReadHeader, dscRead, dscWrite, dscIdle := httpServerTimeouts(global.AppConfig.DSCPullServer)
 		dscServer := &http.Server{
 			Addr:              fmt.Sprintf(":%d", global.AppConfig.DSCPullServer.Port),
@@ -343,24 +342,24 @@ func main() {
 		}
 		if global.AppConfig.DSCPullServer.EnableHTTPS {
 			certFile, keyFile := resolveCertKeyPath(global.AppConfig.DSCPullServer.CertFile, global.AppConfig.DSCPullServer.KeyFile)
-			// Bypass CA verification: accepter tout certificat client prÃ©sentÃ©
+			// Bypass CA verification: accept any presented client certificate
 			tlsConfig := &tls.Config{
 				MinVersion: tls.VersionTLS12,
 			}
-			// VÃ©rifie si la validation du certificat client est activÃ©e.
+			// Checks whether client certificate validation is enabled.
 			if global.AppConfig.DSCPullServer.EnableClientCertValidation {
-				// Toujours exiger un certificat client : le middleware d'empreinte
-				// (enrÃ´lement du nÅ“ud) ne s'exÃ©cute que si un certificat est prÃ©sentÃ©.
-				// bypass_ca_validation ne conditionne que la validation de la chaÃ®ne CA,
-				// pas l'exigence d'un certificat.
+				// Always require a client certificate: the thumbprint middleware
+				// (node enrollment) only runs if a certificate is presented.
+				// bypass_ca_validation only conditions the CA chain validation,
+				// not the requirement of a certificate.
 				if global.AppConfig.DSCPullServer.BypassCAValidation {
-					// Aucune validation de la signature/CA : seuls l'empreinte du
-					// certificat (enrÃ´lement du nÅ“ud) compte. ModÃ¨le DSC avec des
-					// certificats potentiellement auto-signÃ©s.
+					// No CA/signature validation: only the certificate thumbprint
+					// (node enrollment) matters. DSC model with potentially
+					// self-signed certificates.
 					tlsConfig.ClientAuth = tls.RequireAnyClientCert
 				} else {
-					// Validation de la chaÃ®ne/signature contre le magasin d'autoritÃ©s
-					// du systÃ¨me, en plus du contrÃ´le d'empreinte (enrÃ´lement).
+					// Validate the chain/signature against the system authority
+					// store, in addition to the thumbprint check (enrollment).
 					tlsConfig.ClientAuth = tls.RequireAndVerifyClientCert
 				}
 			} else {
@@ -384,7 +383,7 @@ func main() {
 			}()
 		}
 
-		// Serveur WebUI / API
+		// WebUI / API server
 		webReadHeader, webRead, webWrite, webIdle := httpServerTimeouts(global.AppConfig.WebUI)
 		webServer := &http.Server{
 			Addr:              fmt.Sprintf(":%d", global.AppConfig.WebUI.Port),
@@ -414,7 +413,7 @@ func main() {
 			}()
 		}
 
-		// Bloque jusqu'Ã  l'arrÃªt, puis ferme gracieusement les deux serveurs.
+		// Blocks until shutdown, then gracefully closes both servers.
 		return shutdownServers(ctx, srvErr, dscServer, webServer)
 	}
 
@@ -425,11 +424,11 @@ func main() {
 			os.Exit(1)
 		}
 	} else {
-		// ArrÃªt gracieux sur SIGINT/SIGTERM (Docker, systemd, Ctrl-C) : le
-		// contexte est annulÃ© Ã  la rÃ©ception du signal, ce qui dÃ©clenche le
-		// chemin de shutdown propre (http.Server.Shutdown + arrÃªt des workers
-		// planifiÃ©s). Sans cela, le processus est tuÃ© sans fermer proprement
-		// les serveurs HTTP ni laisser les requÃªtes en vol se terminer.
+		// Graceful shutdown on SIGINT/SIGTERM (Docker, systemd, Ctrl-C): the
+		// context is cancelled upon receiving the signal, which triggers the
+		// clean shutdown path (http.Server.Shutdown + stopping the scheduled
+		// workers). Without this, the process is killed without cleanly closing
+		// the HTTP servers or letting in-flight requests finish.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if err := runApp(ctx); err != nil {

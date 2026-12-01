@@ -10,13 +10,13 @@ import (
 	"time"
 )
 
-// TestShutdownServers_ListenerError couvre l'acceptation #1 de l'issue #72 :
-// lorsqu'un listener échoue (port déjà utilisé), shutdownServers retourne une
-// erreur non nulle au lieu d'appeler os.Exit, ce qui permet à la couche
-// appelante de propager un code de sortie non nul après un arrêt propre.
+// TestShutdownServers_ListenerError covers acceptance #1 of issue #72: when a
+// listener fails (port already in use), shutdownServers returns a non-nil error
+// instead of calling os.Exit, allowing the calling layer to propagate a non-zero
+// exit code after a clean shutdown.
 func TestShutdownServers_ListenerError(t *testing.T) {
-	// On réserve un port local pour forcer un échec "port déjà utilisé" sur le
-	// second bind (le listener est détenu par ln pendant toute la durée du test).
+	// We reserve a local port to force a "port already in use" failure on the
+	// second bind (the listener is held by ln for the whole test duration).
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("failed to bind a test port: %v", err)
@@ -25,15 +25,15 @@ func TestShutdownServers_ListenerError(t *testing.T) {
 
 	srvErr := make(chan error, 2)
 	srv := &http.Server{Addr: ln.Addr().String(), Handler: http.NewServeMux()}
-	// Même motif que les goroutines de production : l'erreur de listener est
-	// signalée sur srvErr (sauf ErrServerClosed), jamais via os.Exit.
+	// Same pattern as the production goroutines: the listener error is reported
+	// on srvErr (except ErrServerClosed), never via os.Exit.
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			srvErr <- err
 		}
 	}()
 
-	ctx := context.Background() // jamais annulé : on teste la branche srvErr
+	ctx := context.Background() // never cancelled: we test the srvErr branch
 	runErr := shutdownServers(ctx, srvErr, srv)
 	if runErr == nil {
 		t.Fatalf("expected a non-nil error when the port is already in use")
@@ -44,9 +44,9 @@ func TestShutdownServers_ListenerError(t *testing.T) {
 	t.Logf("listener error propagated: %v", runErr)
 }
 
-// TestShutdownServers_GracefulCancel vérifie que l'annulation du contexte
-// (Stop/Shutdown du service ou signal OS) déclenche un shutdown gracieux et
-// retourne nil, ce qui correspond à une sortie avec code 0.
+// TestShutdownServers_GracefulCancel verifies that context cancellation
+// (service Stop/Shutdown or OS signal) triggers a graceful shutdown and returns
+// nil, which corresponds to an exit with code 0.
 func TestShutdownServers_GracefulCancel(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -61,15 +61,15 @@ func TestShutdownServers_GracefulCancel(t *testing.T) {
 
 	srvErr := make(chan error, 2)
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // déjà annulé : chemin d'arrêt gracieux
+	cancel() // already cancelled: graceful shutdown path
 
 	runErr := shutdownServers(ctx, srvErr, srv)
 	if runErr != nil {
 		t.Fatalf("expected nil error on graceful context cancellation, got: %v", runErr)
 	}
 
-	// Après le shutdown, le listener doit être fermé : une nouvelle connexion
-	// doit être refusée, preuve que le serveur a été arrêté proprement.
+	// After the shutdown, the listener must be closed: a new connection must be
+	// refused, proving the server was stopped cleanly.
 	conn, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
 	if err == nil {
 		conn.Close()
@@ -77,9 +77,9 @@ func TestShutdownServers_GracefulCancel(t *testing.T) {
 	}
 }
 
-// TestMainHasNoOsExitInGoroutines couvre l'acceptation #2 de l'issue #72 :
-// aucune goroutine (bloc `go func() {}`) ne doit appeler os.Exit. Les erreurs
-// de listener doivent être propagées via srvErr pour permettre un arrêt propre.
+// TestMainHasNoOsExitInGoroutines covers acceptance #2 of issue #72: no
+// goroutine (`go func() {}` block) must call os.Exit. Listener errors must be
+// propagated via srvErr to allow a clean shutdown.
 func TestMainHasNoOsExitInGoroutines(t *testing.T) {
 	content, err := os.ReadFile("main.go")
 	if err != nil {
@@ -94,8 +94,8 @@ func TestMainHasNoOsExitInGoroutines(t *testing.T) {
 			continue
 		}
 		foundGoroutine = true
-		// Suit la profondeur d'accolades pour rester dans le bloc `go func() {}`,
-		// y compris lorsqu'il contient des accolades imbriquées.
+		// Follows the brace depth to stay within the `go func() {}` block,
+		// including when it contains nested braces.
 		depth := strings.Count(lines[i], "{") - strings.Count(lines[i], "}")
 		for j := i; j < len(lines); j++ {
 			if strings.Contains(lines[j], "os.Exit") {

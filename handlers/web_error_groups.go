@@ -28,7 +28,7 @@ func WebErrorGroupsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := map[string]interface{}{
-		"Title": "Erreurs DSC",
+		"Title": "DSC Errors",
 	}
 	if err := tmpl.ExecuteTemplate(w, "layout", data); err != nil {
 		http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)

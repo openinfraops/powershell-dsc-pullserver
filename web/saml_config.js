@@ -2,7 +2,7 @@ $(function() {
     const $form = $('#saml-config-form');
     const $status = $('#saml-config-status');
 
-    // Affiche le nom du fichier sélectionné pour chaque input file
+    // Displays the selected file name for each file input
     $('#sp_key_upload').on('change', function() {
         var fileName = $(this).val().split('\\').pop();
         $(this).next('.custom-file-label').addClass('selected').text(fileName || 'Upload Private Key (.key/.pem)');
@@ -24,13 +24,13 @@ $(function() {
     let claims = {};
     const baseClaims = ["email", "givenname", "sn"];
     function renderClaimsTable() {
-        // Remplit les inputs fixes
+        // Fills the fixed inputs
         baseClaims.forEach(field => {
             $(`#claim-${field}-uri`).val(claims[field] || "");
         });
-        // Claims additionnels dynamiques
+        // Dynamic additional claims
         const $tbody = $('#claims-table tbody');
-        $tbody.find('tr').slice(3).remove(); // Garde les 3 premiers (fixes)
+        $tbody.find('tr').slice(3).remove(); // Keeps the first 3 (fixed)
         Object.entries(claims).forEach(([field, uri]) => {
             if (!baseClaims.includes(field)) {
                 $tbody.append(`<tr><td>${field}</td><td>${uri}</td><td><button type="button" class="btn btn-danger btn-sm remove-claim" data-field="${field}"><i class="fas fa-trash"></i></button></td></tr>`);
@@ -64,7 +64,7 @@ $(function() {
         toggleFields($(this).prop('checked'));
     });
 
-    // Masquer les champs au chargement
+    // Hide the fields on load
     toggleFields(false);
 
 
@@ -103,7 +103,7 @@ $(function() {
         });
     });
 
-    // Ajout/suppression de claims additionnels désactivé
+    // Adding/removing additional claims disabled
 
     // Upload SP key/cert
     $('#upload-sp-keycert').on('click', function() {

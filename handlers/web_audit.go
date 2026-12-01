@@ -27,7 +27,7 @@ func WebAuditHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := map[string]interface{}{
-		"Title": "Audit utilisateur",
+		"Title": "User Audit",
 	}
 	err = tmpl.ExecuteTemplate(w, "layout", data)
 	if err != nil {

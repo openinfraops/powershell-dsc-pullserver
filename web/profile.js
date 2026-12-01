@@ -1,4 +1,4 @@
-// Variable globale pour stocker l'ID de l'utilisateur
+// Global variable to store the user ID
 var currentUserId = null;
 
 async function copyTextToClipboard(text) {
@@ -19,7 +19,7 @@ async function copyTextToClipboard(text) {
 }
 
 $(function() {
-    // Récupère l'ID utilisateur depuis le JWT
+    // Retrieves the user ID from the JWT
     // The user's email is retrieved via the /api/v1/my API endpoint, which returns the current user's information based on the JWT token sent in the request headers. This allows us to get the user's ID without needing to decode the JWT on the client side.
 
     // Retrieve the user ID via /api/v1/users?email=...

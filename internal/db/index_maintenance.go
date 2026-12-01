@@ -6,18 +6,18 @@ import (
 	"strings"
 )
 
-// RunIndexMaintenance optimise les index (et, pour SQLite, compacte optionnellement
-// le fichier). Le comportement dépend du driver :
+// RunIndexMaintenance optimizes indexes (and, for SQLite, optionally compacts the
+// file). The behavior depends on the driver:
 //
-//   - SQLite : PRAGMA optimize (ANALYZE + optimisations recommandées), puis
-//     REINDEX (reconstruction de tous les index). Si vacuum est vrai, un VACUUM est
-//     exécuté en dernier pour récupérer les pages libres — cette opération requiert
-//     un accès exclusif au fichier et peut bloquer le pull-server pendant qu'elle
-//     tourne : elle reste donc optionnelle (index_maintenance_vacuum, défaut false).
-//   - MSSQL  : ALTER INDEX ... REORGANIZE sur chaque index utilisateur. C'est une
-//     opération en ligne à faible verrouillage (à préférer à REBUILD, hors ligne),
-//     adaptée au partage du pool de connexions avec le serveur HTTP. Le paramètre
-//     vacuum est ignoré.
+//   - SQLite: PRAGMA optimize (ANALYZE + recommended optimizations), then
+//     REINDEX (rebuilding all indexes). If vacuum is true, a VACUUM is run last
+//     to reclaim free pages — this requires exclusive access to the file and can
+//     block the pull-server while it runs: it therefore stays optional
+//     (index_maintenance_vacuum, default false).
+//   - MSSQL: ALTER INDEX ... REORGANIZE on every user index. This is an online,
+//     low-locking operation (preferable to the offline REBUILD), suited to
+//     sharing the connection pool with the HTTP server. The vacuum parameter is
+//     ignored.
 func RunIndexMaintenance(database *sql.DB, driver string, vacuum bool) (string, error) {
 	driver = strings.ToLower(driver)
 	switch driver {
@@ -28,15 +28,15 @@ func RunIndexMaintenance(database *sql.DB, driver string, vacuum bool) (string, 
 	}
 }
 
-// runSQLiteIndexMaintenance exécute PRAGMA optimize puis REINDEX (toujours) et,
-// si vacuum est vrai, VACUUM (exclusif, optionnel).
+// runSQLiteIndexMaintenance runs PRAGMA optimize then REINDEX (always) and, if
+// vacuum is true, VACUUM (exclusive, optional).
 func runSQLiteIndexMaintenance(database *sql.DB, vacuum bool) (string, error) {
-	// PRAGMA optimize exécute ANALYZE et active les optimisations recommandées.
-	// Il ne renvoie pas de jeu de résultats : on l'exécute via Exec.
+	// PRAGMA optimize runs ANALYZE and enables the recommended optimizations.
+	// It returns no result set: it is executed via Exec.
 	if _, err := database.Exec(`PRAGMA optimize;`); err != nil {
 		return "", fmt.Errorf("PRAGMA optimize: %w", err)
 	}
-	// REINDEX reconstruit tous les index de toutes les tables.
+	// REINDEX rebuilds all indexes of all tables.
 	if _, err := database.Exec(`REINDEX;`); err != nil {
 		return "", fmt.Errorf("REINDEX: %w", err)
 	}
@@ -47,9 +47,9 @@ func runSQLiteIndexMaintenance(database *sql.DB, vacuum bool) (string, error) {
 		if err != nil {
 			freeBefore = -1
 		}
-		// VACUUM requiert un verrou exclusif : si le pull-server traite des
-		// requêtes concurrentes, il peut échouer (SQLITE_BUSY). L'erreur est
-		// alors remontée et enregistrée comme un échec de la tâche.
+		// VACUUM requires an exclusive lock: if the pull-server handles
+		// concurrent requests, it may fail (SQLITE_BUSY). The error is then
+		// propagated and logged as a task failure.
 		if _, err := database.Exec(`VACUUM;`); err != nil {
 			return "", fmt.Errorf("VACUUM: %w", err)
 		}
@@ -62,7 +62,7 @@ func runSQLiteIndexMaintenance(database *sql.DB, vacuum bool) (string, error) {
 	return msg, nil
 }
 
-// runMSSQLIndexMaintenance réorganise (en ligne) chaque index utilisateur.
+// runMSSQLIndexMaintenance reorganizes (online) every user index.
 func runMSSQLIndexMaintenance(database *sql.DB) (string, error) {
 	rows, err := database.Query(`
 		SELECT s.name AS schema_name, t.name AS table_name, i.name AS index_name
@@ -105,8 +105,8 @@ func runMSSQLIndexMaintenance(database *sql.DB) (string, error) {
 	return fmt.Sprintf("Index maintenance: REORGANIZE %d user index(es) (online)", len(indexes)), nil
 }
 
-// sqliteFreelistCount renvoie le nombre de pages libres (PRAGMA freelist_count),
-// utilisé pour rendre le VACUUM observable dans le message de la tâche.
+// sqliteFreelistCount returns the number of free pages (PRAGMA freelist_count),
+// used to make the VACUUM observable in the task message.
 func sqliteFreelistCount(database *sql.DB) (int, error) {
 	var n int
 	if err := database.QueryRow(`PRAGMA freelist_count;`).Scan(&n); err != nil {

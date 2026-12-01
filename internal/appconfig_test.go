@@ -8,16 +8,16 @@ import (
 	"go-dsc-pull/utils"
 )
 
-// resetConfigOverride remet l'override de config et la variable d'environnement
-// DSC_CONFIG à un état vide, pour rendre les tests déterministes.
+// resetConfigOverride resets the config override and the DSC_CONFIG environment
+// variable to an empty state, to make the tests deterministic.
 func resetConfigOverride(t *testing.T) {
 	t.Helper()
 	configFileOverride = ""
 	os.Unsetenv("DSC_CONFIG")
 }
 
-// TestConfigFilePath_defaultResolvesToExeDir vérifie que, sans override, le
-// chemin relatif est résolu à côté de l'exécutable (indépendant du CWD).
+// TestConfigFilePath_defaultResolvesToExeDir checks that, without an override,
+// the relative path is resolved next to the executable (independent of the CWD).
 func TestConfigFilePath_defaultResolvesToExeDir(t *testing.T) {
 	resetConfigOverride(t)
 	got, err := ConfigFilePath("config.json")
@@ -34,8 +34,8 @@ func TestConfigFilePath_defaultResolvesToExeDir(t *testing.T) {
 	}
 }
 
-// TestConfigFilePath_absoluteOverrideWins vérifie qu'un override absolu
-// (--config) est utilisé tel quel.
+// TestConfigFilePath_absoluteOverrideWins checks that an absolute override
+// (--config) is used as-is.
 func TestConfigFilePath_absoluteOverrideWins(t *testing.T) {
 	resetConfigOverride(t)
 	override := filepath.Join(t.TempDir(), "custom.json")
@@ -49,8 +49,8 @@ func TestConfigFilePath_absoluteOverrideWins(t *testing.T) {
 	}
 }
 
-// TestConfigFilePath_relativeOverrideResolvesToExeDir vérifie qu'un override
-// relatif (--config) est résolu à côté de l'exécutable.
+// TestConfigFilePath_relativeOverrideResolvesToExeDir checks that a relative
+// override (--config) is resolved next to the executable.
 func TestConfigFilePath_relativeOverrideResolvesToExeDir(t *testing.T) {
 	resetConfigOverride(t)
 	configFileOverride = "custom.json"
@@ -68,8 +68,8 @@ func TestConfigFilePath_relativeOverrideResolvesToExeDir(t *testing.T) {
 	}
 }
 
-// TestConfigFilePath_envOverride vérifie que la variable d'environnement
-// DSC_CONFIG est honorée comme override.
+// TestConfigFilePath_envOverride checks that the DSC_CONFIG environment
+// variable is honored as an override.
 func TestConfigFilePath_envOverride(t *testing.T) {
 	resetConfigOverride(t)
 	envPath := filepath.Join(t.TempDir(), "env.json")

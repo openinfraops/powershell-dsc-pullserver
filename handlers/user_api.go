@@ -17,9 +17,9 @@ import (
 	"go-dsc-pull/internal/schema"
 )
 
-// callerUserID résout l'identifiant numérique de l'utilisateur courant depuis le
-// contexte du middleware d'authentification. Le middleware y stocke soit l'email
-// (JWT, chaîne) soit l'id utilisateur (API token, entier). Retourne 0 si non résolu.
+// callerUserID resolves the numeric identifier of the current user from the
+// authentication middleware context. The middleware stores there either the email
+// (JWT, string) or the user id (API token, integer). Returns 0 if unresolved.
 func callerUserID(db *sql.DB, r *http.Request) int64 {
 	v := r.Context().Value("userId")
 	switch id := v.(type) {
@@ -37,8 +37,8 @@ func callerUserID(db *sql.DB, r *http.Request) int64 {
 	return 0
 }
 
-// isAdminOrSelf retourne vrai si l'utilisateur courant est admin, ou si son id
-// correspond à targetID (id utilisateur cible, au format chaîne).
+// isAdminOrSelf returns true if the current user is admin, or if its id
+// matches targetID (target user id, as a string).
 func isAdminOrSelf(db *sql.DB, r *http.Request, targetID string) bool {
 	if auth.IsAdmin(r, db) {
 		return true
@@ -47,8 +47,8 @@ func isAdminOrSelf(db *sql.DB, r *http.Request, targetID string) bool {
 	return uid > 0 && targetID != "" && strconv.FormatInt(uid, 10) == targetID
 }
 
-// isAdminOrSelfByToken retourne vrai si l'utilisateur courant est admin, ou si le
-// token (par son id) appartient à l'utilisateur courant.
+// isAdminOrSelfByToken returns true if the current user is admin, or if the
+// token (by its id) belongs to the current user.
 func isAdminOrSelfByToken(db *sql.DB, r *http.Request, tokenID string) bool {
 	if auth.IsAdmin(r, db) {
 		return true
@@ -61,10 +61,10 @@ func isAdminOrSelfByToken(db *sql.DB, r *http.Request, tokenID string) bool {
 	return uid > 0 && ownerID == uid
 }
 
-// Retourne les infos de l'utilisateur courant (d'après le JWT)
+// Returns the current user's info (from the JWT)
 func MyUserInfoHandler(db *sql.DB) http.HandlerFunc {
 	       return func(w http.ResponseWriter, r *http.Request) {
-		       // Récupère l'email depuis le contexte (middleware JWT)
+		       // Retrieves the email from the context (JWT middleware)
 		       userId := r.Context().Value("userId")
 		       email, ok := userId.(string)
 		       if !ok || email == "" {
@@ -86,7 +86,7 @@ func MyUserInfoHandler(db *sql.DB) http.HandlerFunc {
 	       }
 }
 
-// Liste les tokens API d'un utilisateur
+// Lists a user's API tokens
 func ListUserAPITokensHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userId := r.PathValue("id")
@@ -109,7 +109,7 @@ func ListUserAPITokensHandler(db *sql.DB) http.HandlerFunc {
 			tokens = append(tokens, t)
 		}
 		w.Header().Set("Content-Type", "application/json")
-        // Toujours retourner un tableau (éventuellement vide)
+        // Always return an array (possibly empty)
         if tokens == nil {
             w.Write([]byte("[]"))
         } else {
@@ -118,7 +118,7 @@ func ListUserAPITokensHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
-// Crée un nouveau token API pour un utilisateur (retourne le token plain)
+// Creates a new API token for a user (returns the plaintext token)
 func CreateUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userId := r.PathValue("id")
@@ -136,7 +136,7 @@ func CreateUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Token generation error", http.StatusInternalServerError)
 			return
 		}
-		// Stocke le hash
+		// Store the hash
 		id64, _ := strconv.ParseInt(userId, 10, 64)
 		if err := internaldb.StoreAPIToken(db, id64, token, req.Label); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -147,7 +147,7 @@ func CreateUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
-// Révoque un token API (soft delete)
+// Revokes an API token (soft delete)
 func RevokeUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tokenId := r.PathValue("tokenid")
@@ -174,7 +174,7 @@ func RevokeUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
-// Supprime un token API (hard delete)
+// Deletes an API token (hard delete)
 func DeleteUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tokenId := r.PathValue("tokenid")
@@ -191,31 +191,31 @@ func DeleteUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
-// Handler de login JWT
+// JWT login handler
 func LoginHandler(db *sql.DB) http.HandlerFunc {
-	// Limiteur en mémoire par IP pour la protection brute-force du login.
+	// In-memory per-IP limiter for login brute-force protection.
 	limiter := auth.NewLoginRateLimiter(auth.MaxLoginAttempts, auth.LoginRateLimitWindow)
 	return func(w http.ResponseWriter, r *http.Request) {
 		type LoginRequest struct {
 			Username string `json:"username"`
 			Password string `json:"password"`
 		}
-		// Protection brute-force : bloque l'IP si trop d'échecs dans la fenêtre.
-		// N'honore X-Forwarded-For que derrière un proxy configuré (trusted_proxies).
+		// Brute-force protection: blocks the IP if too many failures within the window.
+		// Only honors X-Forwarded-For behind a configured proxy (trusted_proxies).
 		ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
 		if !limiter.LoginAllowed(ip) {
 			w.Header().Set("Retry-After", "900")
 			w.Header().Set("X-RateLimit-Limit", "5")
-			http.Error(w, "Trop de tentatives. Réessayez plus tard.", http.StatusTooManyRequests)
+			http.Error(w, "Too many attempts. Please try again later.", http.StatusTooManyRequests)
 			return
 		}
-		   // Plus besoin de LoginResponse, le token sera dans le cookie
+		   // No need for LoginResponse anymore, the token will be in the cookie
 		var req LoginRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Bad request", http.StatusBadRequest)
 			return
 		}
-		       // On récupère aussi la source
+		       // We also fetch the source
 			       row := db.QueryRow("SELECT id, password_hash, source, role FROM users WHERE email = ? AND is_active = 1", req.Username)
 			       var id int64
 			       var hash string
@@ -224,27 +224,27 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 				       err := row.Scan(&id, &hash, &source, &role)
 			       if err == sql.ErrNoRows {
 				       limiter.LoginFailed(ip)
-				       http.Error(w, "Utilisateur ou mot de passe incorrect", http.StatusUnauthorized)
+				       http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 				       return
 			       } else if err != nil {
 				       log.Printf("[LOGIN] DB error: %v", err)
-				       http.Error(w, "Erreur interne", http.StatusInternalServerError)
+				       http.Error(w, "Internal error", http.StatusInternalServerError)
 				       return
 			       }
-		       // Si source = saml, on refuse l'authentification par mot de passe
+		       // If source = saml, we refuse password authentication
 		       if strings.ToLower(source) == "saml" {
 			       limiter.LoginFailed(ip)
-			       http.Error(w, "Authentification par mot de passe interdite pour les utilisateurs SAML", http.StatusUnauthorized)
+			       http.Error(w, "Password authentication is not allowed for SAML users", http.StatusUnauthorized)
 			       return
 		       }
-		       // Vérification du mot de passe
+		       // Password verification
 		       if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
 			       limiter.LoginFailed(ip)
 			       http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			       return
 		       }
 		       limiter.LoginSucceeded(ip)
-		// Met à jour la date de dernière connexion
+		// Updates the last login date
 		if err := internaldb.UpdateLastLogon(db, id); err != nil {
 			log.Printf("[LOGIN] Error updating last_logon_date: %v", err)
 		}
@@ -345,12 +345,12 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		if req.Password == "" {
-			http.Error(w, "Le mot de passe est obligatoire", http.StatusBadRequest)
+			http.Error(w, "Password is required", http.StatusBadRequest)
 			return
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
-			http.Error(w, "Erreur hash mot de passe", http.StatusInternalServerError)
+			http.Error(w, "Error hashing password", http.StatusInternalServerError)
 			return
 		}
 		isActive := req.IsActive == "1" || req.IsActive == "true"
@@ -449,7 +449,7 @@ func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
 			       http.Error(w, err.Error(), http.StatusInternalServerError)
 			       return
 		       }
-		       // Audit activation/désactivation
+		       // Audit activation/deactivation
 		       driverName := global.AppConfig.Database.Driver
 		       action := "deactivate"
 		       if isActive == 1 {
@@ -495,14 +495,14 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 		       http.Error(w, err.Error(), http.StatusInternalServerError)
 		       return
 	       }
-	       // Audit changement de mot de passe
+	       // Audit password change
 	       driverName := global.AppConfig.Database.Driver
 	       _ = internaldb.InsertAudit(db, driverName, actorEmail, "update", "user", "Changed password for user: "+targetEmail+" (id="+id+")", "")
 	       w.WriteHeader(http.StatusNoContent)
        }
 }
 
-// Handler de logout : supprime le cookie JWT côté serveur
+// Logout handler: deletes the JWT cookie server-side
 func LogoutHandler(samlMiddleware *samlsp.Middleware) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		clearJWTCookie(w)

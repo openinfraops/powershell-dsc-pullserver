@@ -7,23 +7,23 @@ import (
 	"time"
 )
 
-// SoftDeleteAgent place l'agent dans la corbeille : la ligne est conservée mais
-// marquée deleted_at/deleted_by. La configuration n'est plus servie et le nœud
-// disparaît des listes actives.
+// SoftDeleteAgent moves the agent to the trash: the row is kept but
+// marked deleted_at/deleted_by. The configuration is no longer served and the
+// node disappears from the active lists.
 func SoftDeleteAgent(database *sql.DB, driver, agentId, deletedBy string) error {
 	_, err := database.Exec(`UPDATE agents SET deleted_at = ?, deleted_by = ? WHERE agent_id = ?`, time.Now().UTC(), deletedBy, agentId)
 	return err
 }
 
-// RestoreAgent sort un agent de la corbeille en effaçant deleted_at/deleted_by.
+// RestoreAgent removes an agent from the trash by clearing deleted_at/deleted_by.
 func RestoreAgent(database *sql.DB, driver, agentId string) error {
 	_, err := database.Exec(`UPDATE agents SET deleted_at = NULL, deleted_by = NULL WHERE agent_id = ?`, agentId)
 	return err
 }
 
-// PurgeDeletedAgents supprime définitivement les agents présents en corbeille
-// depuis plus de retentionDays jours, avec leurs dépendances (tags, rapports,
-// configurations, IP, propriétés). Retourne le nombre d'agents purgés.
+// PurgeDeletedAgents permanently deletes agents in the trash for more than
+// retentionDays days, together with their dependencies (tags, reports,
+// configurations, IPs, properties). Returns the number of purged agents.
 func PurgeDeletedAgents(database *sql.DB, driver string, retentionDays int) (int64, error) {
 	if retentionDays <= 0 {
 		return 0, fmt.Errorf("retentionDays must be > 0")
@@ -77,11 +77,11 @@ func PurgeDeletedAgents(database *sql.DB, driver string, retentionDays int) (int
 	return purged, nil
 }
 
-// TrashInactiveEphemeralNodes met en corbeille (soft-delete) les nœuds éphémères
-// (agents.persistent = 0) qui n'ont plus communiqué depuis inactiveDays jours.
-// L'ancre d'inactivité est agents.last_communication (repli sur registered_at si
-// absente). La purge définitive reste à la charge de PurgeDeletedAgents (tâche
-// « agent purge »). Retourne le nombre de nœuds mis en corbeille.
+// TrashInactiveEphemeralNodes soft-deletes the ephemeral nodes
+// (agents.persistent = 0) that have not communicated for inactiveDays days.
+// The inactivity anchor is agents.last_communication (falling back to
+// registered_at if absent). The permanent purge remains the responsibility of
+// PurgeDeletedAgents (agent purge task). Returns the number of trashed nodes.
 func TrashInactiveEphemeralNodes(database *sql.DB, driver string, inactiveDays int) (int64, error) {
 	if inactiveDays <= 0 {
 		return 0, fmt.Errorf("inactiveDays must be > 0")

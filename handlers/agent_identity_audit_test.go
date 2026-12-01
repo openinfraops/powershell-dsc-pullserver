@@ -10,14 +10,14 @@ import (
 	"go-dsc-pull/internal/schema"
 )
 
-// setupIdentityAuditDB crée une base en mémoire avec les tables agents et audit,
-// et configure global.AppConfig pour le driver sqlite (nécessaire à InsertAudit).
+// setupIdentityAuditDB creates an in-memory DB with the agents and audit tables,
+// and configures global.AppConfig for the sqlite driver (required by InsertAudit).
 func setupIdentityAuditDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database := setupAgentsDB(t)
-	// setupAgentsDB renvoie une base :memory: en cache partagé (cache=shared) :
-	// toutes les connexions du pool voient le même schéma, ce qui permet aux
-	// SELECT successifs (ancienne empreinte puis collisions) de rester cohérents.
+	// setupAgentsDB returns a :memory: DB in shared cache (cache=shared):
+	// all pool connections see the same schema, so successive SELECTs (previous
+	// thumbprint then collisions) stay consistent.
 	if _, err := database.Exec(`CREATE TABLE audit (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_email TEXT,
@@ -57,8 +57,8 @@ func staleDBTime() string {
 	return time.Now().UTC().Add(-time.Hour).Format("2006-01-02 15:04:05")
 }
 
-// TestDetectIdentityChange_NoCollision: un enregistrement d'un nœud nouveau, avec
-// un nom libre, ne produit aucun audit d'écrasement ni de collision.
+// TestDetectIdentityChange_NoCollision: a registration of a new node with a free
+// name produces no overwrite or collision audit.
 func TestDetectIdentityChange_NoCollision(t *testing.T) {
 	database := setupIdentityAuditDB(t)
 	detectAndAuditIdentityChange(database, "sqlite", "agent-new", "node-free", "AAA", "Initial", "10.0.0.1", true, "")
@@ -70,9 +70,9 @@ func TestDetectIdentityChange_NoCollision(t *testing.T) {
 	}
 }
 
-// TestDetectIdentityChange_FingerprintOverwrite: un agent existant (même
-// agent_id) se ré-enregistre avec une autre empreinte => audit agent.overwrite
-// renseignant l'ancienne et la nouvelle empreinte.
+// TestDetectIdentityChange_FingerprintOverwrite: an existing agent (same
+// agent_id) re-registers with a different thumbprint => agent.overwrite audit
+// recording the old and new thumbprints.
 func TestDetectIdentityChange_FingerprintOverwrite(t *testing.T) {
 	database := setupIdentityAuditDB(t)
 	seedIdentityAgent(t, database, "agent-1", "node-1", "AAA", nowDBTime())
@@ -93,8 +93,8 @@ func TestDetectIdentityChange_FingerprintOverwrite(t *testing.T) {
 	}
 }
 
-// TestDetectIdentityChange_SameThumbprintNoOverwrite: un ré-enregistrement qui ne
-// change pas d'empreinte ne doit pas être audité comme un écrasement.
+// TestDetectIdentityChange_SameThumbprintNoOverwrite: a re-registration that does
+// not change the thumbprint must not be audited as an overwrite.
 func TestDetectIdentityChange_SameThumbprintNoOverwrite(t *testing.T) {
 	database := setupIdentityAuditDB(t)
 	seedIdentityAgent(t, database, "agent-1", "node-1", "AAA", nowDBTime())
@@ -105,9 +105,9 @@ func TestDetectIdentityChange_SameThumbprintNoOverwrite(t *testing.T) {
 	}
 }
 
-// TestDetectIdentityChange_NameCollisionLive: deux identités vivantes distinctes
-// (autre agent_id, autre empreinte) revendiquent le même node_name dans la
-// fenêtre => audit agent.collision.
+// TestDetectIdentityChange_NameCollisionLive: two distinct live identities (other
+// agent_id, other thumbprint) claim the same node_name within the window =>
+// audit agent.collision.
 func TestDetectIdentityChange_NameCollisionLive(t *testing.T) {
 	database := setupIdentityAuditDB(t)
 	seedIdentityAgent(t, database, "agent-1", "node-x", "AAA", nowDBTime())
@@ -125,9 +125,9 @@ func TestDetectIdentityChange_NameCollisionLive(t *testing.T) {
 	}
 }
 
-// TestDetectIdentityChange_NameCollisionStale: un node_name détenu par une
-// identité inactive depuis plus que la fenêtre n'est pas une collision (le
-// remplacement est légitime) => aucun audit agent.collision.
+// TestDetectIdentityChange_NameCollisionStale: a node_name held by an identity
+// inactive longer than the window is not a collision (replacement is legitimate)
+// => no agent.collision audit.
 func TestDetectIdentityChange_NameCollisionStale(t *testing.T) {
 	database := setupIdentityAuditDB(t)
 	seedIdentityAgent(t, database, "agent-1", "node-x", "AAA", staleDBTime())
@@ -138,8 +138,8 @@ func TestDetectIdentityChange_NameCollisionStale(t *testing.T) {
 	}
 }
 
-// TestDetectIdentityChange_SameIdentityReenroll: la même identité physique (même
-// empreinte) qui se ré-enrôle sous un nouvel agent_id n'est pas une collision.
+// TestDetectIdentityChange_SameIdentityReenroll: the same physical identity (same
+// thumbprint) re-enrolling under a new agent_id is not a collision.
 func TestDetectIdentityChange_SameIdentityReenroll(t *testing.T) {
 	database := setupIdentityAuditDB(t)
 	seedIdentityAgent(t, database, "agent-1", "node-x", "AAA", nowDBTime())
@@ -150,8 +150,8 @@ func TestDetectIdentityChange_SameIdentityReenroll(t *testing.T) {
 	}
 }
 
-// TestDetectIdentityChange_TempExcluded: une pré-inscription TEMP du même nœud ne
-// doit pas être considérée comme une collision de nom.
+// TestDetectIdentityChange_TempExcluded: a TEMP pre-enrollment of the same node
+// must not be considered a name collision.
 func TestDetectIdentityChange_TempExcluded(t *testing.T) {
 	database := setupIdentityAuditDB(t)
 	seedIdentityAgent(t, database, "TEMP-abc", "node-x", "", nowDBTime())

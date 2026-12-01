@@ -18,15 +18,15 @@ import (
 	"strings"
 )
 
-// RegisterHandler gère l'enregistrement initial (POST /PSDSCPullServer.svc/Nodes)
+// RegisterHandler handles the initial registration (POST /PSDSCPullServer.svc/Nodes)
 func RegisterHandler(w http.ResponseWriter, r *http.Request) {
-	// --- Contrôle de la signature Authorization DSC ---
+	// --- Check the DSC Authorization signature ---
 	authHeader := r.Header.Get("Authorization")
 	body, err := readBodyLimited(w, r, maxDSCRequestBody)
 	if err != nil {
 		return
 	}
-	// Charger la config pour récupérer la clé d'enregistrement
+	// Load the config to get the registration key
 	registrationKeyPlain := global.AppConfig.DSCPullServer.RegistrationKey
 	if registrationKeyPlain == "" {
 		logs.WriteLogFile(fmt.Sprintf("[REGISTER][CONFIG] registrationKey missing in config file, server stopped."))
@@ -45,29 +45,29 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req map[string]interface{}
-	_ = json.Unmarshal(body, &req) // Body peut être vide en PUT
-	// Extraire l'AgentId du segment d'URL si présent
+	_ = json.Unmarshal(body, &req) // Body can be empty on PUT
+	// Extract the AgentId from the URL segment if present
 	raw := r.PathValue("node")
 	agentId := utils.ExtractAgentId(raw)
 	if agentId == "" {
 		agentId = generateAgentId()
 	}
 
-	// --- Insertion en base ---
-	// Charger la config DB
+	// --- Insert into the database ---
+	// Load the DB config
 	database := db.Shared()
 	driver := global.AppConfig.Database.Driver
-	// Défaut de persistance pour les NOUVEAUX nœuds (#87) : un nœud nouvellement
-	// enregistré naît « persistant » lorsque dsc_settings.default_persistent est
-	// vrai. Le ré-enregistrement ultérieur d'un nœud persistant est soumis à la
-	// politique de ré-enregistrement (applyReregistrationPolicy).
+	// Default persistence for NEW nodes (#87): a newly registered node is born
+	// "persistent" when dsc_settings.default_persistent is true. The subsequent
+	// re-registration of a persistent node is subject to the re-registration
+	// policy (applyReregistrationPolicy).
 	defaultPersistent := false
 	var nameRegex *regexp.Regexp
 	if settings, sErr := db.GetDscSettings(database); sErr == nil {
 		defaultPersistent = settings.DefaultPersistent
-		// Règle de nom « persistant » (#2) : une regex stockée dans
-		// dsc_settings.persistent_name_regex marque persistant tout nœud dont le
-		// nom matche. Ne fait que durcir. RE2 = temps linéaire, pas de ReDoS.
+		// "Persistent" name rule (#2): a regex stored in
+		// dsc_settings.persistent_name_regex marks as persistent any node whose name
+		// matches. It only hardens. RE2 = linear time, no ReDoS.
 		if settings.PersistentNameRegex != nil && strings.TrimSpace(*settings.PersistentNameRegex) != "" {
 			if re, rErr := regexp.Compile(strings.TrimSpace(*settings.PersistentNameRegex)); rErr == nil {
 				nameRegex = re
@@ -79,14 +79,14 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	var existingAgentCount int
 	_ = database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ?`, agentId).Scan(&existingAgentCount)
 	isNewNode := existingAgentCount == 0
-	// Insertion ou mise à jour agent principal. On extrait les champs via
-	// des assertions comma-ok (jamais de panic sur un payload malformé ou
-	// un corps vide). Les champs manquants prennent la valeur zéro.
+	// Insert or update the main agent row. We extract fields via comma-ok
+	// assertions (never panic on a malformed payload or an empty body). Missing
+	// fields take the zero value.
 	agentInfo, _ := req["AgentInformation"].(map[string]interface{})
 	nodeName, _ := agentInfo["NodeName"].(string)
-	// Défaut de persistance EFFECTIF pour un nouveau nœud : persistant si le
-	// réglage global default_persistent est vrai OU si son nom matche la règle
-	// de nom « persistant » (#2). La règle ne fait que durcir (jamais démarquer).
+	// EFFECTIVE default persistence for a new node: persistent if the global
+	// default_persistent setting is true OR if its name matches the "persistent"
+	// name rule (#2). The rule only hardens (never un-marks).
 	newNodePersistent := defaultPersistent
 	if nameRegex != nil && nameRegex.MatchString(nodeName) {
 		newNodePersistent = true
@@ -95,57 +95,56 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	regInfo, _ := req["RegistrationInformation"].(map[string]interface{})
 	certInfo, _ := regInfo["CertificateInformation"].(map[string]interface{})
 	registrationType, _ := regInfo["RegistrationMessageType"].(string)
-	// Valeurs déclarées par le nœud dans le payload (CertificateInformation).
-	// Elles servent de repli lorsqu'aucun certificat n'est présenté au TLS
-	// (HTTP clair / validation client désactivée).
+	// Values declared by the node in the payload (CertificateInformation). They
+	// serve as a fallback when no certificate is presented at TLS (plain HTTP /
+	// client validation disabled).
 	declaredThumbprint, _ := certInfo["Thumbprint"].(string)
-	// Normalise l'empreinte en minuscules : la base la compare sans LOWER()
-	// (index-friendly) et la requête du middleware DSC s'appuie dessus.
+	// Normalize the thumbprint to lowercase: the database compares it without
+	// LOWER() (index-friendly) and the DSC middleware query relies on it.
 	declaredThumbprint = strings.ToLower(declaredThumbprint)
 	declaredSubject, _ := certInfo["Subject"].(string)
 	declaredIssuer, _ := certInfo["Issuer"].(string)
 	declaredNotBefore, _ := certInfo["NotBefore"].(string)
 	declaredNotAfter, _ := certInfo["NotAfter"].(string)
 
-	// Source de vérité : le certificat réellement présenté au TLS. On dérive
-	// l'identité du certificat COURANT afin que certificate_thumbprint ==
-	// sha1(certificate_der) == certificate_public_key (une seule source,
-	// cohérente). On ne retombe sur les valeurs déclarées que si aucun
-	// certificat n'a été présenté.
+	// Source of truth: the certificate actually presented at TLS. We derive the
+	// CURRENT certificate identity so certificate_thumbprint ==
+	// sha1(certificate_der) == certificate_public_key (a single, consistent
+	// source). We only fall back to the declared values when no certificate was
+	// presented.
 	thumbprint, subject, issuer, notbefore, notafter := declaredThumbprint, declaredSubject, declaredIssuer, declaredNotBefore, declaredNotAfter
 	if ct, cs, ci, cnb, cna := clientCertInfo(r); ct != "" {
 		thumbprint, subject, issuer, notbefore, notafter = ct, cs, ci, cnb, cna
 	}
 
-	// Clé publique du certificat client présenté au TLS (le certificat COURANT).
-	// Stockée (nullable) pour un futur chiffrement de secret par nœud — non
-	// consommée aujourd'hui.
+	// Public key of the client certificate presented at TLS (the CURRENT
+	// certificate). Stored (nullable) for future per-node secret encryption — not
+	// consumed today.
 	pubKey, keyAlgo := clientPublicKeyInfo(r)
-	// Certificat complet (DER, base64) présenté au TLS : c'est le certificat
-	// COURANT du nœud. Stocké (nullable) pour permettre à DSC de chiffrer les
-	// credentials dans le MOF (CertificateFile). En revanche, pendant une
-	// ROTATION de certificat, le certificat TLS présenté est l'ANCIEN, donc on
-	// ne le stocke pas ici (voir certificate_rotation.go).
+	// Full certificate (DER, base64) presented at TLS: it is the node's CURRENT
+	// certificate. Stored (nullable) to let DSC encrypt the credentials in the
+	// MOF (CertificateFile). However, during a certificate ROTATION the
+	// certificate presented at TLS is the OLD one, so we do not store it here
+	// (see certificate_rotation.go).
 	certDER := clientCertificateDER(r)
 
-	// Vérifie si NodeName existe avec un AgentId TEMP
+	// Check whether NodeName exists with a TEMP AgentId
 	var tempAgentId string
 	err = database.QueryRow(`SELECT agent_id FROM agents WHERE node_name = ? AND agent_id LIKE 'TEMP-%' AND deleted_at IS NULL`, nodeName).Scan(&tempAgentId)
-	// Avant d'écraser l'identité (upsert / migration TEMP), on trace les
-	// écrasements d'identité et les collisions de nom : ancienne/nouvelle
-	// empreinte, IP, politique d'enregistrement, acteur. L'ancienne empreinte est
-	// lue dans l'état pré-modification.
+	// Before overwriting the identity (upsert / TEMP migration), we log identity
+	// overwrites and name collisions: old/new thumbprint, IP, registration
+	// policy, actor. The old thumbprint is read in its pre-modification state.
 	ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
 	detectAndAuditIdentityChange(database, driver, agentId, nodeName, thumbprint, registrationType, ip, isNewNode, tempAgentId)
 
-	// Politique de ré-enregistrement (#87) : le verdict est calculé AVANT
-	// l'upsert pour lire l'ancienne empreinte dans son état pré-modification. Un
-	// rejet stoppe l'enregistrement ; un passage en 'pending_reregistration'
-	// bloque le service de la configuration tant qu'un admin n'a pas approuvé.
+	// Re-registration policy (#87): the verdict is computed BEFORE the upsert to
+	// read the old thumbprint in its pre-modification state. A rejection stops
+	// the registration; a move to 'pending_reregistration' blocks serving the
+	// configuration until an admin approves it.
 	//
-	// Pour un nœud éphémère qui se ré-enregistre sous le même node_name avec un
-	// nouvel agent_id (perte d'état LCM), la politique est appliquée à la ligne
-	// éphémère existante (cible de la fusion) : voir mergeTargetID ci-dessous.
+	// For an ephemeral node re-registering under the same node_name with a new
+	// agent_id (LCM state loss), the policy is applied to the existing ephemeral
+	// row (the merge target): see mergeTargetID below.
 	dec := applyReregistrationPolicy(database, driver, agentId, nodeName, thumbprint, ip, isNewNode, tempAgentId)
 	if dec.action == reregReject {
 		logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] Rejected re-registration of node agent_id=%s node_name=%s (mode=%s)", agentId, nodeName, dec.mode))
@@ -153,20 +152,20 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Cible de fusion d'identité éphémère. Un nœud non persistant qui perd son
-	// état LCM se ré-enregistre sous le MÊME node_name avec un NOUVEL agent_id :
-	// au lieu de créer un doublon, on fusionne la nouvelle identité dans la ligne
-	// éphémère existante (même node_name, persistent=0). L'agent_id et l'empreinte
-	// sont remplacés, les tags/configurations assignés sont conservés. Un nœud
-	// PERSISTANT n'est jamais fusionné : il ne peut pas être converti en éphémère
-	// par une requête d'enregistrement.
+	// Ephemeral identity merge target. A non-persistent node that loses its LCM
+	// state re-registers under the SAME node_name with a NEW agent_id: instead of
+	// creating a duplicate, we merge the new identity into the existing ephemeral
+	// row (same node_name, persistent=0). The agent_id and thumbprint are
+	// replaced; the assigned tags/configurations are kept. A PERSISTENT node is
+	// never merged: it cannot be converted to ephemeral by a registration
+	// request.
 	mergeTargetID := ""
 	if isNewNode && tempAgentId == "" && strings.TrimSpace(nodeName) != "" {
 		_ = database.QueryRow(`SELECT agent_id FROM agents WHERE node_name = ? AND agent_id != ? AND agent_id NOT LIKE 'TEMP-%' AND deleted_at IS NULL AND persistent = 0 ORDER BY registered_at DESC`, nodeName, agentId).Scan(&mergeTargetID)
 	}
 	if mergeTargetID != "" {
-		// La politique s'applique à la ligne éphémère existante, pas au nouvel
-		// agent_id (qui est inconnu : verdict not_applicable).
+		// The policy applies to the existing ephemeral row, not to the new
+		// agent_id (which is unknown: verdict not_applicable).
 		dec = applyReregistrationPolicy(database, driver, mergeTargetID, nodeName, thumbprint, ip, false, "")
 		if dec.action == reregReject {
 			logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] Rejected merged re-registration of ephemeral node agent_id=%s node_name=%s (mode=%s)", mergeTargetID, nodeName, dec.mode))
@@ -175,37 +174,37 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// agentOK indique si la ligne de l'agent existe réellement en base après
-	// l'étape d'upsert/migration/fusion. On n'assigne de configuration
-	// (agent_configurations) que si l'agent existe, sinon l'INSERT violerait la
-	// FOREIGN KEY (constaté en production : "Failed to assign node
-	// configuration" sur MSSQL, agent_id orphelin).
+	// agentOK indicates whether the agent row actually exists in the database
+	// after the upsert/migration/merge step. We only assign a configuration
+	// (agent_configurations) if the agent exists, otherwise the INSERT would
+	// violate the FOREIGN KEY (observed in production: "Failed to assign node
+	// configuration" on MSSQL, orphan agent_id).
 	agentOK := false
 	if err == nil && tempAgentId != "" {
-		// Migration TEMP → réel.
-		// SQL Server interdit de modifier la PK agents.agent_id lorsqu'une table
-		// enfant (agent_tags, agent_configurations, agent_ips) la référence via une
-		// FOREIGN KEY : un `UPDATE agents SET agent_id = ...` échoue avec une erreur
-		// de contrainte (constaté en production sur MSSQL). On insère donc une
-		// nouvelle ligne avec l'ID réel, on ré-attache les lignes enfants, puis on
-		// supprime la ligne TEMP, le tout dans une transaction.
+		// TEMP → real migration.
+		// SQL Server forbids modifying the agents.agent_id PK when a child table
+		// (agent_tags, agent_configurations, agent_ips) references it through a
+		// FOREIGN KEY: an `UPDATE agents SET agent_id = ...` fails with a
+		// constraint error (observed in production on MSSQL). We therefore insert a
+		// new row with the real ID, re-attach the child rows, then delete the TEMP
+		// row, all within a transaction.
 		if migrateErr := replaceAgentIdentity(database, driver, tempAgentId, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, newNodePersistent); migrateErr != nil {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Migration of TEMP agent %s to %s failed: %v", tempAgentId, agentId, migrateErr))
 		} else {
 			agentOK = true
 		}
 	} else if mergeTargetID != "" {
-		// Fusion d'identité éphémère : remplace l'ancienne identité (agent_id +
-		// empreinte) par la nouvelle en conservant tags/configs/ips/properties.
+		// Ephemeral identity merge: replaces the old identity (agent_id +
+		// thumbprint) with the new one while keeping tags/configs/ips/properties.
 		mergeErr := replaceAgentIdentity(database, driver, mergeTargetID, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, false)
 		if mergeErr != nil {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Identity merge of ephemeral agent %s to %s failed: %v", mergeTargetID, agentId, mergeErr))
 		} else {
 			agentOK = true
-			// Audit explicite de la fusion d'identité.
+			// Explicit audit of the identity merge.
 			auditAgentIdentityMerge(database, driver, mergeTargetID, agentId, nodeName, thumbprint, ip)
 			if dec.action == reregPending {
-				// Mode approval (#87) appliqué à la cible éphémère.
+				// Approval mode (#87) applied to the ephemeral target.
 				if stateErr := db.SetAgentState(database, driver, agentId, "pending_reregistration"); stateErr != nil {
 					logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error setting pending_reregistration state: %v", stateErr))
 				} else {
@@ -214,17 +213,17 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		// Upsert de la ligne principale de l'agent (enrôlement ou
-		// ré-enregistrement / renouvellement de certificat).
+		// Upsert of the agent's main row (enrollment or re-registration /
+		// certificate renewal).
 		err = upsertAgent(database, driver, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, isNewNode, newNodePersistent)
 		if err != nil {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error upserting agent: %v", err))
 		} else {
 			agentOK = true
 			if dec.action == reregPending {
-				// Mode approval (#87) : le nœud persistant ré-enregistré passe en
-				// attente d'approbation. La configuration n'est plus servie tant
-				// qu'un admin n'a pas validé le ré-enregistrement.
+				// Approval mode (#87): the re-registered persistent node moves to
+				// awaiting approval. The configuration is no longer served until an
+				// admin validates the re-registration.
 				if stateErr := db.SetAgentState(database, driver, agentId, "pending_reregistration"); stateErr != nil {
 					logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error setting pending_reregistration state: %v", stateErr))
 				} else {
@@ -234,13 +233,13 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Stoque le certificat complet (DER) du nœud, de manière ADDITIVE et
-	// séparée de l'upsert : la ligne vient d'être créée/migrée/fusionnée (agentOK
-	// == true). On ne modifie pas les requêtes INSERT/UPDATE existantes afin de
-	// ne rien casser (enregistrement, fusion, migration TEMP). Le DER ne doit
-	// être stocké QUE lorsque le certificat présenté au TLS est le certificat
-	// courant (c'est le cas ici). La rotation forcée, elle, ne fournit pas le
-	// nouveau DER (voir certificate_rotation.go).
+	// Store the node's full certificate (DER) ADDITIVELY and separately from the
+	// upsert: the row was just created/migrated/merged (agentOK == true). We do
+	// not modify the existing INSERT/UPDATE queries so as not to break anything
+	// (registration, merge, TEMP migration). The DER must only be stored when the
+	// certificate presented at TLS is the current certificate (which is the case
+	// here). Forced rotation, by contrast, does not provide the new DER (see
+	// certificate_rotation.go).
 	if agentOK && certDER != "" {
 		if _, derErr := database.Exec(`UPDATE agents SET certificate_der = ? WHERE agent_id = ?`, certDER, agentId); derErr != nil {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error storing agent certificate DER: %v (agentId=%s)", derErr, agentId))
@@ -309,21 +308,21 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-// upsertAgent insère ou met à jour la ligne principale d'un agent selon qu'il
-// s'agit d'un nouvel enregistrement (enrôlement) ou d'un ré-enregistrement
-// (ex. renouvellement du certificat du nœud).
+// upsertAgent inserts or updates the agent's main row depending on whether it is
+// a new registration (enrollment) or a re-registration (e.g. certificate renewal
+// of the node).
 //
-//   - Nouvel agent : insertion, avec state='pending_apply'.
-//   - Agent déjà enregistré : mise à jour des champs du nœud et du certificat
-//     (thumbprint, subject, issuer, notbefore, notafter) SANS écraser
+//   - New agent: insertion, with state='pending_apply'.
+//   - Already-registered agent: update of the node and certificate fields
+//     (thumbprint, subject, issuer, notbefore, notafter) WITHOUT overwriting
 //     registered_at, last_communication, has_error_last_report, needs_recompile,
-//     state ni deleted_at. C'est ce qui permet le renouvellement de certificat.
+//     state or deleted_at. This is what allows certificate renewal.
 func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, isNewNode, persistent bool) error {
 	if isNewNode {
-		// Un nouveau nœud naît « persistant » selon le réglage global
-		// dsc_settings.default_persistent et/ou la règle de nom « persistant »
-		// (#2/#87). Le ré-enregistrement suivant d'un nœud persistant sera soumis
-		// à la politique de ré-enregistrement.
+		// A new node is born "persistent" according to the global
+		// dsc_settings.default_persistent setting and/or the "persistent" name rule
+		// (#2/#87). The subsequent re-registration of a persistent node will be
+		// subject to the re-registration policy.
 		persistentVal := 0
 		if persistent {
 			persistentVal = 1
@@ -337,31 +336,31 @@ func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, regist
 			agentId, agentId, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal)
 		return err
 	}
-	// Ré-enregistrement : mise à jour (le renouvellement de certificat aboutit ici).
-	// On lève aussi force_cert_rotation=0 : le nœud a présenté un nouveau
-	// certificat (le renouvellement « ASAP » demandé par un admin est satisfait).
+	// Re-registration: update (the certificate renewal completes here). We also
+	// clear force_cert_rotation=0: the node presented a new certificate (the
+	// "ASAP" renewal requested by an admin is satisfied).
 	_, err := database.Exec(`UPDATE agents SET node_name=?, lcm_version=?, registration_type=?, certificate_thumbprint=?, certificate_subject=?, certificate_issuer=?, certificate_notbefore=?, certificate_notafter=?, certificate_public_key=COALESCE(NULLIF(?, ''), certificate_public_key), certificate_key_algorithm=COALESCE(NULLIF(?, ''), certificate_key_algorithm), force_cert_rotation=0 WHERE agent_id=?`,
 		nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, agentId)
 	return err
 }
 
-// replaceAgentIdentity remplace l'identité d'un agent existant (oldAgentID) par
-// une nouvelle identité (newAgentID) après un enregistrement authentifié. MSSQL
-// refuse de modifier la PK agents.agent_id référencée par les tables enfants,
-// d'où l'insertion d'une nouvelle ligne puis la ré-attribution des enfants
-// (agent_tags, agent_configurations, agent_ips, node_properties) et la
-// suppression de l'ancienne ligne, le tout dans une transaction.
+// replaceAgentIdentity replaces an existing agent's identity (oldAgentID) with
+// a new identity (newAgentID) after an authenticated registration. MSSQL refuses
+// to modify the agents.agent_id PK referenced by the child tables, hence the
+// insertion of a new row followed by the re-attribution of the children
+// (agent_tags, agent_configurations, agent_ips, node_properties) and the
+// deletion of the old row, all within a transaction.
 //
-// Deux usages :
-//   - Migration TEMP-* → ID réel (pré-inscription qui s'enregistre).
-//   - Fusion d'identité éphémère : un nœud non persistant qui perd son état LCM
-//     et se ré-enregistre sous le même node_name avec un nouvel agent_id. La
-//     nouvelle identité remplace l'ancienne (agent_id + empreinte) tandis que
-//     les tags / configurations assignés sont conservés.
+// Two use cases:
+//   - TEMP-* → real ID migration (pre-enrollment that registers).
+//   - Ephemeral identity merge: a non-persistent node that loses its LCM state
+//     and re-registers under the same node_name with a new agent_id. The new
+//     identity replaces the old one (agent_id + thumbprint) while the assigned
+//     tags / configurations are kept.
 //
-// `persistent` est la valeur à appliquer à la nouvelle ligne : pour une
-// migration TEMP c'est le défaut calculé (newNodePersistent), pour une fusion
-// éphémère c'est false (on conserve le caractère non persistant du nœud).
+// `persistent` is the value to apply to the new row: for a TEMP migration it is
+// the computed default (newNodePersistent), for an ephemeral merge it is false
+// (the non-persistent nature of the node is preserved).
 func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo string, persistent bool) error {
 	tx, err := database.Begin()
 	if err != nil {
@@ -369,9 +368,9 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 	}
 	defer tx.Rollback()
 
-	// La nouvelle ligne porte la persistance demandée : pour une migration TEMP
-	// c'est le défaut calculé (newNodePersistent) ; pour une fusion éphémère c'est
-	// false, afin de conserver le caractère non persistant du nœud (#2/#87).
+	// The new row carries the requested persistence: for a TEMP migration it is
+	// the computed default (newNodePersistent); for an ephemeral merge it is
+	// false, to preserve the node's non-persistent nature (#2/#87).
 	persistentVal := 0
 	if persistent {
 		persistentVal = 1
@@ -408,15 +407,15 @@ func generateAgentId() string {
 	return randomHex(8) + "-" + randomHex(4) + "-" + randomHex(4) + "-" + randomHex(4) + "-" + randomHex(12)
 }
 
-// randomHex génère n caractères hexadécimaux via crypto/rand (source
-// cryptographiquement sûre, contrairement à math/rand qui était déprécié).
+// randomHex generates n hexadecimal characters via crypto/rand (a
+// cryptographically secure source, unlike the deprecated math/rand).
 func randomHex(n int) string {
 	const letters = "0123456789ABCDEF"
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
-		// crypto/rand ne doit pratiquement jamais échouer. En cas de pépin on
-		// retombe sur un motif déterministe pour ne pas bloquer l'enregistrement
-		// (l'agent_id n'est pas secret).
+		// crypto/rand should practically never fail. If it does, we fall back to a
+		// deterministic pattern so registration is not blocked (the agent_id is not
+		// secret).
 		for i := range b {
 			b[i] = byte(i*7 + 3)
 		}

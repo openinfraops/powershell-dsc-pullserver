@@ -9,9 +9,9 @@ import (
 	"go-dsc-pull/internal/db"
 )
 
-// AgentRecompileHandler déclenche la recompilation de la configuration d'un
-// agent. Réservé aux admins. La compilation s'exécute en arrière-plan ; le flag
-// needs_recompile de l'agent est remis à 0 quand elle aboutit.
+// AgentRecompileHandler triggers the recompilation of an agent's
+// configuration. Restricted to admins. The compilation runs in the background;
+// the agent's needs_recompile flag is reset to 0 when it succeeds.
 func AgentRecompileHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -19,7 +19,7 @@ func AgentRecompileHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	agentId := r.PathValue("id")
 	if agentId == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
 	database := db.Shared()
@@ -29,7 +29,7 @@ func AgentRecompileHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var nodeName string
 	if err := database.QueryRow(`SELECT node_name FROM agents WHERE agent_id = ?`, agentId).Scan(&nodeName); err != nil || strings.TrimSpace(nodeName) == "" {
-		http.Error(w, "Agent non trouvé", http.StatusNotFound)
+		http.Error(w, "Agent not found", http.StatusNotFound)
 		return
 	}
 	triggerNodeRecompileAsync(agentId, nodeName)

@@ -7,10 +7,10 @@ import (
 	"go-dsc-pull/internal/db"
 )
 
-// tagValuesForAudit retourne les valeurs actuelles d'une clé de tag pour un
-// agent, sous forme de chaîne lisible pour un message d'audit ("none" si la clé
-// n'existe pas encore). Utile pour tracer la valeur avant/après d'un tag,
-// notamment la clé "environment".
+// tagValuesForAudit returns the current values of a tag key for an agent, as a
+// readable string for an audit message ("none" if the key does not exist yet).
+// Useful for tracing the before/after value of a tag, especially the
+// "environment" key.
 func tagValuesForAudit(database *sql.DB, agentId, key string) string {
 	tags, err := db.GetAgentTags(database, agentId)
 	if err != nil {
@@ -23,9 +23,9 @@ func tagValuesForAudit(database *sql.DB, agentId, key string) string {
 	return strings.Join(vals, ", ")
 }
 
-// allTagsForAudit retourne l'ensemble des tags d'un agent sous forme de chaîne
-// lisible ("key=value, key2=value2", "none" si aucun), pour l'audit d'une
-// suppression globale de tags.
+// allTagsForAudit returns all the tags of an agent as a readable string
+// ("key=value, key2=value2", "none" if none), for auditing a global tag
+// deletion.
 func allTagsForAudit(database *sql.DB, agentId string) string {
 	tags, err := db.GetAgentTags(database, agentId)
 	if err != nil {

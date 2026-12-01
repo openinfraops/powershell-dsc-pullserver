@@ -1,12 +1,12 @@
 package schema
 
-// Audit représente une entrée d'audit utilisateur
+// Audit represents a user audit entry
 type Audit struct {
-	ID         int64  // id en base
-	UserEmail  string // email de l'utilisateur (nullable)
-	Action     string // type d'action
-	Target     string // cible de l'action (nullable)
-	Details    string // détails ou JSON (nullable)
-	IPAddress  string // adresse IP (nullable)
+	ID         int64  // id in the database
+	UserEmail  string // user email (nullable)
+	Action     string // action type
+	Target     string // action target (nullable)
+	Details    string // details or JSON (nullable)
+	IPAddress  string // IP address (nullable)
 	CreatedAt  string // timestamp
 }

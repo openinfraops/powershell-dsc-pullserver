@@ -36,7 +36,7 @@ func SAMLConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			json.NewEncoder(w).Encode(map[string]string{"error": "Invalid JSON"})
 			return
 		}
-		// Charger le fichier de config existant
+		// Load the existing config file
 		fileData, err := ioutil.ReadFile(configPath)
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -63,10 +63,10 @@ func SAMLConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			json.NewEncoder(w).Encode(map[string]string{"error": "Failed to write config"})
 			return
 		}
-		// Met à jour la config globale en mémoire (hot reload)
+		// Update the in-memory global config (hot reload)
 		global.AppConfig.SAML = newSAML
 
-		// Audit modification SAML config (ouvre une connexion DB temporaire)
+		// Audit the SAML config modification (opens a temporary DB connection)
 		driverName := global.AppConfig.Database.Driver
 		user := "?"
 		if r.Context().Value("userId") != nil {

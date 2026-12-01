@@ -6,7 +6,7 @@ $(function() {
         return;
     }
     $('#changePasswordLink').attr('href', '/web/user_password?id=' + encodeURIComponent(userId));
-    // Charger les infos utilisateur et la liste des rôles dynamiquement
+    // Load user info and the role list dynamically
     $.when(
         $.get('/api/v1/user_roles'),
         $.ajax({
@@ -29,14 +29,14 @@ $(function() {
         $('#isActive').val(u.is_active ? '1' : '0');
         $('#lastLogonDate').val(u.last_logon_date || '');
         $role.val(u.role);
-        // Masquer le changement de mot de passe si source != local
+        // Hide the password change if source != local
         if (u.source && u.source.toLowerCase() !== 'local') {
             $('#changePasswordSection').hide();
         } else {
             $('#changePasswordSection').show();
         }
     });
-    // Sauvegarde
+    // Save
     $('#editUserForm').on('submit', function(e) {
         e.preventDefault();
         const data = {

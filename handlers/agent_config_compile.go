@@ -11,9 +11,9 @@ import (
 	"go-dsc-pull/internal/service"
 )
 
-// compileNodeConfig compile la configuration d'un nœud depuis le dépôt de
-// configurations et assigne les MOF générés à l'agent. Retourne nil si la
-// compilation n'est pas activée ou si le dépôt est incomplet (rien à faire).
+// compileNodeConfig compiles a node's configuration from the configuration
+// repository and assigns the generated MOFs to the agent. Returns nil if
+// compilation is not enabled or the repository is incomplete (nothing to do).
 func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
 	repoSettings, err := db.GetConfigurationRepoSettings(database)
 	if err != nil || !repoSettings.CompileOnNodeRegistration {
@@ -51,9 +51,9 @@ func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
 		SecretCertificateFile:       global.SecretCertFile(),
 		SecretCertificateThumbprint: global.SecretCertThumbprint(),
 	}
-	// Certificat COURANT du nœud (DER base64) pour chiffrer les credentials du
-	// MOF. Vide si indisponible/obsolète (le compilateur n'injectera alors
-	// aucune valeur chiffrée, sans casser la compilation).
+	// Node's CURRENT certificate (DER base64) used to encrypt the MOF
+	// credentials. Empty if unavailable/stale (the compiler will then inject
+	// no encrypted value, without breaking the compilation).
 	certDER, _ := db.GetAgentCurrentCertificateDER(database, agentId)
 	_, compileErr := service.RunConfigurationRepoSyncForNodeContext(repoConfig, configNames, nodeName, nodeTags, certDER, func(compiled []service.CompiledConfiguration) (int, error) {
 		assignments := make(map[string]string, len(compiled)+1)
@@ -66,18 +66,18 @@ func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
 	return compileErr
 }
 
-// triggerNodeRecompileAsync lance la compilation d'un nœud en arrière-plan et
-// réinitialise le flag needs_recompile à 0 en cas de succès. Ouvre sa propre
-// connexion DB (le nœud peut être compilé après que le handler a répondu).
+// triggerNodeRecompileAsync runs a node's compilation in the background and
+// resets the needs_recompile flag to 0 on success. Opens its own DB connection
+// (the node may be compiled after the handler has already responded).
 func triggerNodeRecompileAsync(agentId, nodeName string) {
 	finish := service.MarkNodeCompileStart(nodeName)
 	go func() {
 		defer finish()
 		database := db.Shared()
-		// La compilation est asynchrone : elle peut être déclenchée par un
-		// handler qui répond avant que la connexion partagée soit encore
-		// disponible (et, en test, après que le teardown a remis shared à nil).
-		// On ne doit pas crasher si la base n'est (plus) accessible.
+		// Compilation is asynchronous: it may be triggered by a handler
+		// that responds before the shared connection is still available
+		// (and, in tests, after teardown has reset shared to nil).
+		// We must not crash if the database is not (or no longer) accessible.
 		if database == nil {
 			return
 		}

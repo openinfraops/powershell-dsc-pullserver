@@ -14,9 +14,9 @@ import (
 	"go-dsc-pull/internal/schema"
 )
 
-// setupMonitoringDB crée une base SQLite en mémoire avec les tables utilisées
-// par les endpoints /health et /metrics (agents, scheduler_tasks,
-// dsc_infra_info) et y insère une ligne d'infrastructure.
+// setupMonitoringDB creates an in-memory SQLite DB with the tables used by the
+// /health and /metrics endpoints (agents, scheduler_tasks, dsc_infra_info) and
+// inserts an infrastructure row.
 func setupMonitoringDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database, err := sql.Open("sqlite", uniqueMemoryDSN(t))
@@ -161,7 +161,7 @@ func TestMetricsHandler_Unauthenticated(t *testing.T) {
 
 func TestMetricsHandler_UserAPIToken(t *testing.T) {
 	database := setupMonitoringDB(t)
-	// Table nécessaire pour valider un token API d'utilisateur (voir CheckAPIToken).
+	// Table required to validate a user API token (see CheckAPIToken).
 	mustExec(t, database, `CREATE TABLE user_api_tokens (
 		user_id INTEGER NOT NULL,
 		token_hash TEXT NOT NULL,
@@ -171,7 +171,7 @@ func TestMetricsHandler_UserAPIToken(t *testing.T) {
 		revoked_at TEXT NULL
 	)`)
 	plain := "zabbix-api-token"
-	// AppConfig avec driver "" (sqlite) pour que StoreAPIToken utilise la branche sqlite.
+	// AppConfig with driver "" (sqlite) so StoreAPIToken uses the sqlite branch.
 	setMetricsToken(t, "")
 	if err := db.StoreAPIToken(database, 1, plain, "zabbix"); err != nil {
 		t.Fatalf("store api token: %v", err)
@@ -179,7 +179,7 @@ func TestMetricsHandler_UserAPIToken(t *testing.T) {
 
 	h := MetricsHandler(database)
 
-	// Token API utilisateur valide -> 200, même sans web_ui.metrics_token.
+	// Valid user API token => 200, even without web_ui.metrics_token.
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req.Header.Set("Authorization", "Token "+plain)
 	rec := httptest.NewRecorder()
@@ -188,7 +188,7 @@ func TestMetricsHandler_UserAPIToken(t *testing.T) {
 		t.Fatalf("user api token (no metrics token) status = %d, want 200", rec.Code)
 	}
 
-	// Le token API utilisateur fonctionne aussi quand web_ui.metrics_token est défini.
+	// The user API token also works when web_ui.metrics_token is set.
 	setMetricsToken(t, "super-secret")
 	req = httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req.Header.Set("Authorization", "Token "+plain)
@@ -198,7 +198,7 @@ func TestMetricsHandler_UserAPIToken(t *testing.T) {
 		t.Fatalf("user api token (metrics token set) status = %d, want 200", rec.Code)
 	}
 
-	// Token API utilisateur invalide -> 401.
+	// Invalid user API token => 401.
 	req = httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req.Header.Set("Authorization", "Token wrong-token")
 	rec = httptest.NewRecorder()
@@ -242,7 +242,7 @@ func TestMetricsHandler_TokenRequired(t *testing.T) {
 
 func TestMetricsHandler_Renders(t *testing.T) {
 	database := setupMonitoringDB(t)
-	// Deux nœuds actifs (un OK, un NULL->unknown) et un nœud supprimé (ignoré).
+	// Two active nodes (one OK, one NULL->unknown) and one deleted node (ignored).
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, state, last_communication) VALUES ('a1', 'node-a', 'OK', '2026-01-01 00:00:00')`)
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, state, last_communication) VALUES ('a3', 'node-c', NULL, '2026-01-02 00:00:00')`)
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, state, last_communication, deleted_at) VALUES ('a2', 'node-b', 'Success', '2026-01-02 00:00:00', '2026-01-03 00:00:00')`)

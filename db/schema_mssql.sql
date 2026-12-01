@@ -61,12 +61,12 @@ CREATE TABLE reports (
     errors NVARCHAR(MAX),           -- JSON array
     status_data NVARCHAR(MAX),      -- JSON array
     additional_data NVARCHAR(MAX),  -- JSON array
-    mof_applied BIT DEFAULT 0,      -- Indique si un MOF a été appliqué (0 ou 1)
+    mof_applied BIT DEFAULT 0,      -- Indicates whether a MOF has been applied (0 or 1)
     created_at DATETIME DEFAULT GETUTCDATE(),
     raw_json NVARCHAR(MAX)
 );
 
--- Pour migration manuelle si la colonne n'existe pas déjà :
+-- For manual migration if the column does not already exist:
 -- IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'reports' AND COLUMN_NAME = 'mof_applied')
 --     ALTER TABLE reports ADD mof_applied BIT DEFAULT 0;
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_reports_agent_id' AND object_id = OBJECT_ID('reports'))
@@ -117,8 +117,8 @@ CREATE TABLE dsc_infra_info (
 );
 IF NOT EXISTS (SELECT 1 FROM dsc_infra_info WHERE id = 1)
     INSERT INTO dsc_infra_info (id, web_version, db_version, updated_at) VALUES (1, '0.0.1', '1.9.3', GETUTCDATE());
--- Rehausse db_version (lu par la page « À propos ») même sur une base existante,
--- comme le fait schema_sqlite.sql au démarrage.
+-- Raise db_version (read by the "About" page) even on an existing database,
+-- as schema_sqlite.sql does at startup.
 UPDATE dsc_infra_info SET db_version = '1.9.3', updated_at = GETUTCDATE() WHERE id = 1;
 
 IF EXISTS (SELECT * FROM sysobjects WHERE name='dsc_infra_info' AND xtype='U')
@@ -298,9 +298,9 @@ IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_agent_configurations_
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_agents_state' AND object_id = OBJECT_ID('agents'))
     CREATE INDEX idx_agents_state ON agents(state);
 
--- Index sur l'empreinte de certificat : le middleware DSC compare
--- certificate_thumbprint = ? (empreinte déjà en minuscules) à chaque requête,
--- l'index évite un scan complet de la table (issue #73).
+-- Index on the certificate thumbprint: the DSC middleware compares
+-- certificate_thumbprint = ? (thumbprint already lowercased) on each request,
+-- the index avoids a full table scan (issue #73).
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_agents_certificate_thumbprint' AND object_id = OBJECT_ID('agents'))
     CREATE INDEX idx_agents_certificate_thumbprint ON agents(certificate_thumbprint);
 

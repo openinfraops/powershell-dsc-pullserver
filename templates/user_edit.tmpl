@@ -44,7 +44,7 @@
 <script src="/web/user_edit.js"></script>
 <script>
 $(function() {
-    // Remplit dynamiquement la liste des rôles
+    // Dynamically fills the role list
     $.get('/api/v1/user_roles', function(roles) {
         var $role = $('#role');
         $role.empty();

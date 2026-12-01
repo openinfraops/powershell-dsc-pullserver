@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 )
 
-// ExePath retourne le chemin absolu de l'exécutable en cours d'exécution.
+// ExePath returns the absolute path of the currently running executable.
 func ExePath() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {

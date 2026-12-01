@@ -14,11 +14,11 @@ import (
 	"go-dsc-pull/utils"
 )
 
-// parseCertTime interprète une date de certificat au format envoyé par le LCM.
-// Windows DSC sérialise ces dates en chaînes libres (RFC3339 avec ou sans
-// fraction, format .NET, date seule, etc.). On tente une liste de layouts
-// connus ; une chaîne vide renvoie le time.Time zéro (pas d'erreur) afin que
-// l'appelant traite « aucune date » comme « pas de rotation requise ».
+// parseCertTime interprets a certificate date in the format sent by the LCM.
+// Windows DSC serializes these dates as free-form strings (RFC3339 with or
+// without fraction, .NET format, date only, etc.). We try a list of known
+// layouts; an empty string returns the zero time.Time (no error) so that the
+// caller treats "no date" as "no rotation required".
 func parseCertTime(value string) (time.Time, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -49,18 +49,18 @@ func parseCertTime(value string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("unrecognized certificate time format %q", value)
 }
 
-// certNeedsRotation indique si le certificat (dont NotAfter est donné en
-// chaîne) est à renouveler : il est déjà expiré, ou expire dans les
-// renewalDays prochains jours. Une date d'expiration inconnue ou illisible
-// déclenche une rotation (fail-safe : on préfère proposer le renouvellement).
+// certNeedsRotation reports whether the certificate (whose NotAfter is given)
+// needs renewing: it is already expired, or expires within the next
+// renewalDays days. An unknown or unreadable expiration date triggers a
+// rotation (fail-safe: we prefer to propose renewal).
 func certNeedsRotation(notAfter string, renewalDays int, now time.Time) (bool, error) {
 	if renewalDays <= 0 {
 		return false, nil
 	}
 	expiresAt, err := parseCertTime(notAfter)
 	if err != nil {
-		// Date illisible : on ne peut pas prouver que le certificat est valide,
-		// on propose donc le renouvellement.
+		// Unreadable date: we cannot prove the certificate is valid, so we
+		// propose renewal.
 		return true, nil
 	}
 	if expiresAt.IsZero() {
@@ -70,30 +70,30 @@ func certNeedsRotation(notAfter string, renewalDays int, now time.Time) (bool, e
 	return !expiresAt.After(threshold), nil
 }
 
-// maybeSetCertificateRotationHeader émet l'en-tête de réponse
-// « DSC-certificateRotation: True » (§2.2.2.8, MAY) si le renouvellement est
-// activé en base (dsc_settings.certificate_rotation_enabled) et que le
-// certificat du nœud est dans la fenêtre certificate_renewal_days (ou déjà
-// expiré). L'en-tête invite le client (LCM) à tenter le message CertificateRotation.
+// maybeSetCertificateRotationHeader emits the response header
+// "DSC-certificateRotation: True" (§2.2.2.8, MAY) if renewal is enabled in the
+// database (dsc_settings.certificate_rotation_enabled) and the node's
+// certificate is within the certificate_renewal_days window (or already
+// expired). The header invites the client (LCM) to attempt the CertificateRotation message.
 //
-// Appelé par les handlers DSC liés à un nœud (GetDscAction, ConfigurationContent,
-// SendReport). Doit être invoqué avant d'écrire la réponse (avant WriteHeader).
+// Called by the DSC handlers tied to a node (GetDscAction, ConfigurationContent,
+// SendReport). It must be invoked before writing the response (before WriteHeader).
 func maybeSetCertificateRotationHeader(w http.ResponseWriter, dbConn *sql.DB, agentId string) {
 	if dbConn == nil {
 		return
 	}
 	var force int
 	var notAfter string
-	// CAST(... AS INT) : force_cert_rotation est BIT (MSSQL) ou INTEGER (SQLite).
-	// Le CAST rend le scan en int portable entre les deux drivers.
+	// CAST(... AS INT): force_cert_rotation is BIT (MSSQL) or INTEGER (SQLite).
+	// The CAST makes the int scan portable across both drivers.
 	if err := dbConn.QueryRow(`SELECT CAST(force_cert_rotation AS INT), certificate_notafter FROM agents WHERE agent_id = ?`, agentId).Scan(&force, &notAfter); err != nil {
 		msg := fmt.Sprintf("[CERTROTATION] Failed to read agent %q for rotation decision: %v", agentId, err)
 		log.Printf("%s", msg)
 		_ = logs.WriteLogFile(msg)
 		return
 	}
-	// Demande forcée par un admin (bouton « renouveler maintenant ») : on émet
-	// l'en-tête sans tenir compte de la fenêtre ni du flag global d'activation.
+	// Forced request by an admin ("renew now" button): we emit the header
+	// regardless of the window or the global activation flag.
 	if force == 1 {
 		w.Header().Set("DSC-certificateRotation", "True")
 		msg := fmt.Sprintf("[CERTROTATION] Soliciting certificate rotation for agentId=%q: forced by admin (force_cert_rotation=1)", agentId)
@@ -122,7 +122,7 @@ func maybeSetCertificateRotationHeader(w http.ResponseWriter, dbConn *sql.DB, ag
 	}
 }
 
-// asString renvoie la valeur string d'une clé d'un objet JSON, ou "".
+// asString returns the string value of a key in a JSON object, or "".
 func asString(v interface{}) string {
 	if s, ok := v.(string); ok {
 		return s
@@ -130,8 +130,8 @@ func asString(v interface{}) string {
 	return ""
 }
 
-// asObject renvoie l'objet JSON imbriqué en suivant la chaîne de clés (path).
-// Renvoie nil si l'un des niveaux est absent ou n'est pas un objet.
+// asObject returns the nested JSON object following the chain of keys (path).
+// Returns nil if any level is missing or is not an object.
 func asObject(v interface{}, path ...string) map[string]interface{} {
 	cur := v
 	for _, key := range path {
@@ -148,18 +148,17 @@ func asObject(v interface{}, path ...string) map[string]interface{} {
 	return m
 }
 
-// CertificateRotationHandler gère POST /PSDSCPullServer.svc/Nodes(AgentId='...')/CertificateRotation
-// (§3.12 du MS-DSCPM). Le client (LCM) y publie son nouveau certificat ; le
-// serveur met à jour les champs certificat du nœud en place, sans toucher à
+// CertificateRotationHandler handles POST /PSDSCPullServer.svc/Nodes(AgentId='...')/CertificateRotation
+// (§3.12 of MS-DSCPM). The client (LCM) publishes its new certificate there; the
+// server updates the node's certificate fields in place, without touching
 // registered_at / state / last_communication.
 //
-// Sécurité : la liaison identité (verifyNodeCertBinding) exige que le certificat
-// présenté au TLS soit celui actuellement enregistré pour ce nœud (l'ANCIEN
-// certificat). Le corps de la requête porte le NOUVEAU CertificateInformation.
-// Ainsi, un attaquant qui intercepterait la requête ne peut pas renouveler le
-// certificat d'un nœud dont il ne possède pas l'ancienne clé privée (pas de
-// vecteur de détournement : il faudrait déjà être en possession du certificat
-// courant pour être autorisé à le remplacer).
+// Security: the identity binding (verifyNodeCertBinding) requires the
+// certificate presented at TLS to be the one currently registered for this node
+// (the OLD certificate). The request body carries the NEW CertificateInformation.
+// Thus an attacker who intercepts the request cannot renew the certificate of a
+// node for which they do not hold the old private key (no hijacking vector: they
+// would already need to possess the current certificate to be allowed to replace it).
 func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 	rawId := r.PathValue("node")
 	agentId := utils.ExtractAgentId(rawId)
@@ -174,18 +173,18 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = logs.WriteLogFile(fmt.Sprintf("[CERTROTATION] Start for agentId=%q (raw=%s)", agentId, rawId))
 
-	// Liaison identité : le certificat client présenté (l'ACTUEL) doit
-	// correspondre au nœud qui demande la rotation.
+	// Identity binding: the presented client certificate (the CURRENT one) must
+	// match the node requesting the rotation.
 	if ok, cause := verifyNodeCertBinding(r, database, agentId); !ok {
 		_ = logs.WriteLogFile(fmt.Sprintf("[CERTROTATION] Certificate-to-node binding refused for agentId=%q: %s", agentId, cause))
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
 
-	// La rotation n'est acceptée que si le serveur a signalé le besoin (en-tête
-	// DSC-certificateRotation émis précédemment) : activation globale en base OU
-	// demande forcée d'un admin (bouton « renouveler maintenant »). Conforme §3.12
-	// (MAY : le serveur peut rejeter une rotation non sollicitée).
+	// The rotation is only accepted if the server signaled the need (header
+	// DSC-certificateRotation previously emitted): global activation in the
+	// database OR a forced admin request ("renew now" button). Per §3.12
+	// (MAY: the server may reject an unsolicited rotation).
 	var force int
 	_ = database.QueryRow(`SELECT CAST(force_cert_rotation AS INT) FROM agents WHERE agent_id = ?`, agentId).Scan(&force)
 	settings, err := db.GetDscSettings(database)
@@ -205,10 +204,10 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad request: invalid JSON", http.StatusBadRequest)
 		return
 	}
-	// Le client (LCM) enveloppe le nouveau certificat sous
-	// "RotationInformation"."CertificateInformation" (schéma « RotateCertificate
-	// request », §3.12). On accepte aussi l'ancien format plat
-	// "CertificateInformation" à la racine pour la rétro-compatibilité.
+	// The client (LCM) wraps the new certificate under
+	// "RotationInformation"."CertificateInformation" (the "RotateCertificate
+	// request" schema, §3.12). We also accept the older flat
+	// "CertificateInformation" at the root for backward compatibility.
 	certInfo := asObject(req, "RotationInformation", "CertificateInformation")
 	if certInfo == nil {
 		certInfo = asObject(req, "CertificateInformation")
@@ -227,14 +226,14 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 	issuer := asString(certInfo["Issuer"])
 	notbefore := asString(certInfo["NotBefore"])
 	notafter := asString(certInfo["NotAfter"])
-	// Clé publique du NOUVEAU certificat, portée par le champ "PublicKey" du
-	// CertificateInformation (base64, §3.12). Le certificat présenté au TLS est
-	// l'ANCIEN, on ne peut donc pas l'extraire du handshake. Si le champ est
-	// absent/illisible, on conserve la valeur existante (COALESCE) : la prochaine
-	// ré-inscription du nœud la rafraîchira depuis le cert courant.
+	// Public key of the NEW certificate, carried by the "PublicKey" field of the
+	// CertificateInformation (base64, §3.12). The certificate presented at TLS is
+	// the OLD one, so it cannot be extracted from the handshake. If the field is
+	// absent/unreadable, we keep the existing value (COALESCE): the node's next
+	// re-registration will refresh it from the current cert.
 	pubKey, keyAlgo := parsePublicKeyField(asString(certInfo["PublicKey"]))
 
-	// Vérifie que le nœud existe (404 sinon).
+	// Check that the node exists (404 otherwise).
 	var exists int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ?`, agentId).Scan(&exists); err != nil {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
@@ -245,8 +244,8 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Met à jour le certificat et lève le drapeau de renouvellement forcé : la
-	// rotation a abouti, le nœud ne doit plus être sollicité « ASAP ».
+	// Updates the certificate and clears the forced renewal flag: the rotation
+	// succeeded, the node must no longer be solicited "ASAP".
 	if _, err := database.Exec(`UPDATE agents SET certificate_thumbprint=?, certificate_subject=?, certificate_issuer=?, certificate_notbefore=?, certificate_notafter=?, certificate_public_key=COALESCE(NULLIF(?, ''), certificate_public_key), certificate_key_algorithm=COALESCE(NULLIF(?, ''), certificate_key_algorithm), force_cert_rotation=0 WHERE agent_id=?`,
 		thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, agentId); err != nil {
 		_ = logs.WriteLogFile(fmt.Sprintf("[CERTROTATION] Failed to update certificate for agentId=%q: %v", agentId, err))
@@ -255,7 +254,7 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = logs.WriteLogFile(fmt.Sprintf("[CERTROTATION] Rotated certificate for agentId=%q: new thumbprint=%s", agentId, thumbprint))
 
-	// Réponse : aucune donnée (§3.12.5.1.1.2), statut 201 Created.
+	// Response: no data (§3.12.5.1.1.2), status 201 Created.
 	w.Header().Set("ProtocolVersion", "2.0")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)

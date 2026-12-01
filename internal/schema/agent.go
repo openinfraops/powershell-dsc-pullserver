@@ -20,28 +20,28 @@ type Agent struct {
 	State                 *string             `json:"state,omitempty"`
 	NeedsRecompile        bool                `json:"needs_recompile"`
 	ForceCertRotation     bool                `json:"force_cert_rotation"`
-	// RebootPending indique si le nœud a demandé un redémarrage lors de son
-	// dernier rapport (dérivé de reports.reboot_requested).
+	// RebootPending reports whether the node requested a reboot during its last
+	// report (derived from reports.reboot_requested).
 	RebootPending bool `json:"reboot_pending"`
-	// RebootPendingSince est l'horodatage du premier rapport de la série courante
-	// de demandes de redémarrage (nil si jamais en attente).
+	// RebootPendingSince is the timestamp of the first report of the current
+	// series of reboot requests (nil if never pending).
 	RebootPendingSince *string `json:"reboot_pending_since,omitempty"`
-	// RebootRequestedBy identifie la ressource qui a demandé le redémarrage
-	// (ModuleName|SourceInfo:ResourceId), nil si inconnue.
+	// RebootRequestedBy identifies the resource that requested the reboot
+	// (ModuleName|SourceInfo:ResourceId), nil if unknown.
 	RebootRequestedBy *string `json:"reboot_requested_by,omitempty"`
-	// RebootLoop est vrai quand le nœud a demandé un redémarrage sur N rapports
-	// consécutifs (seuil configurable).
+	// RebootLoop is true when the node requested a reboot over N consecutive
+	// reports (configurable threshold).
 	RebootLoop bool `json:"reboot_loop"`
-	// RebootRequestCount est le nombre de rapports consécutifs avec une demande
-	// de redémarrage.
+	// RebootRequestCount is the number of consecutive reports with a reboot
+	// request.
 	RebootRequestCount int     `json:"reboot_request_count"`
 	DeletedAt          *string `json:"deleted_at,omitempty"`
 	DeletedBy          *string `json:"deleted_by,omitempty"`
-	// Persistent indique un nœud persistant soumis à la politique de
-	// ré-enregistrement (#87). Un tel nœud ne peut pas être ré-enregistré
-	// sans respecter le mode configuré (deny/approval/proof/window/allow).
+	// Persistent marks a persistent node subject to the re-registration policy
+	// (#87). Such a node cannot be re-registered without honoring the configured
+	// mode (deny/approval/proof/window/allow).
 	Persistent bool `json:"persistent"`
-	// ReregistrationWindowUntil est la borne limite (UTC) d'une fenêtre de
-	// ré-enregistrement ouverte par un admin (mode window de #87).
+	// ReregistrationWindowUntil is the upper bound (UTC) of a re-registration
+	// window opened by an admin (window mode of #87).
 	ReregistrationWindowUntil *string `json:"reregistration_window_until,omitempty"`
 }

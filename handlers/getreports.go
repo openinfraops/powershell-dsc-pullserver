@@ -10,8 +10,8 @@ import (
 	"go-dsc-pull/utils"
 )
 
-// extractJobId extrait le JobId d'un segment de type Reports(JobId='...') (ou
-// Reports(JobId="...")). Retourne "" si le segment n'est pas au format attendu.
+// extractJobId extracts the JobId from a Reports(JobId='...') segment (or
+// Reports(JobId="...")). Returns "" if the segment is not in the expected format.
 func extractJobId(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -29,17 +29,17 @@ func extractJobId(raw string) string {
 			}
 		}
 	}
-	// Fallback : JobId nu (GUID sans wrapper).
+	// Fallback: bare JobId (GUID without wrapper).
 	if !strings.HasPrefix(raw, "Reports(") {
 		return strings.Trim(raw, "'\"")
 	}
 	return ""
 }
 
-// GetReportsHandler gère GET /PSDSCPullServer.svc/Nodes(AgentId='...')/Reports(JobId='...')
-// (§3.11 du MS-DSCPM). Renvoie le rapport complet (raw_json) tel qu'il a été
-// envoyé par le client via SendReport — c'est le « ReportContent » (BLOB) de la
-// spec — avec Content-Type application/json et ProtocolVersion 2.0.
+// GetReportsHandler handles GET /PSDSCPullServer.svc/Nodes(AgentId='...')/Reports(JobId='...')
+// (§3.11 of MS-DSCPM). Returns the full report (raw_json) exactly as it was
+// sent by the client via SendReport — that is the "ReportContent" (BLOB) of the
+// spec — with Content-Type application/json and ProtocolVersion 2.0.
 func GetReportsHandler(w http.ResponseWriter, r *http.Request) {
 	nodeRaw := r.PathValue("node")
 	reportsRaw := r.PathValue("reports")
@@ -57,8 +57,8 @@ func GetReportsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Liaison identité : le certificat client présenté doit correspondre au nœud
-	// dont on lit le rapport.
+	// Identity binding: the presented client certificate must match the node
+	// whose report is being read.
 	if ok, cause := verifyNodeCertBinding(r, database, agentId); !ok {
 		log.Printf("[GETREPORTS] Certificate-to-node binding refused for agentId=%q: %s", agentId, cause)
 		http.Error(w, "Forbidden", http.StatusForbidden)

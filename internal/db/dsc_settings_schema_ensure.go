@@ -5,9 +5,9 @@ import (
 	"strings"
 )
 
-// EnsureDscSettingsSchema ajoute les colonnes manquantes à la table
-// dsc_settings pour les bases déjà créées (les CREATE TABLE IF NOT EXISTS ne
-// modifient pas les tables existantes). Chaque ajout est idempotent.
+// EnsureDscSettingsSchema adds the missing columns to the dsc_settings table for
+// already-created databases (CREATE TABLE IF NOT EXISTS does not modify existing
+// tables). Each addition is idempotent.
 func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 	if driver == "mssql" || driver == "sqlserver" {
 		_, err := database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'reregistration_mode') ALTER TABLE dsc_settings ADD reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'deny'`)
@@ -27,19 +27,19 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 	}
 	_, err := database.Exec(`ALTER TABLE dsc_settings ADD COLUMN reregistration_mode TEXT NOT NULL DEFAULT 'deny'`)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		// colonne déjà présente : on passe à la suivante
+		// Column already present: move on to the next one.
 	} else if err != nil {
 		return err
 	}
 	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow'`)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		// colonne déjà présente : on passe à la suivante
+		// Column already present: move on to the next one.
 	} else if err != nil {
 		return err
 	}
 	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN default_persistent INTEGER NOT NULL DEFAULT 1`)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		// colonne déjà présente : on passe à la suivante
+		// Column already present: move on to the next one.
 	} else if err != nil {
 		return err
 	}

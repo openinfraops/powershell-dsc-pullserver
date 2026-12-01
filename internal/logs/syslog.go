@@ -18,31 +18,31 @@ import (
 )
 
 const (
-	// syslogQueueSize est la taille maximale de la file d'attente non bloquante.
+	// syslogQueueSize is the maximum size of the non-blocking queue.
 	syslogQueueSize = 10000
-	// syslogDialTimeout borne la connexion à un serveur syslog.
+	// syslogDialTimeout bounds the connection to a syslog server.
 	syslogDialTimeout = 3 * time.Second
-	// syslogWriteTimeout borne chaque écriture réseau.
+	// syslogWriteTimeout bounds each network write.
 	syslogWriteTimeout = 3 * time.Second
-	// syslogShutdownFlushTime est la fenêtre de vidage de la file au shutdown.
+	// syslogShutdownFlushTime is the queue flush window at shutdown.
 	syslogShutdownFlushTime = 1 * time.Second
-	// syslogShutdownTimeout borne l'attente d'arrêt du goroutine syslog.
+	// syslogShutdownTimeout bounds the wait for the syslog goroutine to stop.
 	syslogShutdownTimeout = 5 * time.Second
-	// syslogInitialBackoff / syslogMaxBackoff : reconnection avec backoff.
+	// syslogInitialBackoff / syslogMaxBackoff : reconnection with backoff.
 	syslogInitialBackoff = 500 * time.Millisecond
 	syslogMaxBackoff     = 30 * time.Second
-	// syslogDropWarnInterval limite la fréquence des WARN de file pleine.
+	// syslogDropWarnInterval limits the frequency of the full-queue WARN.
 	syslogDropWarnInterval = 30 * time.Second
-	// syslogMaxMsgLen borne la longueur d'un message RFC 5424 émis.
+	// syslogMaxMsgLen bounds the length of an emitted RFC 5424 message.
 	syslogMaxMsgLen = 48 * 1024
-	// syslogAuditSDID est l'ID de données structurées portant les événements
-	// d'audit, afin qu'ils forment un flux distinct et filtrable.
+	// syslogAuditSDID is the structured-data ID carrying audit events, so they
+	// form a distinct and filterable stream.
 	syslogAuditSDID = "audit@48577"
-	// syslogAuditSeverity est la sévérité (notice) des événements d'audit.
+	// syslogAuditSeverity is the severity (notice) of audit events.
 	syslogAuditSeverity = 5
 )
 
-// syslogMessage est un enregistrement prêt à être formaté en RFC 5424.
+// syslogMessage is a record ready to be formatted as RFC 5424.
 type syslogMessage struct {
 	severity int
 	msgID    string
@@ -50,10 +50,10 @@ type syslogMessage struct {
 	msg      string
 }
 
-// syslogSink est la sortie syslog (singleton). L'émission est non bloquante :
-// l'appelant dépose un message dans une file bornée ; un goroutine de fond
-// s'en sert pour ouvrir la connexion, formater et envoyer les messages, avec
-// reconnection automatique et backoff.
+// syslogSink is the syslog output (singleton). Emission is non-blocking: the
+// caller drops a message into a bounded queue; a background goroutine uses it to
+// open the connection, format and send the messages, with automatic reconnection
+// and backoff.
 type syslogSink struct {
 	cfg         schema.SyslogConfig
 	network     string
@@ -75,22 +75,22 @@ var (
 	syslogPtr *syslogSink
 )
 
-// getSink retourne la sortie syslog courante, ou nil si désactivée.
+// getSink returns the current syslog output, or nil if disabled.
 func getSink() *syslogSink {
 	syslogMu.RLock()
 	defer syslogMu.RUnlock()
 	return syslogPtr
 }
 
-// InitSyslog initialise (ou ré-initialise) la sortie syslog à partir de la
-// configuration. Retourne une erreur pour une configuration invalide (le
-// démarrage doit alors échouer). Si enabled est false, la sortie syslog est
-// désactivée et la fonction est un no-op.
+// InitSyslog initializes (or re-initializes) the syslog output from the
+// configuration. Returns an error for an invalid configuration (startup must
+// then fail). If enabled is false, the syslog output is disabled and the
+// function is a no-op.
 func InitSyslog(cfg schema.SyslogConfig) error {
 	syslogMu.Lock()
 	defer syslogMu.Unlock()
 
-	// Arrête toute sortie précédente (utile en cas de ré-initialisation).
+	// Stop any previous output (useful on re-initialization).
 	if syslogPtr != nil {
 		syslogPtr.stop()
 		syslogPtr = nil
@@ -104,10 +104,10 @@ func InitSyslog(cfg schema.SyslogConfig) error {
 		network = "tcp+tls"
 	}
 	if network != "udp" && network != "tcp" && network != "tcp+tls" {
-		return fmt.Errorf("syslog.network %q invalide: doit être udp, tcp ou tcp+tls", cfg.Network)
+		return fmt.Errorf("syslog.network %q invalid: must be udp, tcp or tcp+tls", cfg.Network)
 	}
 	if strings.TrimSpace(cfg.Address) == "" {
-		return fmt.Errorf("syslog.address est obligatoire lorsque syslog est activé")
+		return fmt.Errorf("syslog.address is required when syslog is enabled")
 	}
 	facility, err := facilityNumber(cfg.Facility)
 	if err != nil {
@@ -141,12 +141,12 @@ func InitSyslog(cfg schema.SyslogConfig) error {
 		cancel:      cancel,
 	}
 
-	// Sécurité : avertissements de démarrage pour les transports peu sûrs.
+	// Security: startup warnings for unsafe transports.
 	if network == "udp" {
-		writeFileLineClassified("WARN [SYSLOG] Transport UDP (non chiffré, non fiable). Préférez tcp+tls (RFC 5425) en production.")
+		writeFileLineClassified("WARN [SYSLOG] UDP transport (unencrypted, unreliable). Prefer tcp+tls (RFC 5425) in production.")
 	}
 	if network == "tcp+tls" && cfg.InsecureSkipVerify {
-		writeFileLineClassified("WARN [SYSLOG] La vérification du certificat du serveur syslog est désactivée (insecure_skip_verify: true).")
+		writeFileLineClassified("WARN [SYSLOG] Verification of the syslog server certificate is disabled (insecure_skip_verify: true).")
 	}
 
 	syslogPtr = s
@@ -155,8 +155,8 @@ func InitSyslog(cfg schema.SyslogConfig) error {
 	return nil
 }
 
-// CloseSyslog arrête la sortie syslog et tente de vider la file restante.
-// Idempotent ; à appeler au shutdown.
+// CloseSyslog stops the syslog output and tries to flush the remaining queue.
+// Idempotent; to be called at shutdown.
 func CloseSyslog() {
 	syslogMu.Lock()
 	defer syslogMu.Unlock()
@@ -167,9 +167,9 @@ func CloseSyslog() {
 	syslogPtr = nil
 }
 
-// buildSyslogTLSConfig construit la configuration TLS pour le transport
-// tcp+tls (RFC 5425), en validant les fichiers d'autorités et la paire de
-// certificat client éventuelle.
+// buildSyslogTLSConfig builds the TLS configuration for the tcp+tls transport
+// (RFC 5425), validating the authority files and the optional client certificate
+// pair.
 func buildSyslogTLSConfig(cfg schema.SyslogConfig) (*tls.Config, error) {
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if cfg.InsecureSkipVerify {
@@ -187,25 +187,25 @@ func buildSyslogTLSConfig(cfg schema.SyslogConfig) (*tls.Config, error) {
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pemData) {
-			return nil, fmt.Errorf("syslog.ca_file: aucun certificat valide dans %s", cfg.CAFile)
+			return nil, fmt.Errorf("syslog.ca_file: no valid certificate in %s", cfg.CAFile)
 		}
 		tlsCfg.RootCAs = pool
 	}
 	if (cfg.ClientCertFile == "") != (cfg.ClientKeyFile == "") {
-		return nil, fmt.Errorf("syslog.client_cert_file et syslog.client_key_file doivent être tous deux renseignés")
+		return nil, fmt.Errorf("syslog.client_cert_file and syslog.client_key_file must both be set")
 	}
 	if cfg.ClientCertFile != "" {
 		cert, err := tls.LoadX509KeyPair(cfg.ClientCertFile, cfg.ClientKeyFile)
 		if err != nil {
-			return nil, fmt.Errorf("syslog certificat client: %v", err)
+			return nil, fmt.Errorf("syslog client certificate: %v", err)
 		}
 		tlsCfg.Certificates = []tls.Certificate{cert}
 	}
 	return tlsCfg, nil
 }
 
-// enqueueSyslogFromMessage analyse le niveau d'un message applicatif et le
-// transmet à syslog (si activé), en respectant min_level. Non bloquant.
+// enqueueSyslogFromMessage analyses the level of an application message and
+// forwards it to syslog (if enabled), honoring min_level. Non-blocking.
 func enqueueSyslogFromMessage(message string) {
 	s := getSink()
 	if s == nil {
@@ -218,9 +218,9 @@ func enqueueSyslogFromMessage(message string) {
 	s.enqueue(syslogMessage{severity: sev, msgID: "-", sd: "-", msg: SanitizeLogMessage(message)})
 }
 
-// WriteAudit transmet un événement d'audit à syslog (si activé) comme flux
-// distinct via des données structurées RFC 5424 (SD-ID audit@48577). L'audit
-// ignore le filtre min_level : il est toujours émis. Non bloquant.
+// WriteAudit forwards an audit event to syslog (if enabled) as a distinct
+// stream via RFC 5424 structured data (SD-ID audit@48577). Audit ignores the
+// min_level filter: it is always emitted. Non-blocking.
 func WriteAudit(userEmail, action, target, details, ip string) {
 	s := getSink()
 	if s == nil {
@@ -235,9 +235,9 @@ func WriteAudit(userEmail, action, target, details, ip string) {
 	s.enqueue(syslogMessage{severity: syslogAuditSeverity, msgID: "AUDIT", sd: sd, msg: SanitizeLogMessage(details)})
 }
 
-// enqueue dépose un message dans la file bornée. Si la file est pleine, elle
-// applique une politique drop-oldest (retire le message le plus ancien) et
-// incrémente un compteur de pertes, avec un WARN local limité en fréquence.
+// enqueue drops a message into the bounded queue. If the queue is full, it
+// applies a drop-oldest policy (removes the oldest message) and increments a
+// loss counter, with a local WARN limited in frequency.
 func (s *syslogSink) enqueue(m syslogMessage) {
 	if m.msg == "" {
 		m.msg = "-"
@@ -247,7 +247,7 @@ func (s *syslogSink) enqueue(m syslogMessage) {
 		return
 	default:
 	}
-	// File pleine : retire le plus ancien message puis réessaie (drop-oldest).
+	// Full queue: remove the oldest message then retry (drop-oldest).
 	select {
 	case <-s.queue:
 		s.dropped.Add(1)
@@ -269,20 +269,20 @@ func (s *syslogSink) warnDropped() {
 		return
 	}
 	if s.lastWarn.CompareAndSwap(last, now) {
-		writeFileLineClassified(fmt.Sprintf("WARN [SYSLOG] File d'attente syslog pleine, %d message(s) supprimé(s) (drop-oldest).", s.dropped.Load()))
+		writeFileLineClassified(fmt.Sprintf("WARN [SYSLOG] Syslog queue full, %d message(s) dropped (drop-oldest).", s.dropped.Load()))
 	}
 }
 
-// run est le goroutine de fond : ouvre la connexion, envoie les messages et se
-// reconnecte avec backoff en cas d'échec. À la fin du contexte (shutdown), il
-// tente de vider la file restante puis s'arrête.
+// run is the background goroutine: opens the connection, sends the messages and
+// reconnects with backoff on failure. At the end of the context (shutdown), it
+// tries to flush the remaining queue then stops.
 func (s *syslogSink) run() {
 	defer s.wg.Done()
 	backoff := syslogInitialBackoff
 	for {
 		conn, err := s.connect()
 		if err != nil {
-			writeFileLineClassified(fmt.Sprintf("WARN [SYSLOG] Connexion à %s/%s impossible: %v", s.address, s.network, err))
+			writeFileLineClassified(fmt.Sprintf("WARN [SYSLOG] Unable to connect to %s/%s: %v", s.address, s.network, err))
 			if !s.sleepCtx(backoff) {
 				s.dropRemaining()
 				return
@@ -301,7 +301,7 @@ func (s *syslogSink) run() {
 				return
 			case m := <-s.queue:
 				if err := s.write(conn, m); err != nil {
-					writeFileLineClassified(fmt.Sprintf("WARN [SYSLOG] Envoi à %s échoué: %v", s.address, err))
+					writeFileLineClassified(fmt.Sprintf("WARN [SYSLOG] Sending to %s failed: %v", s.address, err))
 					_ = conn.Close()
 					reconnect = true
 				}
@@ -310,7 +310,7 @@ func (s *syslogSink) run() {
 	}
 }
 
-// connect ouvre une connexion vers le serveur syslog selon le transport.
+// connect opens a connection to the syslog server according to the transport.
 func (s *syslogSink) connect() (net.Conn, error) {
 	dialer := &net.Dialer{Timeout: syslogDialTimeout}
 	switch s.network {
@@ -321,12 +321,12 @@ func (s *syslogSink) connect() (net.Conn, error) {
 	case "tcp+tls":
 		return tls.DialWithDialer(dialer, "tcp", s.address, s.tlsConfig)
 	}
-	return nil, fmt.Errorf("network inconnue %q", s.network)
+	return nil, fmt.Errorf("unknown network %q", s.network)
 }
 
-// write formate et envoie un message RFC 5424 sur la connexion. Pour les
-// transports stream (tcp, tcp+tls), un saut de ligne est ajouté comme
-// délimiteur (framing non-transparent, accepté par rsyslog/syslog-ng).
+// write formats and sends an RFC 5424 message on the connection. For stream
+// transports (tcp, tcp+tls), a line break is added as a delimiter
+// (non-transparent framing, accepted by rsyslog/syslog-ng).
 func (s *syslogSink) write(conn net.Conn, m syslogMessage) error {
 	frame := formatRFC5424(s.facility, m.severity, s.appName, m.msgID, m.sd, m.msg)
 	frame = truncateString(frame, syslogMaxMsgLen)
@@ -338,8 +338,8 @@ func (s *syslogSink) write(conn net.Conn, m syslogMessage) error {
 	return err
 }
 
-// flushRemaining tente d'envoyer les messages restants de la file sur une
-// connexion ouverte, dans la limite de syslogShutdownFlushTime.
+// flushRemaining tries to send the remaining queue messages on an open
+// connection, within the syslogShutdownFlushTime limit.
 func (s *syslogSink) flushRemaining(conn net.Conn) {
 	deadline := time.Now().Add(syslogShutdownFlushTime)
 	for {
@@ -359,8 +359,8 @@ func (s *syslogSink) flushRemaining(conn net.Conn) {
 	}
 }
 
-// dropRemaining vide la file sans envoyer (utilisé au shutdown ou en cas
-// d'échec de flush), en comptant les messages perdus.
+// dropRemaining empties the queue without sending (used at shutdown or on flush
+// failure), counting the lost messages.
 func (s *syslogSink) dropRemaining() {
 	for {
 		select {
@@ -381,8 +381,8 @@ func (s *syslogSink) sleepCtx(d time.Duration) bool {
 	}
 }
 
-// stop annule le contexte et attend la fin du goroutine, dans une fenêtre
-// bornée, sans jamais bloquer indéfiniment.
+// stop cancels the context and waits for the goroutine to finish, within a
+// bounded window, without ever blocking indefinitely.
 func (s *syslogSink) stop() {
 	s.cancel()
 	done := make(chan struct{})
@@ -404,9 +404,9 @@ func nextBackoff(cur time.Duration) time.Duration {
 	return next
 }
 
-// parseLevel extrait le niveau d'un message de log à partir de son préfixe
-// (ex: "INFO [...]", "ERROR [...]", "WARN [...]", "ALERT [...]",
-// "[ERROR] ..."). Retourne "info" par défaut si le préfixe n'est pas reconnu.
+// parseLevel extracts the level of a log message from its prefix (e.g.
+// "INFO [...]", "ERROR [...]", "WARN [...]", "ALERT [...]", "[ERROR] ...").
+// Returns "info" by default if the prefix is not recognized.
 func parseLevel(msg string) string {
 	fields := strings.Fields(msg)
 	if len(fields) == 0 {
@@ -428,8 +428,8 @@ func parseLevel(msg string) string {
 	return "info"
 }
 
-// severityFromLevel mappe le niveau d'un message applicatif vers la sévérité
-// RFC 5424 (plus la valeur est basse, plus c'est prioritaire).
+// severityFromLevel maps the level of an application message to the RFC 5424
+// severity (the lower the value, the more urgent).
 func severityFromLevel(level string) int {
 	switch level {
 	case "debug":
@@ -445,7 +445,7 @@ func severityFromLevel(level string) int {
 	}
 }
 
-// severityFromLevelString mappe un min_level configuré vers la sévérité.
+// severityFromLevelString maps a configured min_level to the severity.
 func severityFromLevelString(level string) (int, error) {
 	switch strings.ToLower(strings.TrimSpace(level)) {
 	case "debug":
@@ -459,10 +459,10 @@ func severityFromLevelString(level string) (int, error) {
 	case "critical", "crit", "alert":
 		return 2, nil
 	}
-	return 0, fmt.Errorf("syslog.min_level %q invalide (debug|info|warning|error|critical)", level)
+	return 0, fmt.Errorf("syslog.min_level %q invalid (debug|info|warning|error|critical)", level)
 }
 
-// facilityNumber mappe une facility nommée vers son code RFC 5424.
+// facilityNumber maps a named facility to its RFC 5424 code.
 func facilityNumber(name string) (int, error) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "kern":
@@ -508,10 +508,10 @@ func facilityNumber(name string) (int, error) {
 	case "":
 		return 16, nil
 	}
-	return 0, fmt.Errorf("syslog.facility %q inconnue", name)
+	return 0, fmt.Errorf("syslog.facility %q unknown", name)
 }
 
-// formatRFC5424 construit un message RFC 5424.
+// formatRFC5424 builds an RFC 5424 message.
 //
 //	<PRI>VERSION TIMESTAMP HOSTNAME APP-NAME PROCID MSGID STRUCTURED-DATA MSG
 func formatRFC5424(facility, severity int, appName, msgID, sd, msg string) string {
@@ -534,8 +534,8 @@ func formatRFC5424(facility, severity int, appName, msgID, sd, msg string) strin
 	return fmt.Sprintf("<%d>1 %s %s %s %s %s %s %s", pri, ts, host, appName, pid, msgID, sd, msg)
 }
 
-// sanitizeAppName nettoie l'APP-NAME RFC 5424 (max 48 caractères, sans espaces
-// ni caractères de contrôle). Vide / illisible -> "dsc-pull-server".
+// sanitizeAppName cleans the RFC 5424 APP-NAME (max 48 chars, no spaces or
+// control characters). Empty / unreadable -> "dsc-pull-server".
 func sanitizeAppName(name string) string {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -557,8 +557,8 @@ func sanitizeAppName(name string) string {
 	return b.String()
 }
 
-// sanitizeHostname nettoie le HOSTNAME RFC 5424 (max 255 caractères, sans
-// espaces ni caractères de contrôle).
+// sanitizeHostname cleans the RFC 5424 HOSTNAME (max 255 chars, no spaces or
+// control characters).
 func sanitizeHostname(h string) string {
 	h = strings.TrimSpace(h)
 	var b strings.Builder
@@ -577,8 +577,8 @@ func sanitizeHostname(h string) string {
 	return b.String()
 }
 
-// sanitizeSDParam nettoie la valeur d'un paramètre de données structurées
-// RFC 5424 (interdits: `"`, `\`, `]` et les caractères de contrôle).
+// sanitizeSDParam cleans the value of an RFC 5424 structured-data parameter
+// (forbidden: `"`, `\`, `]` and control characters).
 func sanitizeSDParam(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -590,7 +590,7 @@ func sanitizeSDParam(s string) string {
 	return b.String()
 }
 
-// truncateString tronque une chaîne à max octets sans casser un rune UTF-8.
+// truncateString truncates a string to max bytes without breaking a UTF-8 rune.
 func truncateString(s string, max int) string {
 	if len(s) <= max {
 		return s

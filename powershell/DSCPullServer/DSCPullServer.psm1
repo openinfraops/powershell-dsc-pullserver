@@ -14,7 +14,7 @@ function Add-DSCPullServerModule {
         $form = @{ file = $file }
         Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -Form $form
     } else {
-        # Compatible Windows PowerShell 5.1 : upload multipart
+        # Compatible with Windows PowerShell 5.1: multipart upload
         Add-Type -AssemblyName System.Net.Http
         $client = New-Object System.Net.Http.HttpClient
         $multipart = New-Object System.Net.Http.MultipartFormDataContent
@@ -27,7 +27,7 @@ function Add-DSCPullServerModule {
             $response = $client.PostAsync($uri, $multipart).Result
             if (-not $response.IsSuccessStatusCode) {
                 $body = $response.Content.ReadAsStringAsync().Result
-                throw "Erreur HTTP $($response.StatusCode): $body"
+                throw "HTTP error $($response.StatusCode): $body"
             }
             return $response.Content.ReadAsStringAsync().Result
         } finally {
@@ -64,7 +64,7 @@ function Remove-DSCPullServerModule {
     Invoke-RestMethod -Uri $uri -Method Delete -Headers $headers
 }
 
-# Fonctions pour gérer les configuration_models DSC
+# Functions to manage DSC configuration_models
 function Get-DSCPullServerConfiguration {
     [CmdletBinding()]
     param()
@@ -92,7 +92,7 @@ function Add-DSCPullServerConfiguration {
         $form = @{ file = $file }
         Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -Form $form
     } else {
-        # Compatible Windows PowerShell 5.1 : upload multipart
+        # Compatible with Windows PowerShell 5.1: multipart upload
         Add-Type -AssemblyName System.Net.Http
         $client = New-Object System.Net.Http.HttpClient
         $multipart = New-Object System.Net.Http.MultipartFormDataContent
@@ -105,7 +105,7 @@ function Add-DSCPullServerConfiguration {
             $response = $client.PostAsync($uri, $multipart).Result
             if (-not $response.IsSuccessStatusCode) {
                 $body = $response.Content.ReadAsStringAsync().Result
-                throw "Erreur HTTP $($response.StatusCode): $body"
+                throw "HTTP error $($response.StatusCode): $body"
             }
             return $response.Content.ReadAsStringAsync().Result
         } finally {
@@ -131,7 +131,7 @@ function Remove-DSCPullServerConfiguration {
     Invoke-RestMethod -Uri $uri -Method Delete -Headers $headers
 }
 
-# Importe la gestion de session
+# Imports session management
 . "$PSScriptRoot/DSCPullServer.Session.ps1"
 
 function Get-DSCPullServerAgent {
@@ -194,23 +194,23 @@ function Convert-DSCPassword {
         throw "Public key certificate not found: $PublicKeyPath"
     }
 
-    # Charge le certificat public (seule la clé publique est nécessaire pour chiffrer).
+    # Loads the public certificate (only the public key is needed to encrypt).
     try {
         $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($PublicKeyPath)
     } catch {
         throw "Failed to load the public certificate '$PublicKeyPath': $($_.Exception.Message)"
     }
 
-    # Chiffre via CMS.
+    # Encrypts via CMS.
     try {
         $protected = Protect-CmsMessage -To $cert -Content $Value
     } catch {
         throw "Protect-CmsMessage failed (is '$PublicKeyPath' a valid certificate?): $($_.Exception.Message)"
     }
 
-    # Compacte le bloc CMS sur UNE SEULE LIGNE en CONSERVANT les marqueurs
-    # -----BEGIN/END CMS-----. Unprotect-CmsMessage ne déchiffre pas un base64
-    # sans marqueurs (vérifié). Sortie prête à coller dans un PSD1 entre quotes : '...'
+    # Compacts the CMS block onto a SINGLE LINE while PRESERVING the markers
+    # -----BEGIN/END CMS-----. Unprotect-CmsMessage does not decrypt a base64
+    # without markers (verified). Output is ready to paste into a PSD1 between quotes: '...'
     $singleLine = ($protected -replace "`r`n", " " -replace "`n", " " -replace "`r", " ") -replace "\s+", " "
 
     return "[Encrypted]$singleLine"

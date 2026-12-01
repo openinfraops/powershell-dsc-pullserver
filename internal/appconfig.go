@@ -52,10 +52,10 @@ func ConfigFilePath(defaultName string) (string, error) {
 	return filepath.Join(filepath.Dir(exePath), path), nil
 }
 
-// GetSAMLUserMapping lit le mapping user_mapping depuis la config
+// GetSAMLUserMapping reads the user_mapping from the config
 func GetSAMLUserMapping() (map[string]string, error) {
 	var mapping map[string]string
-	// On lit le champ brut du JSON
+	// Read the raw JSON field
 	configPath, err := ConfigFilePath("config.json")
 	if err != nil {
 		return nil, err

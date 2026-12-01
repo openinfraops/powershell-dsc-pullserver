@@ -15,7 +15,7 @@ import (
 func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 	database := db.Shared()
 
-	// Support de l'option ?stats (avec ou sans valeur), ex: /api/v1/agents?stats
+	// Support for the ?stats option (with or without value), e.g. /api/v1/agents?stats
 	if _, statsRequested := r.URL.Query()["stats"]; statsRequested {
 		var compliant, failed, pendingEnroll, pendingApply int
 		var rebootPending, rebootLoop int
@@ -33,7 +33,7 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// Compteurs certificats (expirés / expirant sous X jours), driver-aware.
+		// Certificate counters (expired / expiring within X days), driver-aware.
 		isMSSQL := isMSSQLDriver(global.AppConfig.Database.Driver)
 		expr := certNotAfterExpr(global.AppConfig.Database.Driver)
 		nowExpr := "julianday('now')"
@@ -74,7 +74,7 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Support de l'option ?count=1
+	// Support for the ?count=1 option
 	if r.URL.Query().Get("count") == "1" {
 		var count int
 		err := database.QueryRow("SELECT COUNT(*) FROM agents WHERE deleted_at IS NULL").Scan(&count)
@@ -87,14 +87,14 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Mode serverSide de DataTable : le navigateur envoie le paramètre draw.
-	// On délègue alors au handler paginé/trié/recherche.
+	// DataTable serverSide mode: the browser sends the draw parameter.
+	// We then delegate to the paginated/sorted/search handler.
 	if r.URL.Query().Get("draw") != "" {
 		ListAgentsDataTableHandler(w, r)
 		return
 	}
 
-	// Filtrage dynamique
+	// Dynamic filtering
 	q := `SELECT agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, registered_at, last_communication, has_error_last_report, needs_recompile, state, reboot_pending, reboot_pending_since, reboot_requested_by, reboot_loop, reboot_request_count, deleted_at, deleted_by, persistent FROM agents WHERE 1=1`
 	args := []interface{}{}
 	nodeName := r.URL.Query().Get("node_name")
@@ -102,14 +102,14 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 		q += " AND node_name = ?"
 		args = append(args, nodeName)
 	}
-	// Filtre nœuds persistants : ?persistent=true|false.
+	// Persistent node filter: ?persistent=true|false.
 	switch r.URL.Query().Get("persistent") {
 	case "true":
 		q += " AND persistent = 1"
 	case "false":
 		q += " AND persistent = 0"
 	}
-	// Filtre corbeille : ?deleted=true liste les nœuds supprimés, sinon nœuds actifs.
+	// Trash filter: ?deleted=true lists deleted nodes, otherwise active nodes.
 	if r.URL.Query().Get("deleted") == "true" {
 		q += " AND deleted_at IS NOT NULL"
 	} else {
@@ -121,7 +121,7 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 	} else if hasError == "false" {
 		q += " AND has_error_last_report = 0"
 	}
-	// Filtres de redémarrage : ?reboot_pending=true|false, ?reboot_loop=true.
+	// Reboot filters: ?reboot_pending=true|false, ?reboot_loop=true.
 	switch r.URL.Query().Get("reboot_pending") {
 	case "true":
 		q += " AND reboot_pending = 1"
@@ -157,7 +157,7 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 		var rebootPendingSince, rebootRequestedBy *string
 		var rebootRequestCount int
 		if err := rows.Scan(&a.AgentId, &a.NodeName, &lcmVersion, &registrationType, &certificateThumbprint, &certificateSubject, &certificateIssuer, &certificateNotBefore, &certificateNotAfter, &registeredAt, &lastCommunication, &hasErrorBool, &needsRecompileBool, &state, &rebootPendingBool, &rebootPendingSince, &rebootRequestedBy, &rebootLoopBool, &rebootRequestCount, &deletedAt, &deletedBy, &persistentBool); err == nil {
-			// Pour DataTables, renvoyer les champs attendus même vides
+			// For DataTables, return the expected fields even when empty
 			empty := ""
 			a.LCMVersion = lcmVersion
 			if a.LCMVersion == nil {
@@ -191,7 +191,7 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 			if a.RegisteredAt == nil {
 				a.RegisteredAt = &empty
 			}
-			// Correction pour last_communication
+			// Correction for last_communication
 			if lastCommunication != nil {
 				a.LastCommunication = *lastCommunication
 			} else {
@@ -222,8 +222,8 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // DELETE /api/v1/agents/{id}
-// Place le nœud dans la corbeille (soft delete) : la ligne est conservée, marquée
-// deleted_at/deleted_by. Réversible via POST /api/v1/agents/{id}/restore.
+// Moves the node to trash (soft delete): the row is kept, marked with
+// deleted_at/deleted_by. Reversible via POST /api/v1/agents/{id}/restore.
 func DeleteNodeHandler(w http.ResponseWriter, r *http.Request) {
 	dbConn := db.Shared()
 
@@ -233,7 +233,7 @@ func DeleteNodeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Vérifie que le nœud existe et n'est pas déjà en corbeille.
+	// Verifies the node exists and is not already in trash.
 	var exists int
 	if err := dbConn.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NULL`, agentId).Scan(&exists); err != nil || exists == 0 {
 		w.WriteHeader(http.StatusNotFound)
@@ -253,16 +253,16 @@ func DeleteNodeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Le nœud est neutralisé : une compilation en cours devient obsolète.
-	// (La recompilation éventuelle sera déclenchée à nouveau après restauration.)
+	// The node is neutralized: an in-progress compilation becomes stale.
+	// (Any recompilation will be triggered again after restoration.)
 
-	// Audit mise en corbeille
+	// Audit trash operation
 	_ = db.InsertAudit(dbConn, global.AppConfig.Database.Driver, deletedBy, "trash", "agent", "Moved agent to trash: "+agentId, "")
 	w.WriteHeader(http.StatusOK)
 }
 
 // POST /api/v1/agents/{id}/restore
-// Sort un nœud de la corbeille (remet deleted_at/deleted_by à NULL).
+// Takes a node out of the trash (resets deleted_at/deleted_by to NULL).
 func RestoreNodeHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -272,13 +272,13 @@ func RestoreNodeHandler(w http.ResponseWriter, r *http.Request) {
 
 	agentId := r.PathValue("id")
 	if agentId == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
 
 	var exists int
 	if err := dbConn.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NOT NULL`, agentId).Scan(&exists); err != nil || exists == 0 {
-		http.Error(w, "Agent non trouvé en corbeille", http.StatusNotFound)
+		http.Error(w, "Agent not found in trash", http.StatusNotFound)
 		return
 	}
 
@@ -288,7 +288,7 @@ func RestoreNodeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Au retour de corbeille, la configuration du nœud doit être recalculée.
+	// On return from trash, the node's configuration must be recalculated.
 	_, _ = dbConn.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, agentId)
 	var nodeName string
 	_ = dbConn.QueryRow(`SELECT node_name FROM agents WHERE agent_id = ?`, agentId).Scan(&nodeName)

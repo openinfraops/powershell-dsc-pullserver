@@ -10,18 +10,18 @@ import (
 	"go-dsc-pull/internal/logs"
 )
 
-// collisionDetectionWindowMinutes est la fenêtre (en minutes) pendant laquelle
-// deux identités distinctes qui se présentent sous le même node_name sont
-// considérées comme « vivantes » en même temps, donc en collision. 0 désactive
-// la détection par fenêtre (aucune collision n'est signalée).
+// collisionDetectionWindowMinutes is the window (in minutes) during which two
+// distinct identities presenting the same node_name are considered "live" at
+// the same time, hence in collision. 0 disables window detection
+// (no collision is reported).
 //
-// Ce seuil est volontairement un constant pour cette passe (focalisée sur
-// l'audit) ; il pourra être promu en réglage runtime (table dsc_settings) pour
-// le rendre ajustable à chaud.
+// This threshold is intentionally a constant for this pass (focused on
+// auditing); it may be promoted to a runtime setting (dsc_settings table) to
+// make it tunable at runtime.
 const collisionDetectionWindowMinutes = 5
 
-// nodeActor identifie l'acteur d'un enregistrement DSC : le nœud lui-même. Il
-// n'y a pas d'utilisateur humain dans ce flux, on utilise donc son agent_id.
+// nodeActor identifies the actor of a DSC record: the node itself. There is no
+// human user in this flow, so its agent_id is used.
 func nodeActor(agentId string) string {
 	if agentId == "" {
 		return "node"
@@ -29,11 +29,11 @@ func nodeActor(agentId string) string {
 	return "node:" + agentId
 }
 
-// auditNodeIdentityOverwrite trace un écrasement d'identité : un agent déjà
-// enregistré (même agent_id) voit son empreinte de certificat remplacée par une
-// autre (ré-enregistrement, renouvellement, ou prise de contrôle). On renseigne
-// l'ancienne et la nouvelle empreinte, l'adresse IP, le type d'enregistrement
-// (politique utilisée) et la date (créée par InsertAudit).
+// auditNodeIdentityOverwrite records an identity overwrite: an already
+// registered agent (same agent_id) sees its certificate thumbprint replaced by
+// another (re-registration, renewal, or takeover). It records the old and new
+// thumbprints, the IP address, the registration type (used policy) and the date
+// (created by InsertAudit).
 func auditNodeIdentityOverwrite(database *sql.DB, driver, agentId, nodeName, oldThumb, newThumb, regType, ip string) {
 	if oldThumb == "" || strings.EqualFold(oldThumb, newThumb) {
 		return
@@ -46,9 +46,9 @@ func auditNodeIdentityOverwrite(database *sql.DB, driver, agentId, nodeName, old
 	logs.WriteLogFile(fmt.Sprintf("[IDENTITY] %s", details))
 }
 
-// auditNodeNameCollision trace une collision de nom : un node_name est réclamé
-// par une identité vivante différente (autre agent_id, autre empreinte) dans la
-// fenêtre collisionDetectionWindowMinutes.
+// auditNodeNameCollision records a name collision: a node_name is claimed by a
+// different live identity (other agent_id, other thumbprint) within the
+// collisionDetectionWindowMinutes window.
 func auditNodeNameCollision(database *sql.DB, driver, agentId, nodeName, existingAgentId, existingThumb, newThumb, ip string) {
 	details := fmt.Sprintf(
 		"Name collision on node_name=%s: live agent %s (thumbprint %s) vs incoming agent %s (thumbprint %s)",
@@ -58,11 +58,11 @@ func auditNodeNameCollision(database *sql.DB, driver, agentId, nodeName, existin
 	logs.WriteLogFile(fmt.Sprintf("[IDENTITY] ALERT %s", details))
 }
 
-// auditAgentIdentityMerge trace la fusion de l'identité d'un nœud éphémère :
-// une ligne existante (même node_name, non persistante) a été remplacée par une
-// nouvelle identité (agent_id + empreinte) lors d'un ré-enregistrement. Les tags
-// et configurations assignés sont conservés ; l'ancien certificat est rejeté
-// (l'empreinte a changé).
+// auditAgentIdentityMerge records the identity merge of an ephemeral node: an
+// existing row (same node_name, non-persistent) has been replaced by a new
+// identity (agent_id + thumbprint) on re-registration. The assigned tags and
+// configurations are kept; the old certificate is rejected (the thumbprint
+// changed).
 func auditAgentIdentityMerge(database *sql.DB, driver, oldAgentID, newAgentID, nodeName, newThumb, ip string) {
 	details := fmt.Sprintf(
 		"Ephemeral identity merge for node_name=%s: agent_id %s -> %s (certificate_thumbprint=%s)",
@@ -72,29 +72,29 @@ func auditAgentIdentityMerge(database *sql.DB, driver, oldAgentID, newAgentID, n
 	logs.WriteLogFile(fmt.Sprintf("[IDENTITY] %s", details))
 }
 
-// detectAndAuditIdentityChange analyse l'enregistrement entrant et trace les
-// écrasements d'identité / collisions de nom. Elle doit être appelée AVANT
-// l'upsert : l'ancienne empreinte est lue dans l'état pré-modification.
+// detectAndAuditIdentityChange analyzes the incoming registration and records
+// identity overwrites / name collisions. It must be called BEFORE the upsert:
+// the old thumbprint is read from the pre-modification state.
 //
-//   - isNewNode : l'agent_id n'existait pas encore en base.
-//   - tempAgentID : non vide si le nœud provient d'une pré-inscription TEMP.
-//     Dans ce cas l'identité remplace un placeholder, pas une autre identité
-//     vivante : on ne déclenche pas de collision de nom.
+//   - isNewNode: the agent_id did not exist yet in the database.
+//   - tempAgentID: non-empty if the node comes from a TEMP pre-enrollment.
+//     In that case the identity replaces a placeholder, not another live
+//     identity: no name collision is triggered.
 func detectAndAuditIdentityChange(database *sql.DB, driver, agentId, nodeName, newThumb, regType, ip string, isNewNode bool, tempAgentID string) {
 	if database == nil || strings.TrimSpace(nodeName) == "" {
 		return
 	}
 
-	// --- Cas A : écrasement de l'empreinte d'un agent déjà enregistré ---
+	// --- Case A: overwrite of the thumbprint of an already registered agent ---
 	if !isNewNode {
 		var oldThumb string
 		_ = database.QueryRow(`SELECT certificate_thumbprint FROM agents WHERE agent_id = ?`, agentId).Scan(&oldThumb)
 		auditNodeIdentityOverwrite(database, driver, agentId, nodeName, oldThumb, newThumb, regType, ip)
 	}
 
-	// --- Cas B : collision de nom avec une autre identité vivante ---
-	// Une pré-inscription TEMP ne fait que matérialiser le placeholder du même
-	// nœud : on exclut les lignes TEMP pour ne pas se déclencher soi-même.
+	// --- Case B: name collision with another live identity ---
+	// A TEMP pre-enrollment only materializes the placeholder of the same
+	// node: we exclude TEMP rows so as not to trigger on ourselves.
 	if tempAgentID != "" {
 		return
 	}
@@ -107,9 +107,9 @@ func detectAndAuditIdentityChange(database *sql.DB, driver, agentId, nodeName, n
 		return
 	}
 
-	// On collecte d'abord les collisions puis on ferme le curseur : les écritures
-	// d'audit (InsertAudit) utilisent la même connexion, or un pool ":memory:" à
-	// une connexion unique se bloquerait si le curseur restait ouvert.
+	// We first collect the collisions then close the cursor: the audit writes
+	// (InsertAudit) use the same connection, and a ":memory:" pool with a single
+	// connection would deadlock if the cursor remained open.
 	type collisionHit struct {
 		id, thumb string
 	}
@@ -121,8 +121,8 @@ func detectAndAuditIdentityChange(database *sql.DB, driver, agentId, nodeName, n
 		if err := rows.Scan(&existingID, &existingThumb, &lastSeen); err != nil {
 			continue
 		}
-		// Même empreinte => même identité physique qui se ré-enrôle (par ex. le
-		// nœud a perdu son agent_id mais garde son certificat) : pas une collision.
+		// Same thumbprint => same physical identity re-enrolling (e.g. the
+		// node lost its agent_id but kept its certificate): not a collision.
 		if strings.EqualFold(existingThumb, newThumb) {
 			continue
 		}
@@ -137,31 +137,31 @@ func detectAndAuditIdentityChange(database *sql.DB, driver, agentId, nodeName, n
 	}
 }
 
-// identityIsLive détermine si une identité est encore « vivante » (a communiqué
-// dans la fenêtre collisionDetectionWindowMinutes). Quand la fraîcheur ne peut
-// pas être établie (valeur absente ou non parsable), on considère l'identité
-// comme vivante par prudence : l'objectif est de ne pas masquer une collision,
-// au prix éventuel d'une entrée d'audit supplémentaire.
+// identityIsLive determines whether an identity is still "live" (has
+// communicated within the collisionDetectionWindowMinutes window). When the
+// freshness cannot be established (missing or unparseable value), the identity
+// is considered live as a precaution: the goal is not to hide a collision,
+// possibly at the cost of an extra audit entry.
 func identityIsLive(lastSeen interface{}, now time.Time) bool {
 	if collisionDetectionWindowMinutes <= 0 {
 		return false
 	}
 	window := time.Duration(collisionDetectionWindowMinutes) * time.Minute
 	if lastSeen == nil {
-		return true // prudence
+		return true // caution
 	}
 	switch v := lastSeen.(type) {
 	case string:
 		if strings.TrimSpace(v) == "" {
-			return true // prudence
+			return true // caution
 		}
 		if t, err := time.Parse("2006-01-02 15:04:05", v); err == nil {
 			return now.Sub(t) <= window
 		}
-		return true // non parsable => prudence
+		return true // not parseable => caution
 	case time.Time:
 		return now.Sub(v) <= window
 	default:
-		return true // prudence
+		return true // caution
 	}
 }

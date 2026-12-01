@@ -35,7 +35,7 @@ func ExportAgentsCSVHandler(w http.ResponseWriter, r *http.Request) {
 		args = append(args, nodeName)
 	}
 
-	// Filtre corbeille : ?deleted=true liste les nœuds supprimés, sinon actifs.
+	// Trash filter: ?deleted=true lists deleted nodes, otherwise active ones.
 	if r.URL.Query().Get("deleted") == "true" {
 		q += " AND deleted_at IS NOT NULL"
 	} else {
@@ -49,7 +49,7 @@ func ExportAgentsCSVHandler(w http.ResponseWriter, r *http.Request) {
 		q += " AND has_error_last_report = 0"
 	}
 
-	// Filtre "nœuds muets" : dernière communication trop ancienne.
+	// "Silent nodes" filter: last communication too old.
 	if r.URL.Query().Get("stale") == "true" {
 		staleDays, _ := strconv.Atoi(r.URL.Query().Get("stale_days"))
 		cutoff := staleCutoff(staleDays)
@@ -62,7 +62,7 @@ func ExportAgentsCSVHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Filtre "certificats à risque" : expiré ou expirant sous X jours.
+	// "At-risk certificates" filter: expired or expiring within X days.
 	if r.URL.Query().Get("cert_at_risk") == "true" {
 		days, _ := strconv.Atoi(r.URL.Query().Get("cert_expiring_days"))
 		clause, cutoff := certAtRiskClause(global.AppConfig.Database.Driver, days)
@@ -93,7 +93,7 @@ func ExportAgentsCSVHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", "attachment; filename=\"agents_export.csv\"")
-	// BOM UTF-8 pour Excel.
+	// UTF-8 BOM for Excel.
 	w.Write([]byte{0xEF, 0xBB, 0xBF})
 
 	cw := csv.NewWriter(w)

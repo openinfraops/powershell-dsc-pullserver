@@ -7,8 +7,8 @@ import (
 	"go-dsc-pull/internal/db"
 )
 
-// AgentTagsOptionsHandler retourne les clés de tag distinctes présentes sur les
-// nœuds, pour alimenter le filtre/sélecteur de tags de la page Nodes.
+// AgentTagsOptionsHandler returns the distinct tag keys present on the
+// nodes, to feed the tag filter/selector of the Nodes page.
 //
 //	GET /api/v1/agents/tags/options
 func AgentTagsOptionsHandler(w http.ResponseWriter, r *http.Request) {

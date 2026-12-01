@@ -21,8 +21,8 @@ import (
 	"go-dsc-pull/internal/schema"
 )
 
-// genDSCClientCert génère un certificat auto-signé représentant le certificat
-// client qu'un nœud DSC présente à la poignée de main TLS.
+// genDSCClientCert generates a self-signed certificate representing the client
+// certificate a DSC node presents during the TLS handshake.
 func genDSCClientCert(t *testing.T) *x509.Certificate {
 	t.Helper()
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -46,14 +46,14 @@ func genDSCClientCert(t *testing.T) *x509.Certificate {
 	return cert
 }
 
-// TestConfigurationContentHandler_ExtractsAgentIdFromDSCWrapper vérifie que le
-// handler extrait correctement l'AgentId du format DSC réel
+// TestConfigurationContentHandler_ExtractsAgentIdFromDSCWrapper verifies that the
+// handler correctly extracts the AgentId from the real DSC format
 // "Nodes(AgentId='...')/Configurations(ConfigurationName='...')/ConfigurationContent".
 //
-// Avant le correctif, agentId était le wrapper entier "Nodes(AgentId='...')" :
-// la liaison certificat (verifyNodeCertBinding) et la liaison configuration
-// (agent_configurations) ne matchaient jamais la ligne du nœud → 403, même avec
-// un certificat dont l'empreinte correspondait exactement à celle en base.
+// Before the fix, agentId was the whole wrapper "Nodes(AgentId='...')": the
+// certificate binding (verifyNodeCertBinding) and the configuration binding
+// (agent_configurations) never matched the node row => 403, even with a
+// certificate whose thumbprint exactly matched the one in the DB.
 func TestConfigurationContentHandler_ExtractsAgentIdFromDSCWrapper(t *testing.T) {
 	database := setupAgentsDB(t)
 	if _, err := database.Exec(`CREATE TABLE agent_configurations (agent_id TEXT, configuration_name TEXT)`); err != nil {
@@ -83,7 +83,7 @@ func TestConfigurationContentHandler_ExtractsAgentIdFromDSCWrapper(t *testing.T)
 		t.Fatalf("seed config model: %v", err)
 	}
 
-	// Injecte la base partagée et la config applicative (validation cert client ON).
+	// Inject the shared DB and the app config (client cert validation ON).
 	oldShared := db.Shared()
 	oldAppConfig := global.AppConfig
 	defer func() {
@@ -98,7 +98,7 @@ func TestConfigurationContentHandler_ExtractsAgentIdFromDSCWrapper(t *testing.T)
 	req := httptest.NewRequest(http.MethodGet,
 		"/PSDSCPullServer.svc/Nodes(AgentId='"+agentID+"')/Configurations(ConfigurationName='"+configName+"')/ConfigurationContent",
 		nil)
-	// Reproduit le routage ServeMux (Go 1.22+) qui découpe {node} / {config}.
+	// Reproduces the ServeMux routing (Go 1.22+) that splits {node} / {config}.
 	req.SetPathValue("node", "Nodes(AgentId='"+agentID+"')")
 	req.SetPathValue("config", "Configurations(ConfigurationName='"+configName+"')")
 	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}

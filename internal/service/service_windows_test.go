@@ -16,9 +16,9 @@ type execResult struct {
 	code uint32
 }
 
-// runExecute lance Execute dans une goroutine et expose son résultat via un
-// canal. Le canal de statut est suffisamment tamponné pour que Execute ne
-// bloque jamais sur ses émissions de statut lors du test.
+// runExecute runs Execute in a goroutine and exposes its result via a channel.
+// The status channel is buffered enough so Execute never blocks on its status
+// emissions during the test.
 func runExecute(t *testing.T, s *appService, r chan svc.ChangeRequest, status chan svc.Status) <-chan execResult {
 	t.Helper()
 	resultCh := make(chan execResult, 1)
@@ -29,7 +29,7 @@ func runExecute(t *testing.T, s *appService, r chan svc.ChangeRequest, status ch
 	return resultCh
 }
 
-// waitForServiceStatus lit le canal de statut jusqu'à observer l'état attendu.
+// waitForServiceStatus reads the status channel until the expected state is observed.
 func waitForServiceStatus(t *testing.T, ch <-chan svc.Status, want svc.State) {
 	t.Helper()
 	timeout := time.NewTimer(5 * time.Second)
@@ -46,9 +46,9 @@ func waitForServiceStatus(t *testing.T, ch <-chan svc.Status, want svc.State) {
 	}
 }
 
-// TestExecute_ListenerErrorExitNonZero : runFunc échoue de lui-même (par ex.
-// un listener "port déjà utilisé"). Execute doit alors demander l'arrêt avec
-// un code de sortie non nul (1) — acceptation #1 de l'issue #72 côté service.
+// TestExecute_ListenerErrorExitNonZero: runFunc fails on its own (e.g. a
+// listener "port already in use"). Execute must then request shutdown with a
+// non-zero exit code (1) — acceptance #1 of issue #72 on the service side.
 func TestExecute_ListenerErrorExitNonZero(t *testing.T) {
 	runFunc := func(ctx context.Context) error {
 		return errors.New("listen tcp :8080: bind: address already in use")
@@ -61,16 +61,16 @@ func TestExecute_ListenerErrorExitNonZero(t *testing.T) {
 	resultCh := runExecute(t, s, r, status)
 	res := <-resultCh
 	if res.stop {
-		t.Fatalf("expected stop=false (arrêt déclenché par runFunc seul), got %v", res.stop)
+		t.Fatalf("expected stop=false (stop triggered by runFunc alone), got %v", res.stop)
 	}
 	if res.code != 1 {
 		t.Fatalf("expected exit code 1 on listener error, got %d", res.code)
 	}
 }
 
-// TestExecute_StopCommandExitNonZero : un Stop/Shutdown du SCM annule le
-// contexte, runFunc retourne une erreur pendant l'arrêt, et Execute propage un
-// code de sortie non nul.
+// TestExecute_StopCommandExitNonZero: a Stop/Shutdown from the SCM cancels the
+// context, runFunc returns an error during shutdown, and Execute propagates a
+// non-zero exit code.
 func TestExecute_StopCommandExitNonZero(t *testing.T) {
 	runFunc := func(ctx context.Context) error {
 		<-ctx.Done()
@@ -94,8 +94,8 @@ func TestExecute_StopCommandExitNonZero(t *testing.T) {
 	}
 }
 
-// TestExecute_StopCommandCleanExit : un Stop/Shutdown avec runFunc qui se
-// termine sans erreur doit retourner un code de sortie 0 (arrêt propre).
+// TestExecute_StopCommandCleanExit: a Stop/Shutdown with runFunc that ends
+// without error must return exit code 0 (clean shutdown).
 func TestExecute_StopCommandCleanExit(t *testing.T) {
 	runFunc := func(ctx context.Context) error {
 		<-ctx.Done()

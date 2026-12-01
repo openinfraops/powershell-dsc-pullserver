@@ -1,8 +1,8 @@
 package schema
 
-// Pour insertion/lecture SQL (avec JSON pour les tableaux)
+// For SQL insert/read (with JSON for the arrays)
 type DscReportDB struct {
-	ID                  int64  // id en base
+	ID                  int64  // id in the database
 	AgentId             string
 	JobId               string
 	ReportFormatVersion string
@@ -15,7 +15,7 @@ type DscReportDB struct {
 	Errors              string // JSON array
 	StatusData          string // JSON array
 	AdditionalData      string // JSON array
-	MofApplied          int    // 0 ou 1 : indique si un MOF a été appliqué
+	MofApplied          int    // 0 or 1: whether a MOF was applied
 	CreatedAt           string
 	RawJson             string
 }

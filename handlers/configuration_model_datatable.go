@@ -13,8 +13,8 @@ import (
 	"go-dsc-pull/internal/utils"
 )
 
-// configModelDTRow est la ligne renvoyée à DataTable (sans le BLOB mof_file,
-// inutile pour une liste et volumineux à transférer).
+// configModelDTRow is the row returned to DataTable (without the mof_file BLOB,
+// useless for a list and heavy to transfer).
 type configModelDTRow struct {
 	ID           int64      `json:"id"`
 	Name         string     `json:"name"`
@@ -25,8 +25,8 @@ type configModelDTRow struct {
 	LastUsage    *time.Time `json:"last_usage,omitempty"`
 }
 
-// configModelDTResponse est la réponse JSON attendue par DataTable en mode
-// serverSide (protocole DataTables v1.x).
+// configModelDTResponse is the JSON response expected by DataTable in
+// serverSide mode (DataTables v1.x protocol).
 type configModelDTResponse struct {
 	Draw            int                `json:"draw"`
 	RecordsTotal    int                `json:"recordsTotal"`
@@ -34,17 +34,17 @@ type configModelDTResponse struct {
 	Data            []configModelDTRow `json:"data"`
 }
 
-// isMSSQLDriver détermine si le driver DB courant est MSSQL (vs SQLite).
+// isMSSQLDriver determines whether the current DB driver is MSSQL (vs SQLite).
 func isMSSQLDriver(driver string) bool {
 	d := strings.ToLower(driver)
 	return strings.Contains(d, "mssql") || strings.Contains(d, "sqlserver")
 }
 
-// ListConfigurationModelsDataTableHandler implémente le protocole
-// serverSide de DataTables pour la page Configurations. Il est branché
-// derrière l'endpoint /api/v1/configuration_models (au lieu du handler
-// "current" qui renvoie la liste complète) quand le paramètre draw est
-// présent, ce qui permet la pagination, le tri de colonnes et la recherche.
+// ListConfigurationModelsDataTableHandler implements the DataTables
+// serverSide protocol for the Configurations page. It is wired behind the
+// /api/v1/configuration_models endpoint (instead of the "current" handler that
+// returns the full list) when the draw parameter is present, enabling
+// pagination, column sorting and search.
 func ListConfigurationModelsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -65,9 +65,9 @@ func ListConfigurationModelsDataTableHandler(w http.ResponseWriter, r *http.Requ
 
 	search := strings.TrimSpace(r.URL.Query().Get("search[value]"))
 
-	// Tri : l'index de colonne DataTable (user) est validé et mappé vers une
-	// colonne SQL fixe, sans jamais concaténer la valeur utilisateur dans la
-	// requête (ORDER BY). Le sens de tri est limité à 'asc'/'desc'.
+	// Sorting: the DataTable column index is validated and mapped to a fixed
+	// SQL column, never concatenating the user value into the query (ORDER BY).
+	// The sort direction is limited to 'asc'/'desc'.
 	orderColIdx, _ := strconv.Atoi(r.URL.Query().Get("order[0][column]"))
 	orderCol := "id"
 	switch orderColIdx {
@@ -87,7 +87,7 @@ func ListConfigurationModelsDataTableHandler(w http.ResponseWriter, r *http.Requ
 
 	isMSSQL := isMSSQLDriver(global.AppConfig.Database.Driver)
 
-	// Clauses WHERE communes : uniquement la dernière version de chaque config.
+	// Common WHERE clauses: only the latest version of each config.
 	where := " WHERE original_name = name"
 	args := []interface{}{}
 
@@ -101,7 +101,7 @@ func ListConfigurationModelsDataTableHandler(w http.ResponseWriter, r *http.Requ
 		args = append(args, pattern, pattern, pattern)
 	}
 
-	// Nombre total (sans filtre) et nombre filtré.
+	// Total count (unfiltered) and filtered count.
 	var recordsTotal, recordsFiltered int
 	if err := dbConn.QueryRow("SELECT COUNT(*) FROM configuration_model WHERE original_name = name").Scan(&recordsTotal); err != nil {
 		http.Error(w, "DB count error", http.StatusInternalServerError)
@@ -112,7 +112,7 @@ func ListConfigurationModelsDataTableHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Construction de la requête paginée + triée.
+	// Build the paginated + sorted query.
 	query := "SELECT id, name, original_name, previous_id, upload_date, uploaded_by, last_usage FROM configuration_model" + where
 	query += " ORDER BY " + orderCol + " " + orderDir
 

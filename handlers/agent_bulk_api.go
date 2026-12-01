@@ -12,14 +12,14 @@ import (
 	"go-dsc-pull/internal/global"
 )
 
-// bulkAgentReq est le corps commun des opérations en masse sur les nœuds.
+// bulkAgentReq is the common body of bulk operations on nodes.
 type bulkAgentReq struct {
 	AgentIDs []string `json:"agent_ids"`
 	Key      string   `json:"key"`
 	Value    string   `json:"value"`
 }
 
-// bulkAgentResult est la réponse commune des opérations en masse.
+// bulkAgentResult is the common response of bulk operations.
 type bulkAgentResult struct {
 	Processed int      `json:"processed"`
 	Failed    int      `json:"failed"`
@@ -34,7 +34,7 @@ func decodeBulkAgentReq(r *http.Request) (*bulkAgentReq, error) {
 	if len(req.AgentIDs) == 0 {
 		return nil, errors.New("agent_ids is required")
 	}
-	// Déduplique et ignore les ids vides.
+	// Deduplicates and ignores empty ids.
 	seen := map[string]bool{}
 	ids := make([]string, 0, len(req.AgentIDs))
 	for _, id := range req.AgentIDs {
@@ -61,8 +61,8 @@ func writeBulkResult(w http.ResponseWriter, processed, failed int, errs []string
 	})
 }
 
-// BulkAgentsRecompileHandler déclenche la recompilation de la configuration de
-// plusieurs nœuds. Réservé aux admins.
+// BulkAgentsRecompileHandler triggers the recompilation of the configuration of
+// several nodes. Restricted to admins.
 //
 //	POST /api/v1/agents/bulk/recompile  {"agent_ids": ["..."]}
 func BulkAgentsRecompileHandler(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +96,7 @@ func BulkAgentsRecompileHandler(w http.ResponseWriter, r *http.Request) {
 	writeBulkResult(w, processed, failed, errs)
 }
 
-// BulkAgentsTrashHandler met plusieurs nœuds en corbeille (soft delete).
+// BulkAgentsTrashHandler moves several nodes to trash (soft delete).
 //
 //	POST /api/v1/agents/bulk/trash  {"agent_ids": ["..."]}
 func BulkAgentsTrashHandler(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +137,7 @@ func BulkAgentsTrashHandler(w http.ResponseWriter, r *http.Request) {
 	writeBulkResult(w, processed, failed, errs)
 }
 
-// BulkAgentsRestoreHandler sort plusieurs nœuds de la corbeille.
+// BulkAgentsRestoreHandler brings several nodes out of the trash.
 //
 //	POST /api/v1/agents/bulk/restore  {"agent_ids": ["..."]}
 func BulkAgentsRestoreHandler(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +172,7 @@ func BulkAgentsRestoreHandler(w http.ResponseWriter, r *http.Request) {
 			errs = append(errs, id+": "+err.Error())
 			continue
 		}
-		// Au retour de corbeille, la configuration doit être recalculée.
+		// On return from trash, the configuration must be recalculated.
 		_, _ = database.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, id)
 		var nodeName string
 		_ = database.QueryRow(`SELECT node_name FROM agents WHERE agent_id = ?`, id).Scan(&nodeName)
@@ -183,7 +183,7 @@ func BulkAgentsRestoreHandler(w http.ResponseWriter, r *http.Request) {
 	writeBulkResult(w, processed, failed, errs)
 }
 
-// BulkAgentsTagsHandler applique un tag clé/valeur à plusieurs nœuds.
+// BulkAgentsTagsHandler applies a key/value tag to several nodes.
 //
 //	PUT /api/v1/agents/bulk/tags  {"agent_ids": ["..."], "key": "env", "value": "prod"}
 func BulkAgentsTagsHandler(w http.ResponseWriter, r *http.Request) {
@@ -217,7 +217,7 @@ func BulkAgentsTagsHandler(w http.ResponseWriter, r *http.Request) {
 			errs = append(errs, id+": "+err.Error())
 			continue
 		}
-		// Un changement de tag rend la configuration obsolète.
+		// A tag change makes the configuration stale.
 		_, _ = database.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, id)
 		changes = append(changes, id+"{"+prev+"->"+req.Value+"}")
 		processed++

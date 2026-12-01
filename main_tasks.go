@@ -13,7 +13,7 @@ import (
 	"go-dsc-pull/internal/service"
 )
 
-// Clés canoniques des tâches planifiées (identifient les lignes scheduler_tasks).
+// Canonical keys of the scheduled tasks (identify scheduler_tasks rows).
 const (
 	taskReportCleanup               = "report_cleanup"
 	taskReleaseCheck                = "release_check"
@@ -26,12 +26,12 @@ const (
 	taskIndexMaintenance            = "index_maintenance"
 )
 
-// logMaintenanceInterval est l'intervalle de la rotation des logs (non
-// configurable dans config.json).
+// logMaintenanceInterval is the log rotation interval (not configurable in
+// config.json).
 const logMaintenanceInterval = time.Hour
 
-// intervalFromMins convertit un intervalle configuré en minutes en duration,
-// en retombant sur def lorsque la valeur est <= 0.
+// intervalFromMins converts a configured interval in minutes into a duration,
+// falling back to def when the value is <= 0.
 func intervalFromMins(mins, def int) time.Duration {
 	if mins <= 0 {
 		mins = def
@@ -39,9 +39,9 @@ func intervalFromMins(mins, def int) time.Duration {
 	return time.Duration(mins) * time.Minute
 }
 
-// schedulerRecorder adapte les fonctions d'historique du scheduler (internal/db)
-// à l'interface service.TaskRecorder utilisée par le registre de tâches, sans
-// créer de cycle d'import entre internal/service et internal/db.
+// schedulerRecorder adapts the scheduler history functions (internal/db) to the
+// service.TaskRecorder interface used by the task registry, without creating an
+// import cycle between internal/service and internal/db.
 type schedulerRecorder struct {
 	dbConn *sql.DB
 	driver string
@@ -59,11 +59,10 @@ func (r schedulerRecorder) CompleteRun(taskName, status, message string, finishe
 	return db.CompleteSchedulerTaskRun(r.dbConn, r.driver, taskName, status, message, finishedAt, nextRunAt)
 }
 
-// buildScheduledTasks construit la liste des tâches planifiées à partir de la
-// configuration courante. Les tâches désactivées (ou mal configurées) sont
-// incluses mais marquées désactivées : elles restent enregistrées dans
-// scheduler_tasks (la page Scheduler les affiche comme inactives) mais ne
-// tournent pas.
+// buildScheduledTasks builds the list of scheduled tasks from the current
+// configuration. Disabled (or misconfigured) tasks are included but marked
+// disabled: they remain registered in scheduler_tasks (the Scheduler page shows
+// them as inactive) but do not run.
 func buildScheduledTasks(dbConn *sql.DB, repoSettings db.ConfigurationRepoSettings) []service.ScheduledTask {
 	cfg := global.AppConfig.DSCPullServer
 	return []service.ScheduledTask{
@@ -79,8 +78,8 @@ func buildScheduledTasks(dbConn *sql.DB, repoSettings db.ConfigurationRepoSettin
 	}
 }
 
-// reportCleanupTask supprime les rapports plus vieux que la rétention et purge
-// les occurrences d'erreur correspondantes.
+// reportCleanupTask deletes reports older than the retention period and purges
+// the corresponding error occurrences.
 func reportCleanupTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	enabled := cfg.EnableReportAutoCleanup
 	interval := intervalFromMins(cfg.ReportCleanupIntervalMins, 1440)
@@ -113,8 +112,8 @@ func reportCleanupTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	}
 }
 
-// agentPurgeTask supprime définitivement les agents en corbeille depuis plus que
-// la rétention, ainsi que leurs occurrences d'erreur éphémères.
+// agentPurgeTask permanently deletes agents that have been in the trash longer
+// than the retention period, along with their ephemeral error occurrences.
 func agentPurgeTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	enabled := cfg.EnableAgentPurge
 	interval := intervalFromMins(cfg.AgentPurgeIntervalMins, 1440)
@@ -147,8 +146,8 @@ func agentPurgeTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	}
 }
 
-// configurationVersionCleanupTask supprime les versions historiques de
-// configuration au-delà du plafond configuré.
+// configurationVersionCleanupTask removes historical configuration versions
+// beyond the configured cap.
 func configurationVersionCleanupTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	enabled := cfg.EnableConfigurationVersionCleanup
 	interval := intervalFromMins(cfg.ConfigurationVersionCleanupIntervalMins, 1440)
@@ -177,9 +176,10 @@ func configurationVersionCleanupTask(cfg schema.HTTPConfig) service.ScheduledTas
 	}
 }
 
-// ephemeralNodeCleanupTask met en corbeille (soft-delete) les nœuds éphémères
-// (agents.persistent = 0) inactifs depuis plus de la durée configurée. La purge
-// définitive reste à la charge de la tâche « agent purge ».
+// ephemeralNodeCleanupTask trashes (soft-deletes) ephemeral nodes
+// (agents.persistent = 0) that have been inactive longer than the configured
+// duration. The definitive purge remains the responsibility of the "agent purge"
+// task.
 func ephemeralNodeCleanupTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	enabled := cfg.EnableEphemeralNodeCleanup
 	interval := intervalFromMins(cfg.EphemeralNodeCleanupIntervalMins, 1440)
@@ -208,8 +208,8 @@ func ephemeralNodeCleanupTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	}
 }
 
-// errorDetectionTask évalue les groupes d'erreurs DSC (spike / nouvelle erreur /
-// erreur après déploiement) et alerte sur les groupes détectés.
+// errorDetectionTask evaluates DSC error groups (spike / new error / error after
+// deployment) and alerts on the detected groups.
 func errorDetectionTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	enabled := cfg.EnableErrorDetection
 	interval := intervalFromMins(cfg.ErrorDetectionIntervalMins, 5)
@@ -267,7 +267,7 @@ func errorDetectionTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	}
 }
 
-// releaseCheckTask interroge GitHub pour détecter une nouvelle version.
+// releaseCheckTask queries GitHub to detect a new version.
 func releaseCheckTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	enabled := cfg.EnableReleaseCheck
 	interval := intervalFromMins(cfg.ReleaseCheckIntervalMins, 1440)
@@ -301,10 +301,10 @@ func releaseCheckTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	}
 }
 
-// indexMaintenanceTask optimise les index (et, pour SQLite, compacte
-// optionnellement le fichier via VACUUM). Le comportement est adapté au driver :
-// SQLite utilise PRAGMA optimize + REINDEX (VACUUM optionnel), MSSQL un
-// ALTER INDEX ... REORGANIZE en ligne. Opt-in : désactivée par défaut.
+// indexMaintenanceTask optimizes indexes (and, for SQLite, optionally compacts
+// the file via VACUUM). The behavior is adapted to the driver: SQLite uses
+// PRAGMA optimize + REINDEX (optional VACUUM), MSSQL an online ALTER INDEX ...
+// REORGANIZE. Opt-in: disabled by default.
 func indexMaintenanceTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	enabled := cfg.EnableIndexMaintenance
 	interval := intervalFromMins(cfg.IndexMaintenanceIntervalMins, 1440)
@@ -335,7 +335,7 @@ func indexMaintenanceTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	}
 }
 
-// logCleanupTask supprime les backups de log excédentaires/expirés.
+// logCleanupTask removes excess/expired log backups.
 func logCleanupTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	enabled := cfg.EnableLogRotation
 	if enabled {
@@ -359,8 +359,9 @@ func logCleanupTask(cfg schema.HTTPConfig) service.ScheduledTask {
 	}
 }
 
-// configurationRepoSyncTask synchronise le dépôt Git et compile puis importe les
-// MOF, sans résoudre les contextes de nœuds tant que le dépôt n'a pas changé.
+// configurationRepoSyncTask synchronizes the Git repository and compiles then
+// imports the MOF, without resolving node contexts as long as the repository has
+// not changed.
 func configurationRepoSyncTask(repoSettings db.ConfigurationRepoSettings) service.ScheduledTask {
 	interval := intervalFromMins(repoSettings.SyncIntervalMins, 60)
 	repoCfg := service.ConfigurationRepoConfig{
@@ -386,9 +387,9 @@ func configurationRepoSyncTask(repoSettings db.ConfigurationRepoSettings) servic
 		Interval:    interval,
 		Run: func(dbConn *sql.DB, driver string) (string, error) {
 			runConfig := repoCfg
-			// La résolution des contextes de compilation est paresseuse : le
-			// dépôt est synchronisé en premier, et on ne résout les propriétés
-			// des nœuds que si le dépôt a changé (compilation réelle).
+			// Compilation context resolution is lazy: the repository is
+			// synchronized first, and node properties are only resolved if the
+			// repository has changed (actual compilation).
 			runConfig.ResolveNodeContexts = func() ([]service.NodeCompilationContext, error) {
 				contexts, _, contextErr := db.ListNodeCompilationContextsWithAgentIDs(dbConn)
 				return contexts, contextErr

@@ -1,5 +1,5 @@
 // web/dsc_settings.js
-// Charge et sauvegarde les réglages DSC globaux via l'API admin /api/v1/dsc/settings.
+// Loads and saves global DSC settings via the admin API /api/v1/dsc/settings.
 $(function() {
     const $status = $('#dsc-settings-status');
 
@@ -66,8 +66,8 @@ $(function() {
             });
     });
 
-    // Aperçu (aucune écriture) : combien de nœuds NON persistants matchent la
-    // règle saisie. La regex du formulaire est envoyée, pas celle stockée.
+    // Preview (no write): how many NON-persistent nodes match the
+    // entered rule. The form's regex is sent, not the stored one.
     $('#persistent-rule-preview-btn').on('click', function() {
         const regex = $('#persistent_name_regex').val().trim();
         if (!regex) { showStatus('Enter a name rule first.', 'red'); return; }
@@ -85,8 +85,8 @@ $(function() {
             });
     });
 
-    // Application réelle : marque persistant les nœuds NON persistants dont le
-    // nom matche la règle. La règle ne fait que durcir (jamais démarquer).
+    // Real application: marks as persistent the NON-persistent nodes whose
+    // name matches the rule. The rule only hardens (never unmarks).
     $('#persistent-rule-apply-btn').on('click', function() {
         const regex = $('#persistent_name_regex').val().trim();
         if (!regex) { showStatus('Enter a name rule first.', 'red'); return; }

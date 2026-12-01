@@ -9,11 +9,11 @@ import (
 	"log"
 )
 
-// AgentReportsLatestHandler retourne le dernier rapport d'un agent
+// AgentReportsLatestHandler returns the latest report of an agent
 func AgentReportsLatestHandler(w http.ResponseWriter, r *http.Request) {
 	agentId := r.PathValue("id")
 	if agentId == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
 	database := db.Shared()
@@ -31,13 +31,13 @@ func AgentReportsLatestHandler(w http.ResponseWriter, r *http.Request) {
 	var raw string
 	err := row.Scan(&raw)
 	if err != nil {
-		http.Error(w, "Aucun rapport trouvé", http.StatusNotFound)
+		http.Error(w, "No report found", http.StatusNotFound)
 		return
 	}
 	var report schema.DscReport
 	if err := json.Unmarshal([]byte(raw), &report); err != nil {
 		log.Printf("[API][REPORTS] Error parsing JSON: %v", err)
-		http.Error(w, "Erreur parsing JSON", http.StatusInternalServerError)
+		http.Error(w, "Error parsing JSON", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// ValidateDSCRegistrationKey vérifie la signature DSC Authorization selon la spec
-// Retourne true si la signature est valide, false sinon, et un motif d'erreur non sensible
+// ValidateDSCRegistrationKey verifies the DSC Authorization signature per the spec
+// Returns true if the signature is valid, false otherwise, and a non-sensitive error reason
 func ValidateDSCRegistrationKey(body []byte, xmsDate, authHeader, registrationKeyPlain string) (bool, string) {
 	registrationKey := []byte(registrationKeyPlain)
 	// Step 1: SHA256 hash of body

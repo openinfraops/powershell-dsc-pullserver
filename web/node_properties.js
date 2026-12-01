@@ -19,7 +19,7 @@ function loadNodeProperties() {
             '</tr>';
         });
         $('#nodePropertiesTable tbody').html(tbody);
-        // Remplir les noms de propriété
+        // Fill in the property names
         $.getJSON('/api/v1/properties', function(props) {
             $('#nodePropertiesTable tbody tr').each(function() {
                 var propId = $(this).find('td[data-prop-id]').data('prop-id');

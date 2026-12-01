@@ -27,7 +27,7 @@ func WebConfigurationModelDetailHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	data := map[string]interface{}{
-		"Title": "Détail configuration",
+		"Title": "Configuration Detail",
 	}
 	err = tmpl.ExecuteTemplate(w, "layout", data)
 	if err != nil {

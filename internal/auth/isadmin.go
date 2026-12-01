@@ -12,14 +12,14 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// IsAdmin vérifie si l'utilisateur courant (JWT ou API token) est admin.
-// Supporte à la fois le header "Bearer <jwt>" (JWT) et "Token <token>" (API token),
-// ainsi qu'un cookie JWT.
+// IsAdmin reports whether the current user (JWT or API token) is an admin.
+// Supports both the "Bearer <jwt>" header (JWT) and the "Token <token>" header
+// (API token), as well as a JWT cookie.
 func IsAdmin(r *http.Request, dbConn *sql.DB) bool {
 	auth := r.Header.Get("Authorization")
 	var tokenStr string
 
-	// API token : résout l'utilisateur via son id, puis vérifie le rôle.
+	// API token: resolves the user via its id, then checks the role.
 	if strings.HasPrefix(auth, "Token ") {
 		tokenStr = strings.TrimPrefix(auth, "Token ")
 		userId, err := db.CheckAPIToken(dbConn, tokenStr)

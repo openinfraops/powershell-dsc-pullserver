@@ -6,7 +6,7 @@ import (
 	"go-dsc-pull/internal/global"
 )
 
-// SAMLStatusHandler retourne si SAML est activé
+// SAMLStatusHandler returns whether SAML is enabled
 func SAMLStatusHandler(w http.ResponseWriter, r *http.Request) {
 	   cfg := global.AppConfig
 	   if cfg == nil {

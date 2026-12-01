@@ -7,26 +7,26 @@ import (
 	"go-dsc-pull/internal/logs"
 )
 
-// DscSettings regroupe les réglages du serveur DSC stockés en base (table
-// dsc_settings, mono-ligne id=1). Contrairement à la configuration du fichier
-// config.json, ces valeurs sont ajustables à chaud via l'API admin sans
-// redémarrage du service.
+// DscSettings groups the DSC server settings stored in the database (table
+// dsc_settings, single row id=1). Unlike the config.json file configuration,
+// these values can be hot-adjusted via the admin API without restarting the
+// service.
 //
-//   - CertificateRotationEnabled: active l'émission de l'en-tête
-//     DSC-certificateRotation (§2.2.2.8 du MS-DSCPM) vers les nœuds dont le
-//     certificat est dans la fenêtre de renouvellement. Opt-in (défaut 0).
-//   - CertificateRenewalDays: fenêtre de renouvellement, en jours avant
-//     l'expiration du certificat. Par défaut 30 jours.
-//   - ReregistrationMode: politique de ré-enregistrement des nœuds persistants
-//     (#87). Valeurs : deny (défaut), approval, proof, window, allow.
-//   - EphemeralReregistrationMode: politique de ré-enregistrement des nœuds
-//     éphémères (agents.persistent=0). Mêmes valeurs, mais défaut allow :
-//     contrairement aux nœuds persistants, un nœud éphémère se ré-enregistre
-//     librement tant qu'aucun durcissement n'est configuré.
-//   - DefaultPersistent: défaut appliqué aux NOUVEAUX nœuds (persistant ou non).
-//   - PersistentNameRegex: règle optionnelle (regex RE2, appliquée sur
-//     agents.node_name) qui MARQUE persistant tout nœud dont le nom matche.
-//     La règle ne fait que durcir : elle ne démarque jamais un nœud.
+//   - CertificateRotationEnabled: enables emitting the DSC-certificateRotation
+//     header (§2.2.2.8 of MS-DSCPM) to nodes whose certificate is within the
+//     renewal window. Opt-in (default 0).
+//   - CertificateRenewalDays: renewal window, in days before the certificate
+//     expires. Defaults to 30 days.
+//   - ReregistrationMode: re-registration policy for persistent nodes (#87).
+//     Values: deny (default), approval, proof, window, allow.
+//   - EphemeralReregistrationMode: re-registration policy for ephemeral nodes
+//     (agents.persistent=0). Same values, but default allow: unlike persistent
+//     nodes, an ephemeral node re-registers freely while no hardening is
+//     configured.
+//   - DefaultPersistent: default applied to NEW nodes (persistent or not).
+//   - PersistentNameRegex: optional rule (RE2 regex, applied on
+//     agents.node_name) that MARKS any node whose name matches as persistent.
+//     The rule only hardens: it never unmarks a node.
 type DscSettings struct {
 	CertificateRotationEnabled  bool    `json:"certificate_rotation_enabled"`
 	CertificateRenewalDays      int     `json:"certificate_renewal_days"`
@@ -38,7 +38,7 @@ type DscSettings struct {
 	UpdatedAt                   string  `json:"-"`
 }
 
-// GetDscSettings lit la rangée unique (id=1) de la table dsc_settings.
+// GetDscSettings reads the single row (id=1) of the dsc_settings table.
 func GetDscSettings(database *sql.DB) (DscSettings, error) {
 	var settings DscSettings
 	err := database.QueryRow(`SELECT certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, legacy_imported FROM dsc_settings WHERE id = 1`).Scan(
@@ -53,9 +53,9 @@ func GetDscSettings(database *sql.DB) (DscSettings, error) {
 	return settings, err
 }
 
-// SaveDscSettings écrit la rangée unique (id=1) de la table dsc_settings, en
-// UPDATE si elle existe, sinon en INSERT. Le comportement diffère selon le
-// pilote (SQLite : ON CONFLICT ; MSSQL : IF EXISTS/ELSE).
+// SaveDscSettings writes the single row (id=1) of the dsc_settings table, as an
+// UPDATE if it exists, otherwise as an INSERT. The behavior differs per driver
+// (SQLite: ON CONFLICT; MSSQL: IF EXISTS/ELSE).
 func SaveDscSettings(database *sql.DB, driver string, settings DscSettings) error {
 	nowExpr := NowExpr(driver)
 	if driver == "mssql" || driver == "sqlserver" {
@@ -76,15 +76,15 @@ ON CONFLICT(id) DO UPDATE SET certificate_rotation_enabled = excluded.certificat
 	return err
 }
 
-// ApplyPersistentNameRule marque persistant (persistent = 1) tous les nœuds NON
-// persistants dont le nom (agents.node_name) matche la regex RE2 fournie. La
-// règle ne fait que durcir : elle ne démarque jamais un nœud. Si dryRun est
-// vrai, elle ne fait que compter les nœuds qui correspondraient (aucune
-// écriture). Retourne le nombre de nœuds matchés et le nombre modifiés.
+// ApplyPersistentNameRule marks as persistent (persistent = 1) every NON
+// persistent node whose name (agents.node_name) matches the provided RE2 regex.
+// The rule only hardens: it never unmarks a node. If dryRun is true, it only
+// counts the nodes that would match (no write). Returns the number of matched
+// nodes and the number modified.
 //
-// Le matching est fait en Go (pas en SQL) car ni SQLite ni MSSQL n'offrent un
-// opérateur REGEXP portable ; la regex RE2 (package regexp) est en temps
-// linéaire, donc insensible aux attaques par backtracking catastrophique.
+// Matching is done in Go (not SQL) because neither SQLite nor MSSQL offers a
+// portable REGEXP operator; the RE2 regex (package regexp) runs in linear time,
+// so it is immune to catastrophic backtracking attacks.
 func ApplyPersistentNameRule(database *sql.DB, re *regexp.Regexp, dryRun bool) (matched, applied int, err error) {
 	rows, err := database.Query(`SELECT agent_id, node_name FROM agents WHERE persistent = 0 AND deleted_at IS NULL`)
 	if err != nil {
@@ -118,18 +118,18 @@ func ApplyPersistentNameRule(database *sql.DB, re *regexp.Regexp, dryRun bool) (
 	return matched, applied, nil
 }
 
-// defaultReregistrationMode est le mode appliqué quand dsc_settings n'en porte
-// pas (rangée existante antérieure à #87) ou qu'une valeur inconnue est stockée.
+// defaultReregistrationMode is the mode applied when dsc_settings does not carry
+// one (a row existing before #87) or when an unknown value is stored.
 const defaultReregistrationMode = "deny"
 
-// ephemeralReregistrationModeDefault est le mode par défaut pour les nœuds
-// éphémères (non persistants). allow : contrairement à un nœud persistant, un
-// nœud éphémère se ré-enregistre librement tant qu'aucun durcissement n'est
-// configuré. L'opérateur peut durcir (deny/approval/proof/window).
+// ephemeralReregistrationModeDefault is the default mode for ephemeral
+// (non-persistent) nodes. allow: unlike a persistent node, an ephemeral node
+// re-registers freely while no hardening is configured. The operator can harden
+// it (deny/approval/proof/window).
 const ephemeralReregistrationModeDefault = "allow"
 
-// validReregistrationModeDB restreint les valeurs acceptées pour la politique de
-// ré-enregistrement des nœuds persistants et éphémères (#87).
+// validReregistrationModeDB restricts the accepted values for the
+// re-registration policy of persistent and ephemeral nodes (#87).
 func validReregistrationModeDB(mode string) bool {
 	switch mode {
 	case "deny", "approval", "proof", "window", "allow":
@@ -138,8 +138,8 @@ func validReregistrationModeDB(mode string) bool {
 	return false
 }
 
-// InitializeDscSettings garantit que la rangée (id=1) existe et que les valeurs
-// retenues sont saines (défauts applicables). Retourne les réglages courants.
+// InitializeDscSettings ensures the row (id=1) exists and that the retained
+// values are sound (applicable defaults). Returns the current settings.
 func InitializeDscSettings(database *sql.DB, driver string) (DscSettings, error) {
 	settings, err := GetDscSettings(database)
 	if err != nil {
@@ -151,12 +151,12 @@ func InitializeDscSettings(database *sql.DB, driver string) (DscSettings, error)
 		changed = true
 	}
 	if !validReregistrationModeDB(settings.ReregistrationMode) {
-		// Rangée antérieure à #87 : on applique le défaut (deny), le plus sûr.
+		// Row existing before #87: apply the default (deny), the safest.
 		settings.ReregistrationMode = defaultReregistrationMode
 		changed = true
 	}
 	if !validReregistrationModeDB(settings.EphemeralReregistrationMode) {
-		// Défaut pour les nœuds éphémères : allow (ré-enregistrement libre).
+		// Default for ephemeral nodes: allow (free re-registration).
 		settings.EphemeralReregistrationMode = ephemeralReregistrationModeDefault
 		changed = true
 	}
@@ -169,8 +169,8 @@ func InitializeDscSettings(database *sql.DB, driver string) (DscSettings, error)
 			return DscSettings{}, err
 		}
 	}
-	// Le mode "allow" autorise tout ré-enregistrement d'un nœud persistant :
-	// c'est le mode le plus permissif, on le signale clairement au démarrage.
+	// The "allow" mode permits any re-registration of a persistent node:
+	// it is the most permissive mode, so it is clearly flagged at startup.
 	if settings.ReregistrationMode == "allow" {
 		_ = logs.WriteLogFile("WARNING [INITDB] dsc_settings.reregistration_mode=allow: re-registration of persistent nodes is permitted (no proof, no approval). This weakens the identity guarantee.")
 	}

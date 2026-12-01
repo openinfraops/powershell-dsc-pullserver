@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>SAML login...</title>
   <script>
-    // Récupère le token JWT et l'expiration depuis l'URL
+    // Retrieves the JWT token and its expiration from the URL
     function getParam(name) {
       const url = new URL(window.location.href);
       return url.searchParams.get(name);
@@ -15,7 +15,7 @@
       localStorage.setItem('jwt_token', token);
       if(exp) localStorage.setItem('jwt_exp', exp);
     }
-    // Redirige vers l'accueil web
+    // Redirects to the web home page
     window.location.replace('/web');
   </script>
 </head>

@@ -12,14 +12,14 @@ import (
 	"go-dsc-pull/internal/schema"
 )
 
-// TestListAgentsDataTable_CertAtRisk verifie que le filtre serverSide
-// cert_at_risk=true reduit bien la liste aux noeuds dont le certificat est
-// expire ou expire bientot (plus les noeuds sans certificat), et EXCLUT les
-// noeuds dont le certificat est valide et loin de l'expiration.
+// TestListAgentsDataTable_CertAtRisk verifies that the server-side filter
+// cert_at_risk=true reduces the list to nodes whose certificate is expired or
+// expiring soon (plus nodes without a certificate), and EXCLUDES nodes whose
+// certificate is valid and far from expiry.
 func TestListAgentsDataTable_CertAtRisk(t *testing.T) {
 	database := setupAgentsDB(t)
 
-	// Trois noeuds : certificat expire, certificat valide (lointain), aucun cert.
+	// Three nodes: expired certificate, valid certificate (far out), no cert.
 	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_notafter, state) VALUES (?, ?, ?, ?)`,
 		"at-risk", "AT-RISK", "2020-01-01 00:00:00", "success"); err != nil {
 		t.Fatalf("seed at-risk: %v", err)
@@ -33,7 +33,7 @@ func TestListAgentsDataTable_CertAtRisk(t *testing.T) {
 		t.Fatalf("seed no-cert: %v", err)
 	}
 
-	// Injecte la base partagee et la config (driver sqlite).
+	// Inject the shared DB and the config (sqlite driver).
 	oldShared := db.Shared()
 	oldAppConfig := global.AppConfig
 	defer func() {
@@ -74,13 +74,13 @@ func TestListAgentsDataTable_CertAtRisk(t *testing.T) {
 		t.Fatalf("decode response: %v (body: %s)", err, rec.Body.String())
 	}
 
-	// Avec le filtre, le noeud a certificat valide (2030) doit etre EXCLU.
+	// With the filter, the node with a valid certificate (2030) must be EXCLUDED.
 	for _, row := range resp.Data {
 		if row.AgentID == "valid" {
 			t.Fatalf("expected 'valid' node to be filtered out, but it was returned; data=%+v", resp.Data)
 		}
 	}
-	// Au moins le noeud a risque (et le noeud sans cert) doivent etre presents.
+	// At least the at-risk node (and the no-cert node) must be present.
 	seen := map[string]bool{}
 	for _, row := range resp.Data {
 		seen[row.AgentID] = true

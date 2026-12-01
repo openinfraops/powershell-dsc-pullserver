@@ -2,11 +2,11 @@ package schema
 
 import "time"
 
-// ConfigurationModel représente un modèle de configuration MOF
-// property: nom de la propriété
-// value: valeur de la propriété
-// mofFile: contenu du fichier MOF (BLOB)
-// uploadDate: date d'upload
+// ConfigurationModel represents a MOF configuration model
+// property: name of the property
+// value: value of the property
+// mofFile: content of the MOF file (BLOB)
+// uploadDate: upload date
 type ConfigurationModel struct {
 	ID           int64       `json:"id"`
 	Name         string      `json:"name"`

@@ -13,18 +13,18 @@ import (
 	"go-dsc-pull/internal/schema"
 )
 
-// InitSamlMiddleware initialise le middleware SAML si activé, sinon retourne nil
+// InitSamlMiddleware initializes the SAML middleware if enabled, otherwise returns nil
 func InitSamlMiddleware(appCfg *schema.AppConfig) (*samlsp.Middleware, error) {
 	if appCfg == nil || !appCfg.SAML.Enabled {
 		return nil, nil
 	}
-	   // Résout dynamiquement le chemin des fichiers clé/cert si nécessaire
+	   // Dynamically resolve the key/cert file paths if necessary
 	   spKeyPath := appCfg.SAML.SPKeyFile
 	   spCertPath := appCfg.SAML.SPCertFile
 	   if !filepath.IsAbs(spKeyPath) || !filepath.IsAbs(spCertPath) {
 		   exePath, err := utils.ExePath()
 		   if err != nil {
-			   return nil, fmt.Errorf("Erreur localisation exécutable: %v", err)
+			   return nil, fmt.Errorf("Error locating executable: %v", err)
 		   }
 		   baseDir := filepath.Dir(exePath)
 		   if !filepath.IsAbs(spKeyPath) {
@@ -34,25 +34,25 @@ func InitSamlMiddleware(appCfg *schema.AppConfig) (*samlsp.Middleware, error) {
 			   spCertPath = filepath.Join(baseDir, spCertPath)
 		   }
 	   }
-	   // Charge la clé privée et le certificat
+	   // Load the private key and the certificate
 	   cert, err := tls.LoadX509KeyPair(spCertPath, spKeyPath)
 	   if err != nil {
-		   return nil, fmt.Errorf("Erreur chargement clé/cert SP: %v", err)
+		   return nil, fmt.Errorf("Error loading SP key/cert: %v", err)
 	   }
-	// Utilise l'entity_id de la config pour l'URL du SP
+	// Use the config's entity_id for the SP URL
 	spURL := appCfg.SAML.EntityID
 	idpMetadataURL := appCfg.SAML.IdpMetadataURL
 	parsedIdpURL, err := url.Parse(idpMetadataURL)
 	if err != nil {
-		return nil, fmt.Errorf("Erreur parsing IdP Metadata URL: %v", err)
+		return nil, fmt.Errorf("Error parsing IdP Metadata URL: %v", err)
 	}
 	idpMetadata, err := samlsp.FetchMetadata(context.Background(), http.DefaultClient, *parsedIdpURL)
 	if err != nil {
-		return nil, fmt.Errorf("Erreur récupération metadata IdP: %v", err)
+		return nil, fmt.Errorf("Error fetching IdP metadata: %v", err)
 	}
 	parsedSpURL, err := url.Parse(spURL)
 	if err != nil {
-		return nil, fmt.Errorf("Erreur parsing SP URL: %v", err)
+		return nil, fmt.Errorf("Error parsing SP URL: %v", err)
 	}
 	samlOptions := samlsp.Options{
 		URL:            *parsedSpURL,
@@ -64,10 +64,10 @@ func InitSamlMiddleware(appCfg *schema.AppConfig) (*samlsp.Middleware, error) {
 	}
 	samlMiddleware, err := samlsp.New(samlOptions)
 	if err != nil {
-		return nil, fmt.Errorf("Erreur initialisation SAML middleware: %v", err)
+		return nil, fmt.Errorf("Error initializing SAML middleware: %v", err)
 	}
 	if samlMiddleware != nil {
-		// Force explicitement l'EntityID à la valeur de la config
+		// Force the EntityID to the value from the config
 		samlMiddleware.ServiceProvider.EntityID = appCfg.SAML.EntityID
 	}
 	return samlMiddleware, nil

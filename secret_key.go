@@ -8,27 +8,26 @@ import (
 	"strings"
 )
 
-// secretEncryptionCN est le Common Name du certificat auto-signé dédié au
-// chiffrement des secrets de configuration (CMS / Protect-CmsMessage).
-const secretEncryptionCN = "dsc-secret-encryption" // #nosec G101 -- Common Name du certificat, pas une identifiant
+// secretEncryptionCN is the Common Name of the self-signed certificate dedicated
+// to encrypting configuration secrets (CMS / Protect-CmsMessage).
+const secretEncryptionCN = "dsc-secret-encryption" // #nosec G101 -- Common Name of the certificate, not an identifier
 
-// runInitSecretKey gère la sous-commande CLI "init-secret-key". Elle génère un
-// certificat X.509 auto-signé (RSA) utilisé pour le chiffrement des secrets de
-// la configuration via Protect-CmsMessage :
+// runInitSecretKey handles the CLI subcommand "init-secret-key". It generates a
+// self-signed X.509 (RSA) certificate used to encrypt configuration secrets via
+// Protect-CmsMessage:
 //
-//   - le certificat est installé dans le magasin LocalMachine "My" (le script
-//     compilateur s'en sert pour déchiffrer les [Encrypted] via
-//     Unprotect-CmsMessage) ;
-//   - le certificat PUBLIC est exporté en .cer : il sert à chiffrer les secrets
-//     (Convert-DSCPassword) et est passé au script compilateur via
-//     l'argument -PublicKeyPath.
+//   - the certificate is installed in the LocalMachine "My" store (the compiler
+//     script uses it to decrypt [Encrypted] values via Unprotect-CmsMessage);
+//   - the PUBLIC certificate is exported as .cer: it is used to encrypt secrets
+//     (Convert-DSCPassword) and is passed to the compiler script via the
+//     -PublicKeyPath argument.
 //
-// La génération délègue à New-SelfSignedCertificate (PowerShell Windows) car
-// elle doit poser la clé privée dans le magasin de certificats système, et
-// renseigner l'EKU Document Encryption (1.3.6.1.4.1.311.80.1) attendu par CMS.
+// Generation delegates to New-SelfSignedCertificate (Windows PowerShell) because
+// it must place the private key in the system certificate store, and set the
+// Document Encryption EKU (1.3.6.1.4.1.311.80.1) expected by CMS.
 //
-// Régénérer la clé invalide les [Encrypted] déjà présents en base/git : ils
-// devront être re-chiffrés.
+// Regenerating the key invalidates the [Encrypted] values already present in the
+// database/git: they will need to be re-encrypted.
 func runInitSecretKey() int {
 	publicKeyFile := flagValue("secret_cert_file", "dsc-secret-encryption.cer")
 	certStoreLocation := flagValue("secret_cert_store", "Cert:\\LocalMachine\\My")
@@ -47,7 +46,7 @@ func runInitSecretKey() int {
 		absPublicKey = publicKeyFile
 	}
 
-	// Génère le certificat (clé privée dans le magasin) et exporte le .cer public.
+	// Generates the certificate (private key in the store) and exports the public .cer.
 	psCmd := fmt.Sprintf(`
 $ErrorActionPreference = 'Stop'
 $cert = New-SelfSignedCertificate -CertStoreLocation '%s' -Subject 'CN=%s' -KeyUsage DataEncipherment,KeyEncipherment -Type Custom -TextExtension @("2.5.29.37={text}1.3.6.1.4.1.311.80.1") -NotAfter (Get-Date).AddYears(%s)
@@ -85,12 +84,11 @@ Write-Output $cert.Thumbprint
 	return 0
 }
 
-// flagValue lit un flag simple (-name value ou -name=value) parmi les arguments,
-// en ignorant la sous-commande et l'option --config (et sa valeur). La
-// sous-commande peut apparaître à n'importe quelle position, comme le permet
-// hasSubcommand.
+// flagValue reads a simple flag (-name value or -name=value) from the arguments,
+// ignoring the subcommand and the --config option (and its value). The
+// subcommand can appear at any position, as allowed by hasSubcommand.
 func flagValue(name, dflt string) string {
-	args := os.Args[1:] // saute le nom de l'exécutable
+	args := os.Args[1:] // skip the executable name
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if strings.TrimLeft(a, "-") == "init-secret-key" {

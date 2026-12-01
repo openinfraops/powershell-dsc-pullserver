@@ -1,1 +1,1 @@
-// Plus besoin d'ajouter le header Authorization : le JWT est envoyé automatiquement via le cookie HttpOnly
+// No need to add the Authorization header: the JWT is sent automatically via the HttpOnly cookie

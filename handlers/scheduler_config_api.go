@@ -410,8 +410,8 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Failed to marshal config"})
 			return
 		}
-		// 0600 : le fichier de config contient des secrets (shared_secret, mot de
-		// passe de la base). On limite la lecture au propriétaire.
+		// 0600: the config file contains secrets (shared_secret, database
+		// password). We restrict reading to the owner.
 		if err := os.WriteFile(configPath, data, 0600); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Failed to write config"})
@@ -531,8 +531,8 @@ func SchedulerRunCleanupAPIHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]int64{"deleted": deleted})
 }
 
-// SchedulerRunAgentPurgeAPIHandler déclenche manuellement la purge des agents
-// présents en corbeille depuis plus que la rétention configurée.
+// SchedulerRunAgentPurgeAPIHandler manually triggers purging of agents
+// present in the trash for longer than the configured retention.
 func SchedulerRunAgentPurgeAPIHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -566,8 +566,8 @@ func SchedulerRunAgentPurgeAPIHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]int64{"purged": purged})
 }
 
-// SchedulerRunEphemeralNodeCleanupAPIHandler déclenche manuellement la mise en
-// corbeille des nœuds éphémères inactifs depuis plus que la durée configurée.
+// SchedulerRunEphemeralNodeCleanupAPIHandler manually triggers moving to
+// trash the ephemeral nodes inactive for longer than the configured duration.
 func SchedulerRunEphemeralNodeCleanupAPIHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -601,8 +601,8 @@ func SchedulerRunEphemeralNodeCleanupAPIHandler(w http.ResponseWriter, r *http.R
 	_ = json.NewEncoder(w).Encode(map[string]int64{"trashed": trashed})
 }
 
-// SchedulerRunConfigurationVersionCleanupAPIHandler déclenche manuellement la
-// purge des versions de configuration au-delà du plafond configuré.
+// SchedulerRunConfigurationVersionCleanupAPIHandler manually triggers the
+// purge of configuration versions beyond the configured cap.
 func SchedulerRunConfigurationVersionCleanupAPIHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -636,9 +636,9 @@ func SchedulerRunConfigurationVersionCleanupAPIHandler(w http.ResponseWriter, r 
 	_ = json.NewEncoder(w).Encode(map[string]int64{"pruned": pruned})
 }
 
-// SchedulerRunIndexMaintenanceAPIHandler déclenche manuellement l'optimisation des
-// index. Pour SQLite, si index_maintenance_vacuum est activé, un VACUUM est aussi
-// exécuté (accès exclusif : à réserver aux fenêtres de faible activité).
+// SchedulerRunIndexMaintenanceAPIHandler manually triggers index optimization.
+// For SQLite, if index_maintenance_vacuum is enabled, a VACUUM is also
+// executed (exclusive access: to be reserved for low-activity windows).
 func SchedulerRunIndexMaintenanceAPIHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -784,8 +784,8 @@ func SchedulerRunConfigurationRepoAPIHandler(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "Configuration repository sync failed", http.StatusInternalServerError)
 		return
 	}
-	// Un recalcul global recompile toutes les configurations depuis l'état courant :
-	// les nœuds dont la config était marquée obsolète sont désormais à jour.
+	// A global recompute recompiles all configurations from the current state:
+	// nodes whose config was marked obsolete are now up to date.
 	if changed > 0 {
 		_, _ = database.Exec(`UPDATE agents SET needs_recompile = 0`)
 	}

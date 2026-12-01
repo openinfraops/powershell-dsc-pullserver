@@ -6,16 +6,16 @@ import (
 	"testing"
 )
 
-// memdbSeq garantit un nom de base :memory: unique par appel, afin que le
-// cache partagé (cache=shared) isole chaque test.
+// memdbSeq guarantees a unique :memory: DB name per call, so the shared cache
+// (cache=shared) isolates each test.
 var memdbSeq uint64
 
-// uniqueMemoryDSN renvoie un DSN SQLite vers une base en mémoire PARTAGÉE
-// (cache=shared). Sans cache partagé, chaque connexion du pool reçoit sa propre
-// base vide, ce qui casse la visibilité du schéma (erreurs "no such table") ;
-// et forcer SetMaxOpenConns(1) pour contourner cela bloque les handlers qui ont
-// besoin de plusieurs connexions simultanées (ex. GetAgentsHandler). Le cache
-// partagé permet au pool de grandir tout en voyant la même base.
+// uniqueMemoryDSN returns a SQLite DSN to a SHARED in-memory DB (cache=shared).
+// Without shared cache, each pool connection gets its own empty DB, which breaks
+// schema visibility ("no such table" errors); and forcing SetMaxOpenConns(1) to
+// work around that blocks handlers that need multiple simultaneous connections
+// (e.g. GetAgentsHandler). Shared cache allows the pool to grow while still seeing
+// the same DB.
 func uniqueMemoryDSN(t *testing.T) string {
 	t.Helper()
 	n := atomic.AddUint64(&memdbSeq, 1)

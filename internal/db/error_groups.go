@@ -369,9 +369,9 @@ func ComputeGroupDetection(database *sql.DB, p ErrorDetectionParams) ([]Detectio
 		return nil, err
 	}
 
-	// Matérialise toutes les lignes et ferme le curseur avant d'évaluer chaque
-	// groupe, car les requêtes suivantes (occurrenceCounts, grace) réutilisent le
-	// même *sql.DB (et la même connexion pour une base ":memory:").
+	// Materializes all rows and closes the cursor before evaluating each group,
+	// because the following queries (occurrenceCounts, grace) reuse the same
+	// *sql.DB (and the same connection for a ":memory:" database).
 	groups := make([]groupRow, 0)
 	for rows.Next() {
 		var (

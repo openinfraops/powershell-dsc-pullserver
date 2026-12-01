@@ -10,20 +10,20 @@ import (
 	"go-dsc-pull/internal/global"
 )
 
-// ConfigurationModelRevertHandler replace la configuration active par une
-// version antérieure, en s'appuyant sur le modèle de versioning existant :
-//   - la version active a name == original_name (base) ;
-//   - les versions antérieures ont original_name == base mais un name versionné
-//     (base-<horodatage>).
+// ConfigurationModelRevertHandler replaces the active configuration with an
+// earlier version, relying on the existing versioning model:
+//   - the active version has name == original_name (base);
+//   - earlier versions have original_name == base but a versioned name
+//     (base-<timestamp>).
 //
-// Revenir à une version consiste à :
-//  1. renommer la version active actuelle en version antérieure (base-<ts>) ;
-//  2. promouvoir la version cible en version active (name = base, original_name
-//     = base), avec previous_id pointant sur l'ancienne active.
+// Reverting to a version consists of:
+//  1. renaming the current active version to an earlier version (base-<ts>);
+//  2. promoting the target version to active (name = base, original_name
+//     = base), with previous_id pointing to the former active.
 //
-// Les nœuds liés à la configuration (via agent_configurations.configuration_name
-// = base) sont marqués needs_recompile=1 / state='pending_apply' pour être
-// réappliqués au prochain cycle.
+// The nodes linked to the configuration (via agent_configurations.configuration_name
+// = base) are marked needs_recompile=1 / state='pending_apply' so they are
+// re-applied on the next cycle.
 //
 //	POST /api/v1/configuration_models/{id}/revert
 func ConfigurationModelRevertHandler(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +55,7 @@ func ConfigurationModelRevertHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Identifier la version active actuelle (name == base, original_name == base).
+	// Identify the current active version (name == base, original_name == base).
 	var activeID int64
 	var lookupErr error
 	if isMSSQLDriver(global.AppConfig.Database.Driver) {
@@ -74,22 +74,22 @@ func ConfigurationModelRevertHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. Renommer l'active actuelle en version antérieure.
+	// 1. Rename the current active version to an earlier version.
 	versionName := base + "-" + time.Now().UTC().Format("20060102150405")
 	if _, err := dbConn.Exec(`UPDATE configuration_model SET name = ? WHERE id = ?`, versionName, activeID); err != nil {
 		http.Error(w, "DB rename error", http.StatusInternalServerError)
 		return
 	}
 
-	// 2. Promouvoir la version cible en version active.
+	// 2. Promote the target version to the active version.
 	if _, err := dbConn.Exec(`UPDATE configuration_model SET name = ?, original_name = ?, previous_id = ? WHERE id = ?`, base, base, activeID, id); err != nil {
 		http.Error(w, "DB revert error", http.StatusInternalServerError)
 		return
 	}
 
-	// 3. Marquer les nœuds liés pour réapplication. Les nœuds pré-enrôlés
-	// (waiting_for_registration / pending_enroll legacy) restent en
-	// pré-enrollement : ils ne sont pas encore enrôlés, donc rien à réappliquer.
+	// 3. Mark the linked nodes for re-application. Pre-enrolled nodes
+	// (waiting_for_registration / pending_enroll legacy) stay in
+	// pre-enrollment: they are not yet enrolled, so nothing to re-apply.
 	_, _ = dbConn.Exec(`UPDATE agents SET needs_recompile = 1, state = 'pending_apply' WHERE agent_id IN (SELECT agent_id FROM agent_configurations WHERE configuration_name = ?) AND LOWER(COALESCE(state, '')) NOT IN ('waiting_for_registration','pending_enroll')`, base)
 
 	// 4. Audit.

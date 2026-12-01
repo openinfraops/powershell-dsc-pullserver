@@ -76,7 +76,7 @@ func TestCertNeedsRotation(t *testing.T) {
 	}
 }
 
-// setupDscSettingsDB crée la table dsc_settings et insère la rangée id=1.
+// setupDscSettingsDB creates the dsc_settings table and inserts the id=1 row.
 func setupDscSettingsDB(database *sql.DB, enabled bool) error {
 	if _, err := database.Exec(`CREATE TABLE dsc_settings (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -149,9 +149,9 @@ func TestCertificateRotationHandler_RotatesCert(t *testing.T) {
 	}
 }
 
-// TestCertificateRotationHandler_StoresPublicKey vérifie que le renouvellement
-// stocke la clé publique du NOUVEAU certificat (champ "PublicKey" du
-// CertificateInformation, base64 DER §3.12) dans certificate_public_key /
+// TestCertificateRotationHandler_StoresPublicKey verifies that the renewal
+// stores the NEW certificate's public key (the "PublicKey" field of
+// CertificateInformation, base64 DER §3.12) into certificate_public_key /
 // certificate_key_algorithm.
 func TestCertificateRotationHandler_StoresPublicKey(t *testing.T) {
 	database := setupAgentsDB(t)
@@ -169,7 +169,7 @@ func TestCertificateRotationHandler_StoresPublicKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// La clé publique du nouveau certificat, encodée en base64 (DER SubjectPublicKeyInfo).
+	// The new certificate's public key, base64-encoded (DER SubjectPublicKeyInfo).
 	der, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
 	if err != nil {
 		t.Fatalf("marshal pubkey: %v", err)

@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-// Handler DSC: fournit le module DSC (zip) si nom, version, checksum correspondent
+// DSC Handler: serves the DSC module (zip) if name, version, checksum match
 func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Query().Get("ModuleName")
@@ -16,8 +16,8 @@ func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 			w.Write([]byte("Missing ModuleName or ModuleVersion"))
 			return
 		}
-		// On stocke le checksum en base64, mais certains clients l'envoient en minuscule ou sans padding
-		// On tolère les variantes
+		// We store the checksum in base64, but some clients send it lowercase or without padding
+		// We tolerate the variants
 		var zipBlob []byte
 		var dbChecksum string
 		err := db.QueryRow(`SELECT zip_blob, checksum FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&zipBlob, &dbChecksum)
@@ -28,7 +28,7 @@ func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 		}
 		if checksum != "" {
 			if checksum != dbChecksum {
-				// Tolérance : padding base64
+				// Tolerance: base64 padding
 				if len(checksum) < len(dbChecksum) {
 					pad := len(dbChecksum) - len(checksum)
 					checksum += string(make([]byte, pad))

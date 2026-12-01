@@ -15,9 +15,9 @@ import (
 	"go-dsc-pull/internal/schema"
 )
 
-// newAuditTestDB crée une base SQLite en mémoire avec les tables `users` et
-// `audit` (schéma réel de `db.go`/`migration_v0.0.6_to_v1.0.0.sql`), afin de
-// tester le chemin d'audit d'une action sensible.
+// newAuditTestDB creates an in-memory SQLite DB with the `users` and `audit`
+// tables (real schema from `db.go`/`migration_v0.0.6_to_v1.0.0.sql`), in order
+// to test the audit path of a sensitive action.
 func newAuditTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database, err := sql.Open("sqlite", uniqueMemoryDSN(t))
@@ -50,11 +50,11 @@ func newAuditTestDB(t *testing.T) *sql.DB {
 	return database
 }
 
-// TestChangeUserPasswordAudit_NoSecretLeak couvre une action sensible — le
-// changement de mot de passe — et vérifie deux choses :
-//  1. un événement d'audit est bien écrit (action "update", target "user") ;
-//  2. le secret (mot de passe en clair) n'apparaît JAMAIS dans l'entrée
-//     d'audit ni dans le message détaillé.
+// TestChangeUserPasswordAudit_NoSecretLeak covers a sensitive action — the
+// password change — and verifies two things:
+//  1. an audit event is written (action "update", target "user");
+//  2. the secret (plaintext password) NEVER appears in the audit entry nor in
+//     the detailed message.
 func TestChangeUserPasswordAudit_NoSecretLeak(t *testing.T) {
 	database := newAuditTestDB(t)
 	if _, err := database.Exec(`INSERT INTO users (email, password_hash) VALUES (?, ?)`,
@@ -62,7 +62,7 @@ func TestChangeUserPasswordAudit_NoSecretLeak(t *testing.T) {
 		t.Fatalf("seed user: %v", err)
 	}
 
-	// Injecte la config applicative (driver sqlite) et restaure l'état.
+	// Inject the app config (sqlite driver) and restore the state.
 	oldAppConfig := global.AppConfig
 	global.AppConfig = &schema.AppConfig{Database: schema.DBConfig{Driver: "sqlite"}}
 	defer func() { global.AppConfig = oldAppConfig }()
@@ -73,7 +73,7 @@ func TestChangeUserPasswordAudit_NoSecretLeak(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"new_password": newPassword})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/users/1/password", strings.NewReader(string(body)))
 	req.SetPathValue("id", "1")
-	// Le handler lit l'acteur depuis `userId` (le JWT `sub`, l'email).
+	// The handler reads the actor from `userId` (the JWT `sub`, the email).
 	req = req.WithContext(context.WithValue(req.Context(), "userId", actorEmail))
 
 	rec := httptest.NewRecorder()
@@ -83,7 +83,7 @@ func TestChangeUserPasswordAudit_NoSecretLeak(t *testing.T) {
 		t.Fatalf("expected 204, got %d (body: %s)", rec.Code, rec.Body.String())
 	}
 
-	// L'entrée d'audit doit exister et ne doit pas contenir le secret.
+	// The audit entry must exist and must not contain the secret.
 	var (
 		userEmail, action, target, details string
 	)

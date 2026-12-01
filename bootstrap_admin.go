@@ -21,14 +21,14 @@ const (
 	bootstrapAdminPasswordLen = 30
 )
 
-// bootstrapAdminAlphabet est l'alphabet utilisé pour générer le mot de passe
-// aléatoire du compte admin initial. On exclut les caractères ambigus (I, O, l,
-// 0, 1) et les caractères qui posent problème en copier/coller (guillemets,
-// backslash, point-virgule, chevrons).
+// bootstrapAdminAlphabet is the alphabet used to generate the random password
+// of the initial admin account. It excludes ambiguous characters (I, O, l, 0,
+// 1) and characters that cause copy/paste problems (quotes, backslash,
+// semicolon, angle brackets).
 const bootstrapAdminAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_=+"
 
-// randomPassword génère un mot de passe aléatoire cryptographiquement sûr de la
-// longueur demandée, en s'appuyant sur crypto/rand (et non math/rand).
+// randomPassword generates a cryptographically secure random password of the
+// requested length, using crypto/rand (not math/rand).
 func randomPassword(length int) (string, error) {
 	if length <= 0 {
 		return "", fmt.Errorf("length must be > 0")
@@ -45,18 +45,18 @@ func randomPassword(length int) (string, error) {
 	return string(out), nil
 }
 
-// runInitBootstrapAdmin crée le compte administrateur initial avec un mot de
-// passe aléatoire, puis l'affiche une seule fois sur stdout. À exécuter en
-// local, une seule fois, avant le premier démarrage du serveur.
+// runInitBootstrapAdmin creates the initial administrator account with a random
+// password, then displays it once on stdout. To run locally, once, before the
+// first server startup.
 //
-// Ce mode remplace l'ancien compte par défaut "admin@localhost / password"
-// (vulnérabilité C1) : plus aucune identité admin prévisible n'est créée
-// automatiquement au démarrage du serveur.
+// This mode replaces the old default account "admin@localhost / password"
+// (vulnerability C1): no predictable admin identity is created automatically at
+// server startup.
 func runInitBootstrapAdmin() int {
-	// Sécurité : ce mode affiche le mot de passe généré en clair (une seule
-	// fois). On refuse de s'exécuter si stdout n'est pas un terminal, pour
-	// éviter que le secret soit écrit dans un fichier redirigé ( > out.txt )
-	// ou dans un log CI/artefact, où il resterait en clair.
+	// Security: this mode displays the generated password in clear text (only
+	// once). It refuses to run if stdout is not a terminal, to avoid the secret
+	// being written to a redirected file ( > out.txt ) or to a CI/artifact log,
+	// where it would remain in clear text.
 	if !isatty.IsTerminal(os.Stdout.Fd()) {
 		fmt.Fprintln(os.Stderr, "Error: init-bootstrap-admin must be run interactively (stdout must be a terminal). Refusing to print the initial admin password to a redirected/CI output.")
 		return 1
@@ -91,8 +91,8 @@ func runInitBootstrapAdmin() int {
 	}
 	defer database.Close()
 
-	// Refuse de créer un admin s'il existe déjà un utilisateur : on ne doit pas
-	// pouvoir réinitialiser / écraser un compte existant en relançant la commande.
+	// Refuses to create an admin if a user already exists: we must not be able to
+	// reset / overwrite an existing account by rerunning the command.
 	var count int
 	if err := database.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
 		fmt.Printf("Error: failed to read users: %v\n", err)
@@ -126,12 +126,12 @@ func runInitBootstrapAdmin() int {
 	fmt.Println("=============================================================")
 	fmt.Println("Initial admin account created successfully.")
 	fmt.Printf("  Email    : %s\n", bootstrapAdminEmail)
-	// codeql[go/clear-text-logging] Affiche volontairement, une seule fois, le
-	// mot de passe initial généré aléatoirement. Il est stocké en base sous
-	// forme de hash bcrypt (jamais en clair) ; cet affichage est le seul moyen
-	// pour l'opérateur de récupérer l'identifiant de premier démarrage. Ce
-	// n'est pas un sink de log applicatif : la commande refuse de s'exécuter
-	// hors terminal (garde isatty ci-dessus). Voir doc/dscpull/security.md.
+	// codeql[go/clear-text-logging] Deliberately displays, only once, the
+	// randomly generated initial password. It is stored in the database as a
+	// bcrypt hash (never in clear text); this display is the only way for the
+	// operator to recover the first-login credential. It is not an application
+	// log sink: the command refuses to run outside a terminal (isatty guard
+	// above). See doc/dscpull/security.md.
 	fmt.Printf("  Password : %s\n", password)
 	fmt.Println("  (Password generated randomly, displayed only once.)")
 	fmt.Println("Keep it in a safe place and change it after the first login.")

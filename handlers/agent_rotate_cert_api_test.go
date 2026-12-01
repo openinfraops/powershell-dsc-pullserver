@@ -18,7 +18,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// createAuthTables crée les tables users et user_api_tokens requises par auth.IsAdmin.
+// createAuthTables creates the users and user_api_tokens tables required by auth.IsAdmin.
 func createAuthTables(t *testing.T, dbConn *sql.DB) {
 	t.Helper()
 	if _, err := dbConn.Exec(`CREATE TABLE users (
@@ -46,8 +46,8 @@ func createAuthTables(t *testing.T, dbConn *sql.DB) {
 	}
 }
 
-// seedAPIToken crée un utilisateur avec le rôle donné et lui associe un token API
-// actif ; retourne le token en clair à placer dans l'en-tête Authorization.
+// seedAPIToken creates a user with the given role and associates an active API
+// token; returns the plaintext token to place in the Authorization header.
 func seedAPIToken(t *testing.T, dbConn *sql.DB, role string) string {
 	t.Helper()
 	createAuthTables(t, dbConn)
@@ -212,9 +212,9 @@ func TestAgentRotateCertificateHandler_WrongMethod(t *testing.T) {
 	}
 }
 
-// TestMaybeSetCertificateRotationHeader_ForceFlag vérifie que le drapeau
-// force_cert_rotation émet l'en-tête même quand l'activation globale est off et
-// que le certificat est hors fenêtre (demande admin « ASAP »).
+// TestMaybeSetCertificateRotationHeader_ForceFlag verifies that the
+// force_cert_rotation flag emits the header even when global activation is off
+// and the certificate is outside the window (admin "ASAP" request).
 func TestMaybeSetCertificateRotationHeader_ForceFlag(t *testing.T) {
 	database := setupAgentsDB(t)
 	if err := setupDscSettingsDB(database, false); err != nil {
@@ -235,9 +235,9 @@ func TestMaybeSetCertificateRotationHeader_ForceFlag(t *testing.T) {
 	}
 }
 
-// TestMaybeSetCertificateRotationHeader_DisabledWithoutForce vérifie que sans
-// drapeau force_cert_rotation, un serveur globalement désactivé n'émet pas
-// l'en-tête même si le certificat est dans la fenêtre de renouvellement.
+// TestMaybeSetCertificateRotationHeader_DisabledWithoutForce verifies that
+// without the force_cert_rotation flag, a globally disabled server does not emit
+// the header even if the certificate is within the renewal window.
 func TestMaybeSetCertificateRotationHeader_DisabledWithoutForce(t *testing.T) {
 	database := setupAgentsDB(t)
 	if err := setupDscSettingsDB(database, false); err != nil {
@@ -258,9 +258,9 @@ func TestMaybeSetCertificateRotationHeader_DisabledWithoutForce(t *testing.T) {
 	}
 }
 
-// TestCertificateRotationHandler_ForceFlagAcceptsWhenDisabled vérifie qu'une
-// rotation explicitement demandée par un admin (force_cert_rotation=1) est
-// acceptée même si l'activation globale en base est off.
+// TestCertificateRotationHandler_ForceFlagAcceptsWhenDisabled verifies that a
+// rotation explicitly requested by an admin (force_cert_rotation=1) is accepted
+// even if the global activation in the DB is off.
 func TestCertificateRotationHandler_ForceFlagAcceptsWhenDisabled(t *testing.T) {
 	database := setupAgentsDB(t)
 	if err := setupDscSettingsDB(database, false); err != nil {

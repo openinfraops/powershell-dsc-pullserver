@@ -6,11 +6,11 @@ import (
 	"go-dsc-pull/internal/utils"
 )
 
-// ConfigurationModel représente un modèle de configuration MOF
-// property: nom de la propriété
-// value: valeur de la propriété
-// mofFile: contenu du fichier MOF (BLOB)
-// uploadDate: date d'upload
+// ConfigurationModel represents a MOF configuration model.
+// property: name of the property.
+// value: value of the property.
+// mofFile: content of the MOF file (BLOB).
+// uploadDate: upload date.
 func CreateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) error {
 	_, err := db.Exec(`INSERT INTO configuration_model (name, uploaded_by, mof_file, original_name) VALUES (?, ?, ?, ?)`, cm.Name, cm.UploadedBy, cm.MofFile, cm.OriginalName)
 	return err

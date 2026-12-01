@@ -1,11 +1,11 @@
--- Migration v1.6.7 : table dsc_settings (réglages DSC en base) + bump db_version.
+-- Migration v1.6.7: dsc_settings table (DSC settings stored in the database) + bump db_version.
 --
--- La table dsc_settings est mono-ligne (id=1) et stocke la configuration du
--- renouvellement de certificat DSC (voir doc/dscpull/security.md). Le schéma
--- (schema_mssql.sql) la crée via CREATE TABLE IF NOT EXISTS au démarrage ; ce
--- script est fourni pour les déploiements existants qui souhaitent matérialiser
--- la table (et mettre à jour dsc_infra_info.db_version) sans redémarrer sur le
--- nouveau schéma.
+-- The dsc_settings table is single-row (id=1) and stores the DSC certificate
+-- renewal configuration (see doc/dscpull/security.md). The schema
+-- (schema_mssql.sql) creates it via CREATE TABLE IF NOT EXISTS at startup; this
+-- script is provided for existing deployments that want to materialize the
+-- table (and update dsc_infra_info.db_version) without restarting on the
+-- new schema.
 
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='dsc_settings' AND xtype='U')
 CREATE TABLE dsc_settings (

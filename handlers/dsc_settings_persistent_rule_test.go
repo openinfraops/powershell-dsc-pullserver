@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// TestPersistentRuleApplyHandler vérifie la règle de nom « persistant » (#2) via
-// l'endpoint admin : dry-run (aperçu sans écriture) puis application réelle.
+// TestPersistentRuleApplyHandler verifies the "persistent" name rule (#2) via the
+// admin endpoint: dry-run (preview without writes) then real application.
 func TestPersistentRuleApplyHandler(t *testing.T) {
 	database := setupReregDB(t)
 	token := seedAPIToken(t, database, "admin")
@@ -21,7 +21,7 @@ func TestPersistentRuleApplyHandler(t *testing.T) {
 		{"a1", "prod-web-01", 0},
 		{"a2", "prod-db-01", 0},
 		{"a3", "dev-web-01", 0},
-		{"a4", "prod-cache-01", 1}, // déjà persistant : ne doit pas être re-compté ni modifié
+		{"a4", "prod-cache-01", 1}, // already persistent: must not be re-counted or modified
 	}
 	for _, s := range seed {
 		if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, persistent, deleted_at) VALUES (?, ?, ?, NULL)`, s.id, s.name, s.persistent); err != nil {
@@ -29,7 +29,7 @@ func TestPersistentRuleApplyHandler(t *testing.T) {
 		}
 	}
 
-	// --- dry-run : compte seulement, aucune écriture ---
+	// --- dry-run: count only, no writes ---
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/dsc/settings/persistent-rule/apply", bytes.NewReader([]byte(`{"dry_run": true}`)))
 	req.Header.Set("Authorization", "Token "+token)
 	req = req.WithContext(context.WithValue(req.Context(), "userId", "admin@example.com"))
@@ -53,7 +53,7 @@ func TestPersistentRuleApplyHandler(t *testing.T) {
 		t.Fatalf("expected 1 persistent after dry-run, got %d", persistentCount)
 	}
 
-	// --- application réelle ---
+	// --- real application ---
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/dsc/settings/persistent-rule/apply", bytes.NewReader([]byte(`{"dry_run": false}`)))
 	req.Header.Set("Authorization", "Token "+token)
 	req = req.WithContext(context.WithValue(req.Context(), "userId", "admin@example.com"))
@@ -79,8 +79,8 @@ func TestPersistentRuleApplyHandler(t *testing.T) {
 	}
 }
 
-// TestPersistentRuleApplyHandler_NoRule vérifie que l'endpoint refuse d'agir
-// quand aucune règle n'est configurée (ni en base, ni fournie dans le corps).
+// TestPersistentRuleApplyHandler_NoRule verifies that the endpoint refuses to act
+// when no rule is configured (neither in the DB nor provided in the body).
 func TestPersistentRuleApplyHandler_NoRule(t *testing.T) {
 	database := setupReregDB(t)
 	token := seedAPIToken(t, database, "admin")
@@ -95,8 +95,8 @@ func TestPersistentRuleApplyHandler_NoRule(t *testing.T) {
 	}
 }
 
-// TestDscSettingsPut_InvalidRegex vérifie que PUT /api/v1/dsc/settings rejette
-// une règle de nom qui n'est pas une regex valide.
+// TestDscSettingsPut_InvalidRegex verifies that PUT /api/v1/dsc/settings rejects a
+// name rule that is not a valid regex.
 func TestDscSettingsPut_InvalidRegex(t *testing.T) {
 	database := setupReregDB(t)
 	token := seedAPIToken(t, database, "admin")

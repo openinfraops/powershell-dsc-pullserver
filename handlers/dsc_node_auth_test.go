@@ -12,8 +12,8 @@ import (
 	"testing"
 )
 
-// TestClientPublicKeyInfo_FromTLSCert vérifie qu'on extrait la clé publique
-// (PEM "PUBLIC KEY") et l'algorithme du certificat client présenté au TLS.
+// TestClientPublicKeyInfo_FromTLSCert verifies that we extract the public key
+// (PEM "PUBLIC KEY") and the algorithm of the client cert presented at the TLS.
 func TestClientPublicKeyInfo_FromTLSCert(t *testing.T) {
 	cert := genDSCClientCert(t)
 
@@ -37,8 +37,8 @@ func TestClientPublicKeyInfo_NoTLS(t *testing.T) {
 	}
 }
 
-// TestParsePublicKeyField_Base64 vérifie qu'un champ PublicKey base64 (DER
-// SubjectPublicKeyInfo) est re-parsé en PEM + algorithme.
+// TestParsePublicKeyField_Base64 verifies that a base64 PublicKey field (DER
+// SubjectPublicKeyInfo) is re-parsed into PEM + algorithm.
 func TestParsePublicKeyField_Base64(t *testing.T) {
 	cert := genDSCClientCert(t)
 	der, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
@@ -65,12 +65,12 @@ func TestParsePublicKeyField_EmptyAndGarbage(t *testing.T) {
 	}
 }
 
-// TestParsePublicKeyField_WithOIDSuffix reproduit exactement le format réel
-// envoyé par le LCM Windows : "<base64-DER>;<OID-algorithme>". Il faut isoler
-// la partie base64 (avant le ';') sinon le décodage échoue à cause du ';' et
-// des '.' de l'OID, et la clé n'est jamais stockée.
+// TestParsePublicKeyField_WithOIDSuffix reproduces exactly the real format sent
+// by the Windows LCM: "<base64-DER>;<algorithm-OID>". The base64 part (before the
+// ';') must be isolated, otherwise decoding fails because of the ';' and the '.'s
+// in the OID, and the key is never stored.
 func TestParsePublicKeyField_WithOIDSuffix(t *testing.T) {
-	// Valeur réelle observée (nœud 946D6360-...), OID rsaEncryption.
+	// Real observed value (node 946D6360-...), rsaEncryption OID.
 	const val = "MIIBCgKCAQEAwo+Papxmur7NtZ5FNgwHgGl14O7Z7n/V50VaIY+u62sHp12xIKTppuCoICoMTqsaKwu+ilPMfObbuM1oviXiJ3mc1rpvTMcXiF4E1EmDJchI3poPzTv7WhdAqvcP2Dz1XCeBb3TfAofKNW4EGbWrbMB2s/KDP+V64AkaeIKZtQHkp81p8cg74N6gIebLnokHK+8XrtD7stvgE2G+AeIIKjRnqyJCyKl0lbDnSrkDqLnoDNdpHEsFOnrMaUNWEh6PS9Pm0S8WDUsqV7bwbNjSaFCcmxecxNpscDkRivUG2SkVMZyu/SqLJVwaPWDERAsUbcGSnvoLM03lrjcdiIQz5QIDAQAB;1.2.840.113549.1.1.1"
 	pemStr, algo := parsePublicKeyField(val)
 	if !strings.HasPrefix(pemStr, "-----BEGIN PUBLIC KEY-----") {
@@ -91,9 +91,9 @@ func TestPublicKeyAlgorithm_RSA(t *testing.T) {
 	}
 }
 
-// TestClientCertInfo_FromTLSCert vérifie qu'on dérive l'identité complète du
-// certificat client présenté au TLS (empreinte == sha1(raw), subject, issuer,
-// NotBefore, NotAfter). C'est la source de vérité qui garantit la cohérence
+// TestClientCertInfo_FromTLSCert verifies that we derive the full identity of the
+// client cert presented at the TLS (thumbprint == sha1(raw), subject, issuer,
+// NotBefore, NotAfter). This is the source of truth that guarantees
 // certificate_thumbprint == sha1(certificate_der) == certificate_public_key.
 func TestClientCertInfo_FromTLSCert(t *testing.T) {
 	cert := genDSCClientCert(t)
@@ -117,8 +117,8 @@ func TestClientCertInfo_NoTLS(t *testing.T) {
 	}
 }
 
-// TestRefreshAgentCertificateDER_UpdatesStale vérifie que le DER est resynchronisé
-// avec le certificat présenté (comportement post-rotation, cf. F2).
+// TestRefreshAgentCertificateDER_UpdatesStale verifies that the DER is
+// resynchronized with the presented cert (post-rotation behavior, cf. F2).
 func TestRefreshAgentCertificateDER_UpdatesStale(t *testing.T) {
 	database := setupAgentsDB(t)
 	if _, err := database.Exec(`ALTER TABLE agents ADD COLUMN certificate_der TEXT`); err != nil {
@@ -138,8 +138,8 @@ func TestRefreshAgentCertificateDER_UpdatesStale(t *testing.T) {
 	}
 }
 
-// TestRefreshAgentCertificateDER_NoWriteWhenSame vérifie qu'on n'écrit pas en base
-// si le DER stocké est déjà celui du certificat présenté (pas de write à chaque requête).
+// TestRefreshAgentCertificateDER_NoWriteWhenSame verifies that no write happens
+// if the stored DER already equals the presented cert's (no write per request).
 func TestRefreshAgentCertificateDER_NoWriteWhenSame(t *testing.T) {
 	database := setupAgentsDB(t)
 	if _, err := database.Exec(`ALTER TABLE agents ADD COLUMN certificate_der TEXT`); err != nil {
@@ -159,19 +159,19 @@ func TestRefreshAgentCertificateDER_NoWriteWhenSame(t *testing.T) {
 	}
 }
 
-// TestRefreshAgentCertificateDER_MissingColumnIgnored vérifie qu'un schéma sans
-// colonne certificate_der (base antérieure) est ignoré sans paniquer.
+// TestRefreshAgentCertificateDER_MissingColumnIgnored verifies that a schema
+// without the certificate_der column (older DB) is ignored without panicking.
 func TestRefreshAgentCertificateDER_MissingColumnIgnored(t *testing.T) {
 	database := setupAgentsDB(t)
 	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name) VALUES (?, ?)`, "agent-1", "node-1"); err != nil {
 		t.Fatalf("seed agent: %v", err)
 	}
-	refreshAgentCertificateDER(database, "agent-1", "DER") // ne doit pas paniquer
+	refreshAgentCertificateDER(database, "agent-1", "DER") // must not panic
 }
 
-// TestVerifyNodeCertBinding_RefreshesStaleDER vérifie le déclencheur F2 : après
-// une rotation, le nœud présente son nouveau certificat dont l'empreinte ==
-// certificate_thumbprint ; la liaison réussit et le DER est resynchronisé.
+// TestVerifyNodeCertBinding_RefreshesStaleDER verifies the F2 trigger: after a
+// rotation, the node presents its new cert whose thumbprint ==
+// certificate_thumbprint; the binding succeeds and the DER is resynchronized.
 func TestVerifyNodeCertBinding_RefreshesStaleDER(t *testing.T) {
 	database := setupAgentsDB(t)
 	if _, err := database.Exec(`ALTER TABLE agents ADD COLUMN certificate_der TEXT`); err != nil {

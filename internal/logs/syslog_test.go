@@ -114,9 +114,8 @@ func TestTruncateString(t *testing.T) {
 	}
 }
 
-// TestSyslogQueueDrop vérifie la politique drop-oldest: quand la file est
-// pleine, le message le plus ancien est retiré et un compteur de pertes est
-// incrémenté.
+// TestSyslogQueueDrop verifies the drop-oldest policy: when the queue is full,
+// the oldest message is removed and a loss counter is incremented.
 func TestSyslogQueueDrop(t *testing.T) {
 	s := &syslogSink{
 		queue: make(chan syslogMessage, 3),
@@ -139,8 +138,8 @@ func TestSyslogQueueDrop(t *testing.T) {
 // Test helpers
 // ---------------------------------------------------------------------------
 
-// startUDPReceiver démarre un serveur syslog UDP éphémère et renvoie son
-// adresse et un canal de messages reçus.
+// startUDPReceiver starts an ephemeral syslog UDP server and returns its address
+// and a channel of received messages.
 func startUDPReceiver(t *testing.T) (addr string, got chan string) {
 	t.Helper()
 	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -162,8 +161,8 @@ func startUDPReceiver(t *testing.T) (addr string, got chan string) {
 	return conn.LocalAddr().String(), got
 }
 
-// startStreamReceiver démarre un serveur syslog TCP (ou TLS) avec framing par
-// saut de ligne et renvoie son adresse et un canal de messages reçus.
+// startStreamReceiver starts an ephemeral syslog TCP (or TLS) server with
+// line-break framing and returns its address and a channel of received messages.
 func startStreamReceiver(t *testing.T, isTLS bool, srvCert *tls.Certificate) (addr string, got chan string) {
 	t.Helper()
 	var ln net.Listener
@@ -202,8 +201,8 @@ func serveStreamConn(c net.Conn, got chan string) {
 	}
 }
 
-// generateTestCert génère une CA auto-signée et un certificat de serveur signé
-// par cette CA (SAN 127.0.0.1 / localhost). Renvoie le PEM de la CA.
+// generateTestCert generates a self-signed CA and a server certificate signed by
+// that CA (SAN 127.0.0.1 / localhost). Returns the CA PEM.
 func generateTestCert(t *testing.T) (caPEM string, serverCert tls.Certificate) {
 	t.Helper()
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -321,8 +320,8 @@ func TestSyslogTLSSend(t *testing.T) {
 }
 
 func TestSyslogTLSSendRejectsUntrusted(t *testing.T) {
-	// CA du serveur non fournie -> la validation du certificat doit échouer
-	// (aucun message ne doit partir sur une connexion non vérifiée).
+	// Server CA not provided -> certificate validation must fail (no message
+	// should go out over an unverified connection).
 	caPEM, srvCert := generateTestCert(t)
 	_ = caPEM
 	addr, got := startStreamReceiver(t, true, &srvCert)
@@ -361,13 +360,13 @@ func TestSyslogMinLevelFilter(t *testing.T) {
 	}
 }
 
-// TestSyslogNonBlocking vérifie que l'émission syslog ne bloque jamais, même
-// quand le serveur syslog est injoignable (le goroutine de fond gère la
-// reconnection avec backoff). On isole le chemin syslog en appelant directement
-// l'enqueue, indépendamment de l'écriture du fichier local (qui, elle, reste
-// volontairement synchrone et n'est pas le sujet de cette fonctionnalité).
+// TestSyslogNonBlocking verifies that syslog emission never blocks, even when the
+// syslog server is unreachable (the background goroutine handles reconnection
+// with backoff). The syslog path is isolated by calling the enqueue directly,
+// independently of the local file write (which, on the other hand, deliberately
+// stays synchronous and is not the subject of this feature).
 func TestSyslogNonBlocking(t *testing.T) {
-	// Port 1 sur loopback: refus de connexion quasi immédiat.
+	// Port 1 on loopback: nearly immediate connection refusal.
 	t.Cleanup(CloseSyslog)
 	if err := InitSyslog(schema.SyslogConfig{Enabled: true, Network: "tcp", Address: "127.0.0.1:1", Facility: "local0", AppName: "test", MinLevel: "info"}); err != nil {
 		t.Fatalf("InitSyslog: %v", err)

@@ -9,28 +9,28 @@ import (
 	"golang.org/x/sys/windows/svc"
 )
 
-// StartWindowsService démarre l'application en tant que service Windows.
+// StartWindowsService starts the application as a Windows service.
 //
-// runFunc reçoit un contexte annulable : il est annulé lors d'un arrêt propre
-// du service (Stop / Shutdown) ou, en mode hors service, à la fin du programme.
-// runFunc doit respecter ctx.Done() pour arrêter proprement ses goroutines de
-// fond (workers planifiés, serveurs HTTP) avant de retourner.
+// runFunc receives a cancelable context: it is canceled on a clean service stop
+// (Stop / Shutdown) or, in non-service mode, when the program ends.
+// runFunc must honor ctx.Done() to cleanly stop its background goroutines
+// (scheduled workers, HTTP servers) before returning.
 func StartWindowsService(runFunc func(ctx context.Context) error) error {
 	isService, err := svc.IsWindowsService()
 	if err != nil {
-		return fmt.Errorf("[SERVICE] Erreur détection mode service: %v", err)
+		return fmt.Errorf("[SERVICE] Error detecting service mode: %v", err)
 	}
 	if isService {
 		return svc.Run(ServiceName, &appService{runFunc: runFunc})
 	}
-	// Si pas en mode service, exécute normalement. On crée un contexte annulable
-	// pour permettre un arrêt propre du processus.
+	// If not in service mode, run normally. Create a cancelable context to allow
+	// a clean shutdown of the process.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	return runFunc(ctx)
 }
 
-// appService implémente svc.Handler
+// appService implements svc.Handler
 type appService struct {
 	runFunc func(ctx context.Context) error
 }
@@ -65,9 +65,9 @@ func (s *appService) Execute(args []string, r <-chan svc.ChangeRequest, status c
 				return false, 0
 			}
 		case <-done:
-			// runFunc s'est terminé de lui-même (par ex. un listener a échoué).
-			// S'il a retourné une erreur, on la signale au SCM avec un code de
-			// sortie non nul ; sinon on considère l'arrêt comme normal.
+			// runFunc ended on its own (e.g. a listener failed).
+			// If it returned an error, report it to the SCM with a non-zero exit
+			// code; otherwise the shutdown is considered normal.
 			if runErr != nil {
 				status <- svc.Status{State: svc.StopPending}
 				return false, 1

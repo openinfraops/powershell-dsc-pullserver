@@ -72,7 +72,7 @@ func TestPurgeDeletedAgentsCascadesAndKeepsFresh(t *testing.T) {
 	db.SetMaxOpenConns(1)
 	agentTrashTestSchema(t, db)
 
-	// old-1 est en corbeille depuis 10 jours ; fresh-1 est actif.
+	// old-1 is in the trash for 10 days; fresh-1 is active.
 	if _, err := db.Exec(`UPDATE agents SET deleted_at = datetime('now', '-10 days') WHERE agent_id = 'old-1'`); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestPurgeDeletedAgentsCascadesAndKeepsFresh(t *testing.T) {
 		t.Fatalf("old-1 configurations should be purged")
 	}
 
-	// Le nœud actif est conservé.
+	// The active node is kept.
 	_ = db.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = 'fresh-1'`).Scan(&count)
 	if count != 1 {
 		t.Fatalf("fresh-1 should remain")

@@ -90,7 +90,7 @@ window.showReports = async function(agentId) {
 }
 
 async function loadReports(agentId) {
-    // Liste des rapports
+    // List of reports
     const res = await fetch(`/api/v1/agents/${agentId}/reports`);
     const reports = await res.json();
     const ul = document.getElementById('reports-list');
@@ -108,7 +108,7 @@ async function loadReports(agentId) {
         li.appendChild(viewBtn);
         ul.appendChild(li);
     });
-    // Dernier rapport
+    // Latest report
     const latestRes = await fetch(`/api/v1/agents/${agentId}/reports/latest`);
     if(latestRes.ok) {
         const latest = await latestRes.json();

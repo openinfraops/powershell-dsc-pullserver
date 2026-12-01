@@ -1,5 +1,5 @@
 window.addEventListener('userReady', function() {
-    // Table modules
+    // Modules table
     var table = $('#modules-table').DataTable({
         ajax: {
             url: '/api/v1/modules',
@@ -24,7 +24,7 @@ window.addEventListener('userReady', function() {
             }
         ]
     });
-    // Bouton + ouvre la modale
+    // The + button opens the modal
     $('#btn-upload-module').on('click', function() {
         $('#modal-upload-module').modal('show');
     });
@@ -33,7 +33,7 @@ window.addEventListener('userReady', function() {
         $('#btn-upload-module').show();
     }
 
-    // Formulaire upload
+    // Upload form
     $('#form-upload-module').on('submit', function(e) {
         e.preventDefault();
         var formData = new FormData(this);

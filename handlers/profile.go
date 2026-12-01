@@ -7,7 +7,7 @@ import (
 	"go-dsc-pull/utils"
 )
 
-// ProfileHandler sert la page de profil utilisateur
+// ProfileHandler serves the user profile page
 func ProfileHandler(w http.ResponseWriter, r *http.Request) {
 	   exeDir, err := utils.ExePath()
 	   if err != nil {
@@ -26,6 +26,6 @@ func ProfileHandler(w http.ResponseWriter, r *http.Request) {
 		   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		   return
 	   }
-	   data := map[string]interface{}{ "Title": "User Profil" }
+	   data := map[string]interface{}{ "Title": "User Profile" }
 	   tmpl.ExecuteTemplate(w, "layout", data)
 }

@@ -39,7 +39,7 @@ func WebUsersHandler(w http.ResponseWriter, r *http.Request) {
 		   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		   return
 	   }
-	   data := map[string]interface{}{ "Title": "Utilisateurs" }
+	   data := map[string]interface{}{ "Title": "Users" }
 	   tmpl.ExecuteTemplate(w, "layout", data)
 }
 
@@ -63,7 +63,7 @@ func WebUserEditHandler(w http.ResponseWriter, r *http.Request) {
 		   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		   return
 	   }
-	   data := map[string]interface{}{ "Title": "Édition utilisateur" }
+	   data := map[string]interface{}{ "Title": "Edit User" }
 	   tmpl.ExecuteTemplate(w, "layout", data)
 }
 
@@ -87,6 +87,6 @@ func WebUserPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		   return
 	   }
-	   data := map[string]interface{}{ "Title": "Mot de passe utilisateur" }
+	   data := map[string]interface{}{ "Title": "User Password" }
 	   tmpl.ExecuteTemplate(w, "layout", data)
 }

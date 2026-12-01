@@ -31,26 +31,26 @@ func extractModuleInfo(psd1Content string) (name, version string) {
 			}
 		}
 	}
-	// Nom du module = nom du fichier .psd1 (à passer en paramètre si besoin)
-	// Ici, fallback sur "Unknown" si non trouvé
+	// Module name = the .psd1 file name (to be passed as a parameter if needed)
+	// Here, fall back to "Unknown" if not found
 	if name == "" {
 		name = "Unknown"
 	}
 	return name, version
 }
 
-// Bornes de décompression des archives de modules (anti zip-bomb) et de nombre
-// d'entrées. Une archive légitime (module DSC) fait quelques Mo ; ces valeurs
-// bloquent une archive comprimée qui se décompresse de manière arbitraire.
+// Decompression bounds for module archives (anti zip-bomb) and entry count. A
+// legitimate archive (DSC module) is a few MB; these values block a compressed
+// archive that decompresses arbitrarily.
 const (
 	maxModuleZipEntries    = 1000
-	maxModuleZipEntryBytes = 20 << 20 // 20 MiB par entrée
-	maxModuleZipTotalBytes = 64 << 20 // 64 MiB au total décompressé
+	maxModuleZipEntryBytes = 20 << 20 // 20 MiB per entry
+	maxModuleZipTotalBytes = 64 << 20 // 64 MiB total uncompressed
 )
 
-// unsafeZipEntryName reporte si un nom d'entrée d'archive est dangereux
-// (traversée de répertoire `..`, chemin absolu, backslash), afin d'éviter un
-// zip-slip côté client lorsque l'archive est re-distribuée.
+// unsafeZipEntryName reports whether an archive entry name is dangerous
+// (directory traversal `..`, absolute path, backslash), to avoid a zip-slip on
+// the client side when the archive is redistributed.
 func unsafeZipEntryName(name string) bool {
 	return strings.Contains(name, "..") || strings.Contains(name, "\\") ||
 		strings.HasPrefix(name, "/") || strings.HasPrefix(name, "./") ||
@@ -60,16 +60,16 @@ func unsafeZipEntryName(name string) bool {
 // Handler: upload nupkg, process, store as DSC module
 func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Contrôle d'accès : la publication de module est réservée aux admins,
-		// quel que soit le format (zip natif ou nupkg). Le contrôle doit être fait
-		// AVANT toute branche (auparavant le chemin .zip le contournait).
+		// Access control: module publishing is reserved to admins, regardless of
+		// the format (native zip or nupkg). The check must be done BEFORE any
+		// branch (previously the .zip path bypassed it).
 		if !auth.IsAdmin(r, db) {
 			http.Error(w, "Forbidden: admin only", http.StatusForbidden)
 			return
 		}
-		// Borne la taille totale du corps multipart (nupkg/zip) pour prévenir
-		// l'épuisement mémoire. ParseMultipartForm(32<<20) ne fixe que le seuil
-		// en mémoire, pas la taille maximale du corps.
+		// Bound the total size of the multipart body (nupkg/zip) to prevent memory
+		// exhaustion. ParseMultipartForm(32<<20) only sets the in-memory threshold,
+		// not the maximum body size.
 		r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestBody)
 		log.Printf("[DEBUG] ParseMultipartForm...")
 		err := r.ParseMultipartForm(32 << 20)
@@ -93,7 +93,7 @@ func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 			fmt.Fprintf(w, "Read error: %v\n", err)
 			return
 		}
-		// Si le fichier uploadé est un .zip DSC natif, on le stocke tel quel
+		// If the uploaded file is a native DSC .zip, store it as-is
 			   if strings.HasSuffix(strings.ToLower(r.MultipartForm.File["nupkg"][0].Filename), ".zip") {
 				   zipName := r.MultipartForm.File["nupkg"][0].Filename
 				   base := strings.TrimSuffix(zipName, ".zip")
@@ -104,7 +104,7 @@ func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 					   name = parts[0]
 					   version = parts[1]
 				   }
-				   // (Suppression de la sauvegarde temporaire du zip)
+				   // (Removed the temporary zip backup)
 				   log.Printf("[DEBUG] Zip size: %d", len(nupkgBytes))
 				   log.Printf("[DEBUG] name: %s, version: %s", name, version)
 				   log.Printf("[DEBUG] Checksum...")
@@ -131,7 +131,7 @@ func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 					return
 				}
 			}
-		// Sinon, traite le nupkg comme avant
+		// Otherwise, process the nupkg as before
 		log.Printf("[DEBUG] zip.NewReader...")
 		zipReader, err := zip.NewReader(bytes.NewReader(nupkgBytes), int64(len(nupkgBytes)))
 		if err != nil {
@@ -149,7 +149,7 @@ func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 		}
 		var totalDecompressed int64
 		for _, f := range zipReader.File {
-			// Exclure les fichiers NuGet inutiles
+			// Exclude useless NuGet files
 			lower := strings.ToLower(f.Name)
 			if strings.HasSuffix(lower, ".nuspec") ||
 				lower == "[content_types].xml" ||
@@ -157,7 +157,7 @@ func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 				strings.HasPrefix(lower, "package/") {
 				continue
 			}
-			// Rejet des noms d'entrée dangereux (traversée de répertoire).
+			// Reject dangerous entry names (directory traversal).
 			if unsafeZipEntryName(f.Name) {
 				http.Error(w, "Archive contains an unsafe entry name", http.StatusBadRequest)
 				return
@@ -167,7 +167,7 @@ func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 				http.Error(w, "Error reading archive entry", http.StatusBadRequest)
 				return
 			}
-			// Borne la décompression de chaque entrée (anti zip-bomb).
+			// Bound the decompression of each entry (anti zip-bomb).
 			fileBytes, err := ioutil.ReadAll(io.LimitReader(fileReader, maxModuleZipEntryBytes+1))
 			fileReader.Close()
 			if err != nil {
@@ -184,7 +184,7 @@ func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 				return
 			}
 			moduleFiles[f.Name] = fileBytes
-			// Cherche le .psd1 à la racine
+			// Look for the .psd1 at the root
 			if strings.HasSuffix(f.Name, ".psd1") && !strings.Contains(f.Name, "/") {
 				psd1Name = f.Name
 				psd1Content = string(fileBytes)
@@ -213,17 +213,17 @@ func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Module info not found in root psd1", http.StatusBadRequest)
 			return
 		}
-		// Vérifie si le module existe déjà
+		// Check whether the module already exists
 		var count int
 		err = db.QueryRow(`SELECT COUNT(*) FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&count)
 		if err == nil && count > 0 {
-			http.Error(w, "Ce module et cette version existent déjà.", http.StatusConflict)
+			http.Error(w, "This module and version already exist.", http.StatusConflict)
 			return
 		}
-		// Vérifie si le module existe déjà
+		// Check whether the module already exists
 		err = db.QueryRow(`SELECT COUNT(*) FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&count)
 		if err == nil && count > 0 {
-			http.Error(w, "Ce module et cette version existent déjà.", http.StatusConflict)
+			http.Error(w, "This module and version already exist.", http.StatusConflict)
 			return
 		}
 		log.Printf("[DEBUG] Rezip DSC format...")
@@ -231,14 +231,14 @@ func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 		zipWriter := zip.NewWriter(&buf)
 		//dscRoot := version
 		for path, data := range moduleFiles {
-			// Place tous les fichiers dans le dossier racine NomModule_Version/Version/
+			// Put all files in the root folder NomModule_Version/Version/
 			//newPath :=  dscRoot + "/" + path
 			f, _ := zipWriter.Create(path)
 			f.Write(data)
 		}
 		zipWriter.Close()
 		zipBytes := buf.Bytes()
-		// (Suppression de la sauvegarde temporaire du zip)
+		// (Removed the temporary zip backup)
 		log.Printf("[DEBUG] Number of extracted files: %d, zipBytes size: %d", len(moduleFiles), len(zipBytes))
 		log.Printf("[DEBUG] Checksum...")
 		sha := sha256.Sum256(zipBytes)

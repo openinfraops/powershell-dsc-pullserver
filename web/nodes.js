@@ -1,9 +1,9 @@
 $(document).ready(function() {
-    var viewMode = 'active'; // 'active' | 'deleted' (corbeille)
-    var staleFilter = false; // filtre "nœuds muets"
-    var certFilter = false;  // filtre "certificats à risque"
+    var viewMode = 'active'; // 'active' | 'deleted' (trash)
+    var staleFilter = false; // "silent nodes" filter
+    var certFilter = false;  // "at-risk certificates" filter
     var tagFilter = { key: '', value: '' };
-    var selected = {}; // agent_id -> true, persisté entre les pages
+    var selected = {}; // agent_id -> true, persisted across pages
     var STALE_DAYS = 7;
     var CERT_EXPIRING_DAYS = 30;
 
@@ -16,13 +16,13 @@ $(document).ready(function() {
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
-    // Parse une date stockée "YYYY-MM-DD HH:MM:SS" (UTC) en Date JS.
+    // Parses a date stored as "YYYY-MM-DD HH:MM:SS" (UTC) into a JS Date.
     function parseUtc(s) {
         if (!s) return null;
         var str = String(s).trim();
-        // "YYYY-MM-DD[ T]HH:MM:SS[.f...][Z|z]" -> traité comme UTC. DSC envoie
-        // parfois une fraction à 7 chiffres (.0000000Z) que Date() rejette ;
-        // on la tronque à 3 chiffres (millisecondes) pour un parsing fiable.
+        // "YYYY-MM-DD[ T]HH:MM:SS[.f...][Z|z]" -> treated as UTC. DSC sends
+        // sometimes a 7-digit fraction (.0000000Z) that Date() rejects;
+        // we truncate it to 3 digits (milliseconds) for reliable parsing.
         var m = str.match(/^(\d{4}-\d{2}-\d{2})[\sT]+(\d{2}:\d{2}:\d{2})(?:\.(\d+))?(?:Z|z)?$/);
         if (m) {
             var frac = (m[3] || '').slice(0, 3);
@@ -30,7 +30,7 @@ $(document).ready(function() {
             var d = new Date(iso);
             return isNaN(d.getTime()) ? null : d;
         }
-        // Format avec fuseau explicite (±HH:MM) ou autre ISO : parsing natif.
+        // Format with explicit timezone (±HH:MM) or other ISO: native parsing.
         var d2 = new Date(str);
         return isNaN(d2.getTime()) ? null : d2;
     }
@@ -49,14 +49,14 @@ $(document).ready(function() {
         return d.toLocaleString();
     }
 
-    // Jours restants avant expiration du certificat (négatif si déjà expiré).
+    // Days remaining before certificate expiration (negative if already expired).
     function daysUntil(dateStr) {
         var d = parseUtc(dateStr);
         if (!d) return null;
         return Math.ceil((d.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
     }
 
-    // Badge de statut du certificat : expiré / expire bientôt / valide / absent.
+    // Certificate status badge: expired / expiring soon / valid / absent.
     function certRender(data, type, row) {
         if (type === 'sort') return data || '';
         var notAfter = row.certificate_notafter || '';
@@ -90,7 +90,7 @@ $(document).ready(function() {
         if (count > 0) {
             $('#bulk-toolbar').show();
             $('#bulk-restore-btn').toggle(viewMode === 'deleted');
-            // Les actions de mise en corbeille/recompiler/tag ne s'appliquent qu'aux nœuds actifs.
+            // The trash/recompile/tag actions only apply to active nodes.
             var active = viewMode !== 'deleted';
             var isAdmin = window.currentUser && window.currentUser.role === 'admin';
             $('#bulk-recompile-btn').toggle(active);
@@ -140,7 +140,7 @@ $(document).ready(function() {
         });
     }
 
-    // --- Tableau (server-side) ----------------------------------------------
+    // --- Table (server-side) ------------------------------------------------
 
     function statusRender(data, type, row) {
         if (row.deleted_at) {
@@ -177,10 +177,10 @@ $(document).ready(function() {
         return `<a class='btn btn-info btn-sm' href="/web/node/${encodeURIComponent(data)}">View</a>`;
     }
 
-    // Synchronise l'URL avec l'état du filtre "certificats à risque" (lien
-    // dashboard -> ?cert_at_risk=1). Le filtre devient déterministe : activé, il
-    // survit à un rechargement ; désactivé, le param est retiré pour que l'état
-    // ne soit pas "réimposé" par une URL qui porte encore cert_at_risk=1.
+    // Syncs the URL with the state of the "at-risk certificates" filter (link
+    // dashboard -> ?cert_at_risk=1). The filter becomes deterministic: when enabled, it
+    // survives a reload; when disabled, the param is removed so the state
+    // is not "re-imposed" by a URL that still carries cert_at_risk=1.
     function syncCertFilterUrl(enabled) {
         try {
             var url = new URL(window.location.href);
@@ -190,15 +190,15 @@ $(document).ready(function() {
                 url.searchParams.delete('cert_at_risk');
             }
             history.replaceState(null, '', url.toString());
-        } catch (e) { /* URL malformée : on ignore la synchro. */ }
+        } catch (e) { /* malformed URL: ignore the sync. */ }
     }
 
-    // Active automatiquement le filtre "certificats à risque" si l'URL contient
-    // ?cert_at_risk=1 (lien depuis le dashboard). Le DataTable doit être
-    // initialisé APRÈS ce réglage : avec serverSide, sa première requête ajax est
-    // émise pendant l'initialisation, donc certFilter doit déjà être à true pour
-    // que cette requête porte le filtre (sinon la liste s'affiche non filtrée et
-    // le reste faute de reload).
+    // Automatically enables the "at-risk certificates" filter if the URL contains
+    // ?cert_at_risk=1 (link from the dashboard). The DataTable must be
+    // initialized AFTER this setting: with serverSide, its first ajax request is
+    // sent during initialization, so certFilter must already be true for
+    // that request to carry the filter (otherwise the list is shown unfiltered and
+    // stays that way for lack of reload).
     if (/[?&]cert_at_risk=1\b/.test(window.location.search)) {
         certFilter = true;
         $('#cert-filter-indicator').show();
@@ -263,7 +263,7 @@ $(document).ready(function() {
         $('#agents-table').DataTable().columns.adjust();
     });
 
-    // --- Sélection / actions en masse ---------------------------------------
+    // --- Selection / bulk actions -------------------------------------------
 
     $(document).on('change', '.agent-select-checkbox', function() {
         var id = $(this).val();
@@ -303,9 +303,9 @@ $(document).ready(function() {
         clearSelection();
     });
 
-    // --- Filtres -------------------------------------------------------------
+    // --- Filters -------------------------------------------------------------
 
-    // Filtre "nœuds muets"
+    // "Silent nodes" filter
     $('#stale-filter-btn').click(function() {
         staleFilter = !staleFilter;
         $('#stale-filter-indicator').toggle(staleFilter);
@@ -313,7 +313,7 @@ $(document).ready(function() {
         dataTable.ajax.reload(null, false);
     });
 
-    // Filtre "certificats à risque" (expiré ou expirant sous N jours)
+    // "At-risk certificates" filter (expired or expiring within N days)
     $('#cert-filter-btn').click(function() {
         certFilter = !certFilter;
         $('#cert-filter-indicator').toggle(certFilter);
@@ -322,7 +322,7 @@ $(document).ready(function() {
         dataTable.ajax.reload(null, false);
     });
 
-    // Options de clés de tag pour le filtre
+    // Tag key options for the filter
     $.getJSON('/api/v1/agents/tags/options', function(resp) {
         var keys = (resp && resp.keys) || [];
         var html = '<option value="">(all)</option>';
@@ -346,7 +346,7 @@ $(document).ready(function() {
         dataTable.ajax.reload(null, false);
     });
 
-    // --- Pré-enregistrement --------------------------------------------------
+    // --- Pre-enrollment ------------------------------------------------------
 
     $('#preenroll-btn').click(function() {
         $('#preenrollModal').modal('show');
@@ -374,7 +374,7 @@ $(document).ready(function() {
         });
     });
 
-    // --- Corbeille -----------------------------------------------------------
+    // --- Trash ---------------------------------------------------------------
 
     $('#toggle-trash-btn').click(function() {
         viewMode = viewMode === 'deleted' ? 'active' : 'deleted';
@@ -404,7 +404,7 @@ $(document).ready(function() {
         });
     });
 
-    // Restaurer un nœud individuel depuis la corbeille (admin)
+    // Restore an individual node from the trash (admin)
     $(document).on('click', '.restore-agent-btn', function() {
         const id = $(this).data('id');
         if (!id) return;
@@ -421,7 +421,7 @@ $(document).ready(function() {
         });
     });
 
-    // --- Export CSV ----------------------------------------------------------
+    // --- CSV export ----------------------------------------------------------
 
     $('#export-agents-csv-btn').click(function() {
         var url = '/api/v1/agents/export?deleted=' + (viewMode === 'deleted' ? 'true' : 'false');

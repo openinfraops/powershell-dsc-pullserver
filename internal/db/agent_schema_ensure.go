@@ -5,10 +5,10 @@ import (
 	"strings"
 )
 
-// EnsureAgentSchema ajoute les colonnes manquantes à la table agents pour les
-// bases déjà créées (les CREATE TABLE IF NOT EXISTS ne modifient pas les tables
-// existantes). Chaque ajout est idempotent : on ignore l'erreur si la colonne
-// existe déjà.
+// EnsureAgentSchema adds the missing columns to the agents table for
+// already-created databases (CREATE TABLE IF NOT EXISTS does not modify existing
+// tables). Each addition is idempotent: the error is ignored if the column
+// already exists.
 func EnsureAgentSchema(database *sql.DB, driver string) error {
 	if driver == "mssql" || driver == "sqlserver" {
 		for _, stmt := range []string{

@@ -22,7 +22,7 @@ func TestClassifyMessage(t *testing.T) {
 		{"INFO [ABOUT] GitHub latest release check OK", CategoryUI},
 		{"INFO [SAML] SAML Authentication activated", CategoryUI},
 
-		// Scheduler & tâches planifiées.
+		// Scheduler & scheduled tasks.
 		{"WARN [SCHEDULER] Failed to register scheduler task", CategoryScheduler},
 		{"INFO [REPORT CLEANUP] Enabled: retention=30", CategoryScheduler},
 		{"INFO [AGENT PURGE] Enabled", CategoryScheduler},
@@ -33,7 +33,7 @@ func TestClassifyMessage(t *testing.T) {
 		{"INFO [LOG ROTATION] Enabled", CategoryScheduler},
 		{"INFO [CONFIGURATION REPO] Sync started", CategoryScheduler},
 
-		// DSC / protocole côté nœud.
+		// DSC / node-side protocol.
 		{"[DSC][TLS] Client certificate received", CategoryDSC},
 		{"INFO [DSC Core Server] DSC Server (HTTPS)", CategoryDSC},
 		{"[REGISTER][CONFIG] registrationKey missing", CategoryDSC},
@@ -44,7 +44,7 @@ func TestClassifyMessage(t *testing.T) {
 		{"[GETDSCACTION-NODE] Start", CategoryDSC},
 		{"[CONFIGURATIONCONTENT] AgentId=x", CategoryDSC},
 
-		// Non préfixé ou socle => core.
+		// Not prefixed or foundation => core.
 		{"AgentTagsSetHandler: DB query error", CategoryCore},
 		{"WARN [SECURITY] shared_secret is not set", CategoryCore},
 		{"INFO [INITDB] DB schema checked", CategoryCore},
@@ -108,7 +108,7 @@ func TestWriteLogFileWritesCategoryFile(t *testing.T) {
 		t.Fatalf("UI log does not contain the message. got:\n%s", string(data))
 	}
 
-	// Le message doit aussi rester dans le log combiné.
+	// The message must also remain in the combined log.
 	combined, err := currentLogPath()
 	if err != nil {
 		t.Fatalf("currentLogPath: %v", err)
@@ -122,10 +122,10 @@ func TestWriteLogFileWritesCategoryFile(t *testing.T) {
 	}
 }
 
-// TestWriteLogFileCategoryRoutesDSC vérifie qu'une ligne d'accès HTTP du serveur
-// DSC core (requête agent -> DSC) est routée explicitement vers le fichier dedié
-// à la catégorie dsc, et non vers celui de l'UI (régression : le marqueur
-// générique "[HTTP]" la classait à tort comme UI).
+// TestWriteLogFileCategoryRoutesDSC checks that an HTTP access line of the DSC
+// core server (agent request -> DSC) is routed explicitly to the file dedicated
+// to the dsc category, and not to the UI one (regression: the generic "[HTTP]"
+// marker misclassified it as UI).
 func TestWriteLogFileCategoryRoutesDSC(t *testing.T) {
 	prev := global.AppConfig
 	global.AppConfig = &schema.AppConfig{}
@@ -148,7 +148,7 @@ func TestWriteLogFileCategoryRoutesDSC(t *testing.T) {
 		t.Fatalf("DSC log does not contain the message. got:\n%s", string(data))
 	}
 
-	// La ligne ne doit PAS atterrir dans le fichier de l'UI.
+	// The line must NOT land in the UI file.
 	uiPath, err := categoryLogPath(CategoryUI)
 	if err != nil {
 		t.Fatalf("categoryLogPath(UI): %v", err)

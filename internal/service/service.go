@@ -4,7 +4,7 @@ import (
 	"go-dsc-pull/internal/logs"
 )
 
-// WriteServiceLog écrit un message dans un fichier de log à côté du binaire
+// WriteServiceLog writes a message to a log file next to the binary
 func WriteServiceLog(message string) error {
 	return logs.WriteLogFile(message)
 }

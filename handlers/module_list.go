@@ -15,18 +15,18 @@ import (
 func GetModuleVersionHandler(w http.ResponseWriter, r *http.Request) {
 	dbConn := db.Shared()
 
-	// Récupère le nom du module depuis l'URL
+	// Get the module name from the URL
 	parts := strings.Split(r.URL.Path, "/")
 	if len(parts) < 5 {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	name := parts[len(parts)-1]
-	// Nettoie le nom du module pour éviter les soucis de caractères parasites
+	// Clean the module name to avoid stray-character issues
 	name = strings.Trim(name, " \"'{}[];:")
 	latest := r.URL.Query().Get("latest") == "1"
 
-	       // Si latest=1, retourne la version la plus récente
+	       // If latest=1, return the most recent version
 	       var version string
 	       var found bool
 	       query := ""
@@ -68,7 +68,7 @@ type ModuleInfo struct {
 
 func ModuleListHandler(db *sql.DB) http.HandlerFunc {
 	       return func(w http.ResponseWriter, r *http.Request) {
-		       // Support de l'option ?count=1
+		       // Support the ?count=1 option
 		       if r.URL.Query().Get("count") == "1" {
 			       var count int
 			       err := db.QueryRow("SELECT COUNT(*) FROM modules").Scan(&count)

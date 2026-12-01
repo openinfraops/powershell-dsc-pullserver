@@ -57,10 +57,10 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB) ([]service.NodeCo
 	return contexts, agentIDs, nil
 }
 
-// GetAgentCurrentCertificateDER renvoie le DER (base64) du certificat COURANT
-// d'un agent, s'il est valide (empreinte cohérente). Sinon "" (le compilateur ne
-// devra pas injecter de credential pour ce nœud). Utilisé par le déclencheur de
-// compilation par nœud (compileNodeConfig).
+// GetAgentCurrentCertificateDER returns the DER (base64) of an agent's CURRENT
+// certificate, if it is valid (consistent thumbprint). Otherwise "" (the
+// compiler must not inject a credential for this node). Used by the per-node
+// compilation trigger (compileNodeConfig).
 func GetAgentCurrentCertificateDER(database *sql.DB, agentID string) (string, error) {
 	var derB64, thumb sql.NullString
 	if err := database.QueryRow(`SELECT certificate_der, certificate_thumbprint FROM agents WHERE agent_id = ?`, agentID).Scan(&derB64, &thumb); err != nil {
@@ -76,12 +76,12 @@ func GetAgentCurrentCertificateDER(database *sql.DB, agentID string) (string, er
 	return validCurrentCertificateDER(derPtr, thumbPtr), nil
 }
 
-// validCurrentCertificateDER renvoie le DER (base64) si, et seulement si, il
-// correspond au certificat COURANT du nœud (son empreinte SHA-1 = celle stockée
-// dans certificate_thumbprint). Après une rotation forcée, certificate_der reste
-// l'ANCIEN certificat alors que certificate_thumbprint a été mis à jour : on
-// retourne alors "" afin que le compilateur N'injecte PAS de credential (sinon
-// le MOF serait chiffré avec une clé que le nœud ne détient plus).
+// validCurrentCertificateDER returns the DER (base64) if, and only if, it
+// matches the node's CURRENT certificate (its SHA-1 thumbprint equals the one
+// stored in certificate_thumbprint). After a forced rotation, certificate_der
+// remains the OLD certificate while certificate_thumbprint has been updated: it
+// then returns "" so the compiler does NOT inject a credential (otherwise the
+// MOF would be encrypted with a key the node no longer holds).
 func validCurrentCertificateDER(derB64, thumbprint *string) string {
 	if derB64 == nil || thumbprint == nil || strings.TrimSpace(*derB64) == "" || strings.TrimSpace(*thumbprint) == "" {
 		return ""

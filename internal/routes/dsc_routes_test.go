@@ -7,9 +7,9 @@ import (
 )
 
 func TestRegisterDSCRoutesNoConflict(t *testing.T) {
-	// Enregistrer les routes DSC sur un mux neuf ne doit pas déclencher de panic
-	// de conflit du ServeMux (les littéraux CertificateRotation/ModuleContent
-	// doivent rester plus spécifiques que le wildcard {reports}).
+	// Registering the DSC routes on a fresh mux must not trigger a ServeMux
+	// conflict panic (the CertificateRotation/ModuleContent literals must remain
+	// more specific than the {reports} wildcard).
 	defer func() {
 		if r := recover(); r != nil {
 			t.Fatalf("RegisterDSCRoutes panicked: %v", r)

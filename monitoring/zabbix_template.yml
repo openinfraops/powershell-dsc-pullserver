@@ -249,7 +249,7 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
-        # --- Santé : GET /health (non authentifié) ---
+        # --- Health: GET /health (unauthenticated) ---
         - uuid: a1f1d0e23b4c4d5e8f60111111111111
           name: 'DSC Console - Health'
           type: HTTP_AGENT
@@ -301,7 +301,7 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
-        # --- Métriques Prometheus : GET /metrics (token API utilisateur) ---
+        # --- Prometheus metrics: GET /metrics (user API token) ---
         - uuid: f6f6c5d78a9b4cad9eb5666666666666
           name: 'DSC Console API - Metrics'
           type: HTTP_AGENT
@@ -447,7 +447,7 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
-        # --- Tâches planifiées : liste (token API, admin) ---
+        # --- Scheduled tasks: list (API token, admin) ---
         - uuid: 246d72af13ef4c62929c70dd53fb6fac
           name: 'DSC Console API - Scheduler tasks'
           type: HTTP_AGENT

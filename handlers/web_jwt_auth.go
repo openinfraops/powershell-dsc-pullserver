@@ -10,16 +10,16 @@ import (
 )
 
 
-// WebJWTAuthMiddleware protège les routes web en vérifiant le cookie 'token' (JWT)
+// WebJWTAuthMiddleware protects the web routes by checking the 'token' (JWT) cookie
 func WebJWTAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var tokenStr string
-		// 1. Cherche le header Authorization Bearer
+		// 1. Looks for the Authorization Bearer header
 		   authHeader := r.Header.Get("Authorization")
 		   if strings.HasPrefix(authHeader, "Bearer ") {
 			   tokenStr = strings.TrimPrefix(authHeader, "Bearer ")
 		   } else {
-			   // 2. Sinon, cherche le cookie 'jwt_token'
+			   // 2. Otherwise, looks for the 'jwt_token' cookie
 			   cookie, err := r.Cookie("jwt_token")
 			   if err == nil {
 				   tokenStr = cookie.Value
@@ -28,11 +28,11 @@ func WebJWTAuthMiddleware(next http.Handler) http.Handler {
 			   }
 		   }
 		if tokenStr == "" {
-			// Redirige vers login si pas de token
+			// Redirects to login if no token
 			http.Redirect(w, r, "/web/login", http.StatusFound)
 			return
 		}
-		// 3. Valide le JWT et extrait les claims
+		// 3. Validates the JWT and extracts the claims
 		appCfg := global.AppConfig
 		if appCfg == nil {
 			http.Error(w, "Server configuration error: unable to load config", http.StatusInternalServerError)
@@ -54,7 +54,7 @@ func WebJWTAuthMiddleware(next http.Handler) http.Handler {
 			http.Redirect(w, r, "/web/login", http.StatusFound)
 			return
 		}
-		// Token valide, continue
+		// Valid token, continue
 		next.ServeHTTP(w, r)
 	})
 }

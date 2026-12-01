@@ -8,8 +8,8 @@ import (
 	"go-dsc-pull/utils"
 )
 
-// WebNodesHandler affiche la page de vue des nœuds (liste des agents, corbeille,
-// purge, pré-enregistrement).
+// WebNodesHandler displays the node view page (agent list, trash,
+// purge, pre-registration).
 func WebNodesHandler(w http.ResponseWriter, r *http.Request) {
 	exeDir, err := utils.ExePath()
 	if err != nil {

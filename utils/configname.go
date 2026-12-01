@@ -2,7 +2,7 @@ package utils
 
 import "strings"
 
-// ExtractConfigName extrait le ConfigurationName d'un segment de type (ConfigurationName='...')
+// ExtractConfigName extracts the ConfigurationName from a segment of the form (ConfigurationName='...')
 func ExtractConfigName(raw string) string {
 	const prefix = "Configurations(ConfigurationName='"
 	const suffix = "')"

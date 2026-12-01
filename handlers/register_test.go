@@ -8,8 +8,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// setupAgentsDB crée une base SQLite en mémoire avec la table agents (et la
-// table agent_configurations référencée par la clé étrangère).
+// setupAgentsDB creates an in-memory SQLite DB with the agents table (and the
+// agent_configurations table referenced by the foreign key).
 func setupAgentsDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database, err := sql.Open("sqlite", uniqueMemoryDSN(t))
@@ -52,8 +52,8 @@ func setupAgentsDB(t *testing.T) *sql.DB {
 	return database
 }
 
-// TestUpsertAgent_NewNode vérifie qu'un nouvel enregistrement (enrôlement)
-// insère l'agent avec un état 'pending_apply' et le certificat fourni.
+// TestUpsertAgent_NewNode verifies that a new registration (enrollment) inserts
+// the agent with a 'pending_apply' state and the provided certificate.
 func TestUpsertAgent_NewNode(t *testing.T) {
 	database := setupAgentsDB(t)
 	err := upsertAgent(database, "sqlite", "agent-1", "node-1", "1.0", "Initial", "AAA", "subject", "issuer", "2024-01-01", "2030-01-01", "", "", true, true)
@@ -74,18 +74,18 @@ func TestUpsertAgent_NewNode(t *testing.T) {
 	}
 }
 
-// TestUpsertAgent_Renewal vérifie qu'un ré-enregistrement d'un agent existant
-// (renouvellement de certificat) rafraîchit l'empreinte SANS écraser l'état,
-// last_communication, has_error_last_report ni needs_recompile.
+// TestUpsertAgent_Renewal verifies that a re-registration of an existing agent
+// (certificate renewal) refreshes the thumbprint WITHOUT overwriting the state,
+// last_communication, has_error_last_report or needs_recompile.
 func TestUpsertAgent_Renewal(t *testing.T) {
 	database := setupAgentsDB(t)
-	// Agent existant, avec un ancien certificat et un état déjà en place.
+	// Existing agent, with an old certificate and a state already in place.
 	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, state, last_communication, has_error_last_report, needs_recompile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"agent-1", "node-1", "1.0", "Initial", "OLDTHUMB", "subject", "issuer", "2020-01-01", "2025-01-01", "compliant", "2025-06-01 00:00:00", true, 1); err != nil {
 		t.Fatalf("seed existing agent: %v", err)
 	}
 
-	// Ré-enregistrement avec un NOUVEAU certificat (renouvellement).
+	// Re-registration with a NEW certificate (renewal).
 	err := upsertAgent(database, "sqlite", "agent-1", "node-1", "2.0", "Renewal", "NEWTHUMB", "subject2", "issuer2", "2026-01-01", "2031-01-01", "PEMKEY", "RSA", false, false)
 	if err != nil {
 		t.Fatalf("upsertAgent renewal: %v", err)
@@ -114,19 +114,19 @@ func TestUpsertAgent_Renewal(t *testing.T) {
 	}
 }
 
-// TestUpsertAgent_StoresPublicKey vérifie que le chemin d'enregistrement /
-// ré-enregistrement stocke la clé publique (certificate_public_key) et
-// l'algorithme (certificate_key_algorithm), et qu'un ré-enregistrement sans
-// clé conserve la valeur existante (COALESCE).
+// TestUpsertAgent_StoresPublicKey verifies that the registration /
+// re-registration path stores the public key (certificate_public_key) and the
+// algorithm (certificate_key_algorithm), and that a re-registration without a key
+// keeps the existing value (COALESCE).
 //
-// NB : le champ est alimenté par clientPublicKeyInfo(r) qui lit la clé
-// directement depuis le certificat TLS présenté (r.TLS.PeerCertificates[0].
-// PublicKey) — testé dans dsc_node_auth_test.go. Ici on vérifie que upsertAgent
-// (le récepteur SQL) fait bien le stockage.
+// NB: the field is fed by clientPublicKeyInfo(r) which reads the key directly from
+// the presented TLS cert (r.TLS.PeerCertificates[0].PublicKey) — tested in
+// dsc_node_auth_test.go. Here we verify that upsertAgent (the SQL receiver) does
+// the storage.
 func TestUpsertAgent_StoresPublicKey(t *testing.T) {
 	database := setupAgentsDB(t)
 
-	// Nouvel agent (enrôlement) : la clé publique doit être insérée.
+	// New agent (enrollment): the public key must be inserted.
 	if err := upsertAgent(database, "sqlite", "agent-1", "node-1", "1.0", "Initial", "AAA", "subject", "issuer", "2024-01-01", "2030-01-01", "PEMKEY-INITIAL", "RSA", true, true); err != nil {
 		t.Fatalf("upsertAgent new node: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestUpsertAgent_StoresPublicKey(t *testing.T) {
 		t.Fatalf("expected stored pubkey PEMKEY-INITIAL/RSA, got %q/%q", pk, algo)
 	}
 
-	// Ré-enregistrement avec une NOUVELLE clé : la valeur est rafraîchie.
+	// Re-registration with a NEW key: the value is refreshed.
 	if err := upsertAgent(database, "sqlite", "agent-1", "node-1", "2.0", "Renewal", "NEWTHUMB", "subject2", "issuer2", "2026-01-01", "2031-01-01", "PEMKEY-NEW", "RSA", false, false); err != nil {
 		t.Fatalf("upsertAgent renewal: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestUpsertAgent_StoresPublicKey(t *testing.T) {
 		t.Fatalf("expected refreshed pubkey PEMKEY-NEW/RSA, got %q/%q", pk, algo)
 	}
 
-	// Ré-enregistrement sans clé ("") : la valeur existante est conservée.
+	// Re-registration without a key (""): the existing value is kept.
 	if err := upsertAgent(database, "sqlite", "agent-1", "node-1", "3.0", "Renewal", "THUMB3", "subject3", "issuer3", "2027-01-01", "2032-01-01", "", "", false, false); err != nil {
 		t.Fatalf("upsertAgent renewal no key: %v", err)
 	}
@@ -161,8 +161,8 @@ func TestUpsertAgent_StoresPublicKey(t *testing.T) {
 	}
 }
 
-// TestUpsertAgent_Renewal_UnknownAgent vérifie qu'un UPDATE sur un agent
-// inexistant ne provoque pas d'erreur (0 ligne affectée), sans régression.
+// TestUpsertAgent_Renewal_UnknownAgent verifies that an UPDATE on a nonexistent
+// agent does not cause an error (0 rows affected), without regression.
 func TestUpsertAgent_Renewal_UnknownAgent(t *testing.T) {
 	database := setupAgentsDB(t)
 	err := upsertAgent(database, "sqlite", "ghost", "node-x", "1.0", "Initial", "THUMB", "subject", "issuer", "2024-01-01", "2030-01-01", "", "", false, false)
@@ -171,9 +171,9 @@ func TestUpsertAgent_Renewal_UnknownAgent(t *testing.T) {
 	}
 }
 
-// TestUpsertAgent_Renewal_ClearsForceRotation vérifie qu'un ré-enregistrement
-// (renouvellement de certificat) lève le drapeau force_cert_rotation : le nœud
-// a présenté un nouveau certificat, la demande « ASAP » d'un admin est satisfaite.
+// TestUpsertAgent_Renewal_ClearsForceRotation verifies that a re-registration
+// (certificate renewal) clears the force_cert_rotation flag: the node presented a
+// new certificate, so the admin's "ASAP" request is satisfied.
 func TestUpsertAgent_Renewal_ClearsForceRotation(t *testing.T) {
 	database := setupAgentsDB(t)
 	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state, force_cert_rotation) VALUES (?, ?, ?, ?, ?)`,

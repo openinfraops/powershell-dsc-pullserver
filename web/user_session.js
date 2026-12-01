@@ -1,5 +1,5 @@
 // web/user_session.js
-// Gère l'affichage du menu utilisateur, la récupération du rôle, la déconnexion et l'activation du menu selon l'URL
+// Handles user menu display, role retrieval, logout, and menu activation based on the URL
 
 function clearLegacyBrowserAuthState() {
     localStorage.removeItem('jwt_token');
@@ -8,7 +8,7 @@ function clearLegacyBrowserAuthState() {
     document.cookie = 'token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 }
 
-// Affiche le nom d'utilisateur et le menu admin selon l'API /api/v1/my (JWT via cookie)
+// Displays the username and admin menu based on the /api/v1/my API (JWT via cookie)
 document.addEventListener('DOMContentLoaded', function() {
     fetch('/api/v1/my', { credentials: 'same-origin' })
         .then(function(resp) {
@@ -16,13 +16,13 @@ document.addEventListener('DOMContentLoaded', function() {
             return resp.json();
         })
         .then(function(user) {
-            // Stocke l'utilisateur globalement
+            // Stores the user globally
             window.currentUser = user;
-            // Affiche l'email dans le menu
+            // Displays the email in the menu
             if (user && user.email) {
                 document.getElementById('userName').textContent = user.email;
             }
-            // Affiche ou masque le menu admin selon le rôle
+            // Shows or hides the admin menu based on the role
             var adminMenu = document.getElementById('adminMenu');
             if (adminMenu) {
                 if (user && user.role === 'admin') {
@@ -31,20 +31,20 @@ document.addEventListener('DOMContentLoaded', function() {
                     adminMenu.style.display = 'none';
                 }
             }
-            // Signale que l'utilisateur est prêt
+            // Signals that the user is ready
             window.dispatchEvent(new Event('userReady'));
         })
         .catch(function() {
-            // Si non authentifié, redirige vers login
+            // If not authenticated, redirect to login
             window.location.href = '/web/login';
         });
 });
-// Déconnexion
+// Logout
 document.addEventListener('DOMContentLoaded', function() {
     const btn = document.getElementById('logoutBtn');
     if (btn) {
         btn.onclick = function() {
-            // Appelle le backend pour supprimer le cookie JWT (HttpOnly)
+            // Calls the backend to delete the JWT cookie (HttpOnly)
             fetch('/api/v1/logout', { method: 'POST', credentials: 'same-origin' })
                 .finally(function() {
                     clearLegacyBrowserAuthState();
@@ -98,7 +98,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
     });
 });
-// Active dynamiquement le menu selon l'URL
+// Dynamically activates the menu based on the URL
 document.addEventListener('DOMContentLoaded', function() {
     var normalizePath = function(value) {
         if (!value) {

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// SendReportHandler gère POST /PSDSCPullServer.svc/Nodes(AgentId='...')/SendReport
+// SendReportHandler handles POST /PSDSCPullServer.svc/Nodes(AgentId='...')/SendReport
 func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 	reportBody, err := readBodyLimited(w, r, maxDSCRequestBody)
 	if err != nil {
@@ -24,16 +24,16 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 	agentId := utils.ExtractAgentId(rawId)
 	log.Printf("[SENDREPORT] AgentId=%s (raw=%s), ReportSize=%d", agentId, rawId, len(reportBody))
 
-	// Liaison identité : le certificat client présenté doit correspondre au nœud
-	// qui envoie le rapport. Sans effet si la validation de certificat client
-	// est désactivée.
+	// Identity binding: the presented client certificate must match the node
+	// sending the report. No effect if client certificate validation
+	// is disabled.
 	if ok, cause := verifyNodeCertBinding(r, db.Shared(), agentId); !ok {
 		log.Printf("[SENDREPORT] Certificate-to-node binding refused for agentId=%q: %s", agentId, cause)
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
 
-	// Désérialiser le rapport
+	// Deserialize the report
 	var report schema.DscReport
 	if err := json.Unmarshal(reportBody, &report); err != nil {
 		log.Printf("[SENDREPORT] Error parsing report JSON: %v", err)
@@ -41,12 +41,12 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Préparer les champs JSON pour la base
+	// Prepare the JSON fields for the database
 	errorsJson, _ := json.Marshal(report.Errors)
 	statusDataJson, _ := json.Marshal(report.StatusData)
 	additionalDataJson, _ := json.Marshal(report.AdditionalData)
 
-	// Contrôle de la présence de MetaData dans StatusData
+	// Check for the presence of MetaData in StatusData
 	mofApplied := 0
 	for _, statusEntry := range report.StatusData {
 		var entryMap map[string]interface{}
@@ -58,14 +58,14 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// État dérivé du redémarrage : le rapport est traité comme non fiable, toute
-	// valeur invalide/malformée est considérée « pas de redémarrage ».
+	// Reboot-derived state: the report is treated as unreliable, any
+	// invalid/malformed value is considered "no reboot".
 	rebootRequested := bool(report.RebootRequested)
 	requester := extractRebootRequester(report.StatusData)
 
-	// Insérer en base, dans une transaction unique avec la mise à jour de l'état
-	// dérivé du nœud (reboot). Si une étape échoue, on annule tout pour ne pas
-	// laisser un état partiel incohérent entre reports.reboot_requested et
+	// Insert into the database, in a single transaction with the update of the
+	// node's derived state (reboot). If a step fails, everything is rolled back so
+	// as not to leave an inconsistent partial state between reports.reboot_requested and
 	// agents.reboot_*.
 	database := db.Shared()
 	if database != nil {
@@ -84,7 +84,7 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 			txFailed := false
 			reportId := int64(0)
 
-			// Vérifie si un rapport existe déjà pour ce job_id
+			// Checks whether a report already exists for this job_id
 			var count int
 			err = tx.QueryRow("SELECT COUNT(*) FROM reports WHERE job_id = ?", report.JobId).Scan(&count)
 			if err != nil {
@@ -144,8 +144,8 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 					reportId = id
 				}
 			}
-			// Toujours mettre à jour le heartbeat agent. Le front suppose un stockage
-			// UTC (parseUtc ajoute 'Z') ; MSSQL CURRENT_TIMESTAMP est local, d'où
+			// Always update the agent heartbeat. The frontend assumes a storage in
+			// UTC (parseUtc adds 'Z'); MSSQL CURRENT_TIMESTAMP is local, hence
 			// GETUTCDATE() via db.NowExpr.
 			_, err = tx.Exec("UPDATE agents SET last_communication = "+db.NowExpr(global.AppConfig.Database.Driver)+" WHERE agent_id = ?", agentId)
 			if err != nil {
@@ -173,7 +173,7 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 				_ = tx.Rollback()
 				log.Printf("[SENDREPORT] Transaction rolled back (report not persisted): agent_id=%s, job_id=%s", agentId, report.JobId)
 			} else {
-				// Mise à jour de l'état dérivé du redémarrage, dans la même transaction.
+				// Update of the derived reboot state, in the same transaction.
 				if err := db.ApplyRebootReportState(tx, agentId, rebootRequested, requester, now, thr, win); err != nil {
 					log.Printf("[SENDREPORT] Error applying reboot report state: %v", err)
 					_ = tx.Rollback()
@@ -187,8 +187,8 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Signale au nœud, le cas échéant, que son certificat est dans la fenêtre
-	// de renouvellement (en-tête DSC-certificateRotation, §2.2.2.8).
+	// Signals to the node, if applicable, that its certificate is in the renewal
+	// window (DSC-certificateRotation header, §2.2.2.8).
 	maybeSetCertificateRotationHeader(w, database, agentId)
 
 	w.Header().Set("ProtocolVersion", "2.0")
@@ -197,10 +197,9 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("{}"))
 }
 
-// applyErrorGroups regroupe, dans la transaction en cours, les erreurs du rapport
-// (niveau rapport + ressources en échec) en groupes dérivés. Les règles de
-// catégorisation et la limite quotidienne d'empreintes proviennent de la
-// configuration.
+// applyErrorGroups groups, in the current transaction, the report errors
+// (report level + failed resources) into derived groups. The categorization
+// rules and the daily fingerprint limit come from the configuration.
 func applyErrorGroups(tx *sql.Tx, agentId string, report schema.DscReport, now time.Time, reportId int64) error {
 	var rules []schema.CategoryRule
 	dailyLimit := 0
@@ -219,9 +218,9 @@ func applyErrorGroups(tx *sql.Tx, agentId string, report schema.DscReport, now t
 	})
 }
 
-// rebootRequestedString normalise la colonne reports.reboot_requested (TEXT) :
-// on écrit "1"/"0" pour les nouveaux rapports, ce que ParseBoolFlexible lit
-// indifféremment en plus des anciennes valeurs "True"/"False".
+// rebootRequestedString normalizes the reports.reboot_requested column (TEXT):
+// we write "1"/"0" for new reports, which ParseBoolFlexible reads
+// interchangeably in addition to the older "True"/"False" values.
 func rebootRequestedString(v schema.FlexBool) string {
 	if bool(v) {
 		return "1"
@@ -229,11 +228,11 @@ func rebootRequestedString(v schema.FlexBool) string {
 	return "0"
 }
 
-// extractRebootRequester parcourt les entrées StatusData et retourne
-// l'identifiant de la ressource qui a demandé un redémarrage, au format
-// « <ModuleName|SourceInfo>:<ResourceId> ». En l'absence d'identifiant fiable,
-// elle retombe sur le seul champ disponible, puis sur "(unknown)". Retourne ""
-// si aucune entrée ne demande de redémarrage.
+// extractRebootRequester scans the StatusData entries and returns
+// the identifier of the resource that requested a reboot, in the format
+// "<ModuleName|SourceInfo>:<ResourceId>". In the absence of a reliable identifier,
+// it falls back to the only available field, then to "(unknown)". Returns ""
+// if no entry requests a reboot.
 func extractRebootRequester(statusData []string) string {
 	for _, entry := range statusData {
 		var m map[string]interface{}
@@ -263,8 +262,8 @@ func extractRebootRequester(statusData []string) string {
 	return ""
 }
 
-// rebootFlagFromMap lit le drapeau RebootRequested (case-insensitive) d'une
-// entrée StatusData, de la même manière tolérante que ParseBoolFlexible.
+// rebootFlagFromMap reads the RebootRequested flag (case-insensitive) of a
+// StatusData entry, in the same tolerant way as ParseBoolFlexible.
 func rebootFlagFromMap(m map[string]interface{}) bool {
 	for k, v := range m {
 		if strings.EqualFold(k, "RebootRequested") {
@@ -274,8 +273,8 @@ func rebootFlagFromMap(m map[string]interface{}) bool {
 	return false
 }
 
-// mapString retourne la valeur string d'une clé de map JSON, ou "" si absente
-// ou non-string.
+// mapString returns the string value of a JSON map key, or "" if absent
+// or not a string.
 func mapString(m map[string]interface{}, key string) string {
 	if v, ok := m[key]; ok {
 		if s, ok := v.(string); ok {

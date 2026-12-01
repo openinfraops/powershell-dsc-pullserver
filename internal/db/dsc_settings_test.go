@@ -31,7 +31,7 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Valeurs par défaut.
+	// Default values.
 	settings, err := GetDscSettings(database)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 		t.Fatalf("unexpected defaults: %+v", settings)
 	}
 
-	// Initialisation : applique le défaut de la fenêtre de renouvellement.
+	// Initialization: applies the default renewal window.
 	settings, err = InitializeDscSettings(database, "sqlite")
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 		t.Fatalf("unexpected initialized settings: %+v", settings)
 	}
 
-	// Écriture d'une configuration non-défaut.
+	// Write a non-default configuration.
 	settings.CertificateRotationEnabled = true
 	settings.CertificateRenewalDays = 7
 	if err := SaveDscSettings(database, "sqlite", settings); err != nil {
@@ -64,8 +64,8 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 	}
 }
 
-// TestDscSettingsPersistentNameRegex vérifie l'aller-retour (Get/Save) de la
-// règle de nom « persistant » (#2) : nil (aucune règle) → valeur → nil.
+// TestDscSettingsPersistentNameRegex verifies the round-trip (Get/Save) of the
+// "persistent" name rule (#2): nil (no rule) → value → nil.
 func TestDscSettingsPersistentNameRegex(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -97,7 +97,7 @@ func TestDscSettingsPersistentNameRegex(t *testing.T) {
 		t.Fatalf("expected nil PersistentNameRegex by default, got %v", *settings.PersistentNameRegex)
 	}
 
-	// Pose d'une règle.
+	// Set a rule.
 	rule := `^prod-`
 	settings.PersistentNameRegex = &rule
 	if err := SaveDscSettings(database, "sqlite", settings); err != nil {
@@ -111,7 +111,7 @@ func TestDscSettingsPersistentNameRegex(t *testing.T) {
 		t.Fatalf("expected regex %q round-trip, got %v", rule, got.PersistentNameRegex)
 	}
 
-	// Effacement (nil) : la règle est désactivée.
+	// Clear (nil): the rule is disabled.
 	settings.PersistentNameRegex = nil
 	if err := SaveDscSettings(database, "sqlite", settings); err != nil {
 		t.Fatal(err)
@@ -125,9 +125,9 @@ func TestDscSettingsPersistentNameRegex(t *testing.T) {
 	}
 }
 
-// TestApplyPersistentNameRule vérifie que la règle de nom marque persistant les
-// nœuds NON persistants dont le nom matche, sans jamais démarquer, et que
-// dry_run ne modifie rien (#2).
+// TestApplyPersistentNameRule verifies that the name rule marks non-persistent
+// nodes whose name matches as persistent, never unmarks, and that dry_run
+// modifies nothing (#2).
 func TestApplyPersistentNameRule(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -150,7 +150,7 @@ func TestApplyPersistentNameRule(t *testing.T) {
 		{"a1", "prod-web-01", 0},
 		{"a2", "prod-db-01", 0},
 		{"a3", "dev-web-01", 0},
-		{"a4", "prod-cache-01", 1}, // déjà persistant : ne doit pas être re-compté ni modifié
+		{"a4", "prod-cache-01", 1}, // already persistent: must not be re-counted or modified
 		{"a5", "prod-db-02", 0},
 	}
 	for _, s := range seed {
@@ -160,7 +160,7 @@ func TestApplyPersistentNameRule(t *testing.T) {
 	}
 	re := regexp.MustCompile(`^prod-`)
 
-	// dry-run : compte 3 non-persistants matchés (a1, a2, a5), aucune écriture.
+	// dry-run: counts 3 matched non-persistent nodes (a1, a2, a5), no write.
 	matched, applied, err := ApplyPersistentNameRule(database, re, true)
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +176,7 @@ func TestApplyPersistentNameRule(t *testing.T) {
 		t.Fatalf("expected 1 persistent after dry-run, got %d", persistentCount)
 	}
 
-	// application réelle : marque a1, a2, a5 (a4 déjà persistant, pas re-compté).
+	// real application: marks a1, a2, a5 (a4 already persistent, not re-counted).
 	matched, applied, err = ApplyPersistentNameRule(database, re, false)
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestApplyPersistentNameRule(t *testing.T) {
 	if persistentCount != 4 {
 		t.Fatalf("expected 4 persistent after apply, got %d", persistentCount)
 	}
-	// a3 (dev-web-01) ne doit pas être marqué.
+	// a3 (dev-web-01) must not be marked.
 	var devPersistent int
 	if err := database.QueryRow(`SELECT persistent FROM agents WHERE agent_id = ?`, "a3").Scan(&devPersistent); err != nil {
 		t.Fatal(err)

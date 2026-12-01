@@ -6,7 +6,7 @@ import (
 	"go-dsc-pull/internal/db"
 )
 
-// AgentConfigsAPIHandler retourne la liste des configurations pour un agent donné
+// AgentConfigsAPIHandler returns the list of configurations for a given agent
 func AgentConfigsAPIHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -14,7 +14,7 @@ func AgentConfigsAPIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	agentId := r.PathValue("id")
 	if agentId == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
 	database := db.Shared()

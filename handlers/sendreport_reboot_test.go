@@ -71,8 +71,8 @@ func TestRebootRequestedString(t *testing.T) {
 	}
 }
 
-// TestGetAgents_RebootFilters vérifie que ?reboot_pending=true|false et
-// ?reboot_loop=true filtrent correctement la liste des nœuds.
+// TestGetAgents_RebootFilters verifies that ?reboot_pending=true|false and
+// ?reboot_loop=true correctly filter the node list.
 func TestGetAgents_RebootFilters(t *testing.T) {
 	database := setupAgentsDB(t)
 
@@ -92,7 +92,7 @@ func TestGetAgents_RebootFilters(t *testing.T) {
 	db.SetShared(database)
 	global.AppConfig = &schema.AppConfig{Database: schema.DBConfig{Driver: "sqlite"}}
 
-	// ?reboot_pending=true -> pending + loop (les deux ont reboot_pending=1).
+	// ?reboot_pending=true -> pending + loop (both have reboot_pending=1).
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents?reboot_pending=true", nil)
 	rec := httptest.NewRecorder()
 	GetAgentsHandler(rec, req)
@@ -104,7 +104,7 @@ func TestGetAgents_RebootFilters(t *testing.T) {
 	assertContains(t, ids, "loop")
 	assertNotContains(t, ids, "normal")
 
-	// ?reboot_pending=false -> normal seul.
+	// ?reboot_pending=false -> normal alone.
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/agents?reboot_pending=false", nil)
 	rec = httptest.NewRecorder()
 	GetAgentsHandler(rec, req)
@@ -113,7 +113,7 @@ func TestGetAgents_RebootFilters(t *testing.T) {
 	assertNotContains(t, ids, "loop")
 	assertContains(t, ids, "normal")
 
-	// ?reboot_loop=true -> loop seul.
+	// ?reboot_loop=true -> loop alone.
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/agents?reboot_loop=true", nil)
 	rec = httptest.NewRecorder()
 	GetAgentsHandler(rec, req)
@@ -123,7 +123,7 @@ func TestGetAgents_RebootFilters(t *testing.T) {
 	assertNotContains(t, ids, "normal")
 }
 
-// TestGetAgents_RebootStats vérifie que ?stats expose reboot_pending et
+// TestGetAgents_RebootStats verifies that ?stats exposes reboot_pending and
 // reboot_loop.
 func TestGetAgents_RebootStats(t *testing.T) {
 	database := setupAgentsDB(t)

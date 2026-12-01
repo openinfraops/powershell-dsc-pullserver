@@ -11,14 +11,14 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// setupErrorHandlerDB crée une base avec les tables nécessaires aux endpoints
-// error_groups (agents + error_groups + error_occurrences + configuration_model
-// + agent_tags + audit).
+// setupErrorHandlerDB creates a DB with the tables needed by the error_groups
+// endpoints (agents + error_groups + error_occurrences + configuration_model +
+// agent_tags + audit).
 func setupErrorHandlerDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database := setupAgentsDB(t)
-	// setupAgentsDB renvoie une base :memory: en cache partagé (cache=shared) :
-	// les handlers peuvent enchaîner plusieurs requêtes sans risque de base vide.
+	// setupAgentsDB returns a :memory: DB in shared cache (cache=shared):
+	// handlers can chain multiple requests without risking an empty DB.
 	stmts := []string{
 		`CREATE TABLE error_groups (
 			fingerprint TEXT PRIMARY KEY,
@@ -205,7 +205,7 @@ func TestErrorGroupUpdateHandler_Admin(t *testing.T) {
 		t.Fatalf("group status=%q note=%q, want resolved/fixed", status, note)
 	}
 
-	// Un audit a été écrit.
+	// An audit entry was written.
 	var n int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'error_group.resolved'`).Scan(&n); err != nil {
 		t.Fatalf("count audit: %v", err)

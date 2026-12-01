@@ -5,8 +5,8 @@ import (
 )
 
 
-// SetAgentTag ajoute une valeur à un tag clé pour un agent (plusieurs valeurs possibles)
-// Ajoutez driverName comme argument pour choisir la syntaxe
+// SetAgentTag adds a value to a key tag for an agent (multiple values allowed).
+// Pass driverName as an argument to choose the SQL syntax.
 func SetAgentTag(db *sql.DB, driverName, agentId, key, value string) error {
        var err error
        if driverName == "sqlite" {
@@ -17,19 +17,19 @@ func SetAgentTag(db *sql.DB, driverName, agentId, key, value string) error {
        return err
 }
 
-// DeleteAgentTag supprime une valeur précise d'un tag clé pour un agent
+// DeleteAgentTag deletes a specific value from a key tag for an agent.
 func DeleteAgentTag(db *sql.DB, agentId, key, value string) error {
        _, err := db.Exec(`DELETE FROM agent_tags WHERE agent_id = ? AND tag_key = ? AND tag_value = ?`, agentId, key, value)
        return err
 }
 
-// DeleteAllAgentTags supprime tous les tags d'un agent
+// DeleteAllAgentTags deletes all tags of an agent.
 func DeleteAllAgentTags(db *sql.DB, agentId string) error {
 	_, err := db.Exec(`DELETE FROM agent_tags WHERE agent_id = ?`, agentId)
 	return err
 }
 
-// GetAgentTags retourne tous les tags clé/valeurs pour un agent (clé -> tableau de valeurs)
+// GetAgentTags returns all key/value tags for an agent (key -> array of values).
 func GetAgentTags(db *sql.DB, agentId string) (map[string][]string, error) {
        rows, err := db.Query(`SELECT tag_key, tag_value FROM agent_tags WHERE agent_id = ?`, agentId)
        if err != nil {
@@ -46,7 +46,7 @@ func GetAgentTags(db *sql.DB, agentId string) (map[string][]string, error) {
        return tags, nil
 }
 
-// ListAgentsByTag retourne les agent_id ayant un tag clé/valeur donné
+// ListAgentsByTag returns the agent_ids having a given key/value tag.
 func ListAgentsByTag(db *sql.DB, key, value string) ([]string, error) {
 	rows, err := db.Query(`SELECT agent_id FROM agent_tags WHERE tag_key = ? AND tag_value = ?`, key, value)
 	if err != nil {

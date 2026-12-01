@@ -5,32 +5,32 @@ import (
 	"fmt"
 )
 
-// PruneOldConfigurationVersions supprime les versions historiques de chaque
-// configuration (original_name) au-delà du plafond configuré.
+// PruneOldConfigurationVersions deletes the historical versions of each
+// configuration (original_name) beyond the configured cap.
 //
-// Modèle de versionnement :
-//   - la version active a name == original_name (base) ;
-//   - les versions antérieures ont original_name == base mais un name versionné
-//     (base-<horodatage>).
+// Versioning model:
+//   - the active version has name == original_name (base);
+//   - prior versions have original_name == base but a versioned name
+//     (base-<timestamp>).
 //
-// On conserve toujours la version active (name == original_name) et, pour
-// chaque base, les maxKeep-1 versions historiques les plus récentes. Les
-// versions historiques plus anciennes sont supprimées.
+// The active version (name == original_name) is always kept and, for each base,
+// the maxKeep-1 most recent historical versions. Older historical versions are
+// deleted.
 //
-// Retourne le nombre de versions supprimées.
+// Returns the number of deleted versions.
 func PruneOldConfigurationVersions(database *sql.DB, maxKeep int) (int64, error) {
 	if maxKeep < 1 {
 		return 0, fmt.Errorf("maxKeep must be >= 1")
 	}
 
-	// ROW_NUMBER() OVER (PARTITION BY original_name ...) est supporté à la fois
-	// par SQLite (>= 3.25) et MSSQL : la même requête sert pour les deux drivers.
-	// historyLimit = maxKeep - 1 : nombre de versions historiques conservées par base.
+	// ROW_NUMBER() OVER (PARTITION BY original_name ...) is supported by both
+	// SQLite (>= 3.25) and MSSQL: the same query serves both drivers.
+	// historyLimit = maxKeep - 1: number of historical versions kept per base.
 	historyLimit := maxKeep - 1
 
-	// Sélection des lignes à supprimer (les versions historiques les plus anciennes).
-	// La sous-requête est partagée entre l'UPDATE de déliaison et le DELETE afin que
-	// les deux restent synchronisés.
+	// Select the rows to delete (the oldest historical versions).
+	// The sub-query is shared between the unlinking UPDATE and the DELETE so that
+	// the two stay in sync.
 	toDelete := `SELECT id FROM (
 	       SELECT id,
 	              ROW_NUMBER() OVER (PARTITION BY original_name ORDER BY upload_date DESC, id DESC) AS rn
@@ -40,12 +40,12 @@ func PruneOldConfigurationVersions(database *sql.DB, maxKeep int) (int64, error)
 	   ) t
 	   WHERE t.rn > ?`
 
-	// Les versions sont chaînées via configuration_model.previous_id (clé étrangère
-	// auto-référente sur MSSQL : FK__configura__previ__...). Supprimer une version
-	// encore référencée par une autre ligne (plus récente, ou par une ligne du même
-	// lot) viole la contrainte NO ACTION. On casse donc la chaîne AVANT le DELETE :
-	// on remet previous_id à NULL sur toute ligne qui pointe vers une ligne à
-	// supprimer (y compris au sein du lot supprimé), puis on supprime.
+	// Versions are chained via configuration_model.previous_id (a self-referencing
+	// foreign key on MSSQL: FK__configura__previ__...). Deleting a version that is
+	// still referenced by another row (a newer one, or a row from the same batch)
+	// violates the NO ACTION constraint. So the chain is broken BEFORE the DELETE:
+	// previous_id is set to NULL on every row pointing to a row to be deleted
+	// (including within the deleted batch), then the delete runs.
 	tx, err := database.Begin()
 	if err != nil {
 		return 0, err

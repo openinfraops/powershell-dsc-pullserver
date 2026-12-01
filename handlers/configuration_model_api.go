@@ -25,7 +25,7 @@ func CreateConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden: admin only", http.StatusForbidden)
 		return
 	}
-	// Borne la taille du corps multipart d'upload MOF.
+	// Bound the size of the MOF upload multipart body.
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestBody)
 	file, header, err := r.FormFile("mof_file")
 	if err != nil {
@@ -34,15 +34,15 @@ func CreateConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	// Vérifie l'extension .mof
+	// Check the .mof extension
 	filename := strings.ToLower(header.Filename)
 	log.Printf("[REGISTER][CONFIG] Uploading configuration model: %s", filename)
 	if len(filename) < 5 || filename[len(filename)-4:] != ".mof" {
 		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("Le fichier doit être au format .mof"))
+		w.Write([]byte("The file must be in .mof format"))
 		return
 	}
-	// Calcule le nom du modèle (nom du fichier sans .mof)
+	// Compute the model name (file name without .mof)
 	name := strings.ToLower(filename[:len(filename)-4])
 	log.Printf("[REGISTER][CONFIG] Base name extracted: %s", name)
 	mofBytes, err := ioutil.ReadAll(file)
@@ -51,7 +51,7 @@ func CreateConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. Récupérer la configuration ayant le même nom (si il y en a une), changer son nom "champ name" avec le nom "versionné", et stocker l'ID de cette configuration en variable
+	// 1. Fetch the configuration with the same name (if any), rename its "name" field to the "versioned" name, and store this configuration's ID in a variable
 	var previousID *int64 = nil
 	var existingId int64
 	var existingDate string
@@ -60,7 +60,7 @@ func CreateConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 	err = dbConn.QueryRow(`SELECT id, upload_date, original_name, mof_file FROM configuration_model WHERE name = ?`, name).Scan(&existingId, &existingDate, &originalName, &existingMof)
 	var newName string
 	if err == nil && existingId > 0 {
-		// Contrôle du contenu : si le fichier est identique à la version actuelle, on retourne 200 OK avec un message
+		// Content check: if the file is identical to the current version, return 200 OK with a message
 		if string(existingMof) == string(mofBytes) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
@@ -82,7 +82,7 @@ func CreateConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 		previousID = &existingId
 	}
 
-	// 2. Tenter la création de la configuration, et indiquer si besoin l'ID de la précédente configuration (celle modifiée précédemment) si besoin dans le champ prévu à cet effet
+	// 2. Attempt to create the configuration, and if needed indicate the ID of the previous configuration (the one modified earlier) in the field reserved for that
 	uploadedBy := "?"
 	if r.Context().Value("userId") != nil {
 		if sub, ok := r.Context().Value("userId").(string); ok {
@@ -114,7 +114,7 @@ func CreateConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	err = db.CreateConfigurationModel(dbConn, cm)
 
-	// 3. En cas d'échec de l'étape de création, on restore le nom de la configuration précédente (de versionnée à non versionnée) et on retourne l'opération en échec (et on log le détail du pourquoi en ERROR)
+	// 3. If the creation step fails, restore the previous configuration's name (from versioned to non-versioned) and return the operation as failed (and log the reason in ERROR)
 	if err != nil {
 		if previousID != nil {
 			_, _ = dbConn.Exec("UPDATE configuration_model SET name = ? WHERE id = ?", name, *previousID)
@@ -125,14 +125,14 @@ func CreateConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Audit création
+	// Audit creation
 	driverName := global.AppConfig.Database.Driver
 	_ = db.InsertAudit(dbConn, driverName, uploadedBy, "create", "configuration_model", "Created configuration: "+name, "")
 
-	// Met à jour le statut des agents liés à cette configuration. Les nœuds
-	// pré-enrôlés (waiting_for_registration / pending_enroll legacy) restent en
-	// pré-enrollement : ils ne passent en pending_apply qu'à leur registration
-	// effective.
+	// Update the status of the agents linked to this configuration. Pre-enrolled
+	// nodes (waiting_for_registration / pending_enroll legacy) stay in
+	// pre-enrollment: they only move to pending_apply upon their actual
+	// registration.
 	var res sql.Result
 	res, err = dbConn.Exec("UPDATE agents SET state = 'pending_apply' WHERE agent_id IN (SELECT agent_id FROM agent_configurations WHERE configuration_name = ?) AND LOWER(COALESCE(state, '')) NOT IN ('waiting_for_registration','pending_enroll')", name)
 	if err != nil {
@@ -167,8 +167,8 @@ func GetConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/configuration_models
 func ListConfigurationModelsHandler(w http.ResponseWriter, r *http.Request) {
-	// Mode serverSide de DataTable : le navigateur envoie le paramètre draw.
-	// On délègue alors au handler paginé/trié/recherche.
+	// DataTable serverSide mode: the browser sends the draw parameter.
+	// We then delegate to the paginated/sorted/search handler.
 	if r.URL.Query().Get("draw") != "" {
 		ListConfigurationModelsDataTableHandler(w, r)
 		return
@@ -176,7 +176,7 @@ func ListConfigurationModelsHandler(w http.ResponseWriter, r *http.Request) {
 
 	dbConn := db.Shared()
 
-	// Support de l'option ?count=1
+	// Support the ?count=1 option
 	if r.URL.Query().Get("count") == "1" {
 		row := dbConn.QueryRow("SELECT COUNT(*) FROM configuration_model")
 		var count int
@@ -189,7 +189,7 @@ func ListConfigurationModelsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Support de l'option ?current=1 pour ne retourner que la dernière version de chaque configuration (original_name = name)
+	// Support the ?current=1 option to return only the latest version of each configuration (original_name = name)
 	if r.URL.Query().Get("current") == "1" {
 		query := `SELECT id, name, original_name, previous_id, upload_date, uploaded_by, mof_file, last_usage FROM configuration_model WHERE original_name = name`
 		rows, err := dbConn.Query(query)
@@ -232,7 +232,7 @@ func ListConfigurationModelsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Sinon, comportement normal (toutes les versions)
+	// Otherwise, normal behavior (all versions)
 	list, err := db.ListConfigurationModels(dbConn)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -260,7 +260,7 @@ func UpdateConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden: admin only", http.StatusForbidden)
 		return
 	}
-	// Borne la taille du corps multipart d'upload MOF.
+	// Bound the size of the MOF upload multipart body.
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestBody)
 	name := r.FormValue("name")
 	uploadedBy := r.FormValue("uploaded_by")
@@ -291,7 +291,7 @@ func DeleteConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden: admin only", http.StatusForbidden)
 		return
 	}
-	// Récupère l'id soit dans le chemin, soit en paramètre
+	// Get the id either from the path or from a parameter
 	var idStr string
 	parts := strings.Split(r.URL.Path, "/")
 	if len(parts) > 0 {
@@ -306,20 +306,20 @@ func DeleteConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("Invalid configuration id"))
 		return
 	}
-	// Récupère le nom de la configuration
+	// Get the configuration name
 	var configName string
 	err = dbConn.QueryRow("SELECT name FROM configuration_model WHERE id = ?", id).Scan(&configName)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte("Erreur lors de la récupération du nom de la configuration."))
+		w.Write([]byte("Error retrieving the configuration name."))
 		return
 	}
-	// Vérifie si un noeud utilise cette configuration via le nom
+	// Check whether a node uses this configuration via the name
 	var count int
 	err = dbConn.QueryRow("SELECT COUNT(*) FROM agent_configurations WHERE configuration_name = ?", configName).Scan(&count)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte("Erreur lors de la vérification des associations de noeuds."))
+		w.Write([]byte("Error checking node associations."))
 		return
 	}
 	if count > 0 {
@@ -332,9 +332,9 @@ func DeleteConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	// Audit suppression
+	// Audit deletion
 	driverName := global.AppConfig.Database.Driver
-	// Récupère l'utilisateur
+	// Get the user
 	user := "?"
 	if r.Context().Value("userId") != nil {
 		if sub, ok := r.Context().Value("userId").(string); ok {
@@ -356,8 +356,8 @@ func GetConfigurationModelDetailHandler(w http.ResponseWriter, r *http.Request) 
 	}
 	name := parts[len(parts)-2]
 
-	// Récupère la config courante par nom
-	// MSSQL: utilise TOP 1, SQLite: utilise LIMIT 1
+	// Get the current config by name
+	// MSSQL: uses TOP 1, SQLite: uses LIMIT 1
 	query := ""
 	if strings.Contains(strings.ToLower(global.AppConfig.Database.Driver), "sqlserver") || strings.Contains(strings.ToLower(global.AppConfig.Database.Driver), "mssql") {
 		query = `SELECT TOP 1 id, name, original_name, previous_id, upload_date, uploaded_by, mof_file, last_usage FROM configuration_model WHERE name = ? ORDER BY upload_date DESC`
@@ -391,7 +391,7 @@ func GetConfigurationModelDetailHandler(w http.ResponseWriter, r *http.Request) 
 	} else {
 		cm.LastUsage = nil
 	}
-	// Historique des versions (même original_name)
+	// Version history (same original_name)
 	var versions []schema.ConfigurationModel
 	if cm.OriginalName != nil {
 		rows, err := dbConn.Query(`SELECT id, name, original_name, previous_id, upload_date, uploaded_by, mof_file, last_usage FROM configuration_model WHERE original_name = ? ORDER BY upload_date DESC`, *cm.OriginalName)
@@ -422,10 +422,10 @@ func GetConfigurationModelDetailHandler(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
-	// Extraction des modules/dépendances depuis le contenu MOF (UTF-8/UTF-16)
+	// Extract modules/dependencies from the MOF content (UTF-8/UTF-16)
 	modules := parseModulesFromMOFBytes(cm.MofFile)
 
-	// Ajout des noeuds liés à la configuration (agents)
+	// Add the nodes linked to the configuration (agents)
 	linkedNodes := []map[string]interface{}{}
 	rows, err := dbConn.Query(`SELECT a.agent_id, a.node_name, a.state, a.last_communication FROM agents a INNER JOIN agent_configurations ac ON a.agent_id = ac.agent_id WHERE ac.configuration_name = ?`, cm.Name)
 	if err == nil {

@@ -11,7 +11,7 @@ import (
 )
 
 
-// InitDB initialise la base de données à partir du schéma SQL (CREATE IF NOT EXISTS)
+// InitDB initializes the database from the SQL schema (CREATE IF NOT EXISTS).
 func InitDB(cfg *schema.DBConfig) {
     database, err := OpenDB(cfg)
     if err != nil {

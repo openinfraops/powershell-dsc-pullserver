@@ -16,7 +16,7 @@ import (
 
 // RegisterWebRoutes sets up all web/API endpoints on the provided mux
 func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware func(http.Handler) http.Handler, samlMiddleware http.Handler) {
-	// Handler pour la page d'audit admin
+	// Handler for the admin audit page
 	// Admin-only middleware for user management
 	adminOnly := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +55,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 			http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)
 		}
 	}
-	// Endpoint pour la liste des profils utilisateurs disponibles
+	// Endpoint for the list of available user role profiles
 	mux.Handle("GET /api/v1/user_roles", jwtAuthMiddleware(http.HandlerFunc(handlers.UserRolesHandler())))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/" {
@@ -81,7 +81,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("GET /api/v1/about", jwtAuthMiddleware(http.HandlerFunc(handlers.AboutAPIHandler(dbConn))))
 	mux.Handle("GET /api/v1/my", jwtAuthMiddleware(http.HandlerFunc(handlers.MyUserInfoHandler(dbConn))))
 	mux.Handle("/web/profile", handlers.WebJWTAuthMiddleware(http.HandlerFunc(handlers.ProfileHandler)))
-	// API tokens utilisateur
+	// User API tokens
 	mux.Handle("GET /api/v1/users/{id}/tokens", jwtAuthMiddleware(http.HandlerFunc(handlers.ListUserAPITokensHandler(dbConn))))
 	mux.Handle("POST /api/v1/users/{id}/tokens", jwtAuthMiddleware(http.HandlerFunc(handlers.CreateUserAPITokenHandler(dbConn))))
 	mux.Handle("POST /api/v1/users/{id}/tokens/{tokenid}/revoke", jwtAuthMiddleware(http.HandlerFunc(handlers.RevokeUserAPITokenHandler(dbConn))))
@@ -188,10 +188,10 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 			return
 		}
 
-		// Empêche le navigateur de servir une version obsolète des assets (JS/CSS)
-		// en cache après un déploiement : il revalide à chaque chargement (304 si
-		// inchangé, sinon le nouveau fichier). Évite les bugs fantômes type
-		// "NaN j" causés par un ancien nodes.js resté en cache.
+		// Prevents the browser from serving a stale version of the assets (JS/CSS)
+		// from cache after a deployment: it revalidates on every load (304 if
+		// unchanged, otherwise the new file). Avoids phantom bugs like "NaN j"
+		// caused by an old nodes.js left in cache.
 		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 
 		r.URL.Path = "/" + relativePath
@@ -221,11 +221,11 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("POST /api/v1/agents/{id}/rotate-certificate", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentRotateCertificateHandler))))
 	mux.Handle("DELETE /api/v1/agents/{id}/rotate-certificate", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentRotateCertificateHandler))))
 	mux.Handle("POST /api/v1/agents/{id}/restore", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RestoreNodeHandler))))
-	// Ré-enregistrement des nœuds persistants (#87)
+	// Re-registration of persistent nodes (#87)
 	mux.Handle("PUT /api/v1/agents/{id}/persistent", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SetAgentPersistentHandler))))
 	mux.Handle("POST /api/v1/agents/{id}/approve-reregistration", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.ApproveReregistrationHandler))))
 	mux.Handle("POST /api/v1/agents/{id}/reregistration-window", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SetReregistrationWindowHandler))))
-	// Détail configuration (API et Web)
+	// Configuration detail (API and Web)
 	mux.Handle("GET /api/v1/configuration_models/{id}/detail", jwtAuthMiddleware(http.HandlerFunc(handlers.GetConfigurationModelDetailHandler)))
 	mux.Handle("GET /api/v1/configuration_models/{id}/diff", jwtAuthMiddleware(http.HandlerFunc(handlers.ConfigurationModelDiffHandler)))
 	mux.Handle("POST /api/v1/configuration_models/{id}/revert", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.ConfigurationModelRevertHandler))))

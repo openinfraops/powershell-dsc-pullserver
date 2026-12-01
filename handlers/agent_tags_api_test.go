@@ -17,14 +17,14 @@ import (
 	"go-dsc-pull/internal/global"
 )
 
-// setupTagTestDB crée une base SQLite en mémoire avec les tables nécessaires
-// aux handlers de tags et à leur audit (agents, agent_tags, audit).
+// setupTagTestDB creates an in-memory SQLite DB with the tables needed by the
+// tag handlers and their audit (agents, agent_tags, audit).
 func setupTagTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database := setupAgentsDB(t)
-	// setupAgentsDB renvoie une base :memory: en cache partagé (cache=shared) :
-	// toutes les connexions du pool voient le même schéma, y compris la
-	// connexion ouverte en arrière-plan par la compilation du pré-enrôlement.
+	// setupAgentsDB returns a :memory: DB in shared cache (cache=shared):
+	// all pool connections see the same schema, including the background
+	// connection opened by the pre-enrollment compilation.
 	stmts := []string{
 		`CREATE TABLE agent_tags (
 			agent_id TEXT NOT NULL,
@@ -50,8 +50,8 @@ func setupTagTestDB(t *testing.T) *sql.DB {
 	return database
 }
 
-// tagTestAppConfig injecte la base partagée et définit une config applicative
-// minimale avec driver sqlite (utilisée par les handlers de tags).
+// tagTestAppConfig injects the shared DB and sets a minimal app config with the
+// sqlite driver (used by the tag handlers).
 func tagTestAppConfig(t *testing.T, database *sql.DB) {
 	t.Helper()
 	injectShared(t, database, false)
@@ -74,7 +74,7 @@ func countAgentTags(t *testing.T, database *sql.DB, agentID, key, value string) 
 	return n
 }
 
-// --- Un utilisateur en lecture seule (role "user") doit être refusé (403) ---
+// --- A read-only user (role "user") must be refused (403) ---
 
 func TestAgentTagsSetHandler_NonAdminForbidden(t *testing.T) {
 	database := setupTagTestDB(t)
@@ -140,7 +140,7 @@ func TestPreEnrollAgentHandler_NonAdminForbidden(t *testing.T) {
 	}
 }
 
-// --- Un admin peut modifier les tags et l'action est auditée (avant/après + acteur) ---
+// --- An admin can modify tags and the action is audited (before/after + actor) ---
 
 func TestAgentTagsSetHandler_AdminAudit(t *testing.T) {
 	database := setupTagTestDB(t)
@@ -166,7 +166,7 @@ func TestAgentTagsSetHandler_AdminAudit(t *testing.T) {
 		t.Fatalf("expected environment=prod to be set")
 	}
 
-	// Audit : action, cible, acteur, et ancienne valeur avant le changement.
+	// Audit: action, target, actor, and the previous value before the change.
 	var userEmail, action, target, details string
 	if err := database.QueryRow(`SELECT user_email, action, target, details FROM audit ORDER BY id DESC LIMIT 1`).Scan(&userEmail, &action, &target, &details); err != nil {
 		t.Fatalf("query audit: %v", err)
@@ -297,7 +297,7 @@ func TestPreEnrollAgentHandler_AdminAppliesTags(t *testing.T) {
 	}
 }
 
-// --- L'enregistrement d'un nœud ne doit pas permettre de poser des tags ---
+// --- A node's registration must not allow setting tags ---
 
 func dscRegistrationSignature(body []byte, xmsDate, key string) string {
 	h := sha256.Sum256(body)
@@ -328,8 +328,8 @@ func TestRegisterHandler_CannotSetEnvironmentTag(t *testing.T) {
 	global.AppConfig.DSCPullServer.RegistrationKey = regKey
 
 	const agentID = "11111111-2222-3333-4444-555555555555"
-	// Le corps contient un champ Tags (environment=prod) qu'un nœud pourrait
-	// tenter d'envoyer pour s'auto-attribuer l'environnement.
+	// The body contains a Tags field (environment=prod) that a node could try to
+	// send to self-assign its environment.
 	body := []byte(`{
 		"AgentInformation":{"NodeName":"node-prod","LCMVersion":"2.0"},
 		"RegistrationInformation":{"RegistrationMessageType":"Initial","CertificateInformation":{"Thumbprint":"aabbccddeeff00112233445566778899aabbccdd","Subject":"subj","Issuer":"iss","NotBefore":"2026-01-01T00:00:00Z","NotAfter":"2031-01-01T00:00:00Z"}},
@@ -348,7 +348,7 @@ func TestRegisterHandler_CannotSetEnvironmentTag(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d (body: %s)", rec.Code, rec.Body.String())
 	}
-	// Le nœud est bien enregistré…
+	// The node is registered...
 	var n int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ?`, agentID).Scan(&n); err != nil {
 		t.Fatalf("count agents: %v", err)
@@ -356,7 +356,7 @@ func TestRegisterHandler_CannotSetEnvironmentTag(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("expected agent %s to be registered", agentID)
 	}
-	// …mais aucun tag environment=prod ne doit avoir été posé par le nœud.
+	// ...but no environment=prod tag must have been set by the node.
 	if err := database.QueryRow(`SELECT COUNT(*) FROM agent_tags WHERE tag_key='environment' AND tag_value='prod'`).Scan(&n); err != nil {
 		t.Fatalf("count agent tags: %v", err)
 	}
@@ -365,7 +365,7 @@ func TestRegisterHandler_CannotSetEnvironmentTag(t *testing.T) {
 	}
 }
 
-// --- Historique des modifications d'un nœud (GET /api/v1/agents/{id}/audit) ---
+// --- History of a node's changes (GET /api/v1/agents/{id}/audit) ---
 
 func TestAgentAuditListHandler_NonAdminForbidden(t *testing.T) {
 	database := setupTagTestDB(t)
@@ -386,7 +386,7 @@ func TestAgentAuditListHandler_AdminHistory(t *testing.T) {
 	tagTestAppConfig(t, database)
 	token := seedAPIToken(t, database, "admin")
 	const agentID = "agent-1"
-	// Une entrée pour ce nœud, une pour un autre nœud (ne doit pas remonter).
+	// One entry for this node, one for another node (must not show up).
 	if _, err := database.Exec(`INSERT INTO audit (user_email, action, target, details, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
 		"admin@example.com", "tag.set", "agent", "Set tag environment=prod on agent "+agentID+" (previous: dev)", "10.0.0.1", "2026-11-27 10:00:00"); err != nil {
 		t.Fatalf("seed audit: %v", err)

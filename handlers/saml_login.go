@@ -75,7 +75,7 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 
 		if email == "" {
 			log.Printf("[SAML] No email found in SAML assertions, access denied")
-			http.Error(w, "Email SAML manquant", http.StatusForbidden)
+			http.Error(w, "Missing SAML email", http.StatusForbidden)
 			return
 		}
 		var userId int
@@ -86,20 +86,20 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			_, err := dbConn.Exec("INSERT INTO users (first_name, last_name, email, password_hash, is_active, last_logon_date, source, role) VALUES (?, ?, ?, '', 1, ?, 'saml', ?)", firstName, lastName, email, time.Now().Format("2006-01-02 15:04:05"), role)
 			if err != nil {
 				log.Printf("[SAML] Error creating user: %v", err)
-				http.Error(w, "Erreur création utilisateur", http.StatusInternalServerError)
+				http.Error(w, "Error creating user", http.StatusInternalServerError)
 				return
 			}
 		} else if err != nil && err != sql.ErrNoRows {
 			log.Printf("[SAML] DB error: %v", err)
-			http.Error(w, "Erreur DB", http.StatusInternalServerError)
+			http.Error(w, "DB error", http.StatusInternalServerError)
 			return
 		} else if !isActiveBool {
-			// Compte inactif : refuse l'accès et redirige avec message
+			// Inactive account: deny access and redirect with a message
 			log.Printf("[SAML] Account inactive for %s", email)
 			http.Redirect(w, r, "/web/login?error=blocked", http.StatusFound)
 			return
 		} else {
-			// Met à jour la date de dernière connexion
+			// Update the last logon date
 			if err := db.UpdateLastLogon(dbConn, userId); err != nil {
 				log.Printf("[SAML] Error updating last_logon_date: %v", err)
 			}
@@ -126,7 +126,7 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 	signed, err := token.SignedString(secret)
 	if err != nil {
 		log.Printf("[SAML] Error generating JWT: %v", err)
-		http.Error(w, "Erreur JWT", http.StatusInternalServerError)
+		http.Error(w, "JWT error", http.StatusInternalServerError)
 		return
 	}
 	setJWTCookie(w, signed, time.Unix(expiresAt, 0))

@@ -27,7 +27,7 @@ func ExportAgentReportsCSVHandler(w http.ResponseWriter, r *http.Request) {
 
 	agentID := r.PathValue("id")
 	if agentID == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing AgentId", http.StatusBadRequest)
 		return
 	}
 
@@ -55,7 +55,7 @@ func ExportAgentReportsCSVHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", "attachment; filename=\"agent_reports_export.csv\"")
-	// BOM UTF-8 pour Excel.
+	// UTF-8 BOM for Excel.
 	w.Write([]byte{0xEF, 0xBB, 0xBF})
 
 	cw := csv.NewWriter(w)

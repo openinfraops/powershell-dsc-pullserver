@@ -4,7 +4,7 @@ This directory is a starter repository layout. In production, put these files in
 
 ## Layout
 
-- Le compilateur détecte aussi le layout historique `configs/definitions` + `configs/configurations`. Il charge alors les PSD1 sous `definitions/os`, `environnement`, `hostgroup`, `application` et `node`, puis fusionne dans cet ordre : OS, environnement, hostgroups, application, composant, nœud. Les entrées ayant la même clé `function::resource` et le même `Name` sont remplacées par la couche suivante.
+- The compiler also detects the historical `configs/definitions` + `configs/configurations` layout. It then loads the PSD1 files under `definitions/os`, `environnement`, `hostgroup`, `application` and `node`, and merges them in this order: OS, environment, hostgroups, application, component, node. Entries with the same `function::resource` key and the same `Name` are overridden by the next layer.
 - `configurations/*.psd1` declares a layer for a configuration family: `ConfigurationName`, `Priority`, optional `Match` tag selectors, module, optional `RequiredModules`, function name, and parameter data.
 - `modules/*.psm1` contains the DSC `Configuration` functions.
 - `scripts/Compile-Configurations.ps1` selects matching layers, sorts by ascending `Priority` then `Name`, merges parameter data recursively, and writes one canonical MOF per configuration family.
@@ -27,17 +27,17 @@ For the historical layout, the node tags must include `OS`, `Environnement`, `Ap
 
 ## Secrets (`[Encrypted]`)
 
-Secrets ne doivent jamais être stockés en clair dans un PSD1 versionné en git. Utilisez le format `[Encrypted]<blob CMS>`, analogue au chiffrement Puppet/Hiera : la valeur est chiffrée avec le certificat **public**, seuls les détenteurs du certificat **privé** (le serveur pull) peuvent la déchiffrer.
+Secrets must never be stored in plain text in a PSD1 committed to git. Use the `[Encrypted]<blob CMS>` format, analogous to Puppet/Hiera encryption: the value is encrypted with the **public** certificate, and only holders of the **private** certificate (the pull server) can decrypt it.
 
-### Générer la clé
+### Generate the key
 
-Sur le serveur pull, lancez :
+On the pull server, run:
 
 ```
 dsc-pullserver.exe init-secret-key
 ```
 
-Cela crée un certificat X.509 auto-signé `CN=dsc-secret-encryption`, l'installe dans `Cert:\LocalMachine\My` (avec sa clé privée) et exporte le certificat public en `.cer`. Le terminal affiche le thumbprint (SHA1) à reporter dans `config.json` :
+This creates a self-signed X.509 certificate `CN=dsc-secret-encryption`, installs it in `Cert:\LocalMachine\My` (with its private key) and exports the public certificate as a `.cer`. The terminal displays the thumbprint (SHA1) to report in `config.json`:
 
 ```json
 "dsc_pullserver": {
@@ -46,18 +46,18 @@ Cela crée un certificat X.509 auto-signé `CN=dsc-secret-encryption`, l'install
 }
 ```
 
-Le fichier `.cer` (certificat public) peut être partagé/copié ; il ne permet que de chiffrer. La clé privée reste dans le magasin du serveur. **Régénérer la clé invalide les `[Encrypted]` déjà produits** : il faut alors les re-chiffrer avec le nouveau certificat.
+The `.cer` file (public certificate) can be shared/copied; it only allows encryption. The private key stays in the server store. **Regenerating the key invalidates the `[Encrypted]` values already produced**: you must then re-encrypt them with the new certificate.
 
-### Chiffrer une valeur
+### Encrypt a value
 
-Le module `DSCPullServer` fournit le helper `Convert-DSCPassword` :
+The `DSCPullServer` module provides the `Convert-DSCPassword` helper:
 
 ```powershell
 Convert-DSCPassword -Value 'P@ssw0rd!' -PublicKeyPath .\dsc-secret-encryption.cer
-# -> '[Encrypted]-----BEGIN CMS-----MIIBnw...-----END CMS-----'  (une seule ligne)
+# -> '[Encrypted]-----BEGIN CMS-----MIIBnw...-----END CMS-----'  (single line)
 ```
 
-Collez la sortie comme **valeur** d'un paramètre dans le PSD1 (versionné en git) :
+Paste the output as the **value** of a parameter in the PSD1 (committed to git):
 
 ```powershell
 Parameters = @{
@@ -68,24 +68,24 @@ Parameters = @{
 }
 ```
 
-### Déchiffrement à la compilation (secret opérateur, couche 1)
+### Decryption at compile time (operator secret, layer 1)
 
-`Compile-Configurations.ps1` reçoit `-PublicKeyPath <chemin .cer>` (argument visible) et lit l'empreinte via la variable d'environnement `DSC_SECRET_CERT_THUMBPRINT`. Le serveur fournit automatiquement ces deux éléments depuis les réglages de `config.json`. Lorsqu'un paramètre commence par `[Encrypted]`, le compilateur le déchiffre (`Unprotect-CmsMessage`) avec le certificat privé de l'opérateur (`dsc-secret-encryption`) et le convertit en `[SecureString]`. Les valeurs non préfixées par `[Encrypted]` sont laissées telles quelles. Si une valeur `[Encrypted]` est rencontrée sans certificat de déchiffrement disponible, la compilation échoue volontairement.
+`Compile-Configurations.ps1` receives `-PublicKeyPath <path .cer>` (visible argument) and reads the thumbprint via the `DSC_SECRET_CERT_THUMBPRINT` environment variable. The server provides both automatically from the `config.json` settings. When a parameter starts with `[Encrypted]`, the compiler decrypts it (`Unprotect-CmsMessage`) with the operator's private certificate (`dsc-secret-encryption`) and converts it to `[SecureString]`. Values not prefixed with `[Encrypted]` are left as-is. If an `[Encrypted]` value is encountered without an available decryption certificate, the compilation deliberately fails.
 
-### Chiffrement du credential dans le MOF (certificat du nœud, couche 2)
+### Encrypting the credential in the MOF (node certificate, layer 2)
 
-Une fois le secret déchiffré, `Compile-Configurations.ps1` passe le **certificat du nœud** (clé publique, au format `CertificateFile`) dans le `ConfigurationData` DSC via le paramètre `-ConfigurationData` :
+Once the secret is decrypted, `Compile-Configurations.ps1` passes the **node certificate** (public key, as `CertificateFile`) into the DSC `ConfigurationData` via the `-ConfigurationData` parameter:
 
 ```powershell
--ConfigurationData @{ AllNodes = @(@{ NodeName = $nodeName; CertificateFile = <chemin .cer> }) }
+-ConfigurationData @{ AllNodes = @(@{ NodeName = $nodeName; CertificateFile = <path .cer> }) }
 ```
 
-DSC utilise alors ce certificat pour chiffrer chaque `[PSCredential]`/`[SecureString]` dans le **MOF** (enveloppe CMS). Le nœud, détenteur de la **clé privée** correspondante, peut le déchiffrer à l'application.
+DSC then uses this certificate to encrypt every `[PSCredential]`/`[SecureString]` in the **MOF** (CMS envelope). The node, holder of the corresponding **private key**, can decrypt it at application time.
 
-**Source du certificat : stocké en base, pas un chemin de fichier.** Le serveur conserve le **DER** du certificat de nœud (base64) dans `agents.certificate_der`, récupéré au moment de l'enregistrement mTLS. Le compilateur reçoit ce DER dans le contexte du nœud (`certificate_der`), l'écrit dans un `.cer` temporaire et s'en sert comme `CertificateFile`. Aucun chemin n'est fourni par l'appelant ; le `.cer` temporaire est supprimé en fin de compilation (les valeurs de clé publique restent en base, seul le chemin est interne au compilateur).
+**Certificate source: stored in the database, not a file path.** The server keeps the **DER** of the node certificate (base64) in `agents.certificate_der`, retrieved at mTLS registration time. The compiler receives this DER in the node context (`certificate_der`), writes it to a temporary `.cer` and uses it as `CertificateFile`. No path is provided by the caller; the temporary `.cer` is deleted at the end of the compilation (the public key values remain in the database, only the path is internal to the compiler).
 
-**Exigences du certificat pour le chiffrement.** DSC ne chiffre un `[PSCredential]` dans le MOF qu'avec un certificat **RSA** (`1.2.840.113549.1.1.1`) portant l'EKU « Chiffrement des documents » (`1.3.6.1.4.1.311.80.1`) **et** dont l'attribut **Utilisation de la clé** (KeyUsage, OID `2.5.29.15`) contient **`Chiffrement des données` (DataEncipherment) OU `Chiffrement de la clé` (KeyEncipherment)**. Un certificat avec uniquement `DigitalSignature` (0x80) — même RSA + EKU corrects — **fait échouer** la compilation DSC (« Impossible d'utiliser le certificat … pour le chiffrement »). `New-SelfSignedCertificate` applique par défaut `KeyEncipherment, DigitalSignature` (0xa0), ce qui convient.
+**Certificate requirements for encryption.** DSC only encrypts a `[PSCredential]` in the MOF with an **RSA** certificate (`1.2.840.113549.1.1.1`) carrying the "Document encryption" EKU (`1.3.6.1.4.1.311.80.1`) **and** whose **Key Usage** attribute (KeyUsage, OID `2.5.29.15`) contains **`Data Encipherment` (DataEncipherment) OR `Key Encipherment` (KeyEncipherment)**. A certificate with only `DigitalSignature` (0x80) — even with correct RSA + EKU — **fails** the DSC compilation ("Unable to use the certificate ... for encryption"). `New-SelfSignedCertificate` applies `KeyEncipherment, DigitalSignature` (0xa0) by default, which is suitable.
 
-Si le certificat du nœud n'est pas utilisable (non-RSA, sans EKU, KeyUsage sans chiffrement, ou absent), `Test-CertificateForDSCEncryption` retourne `$false` et le compilateur **retire les credentials** de la configuration : le MOF est alors compilé en **accès anonyme** (aucun échec), conformément au choix « ignorer le credential ».
+If the node certificate is not usable (non-RSA, no EKU, KeyUsage without encryption, or absent), `Test-CertificateForDSCEncryption` returns `$false` and the compiler **removes the credentials** from the configuration: the MOF is then compiled in **anonymous access** (no failure), per the "ignore credential" choice.
 
-**Rotation du certificat.** `certificate_der` est rafraîchi à l'**enregistrement** (re-registration) du nœud, puis **resynchronisé** dès que le nœud se présente ensuite au serveur avec son certificat courant (contrôle de liaison cert↔nœud). Lors d'une **rotation forcée** (`CertificateRotation`), le certificat présenté au TLS est l'**ancien** (le nouveau n'arrive que sous forme de SPKI dans le corps), donc `certificate_der` reste brièvement l'ancien. Le serveur compare alors `sha1(certificate_der)` à `certificate_thumbprint` : en cas de divergence, le compilateur **ignore le credential** (avec un avertissement) jusqu'au prochain contact du nœud présentant le nouveau certificat — pour ne pas chiffrer le MOF avec une clé que le nœud ne détient plus.
+**Certificate rotation.** `certificate_der` is refreshed at node **registration** (re-registration), then **resynchronized** as soon as the node next presents itself to the server with its current certificate (cert↔node binding check). During a **forced rotation** (`CertificateRotation`), the certificate presented at TLS is the **old** one (the new one only arrives as SPKI in the body), so `certificate_der` briefly remains the old one. The server then compares `sha1(certificate_der)` to `certificate_thumbprint`: on mismatch, the compiler **ignores the credential** (with a warning) until the node next presents the new certificate — to avoid encrypting the MOF with a key the node no longer holds.

@@ -35,7 +35,7 @@ func WebIndexHandler(w http.ResponseWriter, r *http.Request) {
 	   }
 }
 
-// NotFoundHandler affiche la page 404 avec le thème
+// NotFoundHandler displays the 404 page with the theme
 func NotFoundHandler(w http.ResponseWriter, r *http.Request) {
    exeDir, err := utils.ExePath()
    if err != nil {
@@ -52,10 +52,10 @@ func NotFoundHandler(w http.ResponseWriter, r *http.Request) {
 		   filepath.Join(baseDir, "templates/404.tmpl"),
 	   )
    if err != nil {
-	   http.Error(w, "404 - Page non trouvée", http.StatusNotFound)
+	   http.Error(w, "404 - Page not found", http.StatusNotFound)
 	   return
    }
-   data := map[string]interface{}{ "Title": "404 - Page non trouvée" }
+   data := map[string]interface{}{ "Title": "404 - Page Not Found" }
    w.WriteHeader(http.StatusNotFound)
    tmpl.ExecuteTemplate(w, "layout", data)
 }

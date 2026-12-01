@@ -15,8 +15,8 @@ import (
 	"go-dsc-pull/internal/schema"
 )
 
-// setupSchedulerTasksDB crée une base SQLite en mémoire avec la table
-// scheduler_tasks utilisée par SchedulerTasksAPIHandler.
+// setupSchedulerTasksDB creates an in-memory SQLite DB with the scheduler_tasks
+// table used by SchedulerTasksAPIHandler.
 func setupSchedulerTasksDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database, err := sql.Open("sqlite", uniqueMemoryDSN(t))
@@ -39,11 +39,11 @@ func setupSchedulerTasksDB(t *testing.T) *sql.DB {
 	return database
 }
 
-// TestSchedulerTasksAPIHandler_EnabledMirrorsConfig vérifie que le endpoint
-// de lecture des tâches expose un champ "enabled" calculé à partir de la
-// configuration serveur, afin que la page Scheduler puisse afficher l'état
-// activé/désactivé sans exposer la configuration (qui peut contenir des
-// secrets) aux utilisateurs non-admin.
+// TestSchedulerTasksAPIHandler_EnabledMirrorsConfig verifies that the task
+// listing endpoint exposes an "enabled" field computed from the server
+// configuration, so the Scheduler page can display the enabled/disabled state
+// without exposing the configuration (which may contain secrets) to non-admin
+// users.
 func TestSchedulerTasksAPIHandler_EnabledMirrorsConfig(t *testing.T) {
 	database := setupSchedulerTasksDB(t)
 	prevShared := db.Shared()

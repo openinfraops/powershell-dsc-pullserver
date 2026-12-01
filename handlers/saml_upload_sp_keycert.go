@@ -28,8 +28,8 @@ func SAMLUploadSPKeyCertHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	// Parse multipart form. On borne la taille totale du corps (le seuil passé à
-	// ParseMultipartForm ne fixe que la limite mémoire, pas la taille maximale).
+	// Parse multipart form. We bound the total body size (the threshold passed to
+	// ParseMultipartForm only sets the memory limit, not the maximum size).
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestBody)
 	err := r.ParseMultipartForm(10 << 20) // 10MB max
 	if err != nil {

@@ -28,7 +28,7 @@ The renewal behaviour is now stored in the **`dsc_settings`** table (single row 
 ### Admin "renew certificate now" (ASAP)
 
 - New admin-only API `POST` / `DELETE /api/v1/agents/{id}/rotate-certificate` raising/clearing the per-node `agents.force_cert_rotation` flag.
-- New **"Renouveler le certificat"** button on the node detail page (admins only); it becomes "Renouvellement demandé (annuler)" while a request is pending.
+- New **"Renew certificate"** button on the node detail page (admins only); it becomes "Renewal requested (cancel)" while a request is pending.
 - When `force_cert_rotation` is set, the server emits `DSC-certificateRotation: True` on the node's next pull **regardless** of the renewal window and even when `certificate_rotation_enabled` is off (the explicit admin request takes precedence).
 - The flag is cleared automatically when the rotation succeeds (`CertificateRotation` handler) or on re-registration.
 

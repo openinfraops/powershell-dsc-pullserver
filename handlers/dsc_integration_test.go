@@ -23,30 +23,30 @@ import (
 )
 
 const (
-	// Clé d'enregistrement utilisée par les tests d'enregistrement (signature DSC).
+	// Registration key used by the registration tests (DSC signature).
 	dscRegKey = "dsc-registration-test-key-0123456789abcdef"
-	// Date x-ms-date signée pour la requête d'enregistrement.
+	// Signed x-ms-date for the registration request.
 	dscRegXmsDate = "2026-11-26T00:00:00Z"
-	// Identité du nœud utilisé par le test d'enregistrement.
+	// Node identity used by the registration test.
 	dscRegAgentID    = "11111111-2222-3333-4444-555555555555"
 	dscRegNodeName   = "REGISTER-NODE"
 	dscRegConfigName = "webconfig"
 
-	// Identité du nœud utilisé par les tests GetDscAction / ConfigurationContent.
-	// Distincte de l'identité d'enregistrement pour ne jamais partager la clé de
-	// compilation en cours (service.activeCompiles) entre deux tests.
+	// Node identity used by the GetDscAction / ConfigurationContent tests.
+	// Distinct from the registration identity so the in-progress compilation key
+	// (service.activeCompiles) is never shared between two tests.
 	dscAgentID    = "66666666-7777-8888-9999-000000000000"
 	dscNodeName   = "PULL-NODE"
 	dscConfigName = "webconfig"
 
-	// Module utilisé par le test de téléchargement de module.
+	// Module used by the module download test.
 	dscModuleName    = "xWebSite"
 	dscModuleVersion = "2.6.0.0"
 )
 
-// setupDSCIntegrationDB crée une base SQLite en mémoire avec toutes les tables
-// nécessaires aux handler DSC : agents (via setupAgentsDB), agent_configurations,
-// configuration_model et modules.
+// setupDSCIntegrationDB creates an in-memory SQLite DB with all tables needed by
+// the DSC handlers: agents (via setupAgentsDB), agent_configurations,
+// configuration_model and modules.
 func setupDSCIntegrationDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database := setupAgentsDB(t)
@@ -80,10 +80,10 @@ func setupDSCIntegrationDB(t *testing.T) *sql.DB {
 	return database
 }
 
-// injectDSCShared complète injectShared avec les champs requis par le handler
-// d'enregistrement : le driver SQL (pour choisir la branche INSERT SQLite) et la
-// clé d'enregistrement. Le nettoyage (restauration de db.Shared et
-// global.AppConfig) est géré par injectShared dans t.Cleanup.
+// injectDSCShared completes injectShared with the fields required by the
+// registration handler: the SQL driver (to pick the SQLite INSERT branch) and the
+// registration key. The cleanup (restoring db.Shared and global.AppConfig) is
+// handled by injectShared in t.Cleanup.
 func injectDSCShared(t *testing.T, database *sql.DB, driver, registrationKey string, enableCertValidation bool) {
 	t.Helper()
 	injectShared(t, database, enableCertValidation)
@@ -91,18 +91,17 @@ func injectDSCShared(t *testing.T, database *sql.DB, driver, registrationKey str
 	global.AppConfig.DSCPullServer.RegistrationKey = registrationKey
 }
 
-// thumbprintOf calcule l'empreinte SHA-1 (hex, minuscule) d'un certificat client,
-// exactement comme clientCertThumbprint la calcule côté handler.
+// thumbprintOf computes the SHA-1 thumbprint (lowercase hex) of a client cert,
+// exactly as clientCertThumbprint computes it on the handler side.
 func thumbprintOf(t *testing.T, cert *x509.Certificate) string {
 	t.Helper()
 	raw := sha1.Sum(cert.Raw)
 	return strings.ToLower(hex.EncodeToString(raw[:]))
 }
 
-// dscRegAuth construit l'en-tête Authorization de la signature DSC
-// (« Shared <sig> ») pour un corps et une date donnés, conformément à
-// ValidateDSCRegistrationKey : base64(sha256(body)) + "\n" + xmsDate, puis
-// HMAC-SHA256 avec la clé d'enregistrement.
+// dscRegAuth builds the DSC signature Authorization header ("Shared <sig>") for a
+// given body and date, per ValidateDSCRegistrationKey: base64(sha256(body)) +
+// "\n" + xmsDate, then HMAC-SHA256 with the registration key.
 func dscRegAuth(body []byte, xmsDate, registrationKey string) string {
 	key := []byte(registrationKey)
 	bodyHash := sha256.Sum256(body)
@@ -113,8 +112,8 @@ func dscRegAuth(body []byte, xmsDate, registrationKey string) string {
 	return "Shared " + base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// dscRegisterRequest construit la requête d'enregistrement DSC typique (PUT) en
-// signant correctement le corps fourni.
+// dscRegisterRequest builds the typical DSC registration request (PUT) by
+// correctly signing the given body.
 func dscRegisterRequest(t *testing.T, body []byte, reqAgentID string, cert *x509.Certificate) *http.Request {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPut,
@@ -129,9 +128,9 @@ func dscRegisterRequest(t *testing.T, body []byte, reqAgentID string, cert *x509
 	return req
 }
 
-// TestRegisterHandler_Success vérifie le parcours nominal d'enregistrement :
-// signature valide → 200, agent inséré avec state='pending_apply',
-// configuration liée au nœud.
+// TestRegisterHandler_Success verifies the nominal registration flow:
+// valid signature => 200, agent inserted with state='pending_apply', and the
+// configuration linked to the node.
 func TestRegisterHandler_Success(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectDSCShared(t, database, "sqlite", dscRegKey, true)
@@ -174,21 +173,21 @@ func TestRegisterHandler_Success(t *testing.T) {
 		t.Fatalf("expected 1 linked configuration, got %d", cfgCount)
 	}
 
-	// L'enregistrement déclenche une compilation asynchrone (no-op sans dépôt de
-	// configuration). On attend sa fin pour éviter qu'elle lise db.Shared() après
-	// le nettoyage (restauration du DB partagé) du test.
+	// Registration triggers an asynchronous compile (no-op without a config
+	// repository). Wait for it to finish so it does not read db.Shared() after the
+	// test's cleanup (shared DB restore).
 	service.WaitForNodeCompile(dscRegNodeName, 2*time.Second)
 }
 
-// TestRegisterHandler_BadSignature vérifie qu'une signature DSC invalide est
-// rejetée en 401.
+// TestRegisterHandler_BadSignature verifies that an invalid DSC signature is
+// rejected with 401.
 func TestRegisterHandler_BadSignature(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectDSCShared(t, database, "sqlite", dscRegKey, true)
 
 	body := []byte(`{"AgentInformation":{"NodeName":"NODE-BAD"}}`)
 	req := dscRegisterRequest(t, body, dscRegAgentID, nil)
-	// Corrompt la signature : on remplace l'en-tête par une signature erronée.
+	// Corrupt the signature: replace the header with a wrong signature.
 	req.Header.Set("Authorization", "Shared c29tZS1iYWQtc2lnbmF0dXJl")
 
 	rec := httptest.NewRecorder()
@@ -199,8 +198,8 @@ func TestRegisterHandler_BadSignature(t *testing.T) {
 	}
 }
 
-// TestGetDscAction_Success_OK vérifie que GetDscAction renvoie NodeStatus=OK
-// lorsque l'empreinte envoyée par le nœud correspond au MOF stocké.
+// TestGetDscAction_Success_OK verifies that GetDscAction returns NodeStatus=OK
+// when the thumbprint sent by the node matches the stored MOF.
 func TestGetDscAction_Success_OK(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectShared(t, database, true)
@@ -246,14 +245,14 @@ func TestGetDscAction_Success_OK(t *testing.T) {
 	}
 }
 
-// TestGetDscAction_403_CertMismatch vérifie qu'un certificat client qui ne
-// correspond pas à l'empreinte enregistrée du nœud est refusé en 403.
+// TestGetDscAction_403_CertMismatch verifies that a client cert that does not
+// match the node's registered thumbprint is refused with 403.
 func TestGetDscAction_403_CertMismatch(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectShared(t, database, true)
 
 	cert := genDSCClientCert(t)
-	// On enregistre une empreinte DIFFÉRENTE de celle du certificat présenté.
+	// Register a thumbprint DIFFERENT from the presented cert's.
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state) VALUES (?, ?, ?, ?)`,
 		dscAgentID, dscNodeName, "aabbccddeeff00112233445566778899aabbccdd", "compliant")
 	mustExec(t, database, `INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`,
@@ -272,8 +271,8 @@ func TestGetDscAction_403_CertMismatch(t *testing.T) {
 	}
 }
 
-// TestConfigurationContent_Success vérifie que ConfigurationContent sert le MOF
-// et renvoie l'en-tête Checksum SHA-256 attendu.
+// TestConfigurationContent_Success verifies that ConfigurationContent serves the
+// MOF and returns the expected SHA-256 Checksum header.
 func TestConfigurationContent_Success(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectShared(t, database, true)
@@ -314,8 +313,8 @@ func TestConfigurationContent_Success(t *testing.T) {
 	}
 }
 
-// TestConfigurationContent_403_CertMismatch vérifie qu'un certificat client qui
-// ne correspond pas au nœud est refusé en 403.
+// TestConfigurationContent_403_CertMismatch verifies that a client cert that does
+// not match the node is refused with 403.
 func TestConfigurationContent_403_CertMismatch(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectShared(t, database, true)
@@ -341,16 +340,16 @@ func TestConfigurationContent_403_CertMismatch(t *testing.T) {
 	}
 }
 
-// TestConfigurationContent_403_UnknownAgent vérifie qu'un agentId inconnu en base
-// (ou « en déshérence ») est refusé en 403 : la liaison identité échoue car le
-// nœud n'existe pas.
+// TestConfigurationContent_403_UnknownAgent verifies that an agentId unknown in
+// the DB (or orphaned) is refused with 403: the identity binding fails because
+// the node does not exist.
 func TestConfigurationContent_403_UnknownAgent(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectShared(t, database, true)
 
 	cert := genDSCClientCert(t)
-	// Aucune ligne agents pour dscAgentID : verifyNodeCertBinding ne trouve pas
-	// d'empreinte enregistrée → refus.
+	// No agents row for dscAgentID: verifyNodeCertBinding finds no registered
+	// thumbprint => refusal.
 	req := httptest.NewRequest(http.MethodGet,
 		"/PSDSCPullServer.svc/Nodes(AgentId='"+dscAgentID+"')/Configurations(ConfigurationName='"+dscConfigName+"')/ConfigurationContent",
 		nil)
@@ -366,13 +365,13 @@ func TestConfigurationContent_403_UnknownAgent(t *testing.T) {
 	}
 }
 
-// TestConfigurationContent_404_ConfigNotBound vérifie qu'une configuration qui
-// n'est pas rattachée au nœud n'est pas servie.
+// TestConfigurationContent_404_ConfigNotBound verifies that a configuration not
+// bound to the node is not served.
 //
-// NB : l'issue #82 décrit ce cas comme « 403 », mais le handler
-// ConfigurationContent renvoie ici **404** (« Configuration not found ») — la
-// liaison configuration se fait APRÈS la liaison identité (certificat) et
-// renvoie 404, pas 403. Ce test documente le comportement réel.
+// NB: issue #82 describes this case as "403", but the ConfigurationContent
+// handler returns **404** ("Configuration not found") here — the configuration
+// binding happens AFTER the identity (certificate) binding and returns 404, not
+// 403. This test documents the actual behavior.
 func TestConfigurationContent_404_ConfigNotBound(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	injectShared(t, database, true)
@@ -381,7 +380,7 @@ func TestConfigurationContent_404_ConfigNotBound(t *testing.T) {
 	thumb := thumbprintOf(t, cert)
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state) VALUES (?, ?, ?, ?)`,
 		dscAgentID, dscNodeName, thumb, "compliant")
-	// Aucune ligne agent_configurations : la configuration n'est pas liée au nœud.
+	// No agent_configurations row: the configuration is not bound to the node.
 
 	req := httptest.NewRequest(http.MethodGet,
 		"/PSDSCPullServer.svc/Nodes(AgentId='"+dscAgentID+"')/Configurations(ConfigurationName='"+dscConfigName+"')/ConfigurationContent",
@@ -398,8 +397,8 @@ func TestConfigurationContent_404_ConfigNotBound(t *testing.T) {
 	}
 }
 
-// TestModuleDownload_Success vérifie que ModuleDownload sert le zip du module
-// quand nom, version et checksum correspondent.
+// TestModuleDownload_Success verifies that ModuleDownload serves the module zip
+// when name, version and checksum match.
 func TestModuleDownload_Success(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 
@@ -425,8 +424,8 @@ func TestModuleDownload_Success(t *testing.T) {
 	}
 }
 
-// TestModuleDownload_404_NotFound vérifie que ModuleDownload renvoie 404 pour un
-// module inconnu.
+// TestModuleDownload_404_NotFound verifies that ModuleDownload returns 404 for an
+// unknown module.
 func TestModuleDownload_404_NotFound(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 
@@ -441,8 +440,8 @@ func TestModuleDownload_404_NotFound(t *testing.T) {
 	}
 }
 
-// TestModuleDownload_400_ChecksumMismatch vérifie que ModuleDownload renvoie 400
-// quand le checksum demandé ne correspond pas à celui du module.
+// TestModuleDownload_400_ChecksumMismatch verifies that ModuleDownload returns 400
+// when the requested checksum does not match the module's.
 func TestModuleDownload_400_ChecksumMismatch(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 
@@ -462,8 +461,8 @@ func TestModuleDownload_400_ChecksumMismatch(t *testing.T) {
 	}
 }
 
-// TestModuleDownload_400_MissingFields vérifie que ModuleDownload renvoie 400
-// quand ModuleName ou ModuleVersion est absent.
+// TestModuleDownload_400_MissingFields verifies that ModuleDownload returns 400
+// when ModuleName or ModuleVersion is missing.
 func TestModuleDownload_400_MissingFields(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 
@@ -478,18 +477,17 @@ func TestModuleDownload_400_MissingFields(t *testing.T) {
 	}
 }
 
-// TestRegisterHandler_NoConfigLink_WhenAgentNotCreated vérifie qu'en cas d'échec
-// de création de l'agent (upsert en erreur), le handler NE crée PAS de liaison de
-// configuration (agent_configurations). Sans ce garde, l'INSERT référençait un
-// agent_id inexistant et violait la FOREIGN KEY en production MSSQL
+// TestRegisterHandler_NoConfigLink_WhenAgentNotCreated verifies that when agent
+// creation fails (upsert errors), the handler does NOT create a configuration
+// link (agent_configurations). Without this guard, the INSERT referenced a
+// nonexistent agent_id and violated the FOREIGN KEY in MSSQL production
 // ("Failed to assign node configuration", FK__agent_con__agent__0B91BA14).
 func TestRegisterHandler_NoConfigLink_WhenAgentNotCreated(t *testing.T) {
 	database := setupAgentsDB(t)
-	// Re-crée la table agents avec une colonne NOT NULL sans défaut que
-	// upsertAgent ne fournit pas : l'INSERT de l'agent échoue, simulant un échec
-	// de création de l'agent (comme constaté en production). On ré-attache aussi
-	// agent_configurations (sans FK, pour observer le comportement du garde
-	// indépendamment de la contrainte).
+	// Re-create the agents table with a NOT NULL column without a default that
+	// upsertAgent does not provide: the agent INSERT fails, simulating an agent
+	// creation failure (as seen in production). Also re-attach agent_configurations
+	// (without FK, to observe the guard's behavior independently of the constraint).
 	mustExec(t, database, `DROP TABLE agents`)
 	mustExec(t, database, `CREATE TABLE agents (
 		agent_id TEXT PRIMARY KEY,
@@ -529,15 +527,15 @@ func TestRegisterHandler_NoConfigLink_WhenAgentNotCreated(t *testing.T) {
 
 	cert := genDSCClientCert(t)
 	thumb := thumbprintOf(t, cert)
-	// Aucun ConfigurationNames : le chemin « nouveau nœud sans config » qui
-	// tentait d'assigner la config par défaut (node_name).
+	// No ConfigurationNames: the "new node without config" path that tried to assign
+	// the default config (node_name).
 	body := []byte(fmt.Sprintf(`{"AgentInformation":{"NodeName":%q,"LCMVersion":"1.0"},"RegistrationInformation":{"RegistrationMessageType":"Initial","CertificateInformation":{"Thumbprint":%q}}}`,
 		dscRegNodeName, thumb))
 
 	rec := httptest.NewRecorder()
 	RegisterHandler(rec, dscRegisterRequest(t, body, dscRegAgentID, cert))
 
-	// Le handler répond 200 même si l'upsert échoue (l'erreur est seulement tracée).
+	// The handler returns 200 even if the upsert fails (the error is only logged).
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d (body: %s)", rec.Code, rec.Body.String())
 	}

@@ -115,10 +115,10 @@ func TestIsCertificateThumbprintRegisteredAfterNormalization(t *testing.T) {
 	}
 }
 
-// TestIsCertificateThumbprintRegisteredUsesIndex vérifie que la requête du
-// middleware DSC (WHERE certificate_thumbprint = ?) est servie par l'index
-// idx_agents_certificate_thumbprint et non par un scan complet de la table
-// (issue #73, critère « le plan de requête utilise l'index »).
+// TestIsCertificateThumbprintRegisteredUsesIndex verifies that the DSC middleware
+// query (WHERE certificate_thumbprint = ?) is served by the
+// idx_agents_certificate_thumbprint index and not by a full table scan
+// (issue #73, criterion "the query plan uses the index").
 func TestIsCertificateThumbprintRegisteredUsesIndex(t *testing.T) {
 	database := newCertTestDB(t)
 	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint) VALUES (?, ?, ?)`, "a", "n", "906bf4b01d9a6916ce2848e94b7aaa825d9a1ba0"); err != nil {

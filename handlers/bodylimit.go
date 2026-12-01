@@ -6,23 +6,23 @@ import (
 	"net/http"
 )
 
-// bornes de taille des corps HTTP, en octets.
+// bounds for HTTP request body sizes, in bytes.
 const (
-	// maxDSCRequestBody borne les corps des endpoints DSC (enregistrement,
-	// rapports SendReport, GetDscAction). La spec DSC renvoie des métadonnées et
-	// des rapports de quelques Ko à quelques Mo ; 20 MiB est très large tout en
-	// prévenant l'épuisement mémoire par un corps énorme.
+	// maxDSCRequestBody bounds the bodies of the DSC endpoints (registration,
+	// SendReport reports, GetDscAction). The DSC spec returns metadata and
+	// reports of a few KB to a few MB; 20 MiB is very generous while still
+	// preventing memory exhaustion from a huge body.
 	maxDSCRequestBody = 20 << 20 // 20 MiB
 
-	// maxUploadRequestBody borne les corps d'upload multipart (nupkg/zip, MOF,
-	// certificat SAML). 64 MiB couvre les gros modules tout en bornant la RAM.
+	// maxUploadRequestBody bounds the multipart upload bodies (nupkg/zip, MOF,
+	// SAML certificate). 64 MiB covers large modules while bounding memory.
 	maxUploadRequestBody = 64 << 20 // 64 MiB
 )
 
-// readBodyLimited lit le corps de la requête en le bornant à limit octets.
-// Si limit <= 0, une valeur par défaut est utilisée. En cas de dépassement, la
-// réponse HTTP appropriée est écrite (413) et une erreur est retournée ; en cas
-// d'autre erreur de lecture, un 400 est écrit.
+// readBodyLimited reads the request body while bounding it to limit bytes.
+// If limit <= 0, a default value is used. On overflow, the appropriate HTTP
+// response is written (413) and an error is returned; on any other read error,
+// a 400 is written.
 func readBodyLimited(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
 	if limit <= 0 {
 		limit = maxDSCRequestBody

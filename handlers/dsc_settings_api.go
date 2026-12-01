@@ -12,7 +12,7 @@ import (
 	"go-dsc-pull/internal/global"
 )
 
-// DscSettingsDTO est le corps JSON échangé avec l'API admin /api/v1/dsc/settings.
+// DscSettingsDTO is the JSON body exchanged with the admin API /api/v1/dsc/settings.
 type DscSettingsDTO struct {
 	CertificateRotationEnabled  bool    `json:"certificate_rotation_enabled"`
 	CertificateRenewalDays      int     `json:"certificate_renewal_days"`
@@ -22,9 +22,9 @@ type DscSettingsDTO struct {
 	PersistentNameRegex         *string `json:"persistent_name_regex"`
 }
 
-// normalizePersistentRegex valide la règle de nom « persistant » (#2). Retourne
-// la regex à stocker (nil si désactivée) ou une erreur si la regex fournie est
-// invalide. Go regexp utilise RE2 (temps linéaire) : pas de ReDoS.
+// normalizePersistentRegex validates the "persistent" name rule (#2). Returns the
+// regex to store (nil if disabled) or an error if the provided regex is invalid.
+// Go regexp uses RE2 (linear time): no ReDoS.
 func normalizePersistentRegex(raw *string) (*string, error) {
 	if raw == nil {
 		return nil, nil
@@ -39,11 +39,11 @@ func normalizePersistentRegex(raw *string) (*string, error) {
 	return &trimmed, nil
 }
 
-// DscSettingsAPIHandler expose en lecture/écriture les réglages DSC stockés en
-// base (table dsc_settings) : activation du renouvellement de certificat,
-// fenêtre (en jours) avant expiration et politique de ré-enregistrement des
-// nœuds persistants (#87). GET renvoie les réglages courants ; PUT les met à
-// jour. Admin uniquement (filtré au niveau des routes).
+// DscSettingsAPIHandler exposes the DSC settings stored in the database
+// (dsc_settings table) for read/write: certificate renewal activation, window
+// (in days) before expiration, and the re-registration policy for persistent
+// nodes (#87). GET returns the current settings; PUT updates them. Admin only
+// (filtered at the routing level).
 func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	database := db.Shared()
@@ -78,7 +78,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "certificate_renewal_days must be > 0", http.StatusBadRequest)
 			return
 		}
-		// La politique de ré-enregistrement n'accepte que les modes reconnus.
+		// The re-registration policy only accepts known modes.
 		if !validReregistrationMode(req.ReregistrationMode) {
 			http.Error(w, "reregistration_mode must be one of deny, approval, proof, window, allow", http.StatusBadRequest)
 			return
@@ -87,7 +87,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "ephemeral_reregistration_mode must be one of deny, approval, proof, window, allow", http.StatusBadRequest)
 			return
 		}
-		// La règle de nom « persistant » (#2) doit être une regex valide (RE2).
+		// The "persistent" name rule (#2) must be a valid regex (RE2).
 		regexVal, err := normalizePersistentRegex(req.PersistentNameRegex)
 		if err != nil {
 			http.Error(w, "persistent_name_regex: "+err.Error(), http.StatusBadRequest)
@@ -113,15 +113,15 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PersistentRuleApplyHandler applique (ou teste) la règle de nom « persistant »
-// (#2) : marque persistant tous les nœuds NON persistants dont le nom matche la
-// regex stockée dans dsc_settings.persistent_name_regex. La règle ne fait que
-// durcir — elle ne démarque jamais un nœud.
+// PersistentRuleApplyHandler applies (or tests) the "persistent" name rule (#2):
+// marks as persistent all NON-persistent nodes whose name matches the regex
+// stored in dsc_settings.persistent_name_regex. The rule only hardens — it never
+// un-marks a node.
 //
-// POST /api/v1/dsc/settings/persistent-rule/apply, corps JSON optionnel
-// {"dry_run": true|false}. Avec dry_run=true, la règle est seulement évaluée
-// (aucune écriture) ; sinon les nœuds correspondants sont marqués persistant.
-// Admin uniquement (filtré au niveau des routes).
+// POST /api/v1/dsc/settings/persistent-rule/apply, optional JSON body
+// {"dry_run": true|false}. With dry_run=true, the rule is only evaluated
+// (no write); otherwise the matching nodes are marked persistent. Admin only
+// (filtered at the routing level).
 func PersistentRuleApplyHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -140,12 +140,12 @@ func PersistentRuleApplyHandler(w http.ResponseWriter, r *http.Request) {
 		DryRun bool    `json:"dry_run"`
 		Regex  *string `json:"regex"`
 	}
-	// Le corps est optionnel : sur un body vide on retombe sur le comportement
-	// par défaut (application réelle de la règle stockée).
+	// The body is optional: on an empty body we fall back to the default
+	// behavior (actually applying the stored rule).
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
-	// La regex évaluée est soit celle fournie dans le corps (aperçu/application
-	// depuis le formulaire), soit celle stockée en base.
+	// The evaluated regex is either the one provided in the body (preview/apply
+	// from the form) or the one stored in the database.
 	regexStr := ""
 	if req.Regex != nil {
 		regexStr = strings.TrimSpace(*req.Regex)

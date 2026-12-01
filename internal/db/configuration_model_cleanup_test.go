@@ -21,8 +21,8 @@ func TestPruneOldConfigurationVersionsKeepsActiveAndRecentHistory(t *testing.T) 
 		}
 	}
 
-	// Base 'app' : version active + 5 historiques.
-	// Base 'web' : version active + 2 historiques.
+	// Base 'app': active version + 5 historical versions.
+	// Base 'web': active version + 2 historical versions.
 	rows := []struct {
 		name, original, uploadDate string
 	}{
@@ -42,12 +42,12 @@ func TestPruneOldConfigurationVersionsKeepsActiveAndRecentHistory(t *testing.T) 
 		}
 	}
 
-	// maxKeep=3 => on conserve l'active + les 2 historiques les plus récentes par base.
+	// maxKeep=3 => keep the active version + the 2 most recent historical versions per base.
 	pruned, err := PruneOldConfigurationVersions(database, 3)
 	if err != nil {
 		t.Fatalf("PruneOldConfigurationVersions: %v", err)
 	}
-	// 'app' : app-3, app-2, app-1 supprimées (3). 'web' : aucune (seulement 2 histoires).
+	// 'app': app-3, app-2, app-1 deleted (3). 'web': none (only 2 historical versions).
 	if pruned != 3 {
 		t.Fatalf("pruned = %d, want 3", pruned)
 	}
@@ -56,12 +56,12 @@ func TestPruneOldConfigurationVersionsKeepsActiveAndRecentHistory(t *testing.T) 
 	if err := database.QueryRow(`SELECT COUNT(*) FROM configuration_model`).Scan(&remaining); err != nil {
 		t.Fatal(err)
 	}
-	// 9 insertées - 3 supprimées = 6 restantes.
+	// 9 inserted - 3 deleted = 6 remaining.
 	if remaining != 6 {
 		t.Fatalf("remaining = %d, want 6", remaining)
 	}
 
-	// L'active doit toujours être présente.
+	// The active version must always be present.
 	var activeCount int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM configuration_model WHERE original_name = name`).Scan(&activeCount); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestPruneOldConfigurationVersionsKeepsActiveAndRecentHistory(t *testing.T) 
 		t.Fatalf("active count = %d, want 2", activeCount)
 	}
 
-	// Les historiques conservées pour 'app' doivent être app-5 et app-4.
+	// The historical versions kept for 'app' must be app-5 and app-4.
 	var kept []string
 	rows2, err := database.Query(`SELECT name FROM configuration_model WHERE original_name = 'app' AND name <> original_name ORDER BY upload_date DESC`)
 	if err != nil {
@@ -97,8 +97,8 @@ func TestPruneOldConfigurationVersionsUnlinksPreviousIDChain(t *testing.T) {
 	defer database.Close()
 	database.SetMaxOpenConns(1)
 
-	// Active la contrainte de clé étrangère auto-référente (comme sur MSSQL) pour
-	// vérifier que la déliaison de previous_id rend le DELETE possible.
+	// Enables the self-referencing foreign key constraint (as on MSSQL) to
+	// verify that unlinking previous_id makes the DELETE possible.
 	if _, err := database.Exec(`PRAGMA foreign_keys = ON`); err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +116,8 @@ func TestPruneOldConfigurationVersionsUnlinksPreviousIDChain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Chaîne de versionnement pour la base 'app' : l'active (name==original_name)
-	// et 5 historiques, chacune pointant vers la version précédente via previous_id.
+	// Version chain for base 'app': the active version (name==original_name)
+	// plus 5 historical versions, each pointing to the previous one via previous_id.
 	rows := []struct{ id int; name, original, uploadDate string }{
 		{1, "app", "app", "2026-01-01 00:00:00"},   // active, previous_id NULL
 		{2, "app-1", "app", "2026-01-02 00:00:00"}, // previous_id = 1
@@ -136,7 +136,7 @@ func TestPruneOldConfigurationVersionsUnlinksPreviousIDChain(t *testing.T) {
 		}
 	}
 
-	// maxKeep=3 => garde l'active + app-5 + app-4 ; supprime app-3, app-2, app-1.
+	// maxKeep=3 => keep the active version + app-5 + app-4; delete app-3, app-2, app-1.
 	pruned, err := PruneOldConfigurationVersions(database, 3)
 	if err != nil {
 		t.Fatalf("PruneOldConfigurationVersions: %v", err)
@@ -145,8 +145,8 @@ func TestPruneOldConfigurationVersionsUnlinksPreviousIDChain(t *testing.T) {
 		t.Fatalf("pruned = %d, want 3", pruned)
 	}
 
-	// La version conservée qui pointait vers un nœud supprimé (app-4 -> app-3)
-	// doit avoir son previous_id remis à NULL ; la chaîne restante doit être intacte.
+	// The kept version that pointed to a deleted node (app-4 -> app-3) must have
+	// its previous_id reset to NULL; the remaining chain must be intact.
 	var keptPreviousIDs map[int]*int = map[int]*int{}
 	rows2, err := database.Query(`SELECT id, previous_id FROM configuration_model WHERE original_name = 'app' ORDER BY id`)
 	if err != nil {
@@ -167,7 +167,7 @@ func TestPruneOldConfigurationVersionsUnlinksPreviousIDChain(t *testing.T) {
 		keptPreviousIDs[id] = p
 	}
 
-	// Seules l'active, app-5 et app-4 restent.
+	// Only the active version, app-5 and app-4 remain.
 	if len(keptPreviousIDs) != 3 {
 		t.Fatalf("kept %d rows, want 3: %v", len(keptPreviousIDs), keptPreviousIDs)
 	}
@@ -177,11 +177,11 @@ func TestPruneOldConfigurationVersionsUnlinksPreviousIDChain(t *testing.T) {
 	if _, ok := keptPreviousIDs[6]; !ok {
 		t.Fatalf("app-5 (id=6) missing: %v", keptPreviousIDs)
 	}
-	// app-4 (id=5) est conservée mais ne doit plus pointer vers app-3 (supprimé).
+	// app-4 (id=5) is kept but must no longer point to app-3 (deleted).
 	if v := keptPreviousIDs[5]; v != nil {
 		t.Fatalf("app-4 previous_id = %d, want NULL (unlinked)", *v)
 	}
-	// app-5 (id=6) doit toujours pointer vers app-4 (id=5) : chaîne restante intacte.
+	// app-5 (id=6) must still point to app-4 (id=5): remaining chain intact.
 	if v := keptPreviousIDs[6]; v == nil || *v != 5 {
 		t.Fatalf("app-5 previous_id = %v, want 5", keptPreviousIDs[6])
 	}

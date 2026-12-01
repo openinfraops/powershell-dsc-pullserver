@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-// ptr retourne un pointeur sur une chaîne (utilitaire)
+// ptr returns a pointer to a string (utility)
 func ptr(s string) *string { return &s }
 
 // PreEnrollAgentHandler allows pre-registration of an agent with only NodeName
@@ -55,10 +55,10 @@ func PreEnrollAgentHandler(w http.ResponseWriter, r *http.Request) {
 	if driver == "sqlite" {
 		_, err = database.Exec(`INSERT OR IGNORE INTO agents (agent_id, node_name, last_communication, state) VALUES (?, ?, ?, ?)`, tempAgentId, req.NodeName, "0000-00-01 00:00:00", "waiting_for_registration")
 	} else if driver == "mssql" {
-		// MSSQL : insérer avec la date minimale valide
+		// MSSQL: insert with the minimum valid date
 		_, err = database.Exec(`IF NOT EXISTS (SELECT 1 FROM agents WHERE agent_id = ?) INSERT INTO agents (agent_id, node_name, last_communication, state) VALUES (?, ?, ?, ?)`, tempAgentId, tempAgentId, req.NodeName, "1753-01-01 00:00:00", "waiting_for_registration")
 	} else {
-		// fallback générique
+		// generic fallback
 		_, err = database.Exec(`INSERT INTO agents (agent_id, node_name) VALUES (?, ?)`, tempAgentId, req.NodeName)
 	}
 	if err != nil {
@@ -70,7 +70,7 @@ func PreEnrollAgentHandler(w http.ResponseWriter, r *http.Request) {
 
 	_ = logs.WriteLogFile(fmt.Sprintf("INFO [API][PRE-ENROLL] Agent pre-enrolled: NodeName=%s, AgentId=%s", req.NodeName, tempAgentId))
 
-	// Pose les tags fournis au pré-enregistrement (la compilation initiale en a besoin).
+	// Applies the tags supplied at pre-enrollment (the initial compile needs them).
 	for _, tag := range req.Tags {
 		if tag.Key == "" || tag.Value == "" {
 			continue
@@ -98,8 +98,8 @@ func PreEnrollAgentHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = db.InsertAudit(database, driverName, actor, "preenroll", "agent", details, ip)
 
-	// Compilation initiale : en async (le nœud ne registrera que bien plus tard),
-	// la config sera prête avant le premier pull de l'agent.
+	// Initial compilation: async (the node will only register much later),
+	// the config will be ready before the agent's first pull.
 	triggerNodeRecompileAsync(tempAgentId, req.NodeName)
 
 	agent := schema.Agent{

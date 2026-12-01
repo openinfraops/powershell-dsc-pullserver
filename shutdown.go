@@ -10,17 +10,16 @@ import (
 	"go-dsc-pull/internal/monitor"
 )
 
-// shutdownServers bloque jusqu'à l'arrêt déclenché soit par l'annulation du
-// contexte (Stop/Shutdown du service Windows ou signal OS), soit par l'échec
-// d'un listener de serveur (port déjà utilisé, etc.). Dans les deux cas, il
-// exécute un Shutdown gracieux de tous les serveurs passés puis retourne
-// l'éventuelle erreur de listener, afin que la couche appelante puisse
-// propager un code de sortie non nul.
+// shutdownServers blocks until shutdown is triggered either by context
+// cancellation (Windows service Stop/Shutdown or OS signal) or by a failed
+// server listener (port already in use, etc.). In both cases it performs a
+// graceful Shutdown of all passed servers then returns the eventual listener
+// error, so the calling layer can propagate a non-zero exit code.
 //
-// Issue #72 : les goroutines de listener ne doivent plus appeler os.Exit,
-// ce qui court-circuitait les defers (fermeture du pool DB, flush des logs,
-// CloseSyslog). Elles signalent désormais leur erreur sur srvErr ; ce helper
-// la reçoit, arrête proprement les serveurs et la renvoie.
+// Issue #72: listener goroutines must no longer call os.Exit, which used to
+// bypass the defers (DB pool close, log flush, CloseSyslog). They now report
+// their error on srvErr; this helper receives it, stops the servers cleanly and
+// returns it.
 func shutdownServers(ctx context.Context, srvErr <-chan error, servers ...*http.Server) error {
 	var runErr error
 	select {
@@ -30,8 +29,8 @@ func shutdownServers(ctx context.Context, srvErr <-chan error, servers ...*http.
 		logs.WriteLogFile(fmt.Sprintf("ERROR [SERVER] A listener failed, shutting down: %v", err))
 		runErr = err
 	}
-	// Signale aux consommateurs (GET /health) que le processus s'arrête :
-	// pendant la fenêtre de shutdown gracieux, workers.alive passe à false.
+	// Signals to consumers (GET /health) that the process is stopping: during the
+	// graceful shutdown window, workers.alive becomes false.
 	monitor.SetShutdown()
 	logs.WriteLogFile("INFO [SHUTDOWN] Shutdown requested, closing HTTP servers ...")
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)

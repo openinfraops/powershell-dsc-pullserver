@@ -1,4 +1,4 @@
-// Ce fichier JS ajoute dynamiquement le bouton SAML sur la page de login si l'option SAML est active
+// This JS file dynamically adds the SAML button to the login page if the SAML option is active
 fetch('/api/v1/saml/enabled')
   .then(r => r.json())
   .then(data => {

@@ -36,31 +36,30 @@ type ConfigurationRepoConfig struct {
 	PowerShellExecutable string
 	RepositoryUsername   string
 	RepositoryPassword   string
-	// SecretCertificateFile est le chemin du certificat public (.cer) de
-	// chiffrement des secrets. S'il est renseigné, il est passé au script
-	// compilateur via l'argument -PublicKeyPath, et l'empreinte
-	// SecretCertificateThumbprint est exposée via la variable d'environnement
-	// DSC_SECRET_CERT_THUMBPRINT pour que le script puisse déchiffrer les
-	// valeurs [Encrypted] (Unprotect-CmsMessage).
+	// SecretCertificateFile is the path to the public certificate (.cer) used
+	// for secret encryption. If set, it is passed to the compiler script via
+	// the -PublicKeyPath argument, and the SecretCertificateThumbprint is
+	// exposed via the DSC_SECRET_CERT_THUMBPRINT environment variable so the
+	// script can decrypt [Encrypted] values (Unprotect-CmsMessage).
 	SecretCertificateFile       string
 	SecretCertificateThumbprint string
 	NodeContexts                []NodeCompilationContext
-	// ResolveNodeContexts, si non nul, est appelé pour produire les contextes de
-	// compilation **seulement lorsque le dépôt a changé** (c'est-à-dire quand on
-	// va réellement compiler). Permet au worker périodique d'éviter de résoudre
-	// les propriétés de tous les nœuds à chaque cycle alors que, dans le cas
-	// fréquent « dépôt à jour », aucune compilation n'est nécessaire.
-	// Prioritaire sur NodeContexts lorsqu'il est défini.
+	// ResolveNodeContexts, if non-nil, is called to produce the compilation
+	// contexts **only when the repository has changed** (i.e. when we are
+	// actually going to compile). It lets the periodic worker avoid resolving
+	// all node properties every cycle when, in the common "repository up to
+	// date" case, no compilation is needed.
+	// Takes precedence over NodeContexts when set.
 	ResolveNodeContexts func() ([]NodeCompilationContext, error)
 }
 
 type NodeCompilationContext struct {
 	NodeName string              `json:"node_name"`
 	Tags     map[string][]string `json:"tags"`
-	// CertificateDER est le certificat du nœud (DER, base64) à utiliser comme
-	// CertificateFile dans le ConfigurationData afin que DSC chiffre les
-	// credentials dans le MOF. Vide si le nœud n'a pas de certificat courant
-	// stocké (l'appelant ne doit alors pas injecter de credential).
+	// CertificateDER is the node certificate (DER, base64) to use as the
+	// CertificateFile in the ConfigurationData so that DSC encrypts the
+	// credentials in the MOF. Empty if the node has no current certificate
+	// stored (the caller must then not inject any credential).
 	CertificateDER string `json:"certificate_der,omitempty"`
 }
 
@@ -196,12 +195,11 @@ func SyncAndCompileConfigurationsForNodeContext(config ConfigurationRepoConfig, 
 		defer os.Remove(contextPath)
 		args = append(args, "-NodeContextPath", contextPath)
 	}
-	// Clé de chiffrement des secrets : le certificat public est passé en
-	// argument visible (demande utilisateur), l'empreinte du certificat privé
-	// (installé dans le magasin LocalMachine "My") est transmise via une
-	// variable d'environnement pour que le script puisse déchiffrer les
-	// valeurs [Encrypted] (Unprotect-CmsMessage). Aucun secret n'est exposé
-	// dans la ligne de commande du process.
+	// Secret encryption key: the public certificate is passed as a visible
+	// argument (user request), while the private certificate thumbprint
+	// (installed in the LocalMachine "My" store) is passed via an environment
+	// variable so the script can decrypt [Encrypted] values
+	// (Unprotect-CmsMessage). No secret is exposed in the process command line.
 	secretArgs, secretEnv := secretKeyCommandExtras(config)
 	args = append(args, secretArgs...)
 	cmd := exec.CommandContext(ctx, config.PowerShellExecutable, args...)
@@ -343,11 +341,12 @@ func writeNodeCompilationContext(nodes []NodeCompilationContext, names []string)
 	return file.Name(), nil
 }
 
-// secretKeyCommandExtras produit les arguments et variables d'environnement
-// supplémentaires à fournir au script compilateur pour le déchiffrement des
-// secrets [Encrypted]. Le certificat public passe en argument visible ; la
-// variable d'environnement ne transporte que l'empreinte (jamais la clé privée),
-// le certificat privé étant déjà installé dans le magasin LocalMachine "My".
+// secretKeyCommandExtras produces the additional arguments and environment
+// variables to provide to the compiler script for decrypting [Encrypted]
+// secrets. The public certificate is passed as a visible argument; the
+// environment variable carries only the thumbprint (never the private key),
+// since the private certificate is already installed in the LocalMachine "My"
+// store.
 func secretKeyCommandExtras(config ConfigurationRepoConfig) (extraArgs []string, envVars []string) {
 	if config.SecretCertificateFile != "" {
 		extraArgs = append(extraArgs, "-PublicKeyPath", config.SecretCertificateFile)
@@ -364,9 +363,9 @@ func SyncGitRepository(repoDir, repositoryURL, branch string) (bool, error) {
 	return syncGitRepositoryContext(ctx, repoDir, repositoryURL, branch, "", "")
 }
 
-// gitAuthMethod retourne l'authentification HTTP à utiliser pour go-git. Si des
-// credentials explicites sont fournies, elles priment sur tout jeton embarqué
-// dans l'URL. Sinon on retourne nil (go-git se rabattra sur l'userinfo de l'URL).
+// gitAuthMethod returns the HTTP authentication to use for go-git. If explicit
+// credentials are provided, they take precedence over any token embedded in the
+// URL. Otherwise it returns nil (go-git will fall back to the URL userinfo).
 func gitAuthMethod(username, password string) transport.AuthMethod {
 	if username == "" && password == "" {
 		return nil

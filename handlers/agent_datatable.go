@@ -11,8 +11,8 @@ import (
 	"go-dsc-pull/internal/global"
 )
 
-// agentDTRow est la ligne renvoyée à DataTable pour la page Nodes (sans les
-// champs lourds/inutiles pour une liste).
+// agentDTRow is the row returned to DataTable for the Nodes page (without the
+// heavy/unnecessary fields for a list).
 type agentDTRow struct {
 	AgentID               string  `json:"agent_id"`
 	NodeName              string  `json:"node_name"`
@@ -34,7 +34,7 @@ type agentDTRow struct {
 	DeletedBy             *string `json:"deleted_by,omitempty"`
 }
 
-// agentDTResponse est la réponse JSON attendue par DataTable en mode serverSide.
+// agentDTResponse is the JSON response expected by DataTable in serverSide mode.
 type agentDTResponse struct {
 	Draw            int          `json:"draw"`
 	RecordsTotal    int          `json:"recordsTotal"`
@@ -42,8 +42,8 @@ type agentDTResponse struct {
 	Data            []agentDTRow `json:"data"`
 }
 
-// staleCutoff retourne la date limite de "nœud muet" : un nœud dont la dernière
-// communication est antérieure à `days` jours est considéré muet.
+// staleCutoff returns the cutoff date for a "stale node": a node whose last
+// communication is older than `days` days is considered stale.
 func staleCutoff(days int) time.Time {
 	if days <= 0 {
 		days = 7
@@ -51,8 +51,8 @@ func staleCutoff(days int) time.Time {
 	return time.Now().UTC().AddDate(0, 0, -days)
 }
 
-// certNotAfterExpr retourne l'expression SQL normalisée de certificate_notafter
-// (texte "YYYY-MM-DD HH:MM:SS" ou RFC3339 -> type date comparables). Driver-aware.
+// certNotAfterExpr returns the normalized SQL expression for certificate_notafter
+// (text "YYYY-MM-DD HH:MM:SS" or RFC3339 -> comparable date type). Driver-aware.
 func certNotAfterExpr(driver string) string {
 	if isMSSQLDriver(driver) {
 		return "TRY_CONVERT(datetime, REPLACE(REPLACE(certificate_notafter,'T',' '),'Z',''))"
@@ -60,9 +60,9 @@ func certNotAfterExpr(driver string) string {
 	return "julianday(REPLACE(REPLACE(certificate_notafter,'T',' '),'Z',''))"
 }
 
-// certAtRiskClause retourne la clause WHERE (et son argument) pour filtrer les
-// nœuds dont le certificat est expiré ou expire sous `days` jours (par défaut
-// 30). Les nœuds sans certificat sont inclus.
+// certAtRiskClause returns the WHERE clause (and its argument) to filter
+// nodes whose certificate is expired or expires within `days` days (default
+// 30). Nodes without a certificate are included.
 func certAtRiskClause(driver string, days int) (string, interface{}) {
 	if days <= 0 {
 		days = 30
@@ -75,10 +75,10 @@ func certAtRiskClause(driver string, days int) (string, interface{}) {
 	return " AND (certificate_notafter IS NULL OR certificate_notafter = '' OR " + expr + " < julianday(?))", cutoff.Format("2006-01-02 15:04:05")
 }
 
-// ListAgentsDataTableHandler implémente le protocole serverSide de DataTables
-// pour la page Nodes : pagination, tri de colonnes, recherche globale et les
-// mêmes filtres que GetAgentsHandler (corbeille, node_name, has_error_last_report,
-// tag, stale). Il est branché derrière /api/v1/agents dès que draw est présent.
+// ListAgentsDataTableHandler implements the serverSide protocol of DataTables
+// for the Nodes page: pagination, column sorting, global search and the same
+// filters as GetAgentsHandler (trash, node_name, has_error_last_report,
+// tag, stale). It is wired behind /api/v1/agents as soon as draw is present.
 func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -99,9 +99,9 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 
 	search := strings.TrimSpace(r.URL.Query().Get("search[value]"))
 
-	// Tri : l'index de colonne DataTable (user) est validé et mappé vers une
-	// colonne SQL fixe, sans jamais concaténer la valeur utilisateur dans la
-	// requête (ORDER BY). Le sens de tri est limité à 'asc'/'desc'.
+	// Sorting: the DataTable column index (user) is validated and mapped to a
+	// fixed SQL column, never concatenating the user value into the query
+	// (ORDER BY). The sort direction is limited to 'asc'/'desc'.
 	orderColIdx, _ := strconv.Atoi(r.URL.Query().Get("order[0][column]"))
 	orderCol := "node_name"
 	switch orderColIdx {
@@ -126,7 +126,7 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 	where := " WHERE 1=1"
 	args := []interface{}{}
 
-	// Filtre corbeille : ?deleted=true liste les nœuds supprimés, sinon actifs.
+	// Trash filter: ?deleted=true lists deleted nodes, otherwise active ones.
 	if r.URL.Query().Get("deleted") == "true" {
 		where += " AND deleted_at IS NOT NULL"
 	} else {
@@ -145,7 +145,7 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 		where += " AND has_error_last_report = 0"
 	}
 
-	// Filtres de redémarrage : ?reboot_pending=true|false, ?reboot_loop=true.
+	// Reboot filters: ?reboot_pending=true|false, ?reboot_loop=true.
 	switch r.URL.Query().Get("reboot_pending") {
 	case "true":
 		where += " AND reboot_pending = 1"
@@ -156,7 +156,7 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 		where += " AND reboot_loop = 1"
 	}
 
-	// Filtre nœuds persistants : ?persistent=true|false.
+	// Persistent node filter: ?persistent=true|false.
 	switch r.URL.Query().Get("persistent") {
 	case "true":
 		where += " AND persistent = 1"
@@ -174,7 +174,7 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 		args = append(args, tagKey, tagValue)
 	}
 
-	// Filtre "nœuds muets" : dernière communication trop ancienne.
+	// "Stale nodes" filter: last communication too old.
 	if r.URL.Query().Get("stale") == "true" {
 		staleDays, _ := strconv.Atoi(r.URL.Query().Get("stale_days"))
 		cutoff := staleCutoff(staleDays)
@@ -187,7 +187,7 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Filtre "certificats à risque" : expiré ou expirant sous X jours.
+	// "At-risk certificates" filter: expired or expiring within X days.
 	if r.URL.Query().Get("cert_at_risk") == "true" {
 		days, _ := strconv.Atoi(r.URL.Query().Get("cert_expiring_days"))
 		clause, cutoff := certAtRiskClause(global.AppConfig.Database.Driver, days)

@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-// UserRolesHandler retourne la liste des profils disponibles
+// UserRolesHandler returns the list of available profiles
 func UserRolesHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		roles := []string{"user", "admin"}

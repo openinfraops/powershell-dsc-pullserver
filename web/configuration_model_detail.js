@@ -19,8 +19,8 @@ $(function() {
             .replace(/'/g, '&#39;');
     }
 
-    // Ligne à ligne : construit une matrice LCS puis produit les lignes
-    // gauche/droite avec leur type (same / removed / added).
+    // Line by line: builds an LCS matrix then produces the lines
+    // left/right with their type (same / removed / added).
     function lcsDiff(a, b) {
         var n = a.length, m = b.length;
         var L = [];
@@ -104,7 +104,7 @@ $(function() {
         });
         html += '</div>';
 
-        // Zone de comparaison de deux versions (diff).
+        // Area to compare two versions (diff).
         if(data.versions && data.versions.length >= 2) {
             var currentId = data.id;
             var foundCurrent = data.versions.some(function(v) { return v.id === currentId; });
@@ -129,7 +129,7 @@ $(function() {
             html += '<button class="btn btn-primary btn-sm" id="compare-btn"><i class="fas fa-code-branch"></i> Compare</button>';
             html += '</div>';
             html += '<div id="diff-result-block"><span class="text-muted">Select two versions and click Compare.</span></div>';
-            // Valeurs par défaut mémorisées pour être appliquées après l'insertion du HTML.
+            // Default values remembered to be applied after the HTML is inserted.
             window.__diffDefaults = { left: defaultLeft, right: defaultRight };
         }
 
@@ -168,14 +168,14 @@ $(function() {
         }
         $('#config-detail-container').html(html);
 
-        // Valeurs par défaut des sélecteurs de diff, une fois le HTML présent.
+        // Default values of the diff selectors, once the HTML is present.
         if(window.__diffDefaults) {
             $('#diff-left-select').val(window.__diffDefaults.left);
             $('#diff-right-select').val(window.__diffDefaults.right);
             delete window.__diffDefaults;
         }
 
-        // Comparaison de versions
+        // Version comparison
         $('#compare-btn').on('click', function() {
             var leftId = $('#diff-left-select').val();
             var rightId = $('#diff-right-select').val();
@@ -244,7 +244,7 @@ $(function() {
         }
     });
 
-    // Revert : republier une version antérieure comme version active (admin).
+    // Revert: republish an earlier version as the active version (admin).
     $(document).on('click', '.revert-version-btn', function() {
         var id = $(this).data('id');
         var versionName = $(this).data('name');

@@ -11,19 +11,19 @@ import (
 	"go-dsc-pull/internal/db"
 )
 
-// Middleware de vérification JWT Bearer
+// JWT Bearer verification middleware
 func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			   // Toujours définir auth
+			   // Always set auth
 			   auth := r.Header.Get("Authorization")
 
-			   // 1. Essaye de lire le JWT depuis le cookie
+			   // 1. Try to read the JWT from the cookie
 			   var tokenStr string
 			   if cookie, err := r.Cookie("jwt_token"); err == nil {
 				   tokenStr = cookie.Value
 			   } else if strings.HasPrefix(auth, "Bearer ") {
-				   // 2. Sinon, fallback sur le header Authorization (API, compat)
+				   // 2. Otherwise, fall back to the Authorization header (API, compatibility)
 				   tokenStr = strings.TrimPrefix(auth, "Bearer ")
 			   }
 
@@ -59,12 +59,12 @@ func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler
 				   return
 			   }
 
-			   // Si ce n'est pas Bearer, tente API token
+			   // If it is not Bearer, try the API token
 			   if strings.HasPrefix(auth, "Token ") {
 				   tokenStr := strings.TrimPrefix(auth, "Token ")
 				   userId, apiErr := db.CheckAPIToken(dbConn, tokenStr)
 				   if apiErr == nil && userId > 0 {
-					   // Vérifie que l'utilisateur existe et est actif
+					   // Verify that the user exists and is active
 					   var isActiveBool bool
 					   err := dbConn.QueryRow("SELECT is_active FROM users WHERE id = ?", userId).Scan(&isActiveBool)
 					   if err != nil || !isActiveBool {

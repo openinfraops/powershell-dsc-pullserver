@@ -4,7 +4,7 @@ import (
 	"database/sql"
 )
 
-// GetAgentConfigurations retourne la liste des configurations associées à un agent
+// GetAgentConfigurations returns the list of configurations associated with an agent.
 func GetAgentConfigurations(db *sql.DB, agentId string) ([]string, error) {
 	rows, err := db.Query(`SELECT configuration_name FROM agent_configurations WHERE agent_id = ?`, agentId)
 	if err != nil {

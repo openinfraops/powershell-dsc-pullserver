@@ -1,5 +1,5 @@
 $(function() {
-    // Affiche la modal d'upload
+    // Show the upload modal
     $('#btn-upload-config-model').on('click', function() {
         $('#modal-upload-config-model').modal('show');
     });
@@ -10,7 +10,7 @@ $(function() {
         }
     });
 
-    // Formatage des dates pour l'affichage
+    // Format dates for display
     function formatDate(dateStr) {
         if (!dateStr || dateStr === "0001-01-01T00:00:00Z") return "";
         var d = new Date(dateStr);
@@ -18,8 +18,8 @@ $(function() {
         return d.toLocaleString();
     }
 
-    // Tableau en mode serverSide : pagination, tri de colonnes et recherche
-    // sont gérés côté serveur via /api/v1/configuration_models?current=1&draw=...
+    // Table in serverSide mode: pagination, column sorting and search
+    // are handled server-side via /api/v1/configuration_models?current=1&draw=...
     var dataTable = $('#config-models-table').DataTable({
         processing: true,
         serverSide: true,
@@ -63,7 +63,7 @@ $(function() {
         ]
     });
 
-    // Soumission du formulaire d'upload
+    // Upload form submission
     $('#form-upload-config-model').on('submit', function(e) {
         e.preventDefault();
         var formData = new FormData(this);
@@ -83,7 +83,7 @@ $(function() {
         });
     });
 
-    // Suppression
+    // Delete
     $('#config-models-table').on('click', '.delete-config-model', function() {
         var id = $(this).data('id');
         if (confirm('Remove this model ?')) {

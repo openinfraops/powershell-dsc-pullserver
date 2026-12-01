@@ -15,25 +15,25 @@ import (
 	"time"
 )
 
-// agentCompileWait borne l'attente d'une compilation en cours lors d'un pull.
+// agentCompileWait bounds the wait for an in-progress compilation during a pull.
 const agentCompileWait = 2 * time.Minute
 
-// GetDscActionNodeHandlerWithId gère POST /PSDSCPullServer.svc/{id}/GetDscAction avec agentId déjà extrait
+// GetDscActionNodeHandlerWithId handles POST /PSDSCPullServer.svc/{id}/GetDscAction with agentId already extracted
 func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agentId string) {
 	database := db.Shared()
 	log.Printf("[GETDSCACTION-NODE] Start for agentId=%q", agentId)
 
-	// Liaison identité : le certificat client présenté doit correspondre au nœud
-	// qui demande son action DSC. Sans effet si la validation de certificat
-	// client est désactivée.
+	// Identity binding: the presented client certificate must match the node
+	// requesting its DSC action. No effect if client certificate validation is
+	// disabled.
 	if ok, cause := verifyNodeCertBinding(r, database, agentId); !ok {
 		log.Printf("[GETDSCACTION-NODE] Certificate-to-node binding refused for agentId=%q: %s", agentId, cause)
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
 
-	// Un nœud en corbeille ne doit plus recevoir sa configuration : on renvoie
-	// une erreur pour que le LCM cesse de tirer la config.
+	// A node in the trash must no longer receive its configuration: we return an
+	// error so the LCM stops pulling the config.
 	var notDeleted int
 	if database != nil {
 		_ = database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NULL`, agentId).Scan(&notDeleted)
@@ -44,9 +44,9 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 		}
 	}
 
-	// Un nœud persistant ré-enregistré en mode approval (#87) attend une
-	// approbation admin : on ne sert pas sa configuration (ni donc un secret
-	// par nœud) tant que l'état est 'pending_reregistration'.
+	// A persistent node re-registered in approval mode (#87) awaits admin
+	// approval: we do not serve its configuration (and thus no per-node secret)
+	// while the state is 'pending_reregistration'.
 	var pendingRereg int
 	if database != nil {
 		_ = database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NULL AND LOWER(COALESCE(state, '')) = 'pending_reregistration'`, agentId).Scan(&pendingRereg)
@@ -57,19 +57,19 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 		}
 	}
 
-	// Si une compilation est en cours pour ce nœud (enregistrement ou recompilation),
-	// on attend qu'elle se termine : la configuration doit être prête avant le pull.
+	// If a compilation is in progress for this node (registration or recompile),
+	// wait for it to finish: the configuration must be ready before the pull.
 	var waitingNode string
 	_ = database.QueryRow(`SELECT node_name FROM agents WHERE agent_id = ?`, agentId).Scan(&waitingNode)
 	service.WaitForNodeCompile(waitingNode, agentCompileWait)
-	// Log du body et des headers reçus pour debug
+	// Log the received body and headers for debugging
 	body, err := readBodyLimited(w, r, maxDSCRequestBody)
 	if err != nil {
 		return
 	}
 	r.Body = io.NopCloser(strings.NewReader(string(body)))
 
-	// Charger les noms de configuration depuis la base
+	// Load configuration names from the database
 	var configNames []string
 	rows, err := database.Query(`SELECT configuration_name FROM agent_configurations WHERE agent_id = ?`, agentId)
 	if err == nil {
@@ -85,7 +85,7 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 		log.Printf("[GETDSCACTION-NODE] Error opening database: %v", err)
 	}
 
-	// Vérifie qu'il existe au moins une configuration en base pour cet agent
+	// Check that there is at least one configuration in the database for this agent
 
 	row := database.QueryRow("SELECT COUNT(*) FROM agent_configurations WHERE agent_id = ?", agentId)
 	var count int
@@ -95,7 +95,7 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 		return
 	}
 	log.Printf("[GETDSCACTION-NODE] agentId=%q has %d linked configuration(s)", agentId, count)
-	// S'il n'y a aucune config, on ajoute l'ID de l'agent comme nom de config par défaut
+	// If there is no config, add the agent's ID as the default config name
 	if count == 0 {
 		var nodeName string
 		if err := database.QueryRow(`SELECT node_name FROM agents WHERE agent_id = ?`, agentId).Scan(&nodeName); err != nil || strings.TrimSpace(nodeName) == "" {
@@ -107,31 +107,31 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 		configNames = append(configNames, nodeName)
 	}
 
-	// Utiliser les schémas importés
+	// Use the imported schemas
 	var cBody schema.ClientBody
 	nodeStatus := "GetConfiguration"
 	details := []schema.DscActionDetail{}
 
 	if err := json.Unmarshal(body, &cBody); err == nil && len(cBody.ClientStatus) > 0 {
-		// Si plusieurs objets dans ClientStatus, traiter chaque configuration
+		// If there are multiple objects in ClientStatus, process each configuration
 		allOk := true
 		for _, cs := range cBody.ClientStatus {
 			status := "GetConfiguration"
 			configName := cs.ConfigurationName
-			// Gestion robuste du nom de configuration
+			// Robust handling of the configuration name
 			if configName == "" {
 				if len(configNames) > 0 {
 					configName = configNames[0]
 				} else if agentId != "" {
 					configName = agentId
 				} else {
-					http.Error(w, "Aucune configuration trouvée pour cet agent", http.StatusNotFound)
+					http.Error(w, "No configuration found for this agent", http.StatusNotFound)
 					return
 				}
 			}
-			// Calcul du hash sur le bon fichier (lié à configName)
+			// Compute the hash on the correct file (linked to configName)
 			if cs.ChecksumAlgorithm == "SHA-256" && cs.Checksum != "" {
-				// Récupère le MOF depuis la base
+				// Fetch the MOF from the database
 				log.Printf("[GETDSCACTION-NODE] Looking up MOF in database for configName='%s'", configName)
 				row := database.QueryRow("SELECT mof_file FROM configuration_model WHERE LOWER(name) = LOWER(?)", configName)
 				var mofBytes []byte
@@ -169,7 +169,7 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 			}
 		}
 	} else {
-		// fallback : comportement historique, une seule config
+		// fallback: historical behavior, a single config
 		if len(configNames) > 0 {
 			for _, name := range configNames {
 				details = append(details, schema.DscActionDetail{
@@ -183,13 +183,13 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 				Status:            "GetConfiguration",
 			})
 		} else {
-			http.Error(w, "Aucune configuration trouvée pour cet agent", http.StatusNotFound)
+			http.Error(w, "No configuration found for this agent", http.StatusNotFound)
 			return
 		}
 	}
 
-	// Signale au nœud, le cas échéant, que son certificat est dans la fenêtre
-	// de renouvellement (en-tête DSC-certificateRotation, §2.2.2.8).
+	// Notify the node, if applicable, that its certificate is within the renewal
+	// window (DSC-certificateRotation header, §2.2.2.8).
 	maybeSetCertificateRotationHeader(w, database, agentId)
 
 	resp := schema.DscActionResponse{
@@ -201,7 +201,7 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 	json.NewEncoder(w).Encode(resp)
 }
 
-// sha256SumHex calcule le hash SHA-256 d'un tableau d'octets et retourne l'hexadécimal en majuscules
+// sha256SumHex computes the SHA-256 hash of a byte slice and returns the uppercase hex
 func sha256SumHex(data []byte) string {
 	h := sha256.Sum256(data)
 	return strings.ToUpper(fmt.Sprintf("%X", h[:]))

@@ -21,17 +21,17 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// setupReregDB crée une base SQLite en mémoire avec les tables agents
-// (incluant persistent et reregistration_window_until), dsc_settings et audit,
-// et configure global.AppConfig (pilote sqlite + clé d'enregistrement DSC).
+// setupReregDB creates an in-memory SQLite DB with the agents (including
+// persistent and reregistration_window_until), dsc_settings and audit tables, and
+// configures global.AppConfig (sqlite driver + DSC registration key).
 func setupReregDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database, err := sql.Open("sqlite", uniqueMemoryDSN(t))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	// uniqueMemoryDSN renvoie une base :memory: en cache partagé (cache=shared) :
-	// toutes les connexions du pool voient le même schéma et les mêmes données.
+	// uniqueMemoryDSN returns a :memory: DB in shared cache (cache=shared):
+	// all pool connections see the same schema and data.
 	t.Cleanup(func() {
 		database.Close()
 		db.SetShared(nil)
@@ -111,7 +111,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 	return database
 }
 
-// setReregMode force le mode de la politique de ré-enregistrement (#87).
+// setReregMode forces the mode of the re-registration policy (#87).
 func setReregMode(t *testing.T, database *sql.DB, mode string) {
 	t.Helper()
 	if _, err := database.Exec(`UPDATE dsc_settings SET reregistration_mode = ? WHERE id = 1`, mode); err != nil {
@@ -119,8 +119,8 @@ func setReregMode(t *testing.T, database *sql.DB, mode string) {
 	}
 }
 
-// setEphemeralReregMode force le mode de la politique de ré-enregistrement des
-// nœuds éphémères (agents.persistent=0).
+// setEphemeralReregMode forces the mode of the ephemeral node re-registration
+// policy (agents.persistent=0).
 func setEphemeralReregMode(t *testing.T, database *sql.DB, mode string) {
 	t.Helper()
 	if _, err := database.Exec(`UPDATE dsc_settings SET ephemeral_reregistration_mode = ? WHERE id = 1`, mode); err != nil {
@@ -128,8 +128,8 @@ func setEphemeralReregMode(t *testing.T, database *sql.DB, mode string) {
 	}
 }
 
-// seedPersistentAgent insère un nœud (optionnellement persistant) avec une
-// ancienne empreinte, un état et une éventuelle borne de fenêtre.
+// seedPersistentAgent inserts a node (optionally persistent) with an old
+// thumbprint, a state and an optional window bound.
 func seedPersistentAgent(t *testing.T, database *sql.DB, agentID, nodeName, thumbprint, state string, persistent bool, windowUntil interface{}) {
 	t.Helper()
 	persist := 0
@@ -160,11 +160,11 @@ func lastAuditDetails(t *testing.T, database *sql.DB, action string) string {
 	return details
 }
 
-// --- Unit tests du verdict de politique (applyReregistrationPolicy) ---
+// --- Unit tests of the policy verdict (applyReregistrationPolicy) ---
 
 func TestReregPolicy_DefaultDeny(t *testing.T) {
 	database := setupReregDB(t)
-	// Mode par défaut = deny (rangée dsc_settings initiale).
+	// Default mode = deny (initial dsc_settings row).
 	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", true, nil)
 
 	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "NEW", "10.0.0.1", false, "")
@@ -185,9 +185,9 @@ func TestReregPolicy_DefaultDeny(t *testing.T) {
 
 func TestReregPolicy_NonPersistent(t *testing.T) {
 	database := setupReregDB(t)
-	// Nœud non persistant : soumis à la politique éphémère, dont le DÉFAUT est
-	// allow. Le ré-enregistrement est donc libre, mais aucune entrée d'audit
-	// n'est ajoutée (comportement historique conservé à l'identique).
+	// Non-persistent node: subject to the ephemeral policy, whose DEFAULT is allow.
+	// Re-registration is therefore free, but no audit entry is added (historical
+	// behavior kept identical).
 	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", false, nil)
 
 	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "NEW", "10.0.0.1", false, "")
@@ -204,8 +204,7 @@ func TestReregPolicy_NonPersistent(t *testing.T) {
 
 func TestReregPolicy_EphemeralDeny(t *testing.T) {
 	database := setupReregDB(t)
-	// Politique éphémère durcie : un nœud non persistant ne peut pas se
-	// ré-enregistrer.
+	// Hardened ephemeral policy: a non-persistent node cannot re-register.
 	setEphemeralReregMode(t, database, "deny")
 	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", false, nil)
 
@@ -266,7 +265,7 @@ func TestReregPolicy_EphemeralWindowClosed(t *testing.T) {
 
 func TestReregPolicy_NewNodeNotGated(t *testing.T) {
 	database := setupReregDB(t)
-	// Nouvel enrôlement (agent_id inconnu) : pas de politique.
+	// New enrollment (unknown agent_id): no policy.
 	dec := applyReregistrationPolicy(database, "sqlite", "agent-new", "node-new", "THUMB", "10.0.0.1", true, "")
 	if dec.action != reregAllow {
 		t.Fatalf("expected allow for new node, got %v", dec.action)
@@ -316,7 +315,7 @@ func TestReregPolicy_ProofMatchingThumbprint(t *testing.T) {
 	setReregMode(t, database, "proof")
 	seedPersistentAgent(t, database, "agent-1", "node-1", "AAA", "compliant", true, nil)
 
-	// La même empreinte (la clé précédemment enrôlée) est acceptée.
+	// The same thumbprint (the previously enrolled key) is accepted.
 	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "AAA", "10.0.0.1", false, "")
 	if dec.action != reregAllow {
 		t.Fatalf("expected allow in proof mode with matching thumbprint, got %v", dec.action)
@@ -331,7 +330,7 @@ func TestReregPolicy_ProofDifferentThumbprint(t *testing.T) {
 	setReregMode(t, database, "proof")
 	seedPersistentAgent(t, database, "agent-1", "node-1", "AAA", "compliant", true, nil)
 
-	// Une autre empreinte n'est pas une preuve : rejet.
+	// A different thumbprint is not proof: reject.
 	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "BBB", "10.0.0.1", false, "")
 	if dec.action != reregReject {
 		t.Fatalf("expected reject in proof mode with different thumbprint, got %v", dec.action)
@@ -385,7 +384,7 @@ func TestReregPolicy_WindowNoWindowSet(t *testing.T) {
 	}
 }
 
-// --- Intégration : RegisterHandler applique la politique (#87) ---
+// --- Integration: RegisterHandler applies the policy (#87) ---
 
 func signDSCBody(t *testing.T, body []byte, xmsDate, key string) string {
 	t.Helper()
@@ -432,7 +431,7 @@ func TestRegisterHandler_DenyRejectsPersistent(t *testing.T) {
 	database := setupReregDB(t)
 	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", true, nil)
 
-	// Mode deny (défaut) : un nœud persistant ne peut pas se ré-enregistrer.
+	// Deny mode (default): a persistent node cannot re-register.
 	body := reregPayload("node-1", "NEW")
 	w := httptest.NewRecorder()
 	RegisterHandler(w, newRegisterRequest(t, "agent-1", body, "test-registration-key"))
@@ -447,8 +446,8 @@ func TestRegisterHandler_DenyRejectsPersistent(t *testing.T) {
 
 func TestRegisterHandler_EphemeralDenyRejects(t *testing.T) {
 	database := setupReregDB(t)
-	// Politique éphémère durcie en deny : un nœud non persistant ne peut pas se
-	// ré-enregistrer avec une empreinte différente.
+	// Ephemeral policy hardened to deny: a non-persistent node cannot re-register
+	// with a different thumbprint.
 	setEphemeralReregMode(t, database, "deny")
 	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", false, nil)
 
@@ -485,7 +484,7 @@ func TestRegisterHandler_ApprovalSetsPending(t *testing.T) {
 	}
 	var thumb string
 	_ = database.QueryRow(`SELECT certificate_thumbprint FROM agents WHERE agent_id = ?`, "agent-1").Scan(&thumb)
-	// RegisterHandler normalise l'empreinte en minuscules.
+	// RegisterHandler normalizes the thumbprint to lowercase.
 	if thumb != "new" {
 		t.Fatalf("expected thumbprint refreshed to new, got %q", thumb)
 	}
@@ -564,8 +563,8 @@ func TestRegisterHandler_WindowClosedRejects(t *testing.T) {
 	}
 }
 
-// TestGetDscAction_PendingReregBlocksConfig vérifie qu'un nœud en
-// 'pending_reregistration' ne reçoit pas sa configuration (#87).
+// TestGetDscAction_PendingReregBlocksConfig verifies that a node in
+// 'pending_reregistration' does not receive its configuration (#87).
 func TestGetDscAction_PendingReregBlocksConfig(t *testing.T) {
 	database := setupReregDB(t)
 	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "pending_reregistration", true, nil)
@@ -583,7 +582,7 @@ func TestGetDscAction_PendingReregBlocksConfig(t *testing.T) {
 	}
 }
 
-// --- Intégration : API admin (#87) ---
+// --- Integration: admin API (#87) ---
 
 func TestAdminSetPersistentHandler(t *testing.T) {
 	database := setupReregDB(t)

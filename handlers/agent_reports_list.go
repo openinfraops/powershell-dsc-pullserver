@@ -9,16 +9,16 @@ import (
 	"strings"
 )
 
-// AgentReportsListHandler retourne la liste des rapports d'un agent
+// AgentReportsListHandler returns the list of reports of an agent
 func AgentReportsListHandler(w http.ResponseWriter, r *http.Request) {
 	agentId := r.PathValue("id")
 	if agentId == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
 	database := db.Shared()
 
-	// Récupère le filtre operationType et mofApplied si présents
+	// Retrieves the operationType and mofApplied filters if present
 	opType := r.URL.Query().Get("operationtype")
 	mofApplied := r.URL.Query().Get("mofapplied")
 	var rows *sql.Rows
@@ -29,9 +29,9 @@ func AgentReportsListHandler(w http.ResponseWriter, r *http.Request) {
 		opTypeLower := strings.ToLower(opType)
 		query += " AND LOWER(operation_type) = ?"
 		params = append(params, opTypeLower)
-		debugMsg = "Filtre operationType: '" + opTypeLower + "'"
+		debugMsg = "operationType filter: '" + opTypeLower + "'"
 	} else {
-		debugMsg = "Pas de filtre operationType"
+		debugMsg = "No operationType filter"
 	}
 	if mofApplied != "" {
 		query += " AND mof_applied = ?"

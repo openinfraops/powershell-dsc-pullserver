@@ -7,7 +7,7 @@ import (
 	"net/http"
 )
 
-// AgentByIdAPIHandler retourne les infos d'un agent donné
+// AgentByIdAPIHandler returns the info of a given agent
 func AgentByIdAPIHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -15,7 +15,7 @@ func AgentByIdAPIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	agentId := r.PathValue("id")
 	if agentId == "" {
-		http.Error(w, "AgentId manquant", http.StatusBadRequest)
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
 	database := db.Shared()
@@ -45,10 +45,10 @@ func AgentByIdAPIHandler(w http.ResponseWriter, r *http.Request) {
 	a.DeletedBy = deletedBy
 	a.ReregistrationWindowUntil = reregWindowUntil
 	if err != nil {
-		http.Error(w, "Agent non trouvé", http.StatusNotFound)
+		http.Error(w, "Agent not found", http.StatusNotFound)
 		return
 	}
-	// Ajoute les configurations associées
+	// Adds the associated configurations
 	configs, err := db.GetAgentConfigurations(database, agentId)
 	if err == nil {
 		a.Configurations = configs

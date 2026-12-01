@@ -1,5 +1,5 @@
 $(document).ready(function() {
-    // Charger la liste des agents et remplir le DataTable
+    // Load the list of agents and populate the DataTable
     $('#agents-table').DataTable({
         ajax: {
             url: '/api/v1/agents',
@@ -22,15 +22,15 @@ $(document).ready(function() {
 });
 
 window.viewAgentDetail = function(agentId) {
-    // Afficher le panneau de détail
+    // Show the detail panel
     $('#agent-detail-modal').show();
-    // Charger les infos agent
+    // Load agent info
     fetch(`/api/v1/agents/${agentId}`).then(r => r.json()).then(agent => {
         $('#agent-detail-name').text(agent.node_name);
         $('#agent-detail-thumbprint').text(agent.thumbprint);
         $('#agent-detail-lastcomm').text(agent.last_communication);
     });
-    // Charger le dernier rapport
+    // Load the latest report
     fetch(`/api/v1/agents/${agentId}/reports/latest`).then(r => r.json()).then(report => {
         if(report && report.status) {
             $('#agent-detail-report-status').text(report.status);

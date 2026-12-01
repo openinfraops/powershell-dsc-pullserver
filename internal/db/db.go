@@ -26,15 +26,15 @@ func InsertAudit(db *sql.DB, driverName string, userEmail, action, target, detai
 		_, err = db.Exec("INSERT INTO audit (user_email, action, target, details, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?)",
 			userEmail, action, target, details, ip, time.Now().Format("2006-01-02 15:04:05"))
 	}
-	// Fait suivre l'événement d'audit vers syslog (si activé) comme flux
-	// distinct, indépendamment du résultat de l'écriture en base.
+	// Forwards the audit event to syslog (if enabled) as a separate
+	// stream, regardless of the result of the database write.
 	logs.WriteAudit(userEmail, action, target, details, ip)
 	return err
 }
 
 func UpdateLastLogon(db *sql.DB, userId interface{}) error {
 
-	// Détermine le type de driver via LoadAppConfig
+	// Determines the driver type via LoadAppConfig.
 	appCfg, err := internal.LoadAppConfig("config.json")
 	if err != nil {
 		log.Printf("[ERROR] Could not load app config: %v", err)
@@ -49,7 +49,7 @@ func UpdateLastLogon(db *sql.DB, userId interface{}) error {
 	if err != nil {
 		return err
 	}
-	// Ajout audit: connexion utilisateur
+	// Audit entry: user login.
 	err = InsertAudit(db, driverName, getUserEmail(db, userId), "login", "users", "User login", "")
 	if err != nil {
 		log.Printf("[ERROR] Could not insert audit entry: %v", err)
@@ -74,7 +74,7 @@ func TouchLastLogon(db *sql.DB, userId interface{}) error {
 	return err
 }
 
-// Récupère l'email de l'utilisateur par son id
+// Gets the user's email by their id.
 func getUserEmail(db *sql.DB, userId interface{}) string {
 	var email string
 	err := db.QueryRow("SELECT email FROM users WHERE id=?", userId).Scan(&email)

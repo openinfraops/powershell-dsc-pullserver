@@ -111,11 +111,11 @@ func (l *LoginRateLimiter) RemainingAttempts(ip string) int {
 // ClientIP extracts the client IP address from a request, suitable for use as a
 // rate-limiting key. It returns a bare IP (without port).
 //
-// Les en-têtes X-Forwarded-For / X-Real-IP ne sont honorés que si le client
-// direct (RemoteAddr) appartient à la liste des proxies de confiance
-// (trustedProxies, adresses exactes ou CIDR). Dans le cas contraire, ces
-// en-têtes sont ignorés afin qu'un attaquant ne puisse pas contourner le
-// rate-limit en envoyant un en-tête différent à chaque tentative.
+// The X-Forwarded-For / X-Real-IP headers are only honored if the direct
+// client (RemoteAddr) belongs to the list of trusted proxies (trustedProxies,
+// exact addresses or CIDRs). Otherwise, these headers are ignored so that an
+// attacker cannot bypass the rate limit by sending a different header on each
+// attempt.
 func ClientIP(r *http.Request, trustedProxies []string) string {
 	if r == nil {
 		return ""
@@ -140,7 +140,7 @@ func ClientIP(r *http.Request, trustedProxies []string) string {
 	return peer
 }
 
-// peerIP extrait l'adresse IP brute (sans port) depuis RemoteAddr.
+// peerIP extracts the raw IP address (without port) from RemoteAddr.
 func peerIP(remoteAddr string) string {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
@@ -149,8 +149,8 @@ func peerIP(remoteAddr string) string {
 	return host
 }
 
-// isTrustedProxy reporte si ip correspond à l'une des entrées de trusted
-// (adresse IP exacte ou réseau CIDR).
+// isTrustedProxy reports whether ip matches one of the trusted entries (an
+// exact IP address or a CIDR network).
 func isTrustedProxy(ip string, trusted []string) bool {
 	if ip == "" || len(trusted) == 0 {
 		return false

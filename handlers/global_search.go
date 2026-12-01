@@ -10,7 +10,7 @@ import (
 	"go-dsc-pull/internal/logs"
 )
 
-// searchAgentItem est un résultat de recherche côté nœuds.
+// searchAgentItem is a search result on the nodes side.
 type searchAgentItem struct {
 	AgentID               string `json:"agent_id"`
 	NodeName              string `json:"node_name"`
@@ -18,7 +18,7 @@ type searchAgentItem struct {
 	CertificateThumbprint string `json:"certificate_thumbprint"`
 }
 
-// searchConfigItem est un résultat de recherche côté configurations (version active uniquement).
+// searchConfigItem is a search result on the configurations side (active version only).
 type searchConfigItem struct {
 	ID           int64  `json:"id"`
 	Name         string `json:"name"`
@@ -26,25 +26,25 @@ type searchConfigItem struct {
 	UploadedBy   string `json:"uploaded_by"`
 }
 
-// searchModuleItem est un résultat de recherche côté modules.
+// searchModuleItem is a search result on the modules side.
 type searchModuleItem struct {
 	ID      int    `json:"id"`
 	Name    string `json:"name"`
 	Version string `json:"version"`
 }
 
-// searchResponse regroupe les résultats de la recherche globale.
+// searchResponse groups the global search results.
 type searchResponse struct {
 	Agents         []searchAgentItem  `json:"agents"`
 	Configurations []searchConfigItem `json:"configurations"`
 	Modules        []searchModuleItem `json:"modules"`
 }
 
-// maxSearchResults limite le nombre de résultats renvoyés par catégorie.
+// maxSearchResults limits the number of results returned per category.
 const maxSearchResults = 10
 
-// GlobalSearchHandler effectue une recherche transversale dans les nœuds, les
-// configurations et les modules.
+// GlobalSearchHandler performs a cross-cutting search across nodes,
+// configurations and modules.
 //
 //	GET /api/v1/search?q=x
 func GlobalSearchHandler(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +67,7 @@ func GlobalSearchHandler(w http.ResponseWriter, r *http.Request) {
 	database := db.Shared()
 
 	isMSSQL := isMSSQLDriver(global.AppConfig.Database.Driver)
-	// LIMIT n'est pas valide en T-SQL (MSSQL) : on utilise OFFSET/FETCH.
+	// LIMIT is not valid in T-SQL (MSSQL): we use OFFSET/FETCH.
 	limitClause := "LIMIT ?"
 	if isMSSQL {
 		limitClause = "OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY"
@@ -80,7 +80,7 @@ func GlobalSearchHandler(w http.ResponseWriter, r *http.Request) {
 		Modules:        make([]searchModuleItem, 0),
 	}
 
-	// Nœuds (actifs uniquement) : nom, id, ou empreinte du certificat.
+	// Nodes (active only): name, id, or certificate thumbprint.
 	agentRows, err := database.Query(
 		`SELECT agent_id, COALESCE(node_name, ''), COALESCE(state, ''), COALESCE(certificate_thumbprint, '')
 		 FROM agents
@@ -100,7 +100,7 @@ func GlobalSearchHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Configurations : versions actives uniquement (original_name = name).
+	// Configurations: active versions only (original_name = name).
 	configRows, err := database.Query(
 		`SELECT id, name, COALESCE(original_name, ''), COALESCE(uploaded_by, '')
 		 FROM configuration_model
@@ -120,7 +120,7 @@ func GlobalSearchHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Modules : nom.
+	// Modules: name.
 	moduleRows, err := database.Query(
 		`SELECT id, name, COALESCE(version, '') FROM modules WHERE name LIKE ? ORDER BY name `+limitClause,
 		pattern, maxSearchResults)

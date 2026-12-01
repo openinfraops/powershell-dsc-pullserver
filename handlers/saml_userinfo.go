@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 )
 
-// SAMLUserInfoHandler : expose les infos utilisateur extraites des claims SAML selon le mapping
+// SAMLUserInfoHandler exposes the user info extracted from SAML claims according to the mapping
 func SAMLUserInfoHandler(w http.ResponseWriter, r *http.Request) {
 	sess := samlsp.SessionFromContext(r.Context())
 	if sess == nil {

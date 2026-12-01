@@ -87,10 +87,10 @@ func TestImportCompiledConfigurationsVersionsChanges(t *testing.T) {
 	}
 }
 
-// Un nœud pré-enrôlé (waiting_for_registration) qui reçoit une configuration ne
-// doit pas passer en pending_apply : il reste en pré-enrollement jusqu'à sa
-// registration effective. La liaison de configuration est néanmoins créée pour
-// que la config soit prête au premier pull.
+// A pre-enrolled node (waiting_for_registration) receiving a configuration must
+// not move to pending_apply: it stays in pre-enrollment until its effective
+// registration. The configuration binding is nevertheless created so the config
+// is ready on the first pull.
 func TestImportCompiledConfigurationsKeepsPreEnrolledInPreEnrollment(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -113,7 +113,7 @@ func TestImportCompiledConfigurationsKeepsPreEnrolledInPreEnrollment(t *testing.
 
 	compiled := []service.CompiledConfiguration{{Name: "example", Data: []byte("mof-v1")}}
 
-	// 1. Un nœud pré-enrôlé reçoit la configuration : il reste en pré-enrollement.
+	// 1. A pre-enrolled node receives the configuration: it stays in pre-enrollment.
 	changed, err := ImportCompiledConfigurationsAndAssign(database, compiled, map[string]string{"example": "TEMP-pre"})
 	if err != nil || changed != 1 {
 		t.Fatalf("first assigned import = (%d, %v), want (1, nil)", changed, err)
@@ -133,7 +133,7 @@ func TestImportCompiledConfigurationsKeepsPreEnrolledInPreEnrollment(t *testing.
 		t.Fatalf("pre-enrolled agent should still be associated with the config, got %d", assoc)
 	}
 
-	// 2. Un nœud normal (non pré-enrôlé) passe bien en pending_apply.
+	// 2. A regular (non-pre-enrolled) node does move to pending_apply.
 	if _, err := database.Exec(`DELETE FROM agent_configurations`); err != nil {
 		t.Fatal(err)
 	}
@@ -149,9 +149,9 @@ func TestImportCompiledConfigurationsKeepsPreEnrolledInPreEnrollment(t *testing.
 	}
 }
 
-// Un nœud stocké en état legacy 'pending_enroll' (écrit par d'anciennes versions)
-// doit être traité comme un pré-enrôlé : il ne passe pas en pending_apply à la
-// réception d'une configuration.
+// A node stored in the legacy 'pending_enroll' state (written by older versions)
+// must be treated as pre-enrolled: it does not move to pending_apply when
+// receiving a configuration.
 func TestImportCompiledConfigurationsKeepsLegacyPendingEnrollInPreEnrollment(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {

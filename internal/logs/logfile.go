@@ -21,8 +21,8 @@ const (
 
 var logMu sync.Mutex
 
-// Category identifie un flux de log logique, utilisé pour router chaque message
-// vers un fichier dédié tout en conservant le log combiné.
+// Category identifies a logical log stream, used to route each message to a
+// dedicated file while keeping the combined log.
 type Category string
 
 const (
@@ -32,15 +32,15 @@ const (
 	CategoryCore      Category = "core"
 )
 
-// categoryMarkers associe un marqueur de préfixe (comparé sans distinction de
-// casse, n'importe où dans le message) à sa catégorie. Les marqueurs les plus
-// spécifiques précèdent les plus génériques (ex. "[DSC CORE SERVER]" avant
-// "[DSC]") pour éviter les faux positifs.
+// categoryMarkers associates a prefix marker (compared case-insensitively,
+// anywhere in the message) with its category. The most specific markers come
+// before the more generic ones (e.g. "[DSC CORE SERVER]" before "[DSC]") to
+// avoid false positives.
 var categoryMarkers = []struct {
 	marker   string
 	category Category
 }{
-	// Tâches planifiées (scheduler).
+	// Scheduled tasks (scheduler).
 	{marker: "[SCHEDULER]", category: CategoryScheduler},
 	{marker: "[REPORT CLEANUP]", category: CategoryScheduler},
 	{marker: "[AGENT PURGE]", category: CategoryScheduler},
@@ -52,7 +52,7 @@ var categoryMarkers = []struct {
 	{marker: "[LOG ROTATION]", category: CategoryScheduler},
 	{marker: "[CONFIGURATION REPO]", category: CategoryScheduler},
 
-	// Interface web / API.
+	// Web / API interface.
 	{marker: "[HTTP]", category: CategoryUI},
 	{marker: "[DSC WEBUI]", category: CategoryUI},
 	{marker: "[API]", category: CategoryUI},
@@ -60,7 +60,7 @@ var categoryMarkers = []struct {
 	{marker: "[ABOUT]", category: CategoryUI},
 	{marker: "[SAML]", category: CategoryUI},
 
-	// Protocole DSC côté nœud.
+	// DSC protocol on the node side.
 	{marker: "[DSC CORE SERVER]", category: CategoryDSC},
 	{marker: "[REGISTER]", category: CategoryDSC},
 	{marker: "[RECOMPILE]", category: CategoryDSC},
@@ -72,8 +72,8 @@ var categoryMarkers = []struct {
 	{marker: "[DSC]", category: CategoryDSC},
 }
 
-// classifyMessage détermine la catégorie d'un message à partir de son préfixe.
-// Les messages sans marqueur reconnu vont dans le bucket "core".
+// classifyMessage determines the category of a message from its prefix.
+// Messages without a recognized marker go into the "core" bucket.
 func classifyMessage(msg string) Category {
 	upper := strings.ToUpper(msg)
 	for _, m := range categoryMarkers {
@@ -84,7 +84,7 @@ func classifyMessage(msg string) Category {
 	return CategoryCore
 }
 
-// categoryLogPath renvoie le chemin du fichier de log dédié à une catégorie.
+// categoryLogPath returns the path of the log file dedicated to a category.
 func categoryLogPath(cat Category) (string, error) {
 	exePath, err := utils.ExePath()
 	if err != nil {
@@ -105,8 +105,8 @@ func categoryLogPath(cat Category) (string, error) {
 	}
 }
 
-// categoryLogsEnabled indique si les fichiers de log par catégorie sont écrits
-// en plus du log combiné. Activé par défaut ; désactivable via
+// categoryLogsEnabled reports whether the per-category log files are written in
+// addition to the combined log. Enabled by default; can be disabled via
 // dsc_pull_server.disable_category_logs=true.
 func categoryLogsEnabled() bool {
 	cfg := global.AppConfig
@@ -119,42 +119,42 @@ func categoryLogsEnabled() bool {
 func currentLogPath() (string, error) {
 	exePath, err := utils.ExePath()
 	if err != nil {
-		return "", fmt.Errorf("[LOG] Impossible de localiser l'exécutable: %v", err)
+		return "", fmt.Errorf("[LOG] Unable to locate the executable: %v", err)
 	}
 	return filepath.Join(filepath.Dir(exePath), "dsc-pull-server.log"), nil
 }
 
-// WriteLogFile écrit un message dans le fichier de log local (à côté du binaire)
-// puis le transmet à syslog (si activé). La catégorie du message est déduite de
-// son préfixe (classifyMessage). L'envoi syslog est non bloquant : un serveur
-// syslog lent ou injoignable n'affecte jamais l'écriture locale ni les requêtes.
+// WriteLogFile writes a message to the local log file (next to the binary) then
+// forwards it to syslog (if enabled). The message category is inferred from its
+// prefix (classifyMessage). The syslog send is non-blocking: a slow or
+// unreachable syslog server never affects local writes or requests.
 func WriteLogFile(message string) error {
 	err := writeFileLine(message, classifyMessage(message))
 	enqueueSyslogFromMessage(message)
 	return err
 }
 
-// WriteLogFileCategory écrit un message dans le fichier de log combiné et dans le
-// fichier dédié à la catégorie fournie, sans passer par la classification par
-// marqueur. Permet de router explicitement une ligne (ex. les accès HTTP du
-// serveur DSC core vers dsc-pull-server-dsc.log) indépendamment de son préfixe.
+// WriteLogFileCategory writes a message to the combined log file and to the
+// file dedicated to the given category, without going through marker-based
+// classification. Allows routing a line explicitly (e.g. the DSC core server
+// HTTP accesses to dsc-pull-server-dsc.log) regardless of its prefix.
 func WriteLogFileCategory(message string, category Category) error {
 	err := writeFileLine(message, category)
 	enqueueSyslogFromMessage(message)
 	return err
 }
 
-// writeFileLineClassified écrit une ligne dont la catégorie est déduite de son
-// préfixe (classifyMessage), sans renvoyer vers syslog. Équivalent de
-// WriteLogFile sans l'émission syslog.
+// writeFileLineClassified writes a line whose category is inferred from its
+// prefix (classifyMessage), without forwarding to syslog. Equivalent to
+// WriteLogFile without the syslog emission.
 func writeFileLineClassified(message string) error {
 	return writeFileLine(message, classifyMessage(message))
 }
 
-// writeFileLine écrit une ligne (formatée et assainie) dans le log combiné et
-// dans le fichier dédié à la catégorie donnée, sans renvoyer vers syslog.
-// Utilisé par WriteLogFile, WriteLogFileCategory et par les avertissements
-// internes syslog (pour éviter toute boucle de ré-injection).
+// writeFileLine writes a line (formatted and sanitized) to the combined log and
+// to the file dedicated to the given category, without forwarding to syslog.
+// Used by WriteLogFile, WriteLogFileCategory and by the internal syslog warnings
+// (to avoid any re-injection loop).
 func writeFileLine(message string, category Category) error {
 	logMu.Lock()
 	defer logMu.Unlock()
@@ -162,7 +162,7 @@ func writeFileLine(message string, category Category) error {
 	now := time.Now().Format("2006-01-02 15:04:05")
 	logLine := fmt.Sprintf("[%s] %s\n", now, SanitizeLogMessage(message))
 
-	// Le log combiné est toujours écrit (rétrocompatibilité, outillage existant).
+	// The combined log is always written (backward compatibility, existing tooling).
 	combinedPath, err := currentLogPath()
 	if err != nil {
 		return err
@@ -171,7 +171,7 @@ func writeFileLine(message string, category Category) error {
 		return err
 	}
 
-	// Selon la catégorie fournie, on écrit aussi le fichier dédié.
+	// According to the given category, also write the dedicated file.
 	if categoryLogsEnabled() {
 		catPath, err := categoryLogPath(category)
 		if err != nil {
@@ -186,19 +186,19 @@ func writeFileLine(message string, category Category) error {
 	return nil
 }
 
-// appendLogLine écrit une ligne (déjà formatée et assainie) dans un fichier de
-// log, en appliquant d'abord la rotation si nécessaire.
+// appendLogLine writes a line (already formatted and sanitized) to a log file,
+// first applying rotation if necessary.
 func appendLogLine(logPath, logLine string) error {
 	if err := rotateLogIfNeeded(logPath); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
-		return fmt.Errorf("[LOG] Impossible d'ouvrir le fichier log: %v", err)
+		return fmt.Errorf("[LOG] Unable to open the log file: %v", err)
 	}
 	defer f.Close()
 	if _, err := f.WriteString(logLine); err != nil {
-		return fmt.Errorf("[LOG] Impossible d'écrire dans le fichier log: %v", err)
+		return fmt.Errorf("[LOG] Unable to write to the log file: %v", err)
 	}
 	return nil
 }
@@ -219,7 +219,7 @@ func rotateAndCleanupIfNeeded(logPath string) (int, error) {
 		if os.IsNotExist(err) {
 			return 0, nil
 		}
-		return 0, fmt.Errorf("[LOG] Impossible de vérifier la taille du fichier log: %v", err)
+		return 0, fmt.Errorf("[LOG] Unable to check the log file size: %v", err)
 	}
 
 	shouldRotateBySize := info.Size() >= maxLogSizeBytes
@@ -240,7 +240,7 @@ func rotateAndCleanupIfNeeded(logPath string) (int, error) {
 
 	rotatedPath := fmt.Sprintf("%s.%s", logPath, time.Now().Format("20060102-150405"))
 	if err := os.Rename(logPath, rotatedPath); err != nil {
-		return 0, fmt.Errorf("[LOG] Impossible de faire la rotation du fichier log: %v", err)
+		return 0, fmt.Errorf("[LOG] Unable to rotate the log file: %v", err)
 	}
 
 	rotationReason := "size"
@@ -269,7 +269,7 @@ func cleanupOldLogBackups(logPath string) (int, error) {
 
 	files, err := filepath.Glob(logPath + ".*")
 	if err != nil {
-		return 0, fmt.Errorf("[LOG] Impossible de lister les backups de logs: %v", err)
+		return 0, fmt.Errorf("[LOG] Unable to list the log backups: %v", err)
 	}
 
 	// First, delete files older than max age.
@@ -282,7 +282,7 @@ func cleanupOldLogBackups(logPath string) (int, error) {
 		}
 		if info.ModTime().Before(cutoff) {
 			if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
-				return deletedCount, fmt.Errorf("[LOG] Impossible de supprimer le backup de log expiré %s: %v", file, err)
+				return deletedCount, fmt.Errorf("[LOG] Unable to remove expired log backup %s: %v", file, err)
 			}
 			deletedCount++
 			continue
@@ -305,7 +305,7 @@ func cleanupOldLogBackups(logPath string) (int, error) {
 
 	for _, oldFile := range keptFiles[maxLogBackups:] {
 		if err := os.Remove(oldFile); err != nil && !os.IsNotExist(err) {
-			return deletedCount, fmt.Errorf("[LOG] Impossible de supprimer l'ancien backup de log %s: %v", oldFile, err)
+			return deletedCount, fmt.Errorf("[LOG] Unable to remove old log backup %s: %v", oldFile, err)
 		}
 		deletedCount++
 	}
@@ -313,8 +313,8 @@ func cleanupOldLogBackups(logPath string) (int, error) {
 	return deletedCount, nil
 }
 
-// RunLogBackupCleanupNow supprime immédiatement les fichiers de log tournés
-// expirés/excédentaires, pour le log combiné et pour chaque catégorie.
+// RunLogBackupCleanupNow immediately removes the expired/excess rotated log
+// files, for the combined log and for each category.
 func RunLogBackupCleanupNow() (int, error) {
 	logMu.Lock()
 	defer logMu.Unlock()
@@ -373,10 +373,9 @@ func logRotationConfig() (enabled bool, maxSizeBytes int64, maxBackups int, maxA
 	return enabled, maxSizeBytes, maxBackups, maxAgeDays
 }
 
-// SanitizeLogMessage neutralise les caractères de contrôle (retours à la ligne,
-// tabulations, etc.) afin d'empêcher l'injection de lignes de log via des
-// champs contrôlés par l'utilisateur (URL, RemoteAddr, auteur, noms de modules…,
-// et notamment le Subject d'un certificat client DSC).
+// SanitizeLogMessage neutralizes control characters (line breaks, tabs, etc.)
+// to prevent log line injection via user-controlled fields (URL, RemoteAddr,
+// author, module names..., and notably the Subject of a DSC client certificate).
 func SanitizeLogMessage(s string) string {
 	var b strings.Builder
 	for _, r := range s {
