@@ -211,7 +211,7 @@ Unauthenticated (for load balancers, Zabbix and container health checks). Return
 ```json
 {
   "status": "ok",
-  "version": "1.9.3",
+  "version": "1.11.0",
   "db": { "reachable": true },
   "workers": { "alive": true, "running_tasks": 0 }
 }
