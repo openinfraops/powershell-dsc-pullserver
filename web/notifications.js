@@ -1,9 +1,11 @@
 // notifications.js — top-right notification tray.
 // Consumes GET /api/v1/notifications/summary (JWT via HttpOnly cookie) and
 // acknowledges security notifications via PUT /api/v1/notifications/{id}.
-// The tray shows the count of open error groups for every authenticated user,
-// and adds the open security notifications (with an inline Acknowledge action)
-// for admins, matching the Nutanix-style notification tray.
+// The dropdown lists the open error groups (for every authenticated user) and
+// the open security notifications (admins only, with an inline Acknowledge
+// action). The "Open errors" / "Security review" section headers are links to
+// their pages, like the Nutanix-style notification tray. Each item carries a
+// type icon (error triangle vs shield) before its badge.
 
 (function() {
     'use strict';
@@ -31,6 +33,15 @@
         return '<span class="badge ' + cls + '">' + esc(sev || '') + '</span>';
     }
 
+    // Per-type icon placed before the badge so an error group and a security
+    // event are visually distinguishable at a glance.
+    function typeIcon(type) {
+        if (type === 'error') {
+            return '<i class="fas fa-exclamation-triangle text-warning mr-1"></i>';
+        }
+        return '<i class="fas fa-shield-alt text-danger mr-1"></i>';
+    }
+
     function setBadge(total) {
         var badge = document.getElementById('notifBadge');
         if (!badge) return;
@@ -48,27 +59,45 @@
 
         var openErrors = data.open_errors || 0;
         var openSecurity = data.open_security || 0;
+        var errors = Array.isArray(data.errors) ? data.errors : [];
         var security = Array.isArray(data.security) ? data.security : [];
 
         var html = '';
         html += '<div class="notif-header">Notifications</div>';
 
-        // Errors section (all users).
+        // Errors section (all users): header links to /web/errors.
         html += '<a class="notif-row" href="/web/errors">' +
             '<span><i class="fas fa-exclamation-triangle text-warning mr-2"></i>Open errors</span>' +
             '<span class="badge badge-warning">' + openErrors + '</span></a>';
+        if (errors.length === 0) {
+            html += '<div class="notif-empty">No open errors.</div>';
+        } else {
+            errors.forEach(function(g) {
+                html += '<div class="notif-item">' +
+                    '<div class="notif-item-title">' + typeIcon('error') +
+                    '<span class="badge badge-warning">' + esc(g.category || 'error') + '</span> ' +
+                    '<span class="notif-action">' + esc(g.resource_type || '') + '</span></div>' +
+                    '<div class="notif-item-sub">' + esc(g.sample_message) + '</div>' +
+                    '<div class="d-flex justify-content-between align-items-center mt-1">' +
+                    '<span class="text-muted small">' + fmtDate(g.last_seen) + '</span>' +
+                    '<span class="text-muted small">' + g.node_count + ' node(s)</span>' +
+                    '</div></div>';
+            });
+        }
 
-        // Security section (admins only).
+        // Security section (admins only): header links to /web/admin/notifications.
         if (data.security) {
-            html += '<div class="notif-row"><span><i class="fas fa-shield-alt text-danger mr-2"></i>Security review</span>' +
-                '<span class="badge badge-danger">' + openSecurity + '</span></div>';
+            html += '<a class="notif-row" href="/web/admin/notifications">' +
+                '<span><i class="fas fa-shield-alt text-danger mr-2"></i>Security review</span>' +
+                '<span class="badge badge-danger">' + openSecurity + '</span></a>';
 
             if (security.length === 0) {
                 html += '<div class="notif-empty">No security events needing review.</div>';
             } else {
                 security.forEach(function(n) {
                     html += '<div class="notif-item" data-id="' + n.id + '">' +
-                        '<div class="notif-item-title">' + severityBadge(n.severity) + ' <span class="notif-action">' + esc(n.action) + '</span>' +
+                        '<div class="notif-item-title">' + typeIcon('security') +
+                        severityBadge(n.severity) + ' <span class="notif-action">' + esc(n.action) + '</span>' +
                         (n.occurrence_count > 1 ? ' <span class="text-muted">(x' + n.occurrence_count + ')</span>' : '') + '</div>' +
                         '<div class="notif-item-sub">' + esc(n.details) + '</div>' +
                         '<div class="d-flex justify-content-between align-items-center mt-1">' +
@@ -76,12 +105,7 @@
                         '<button class="btn btn-outline-secondary btn-sm notif-ack">Acknowledge</button>' +
                         '</div></div>';
                 });
-                html += '<a class="notif-row notif-viewall" href="/web/admin/notifications"><i class="fas fa-list mr-2"></i>View all security notifications</a>';
             }
-        }
-
-        if (openErrors === 0 && (!data.security || openSecurity === 0)) {
-            html += '<div class="notif-empty">No pending notifications.</div>';
         }
 
         menu.innerHTML = html;

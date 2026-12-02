@@ -47,6 +47,33 @@ func toSecurityNotificationResponse(n db.SecurityNotification) securityNotificat
 	}
 }
 
+// trayErrorGroup is the minimal JSON shape of an open error group listed in the
+// notification tray (the same data the /web/errors page lists, but trimmed for a
+// compact dropdown).
+type trayErrorGroup struct {
+	Fingerprint   string `json:"fingerprint"`
+	Category      string `json:"category"`
+	ResourceType  string `json:"resource_type"`
+	SampleMessage string `json:"sample_message"`
+	LastSeen      string `json:"last_seen"`
+	NodeCount     int    `json:"node_count"`
+}
+
+func toTrayErrorGroup(g db.ErrorGroup) trayErrorGroup {
+	last := ""
+	if !g.LastSeen.IsZero() {
+		last = g.LastSeen.UTC().Format("2006-01-02 15:04:05")
+	}
+	return trayErrorGroup{
+		Fingerprint:   g.Fingerprint,
+		Category:      g.Category,
+		ResourceType:  g.ResourceType,
+		SampleMessage: g.SampleMessage,
+		LastSeen:      last,
+		NodeCount:     g.NodeCount,
+	}
+}
+
 // SecurityNotificationListHandler handles GET /api/v1/notifications (admin
 // only). Filters: status, action, severity, limit, offset.
 func SecurityNotificationListHandler(w http.ResponseWriter, r *http.Request) {
@@ -140,9 +167,22 @@ func SecurityNotificationSummaryHandler(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "DB query error", http.StatusInternalServerError)
 		return
 	}
+	// Trimmed list of open error groups for the tray (non-sensitive, visible to
+	// every authenticated user).
+	openGroupItems, err := db.ListErrorGroups(database, db.ErrorGroupFilter{Status: db.ErrorGroupStatusOpen, Limit: 8})
+	if err != nil {
+		logs.WriteLogFile("SecurityNotificationSummaryHandler: error list: " + err.Error())
+		http.Error(w, "DB query error", http.StatusInternalServerError)
+		return
+	}
+	errorGroups := make([]trayErrorGroup, 0, len(openGroupItems))
+	for _, g := range openGroupItems {
+		errorGroups = append(errorGroups, toTrayErrorGroup(g))
+	}
 
 	out := map[string]interface{}{
 		"open_errors": openErrors,
+		"errors":      errorGroups,
 	}
 
 	if auth.IsAdmin(r, database) {

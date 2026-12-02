@@ -41,10 +41,21 @@ func setupSecurityNotifAPIDB(t *testing.T) *sql.DB {
 			sample_message TEXT,
 			first_seen TIMESTAMP,
 			last_seen TIMESTAMP,
+			first_config_version TEXT,
 			status TEXT DEFAULT 'open',
 			status_changed_by TEXT,
 			status_changed_at TIMESTAMP,
-			note TEXT
+			note TEXT,
+			last_alerted_at TIMESTAMP
+		)`,
+		`CREATE TABLE error_occurrences (
+			fingerprint TEXT,
+			node_id TEXT,
+			first_seen TIMESTAMP,
+			last_seen TIMESTAMP,
+			count INTEGER DEFAULT 1,
+			last_report_id INTEGER,
+			PRIMARY KEY (fingerprint, node_id)
 		)`,
 	}
 	for _, s := range stmts {
@@ -93,7 +104,11 @@ func TestSecurityNotificationSummaryHandler(t *testing.T) {
 	token := seedAPIToken(t, database, "admin")
 
 	// One open error group.
-	if _, err := database.Exec(`INSERT INTO error_groups (fingerprint, status) VALUES (?, ?)`, "fp1", "open"); err != nil {
+	if _, err := database.Exec(`INSERT INTO error_groups
+		(fingerprint, category, resource_type, sample_message, first_seen, last_seen, first_config_version, status)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		"fp1", "Configuration", "WebServer", "Sample error message",
+		"2026-12-01 10:00:00", "2026-12-01 10:00:00", "v1", "open"); err != nil {
 		t.Fatalf("seed error group: %v", err)
 	}
 	// One open security notification.
@@ -125,6 +140,10 @@ func TestSecurityNotificationSummaryHandler(t *testing.T) {
 	security, ok := out["security"].([]interface{})
 	if !ok || len(security) != 1 {
 		t.Fatalf("expected 1 security item in summary, got %#v", out["security"])
+	}
+	errors, ok := out["errors"].([]interface{})
+	if !ok || len(errors) != 1 {
+		t.Fatalf("expected 1 error group in summary, got %#v", out["errors"])
 	}
 }
 
