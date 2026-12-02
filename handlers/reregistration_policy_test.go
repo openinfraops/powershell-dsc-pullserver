@@ -80,6 +80,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 			ephemeral_reregistration_mode TEXT DEFAULT 'allow',
 			default_persistent INTEGER DEFAULT 1,
 			persistent_name_regex TEXT NULL,
+			non_persistent_name_regex TEXT NULL,
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE TABLE audit (

@@ -78,6 +78,8 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Agent node-name collision at registration           | `agent.collision`                      | `agent`              |
 | Agent re-registration attempt (persistent node, #87) | `agent.reregistration`                | `agent`              |
 | Agent set persistent flag (admin)                   | `agent.persistent`                     | `agent`              |
+| Agent apply persistent name rule (admin, #2)        | `agent.persistent_rule_apply`          | `agent`              |
+| Agent apply non-persistent name rule (admin, #2)    | `agent.non_persistent_rule_apply`      | `agent`              |
 | Agent approve re-registration (admin)               | `agent.approve_reregistration`         | `agent`              |
 | Agent open re-registration window (admin)           | `agent.reregistration_window`          | `agent`              |
 | Agent trash / restore                              | `trash` / `restore`                    | `agent`              |

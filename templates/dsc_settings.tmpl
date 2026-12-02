@@ -92,6 +92,26 @@
               <span id="persistent-rule-status" class="ml-2"></span>
             </div>
           </div>
+          <div class="form-group">
+            <label for="non_persistent_name_regex">Non-persistent name rule (regex, optional)</label>
+            <input type="text" class="form-control" id="non_persistent_name_regex" name="non_persistent_name_regex"
+                   placeholder="e.g. ^(dev|test-).*" spellcheck="false">
+            <small class="form-text text-muted">
+              Any node whose name matches this RE2 regex is marked
+              <em>non-persistent</em> (excluded from the persistent re-registration
+              policy above and subject to the ephemeral cleanup). The inverse of the
+              persistent name rule. The rule only <strong>loosens</strong>: it never
+              marks a node <em>persistent</em>. If a name matches BOTH rules, the
+              non-persistent rule wins. It applies to newly registered nodes and, on
+              demand, to existing persistent nodes (buttons below). Go's RE2 is
+              linear-time (no ReDoS).
+            </small>
+            <div class="mt-2">
+              <button type="button" id="non-persistent-rule-preview-btn" class="btn btn-outline-secondary btn-sm">Preview matched nodes</button>
+              <button type="button" id="non-persistent-rule-apply-btn" class="btn btn-outline-warning btn-sm">Mark matching persistent nodes non-persistent</button>
+              <span id="non-persistent-rule-status" class="ml-2"></span>
+            </div>
+          </div>
           <div class="form-group form-check">
             <input type="checkbox" class="form-check-input" id="certificate_rotation_enabled" name="certificate_rotation_enabled">
             <label class="form-check-label" for="certificate_rotation_enabled">Enable certificate rotation</label>

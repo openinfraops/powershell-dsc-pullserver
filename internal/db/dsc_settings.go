@@ -27,6 +27,11 @@ import (
 //   - PersistentNameRegex: optional rule (RE2 regex, applied on
 //     agents.node_name) that MARKS any node whose name matches as persistent.
 //     The rule only hardens: it never unmarks a node.
+//   - NonPersistentNameRegex: optional rule (RE2 regex, applied on
+//     agents.node_name) that MARKS any node whose name matches as
+//     NON-persistent. The inverse of PersistentNameRegex: it only loosens — it
+//     never marks a node as persistent. On a name that matches BOTH rules, the
+//     non-persistent rule wins.
 type DscSettings struct {
 	CertificateRotationEnabled  bool    `json:"certificate_rotation_enabled"`
 	CertificateRenewalDays      int     `json:"certificate_renewal_days"`
@@ -34,6 +39,7 @@ type DscSettings struct {
 	EphemeralReregistrationMode string  `json:"ephemeral_reregistration_mode"`
 	DefaultPersistent           bool    `json:"default_persistent"`
 	PersistentNameRegex         *string `json:"persistent_name_regex"`
+	NonPersistentNameRegex      *string `json:"non_persistent_name_regex"`
 	LegacyImported              bool    `json:"-"`
 	UpdatedAt                   string  `json:"-"`
 }
@@ -41,13 +47,14 @@ type DscSettings struct {
 // GetDscSettings reads the single row (id=1) of the dsc_settings table.
 func GetDscSettings(database *sql.DB) (DscSettings, error) {
 	var settings DscSettings
-	err := database.QueryRow(`SELECT certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, legacy_imported FROM dsc_settings WHERE id = 1`).Scan(
+	err := database.QueryRow(`SELECT certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, non_persistent_name_regex, legacy_imported FROM dsc_settings WHERE id = 1`).Scan(
 		&settings.CertificateRotationEnabled,
 		&settings.CertificateRenewalDays,
 		&settings.ReregistrationMode,
 		&settings.EphemeralReregistrationMode,
 		&settings.DefaultPersistent,
 		&settings.PersistentNameRegex,
+		&settings.NonPersistentNameRegex,
 		&settings.LegacyImported,
 	)
 	return settings, err
@@ -60,18 +67,18 @@ func SaveDscSettings(database *sql.DB, driver string, settings DscSettings) erro
 	nowExpr := NowExpr(driver)
 	if driver == "mssql" || driver == "sqlserver" {
 		_, err := database.Exec(`IF EXISTS (SELECT 1 FROM dsc_settings WHERE id = 1)
-UPDATE dsc_settings SET certificate_rotation_enabled = ?, certificate_renewal_days = ?, reregistration_mode = ?, ephemeral_reregistration_mode = ?, default_persistent = ?, persistent_name_regex = ?, legacy_imported = ?, updated_at = `+nowExpr+` WHERE id = 1
+UPDATE dsc_settings SET certificate_rotation_enabled = ?, certificate_renewal_days = ?, reregistration_mode = ?, ephemeral_reregistration_mode = ?, default_persistent = ?, persistent_name_regex = ?, non_persistent_name_regex = ?, legacy_imported = ?, updated_at = `+nowExpr+` WHERE id = 1
 ELSE
-INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, legacy_imported) VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
-			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.LegacyImported,
-			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.LegacyImported,
+INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, non_persistent_name_regex, legacy_imported) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.NonPersistentNameRegex, settings.LegacyImported,
+			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.NonPersistentNameRegex, settings.LegacyImported,
 		)
 		return err
 	}
-	_, err := database.Exec(`INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, legacy_imported, updated_at)
-VALUES (1, ?, ?, ?, ?, ?, ?, ?, `+nowExpr+`)
-ON CONFLICT(id) DO UPDATE SET certificate_rotation_enabled = excluded.certificate_rotation_enabled, certificate_renewal_days = excluded.certificate_renewal_days, reregistration_mode = excluded.reregistration_mode, ephemeral_reregistration_mode = excluded.ephemeral_reregistration_mode, default_persistent = excluded.default_persistent, persistent_name_regex = excluded.persistent_name_regex, legacy_imported = excluded.legacy_imported, updated_at = `+nowExpr+``,
-		settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.LegacyImported,
+	_, err := database.Exec(`INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, non_persistent_name_regex, legacy_imported, updated_at)
+VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, `+nowExpr+`)
+ON CONFLICT(id) DO UPDATE SET certificate_rotation_enabled = excluded.certificate_rotation_enabled, certificate_renewal_days = excluded.certificate_renewal_days, reregistration_mode = excluded.reregistration_mode, ephemeral_reregistration_mode = excluded.ephemeral_reregistration_mode, default_persistent = excluded.default_persistent, persistent_name_regex = excluded.persistent_name_regex, non_persistent_name_regex = excluded.non_persistent_name_regex, legacy_imported = excluded.legacy_imported, updated_at = `+nowExpr+``,
+		settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.NonPersistentNameRegex, settings.LegacyImported,
 	)
 	return err
 }
@@ -111,6 +118,47 @@ func ApplyPersistentNameRule(database *sql.DB, re *regexp.Regexp, dryRun bool) (
 	}
 	for _, id := range ids {
 		if _, err := database.Exec(`UPDATE agents SET persistent = 1 WHERE agent_id = ? AND persistent = 0`, id); err != nil {
+			return matched, applied, err
+		}
+		applied++
+	}
+	return matched, applied, nil
+}
+
+// ApplyNonPersistentNameRule marks as NON-persistent (persistent = 0) every
+// persistent node whose name (agents.node_name) matches the provided RE2 regex.
+// The rule only loosens: it never marks a node as persistent. If dryRun is true,
+// it only counts the nodes that would match (no write). Returns the number of
+// matched nodes and the number modified.
+//
+// Matching is done in Go (not SQL) for the same portability/safety reasons as
+// ApplyPersistentNameRule (RE2 = linear time, no ReDoS).
+func ApplyNonPersistentNameRule(database *sql.DB, re *regexp.Regexp, dryRun bool) (matched, applied int, err error) {
+	rows, err := database.Query(`SELECT agent_id, node_name FROM agents WHERE persistent = 1 AND deleted_at IS NULL`)
+	if err != nil {
+		return 0, 0, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return 0, 0, err
+		}
+		if re.MatchString(name) {
+			matched++
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, 0, err
+	}
+	if dryRun {
+		return matched, 0, nil
+	}
+	for _, id := range ids {
+		if _, err := database.Exec(`UPDATE agents SET persistent = 0 WHERE agent_id = ? AND persistent = 1`, id); err != nil {
 			return matched, applied, err
 		}
 		applied++
