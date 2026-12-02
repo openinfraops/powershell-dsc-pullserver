@@ -101,12 +101,15 @@ function egRenderTable() {
         return;
     }
     egState.groups.forEach(function(g) {
+        // sample_message is HTML-escaped by the API (toErrorGroupResponse) to
+        // neutralize agent-supplied markup, so it must be inserted via .html()
+        // WITHOUT escaping again (egEsc would double-encode & -> &amp;).
         const shortMsg = g.sample_message && g.sample_message.length > 120
             ? g.sample_message.substring(0, 120) + '…' : (g.sample_message || '');
         const tr = $('<tr>').css('cursor', 'pointer').attr('data-fp', egEsc(g.fingerprint));
         tr.append($('<td>').html('<code>' + egEsc((g.fingerprint || '').substring(0, 12)) + '…</code>'));
         tr.append($('<td>').text(g.category || '—'));
-        tr.append($('<td>').html(egEsc(shortMsg)));
+        tr.append($('<td>').html(shortMsg));
         tr.append($('<td>').html(egStatusBadge(g.status)));
         tr.append($('<td>').text(g.node_count));
         tr.append($('<td>').text(g.node_count_last_hour + ' / ' + g.node_count_prev_hour));
@@ -188,7 +191,7 @@ function egDetailHeaderHtml() {
 function egDetailBodyHtml() {
     const g = egState.detail;
     let html = egDetailHeaderHtml();
-    html += '<h6>Message</h6><pre style="white-space:pre-wrap;background:#f4f4f4;border-radius:4px;padding:10px;max-height:160px;overflow:auto;">' + egEsc(g.sample_message || '') + '</pre>';
+    html += '<h6>Message</h6><pre style="white-space:pre-wrap;background:#f4f4f4;border-radius:4px;padding:10px;max-height:160px;overflow:auto;">' + (g.sample_message || '') + '</pre>';
     html += '<h6 class="mt-3">Note</h6>';
     if (egIsAdmin()) {
         html += '<textarea id="eg-note-input" class="form-control form-control-sm" rows="3" placeholder="Triage note…">' + egEsc(g.note || '') + '</textarea>';
