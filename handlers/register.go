@@ -310,9 +310,11 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		if isNewNode {
 			_ = db.InsertAudit(database, driver, nodeActor(agentId), "agent.register", "agent",
 				fmt.Sprintf("Node enrollment: agent_id=%s node_name=%s registration_type=%s", agentId, nodeName, registrationType), ip)
+			logs.WriteLogFile(fmt.Sprintf("[INFO][REGISTER][SUCCESS] Node enrolled: agent_id=%s node_name=%s registration_type=%s", agentId, nodeName, registrationType))
 		} else {
 			_ = db.InsertAudit(database, driver, nodeActor(agentId), "agent.register", "agent",
 				fmt.Sprintf("Node re-registration (certificate renewal): agent_id=%s node_name=%s registration_type=%s thumbprint=%s", agentId, nodeName, registrationType, thumbprint), ip)
+			logs.WriteLogFile(fmt.Sprintf("[INFO][REGISTER][SUCCESS] Node re-registered (certificate renewal): agent_id=%s node_name=%s registration_type=%s thumbprint=%s", agentId, nodeName, registrationType, thumbprint))
 		}
 	}
 
