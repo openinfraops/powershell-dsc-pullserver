@@ -132,13 +132,15 @@ The modes below describe the behaviour at re-registration of a **persistent** no
 
 | Mode | Default | Behaviour at re-registration of a persistent node |
 |---|---|---|
-| `deny` | ✅ | **Reject** with HTTP `403`. No overwrite. |
+| `deny` | ✅ | **Reject** with HTTP `403` — **unless** the re-registration keeps the **same certificate thumbprint** (same identity). That is not an identity change, so it is **accepted** (audited with `outcome=deny_same_cert`). Any attempt with a **different** thumbprint is rejected (the takeover case). |
 | `approval` | | **Accept** the re-registration but set the node to `pending_reregistration`. Its configuration is **not served** (the pull returns `404`) until an admin approves. |
 | `proof` | | **Accept** only if the incoming certificate **thumbprint equals the stored one** (i.e. the node proves it still holds the same key). Any other thumbprint is rejected (`403`). |
 | `window` | | **Accept** only if the admin has opened a re-registration window for the node (`agents.reregistration_window_until`, set via the admin API) and it has **not yet elapsed**. Otherwise reject (`403`). |
 | `allow` | | **Accept** (audited). This is the most permissive mode; the server logs a `WARNING` at startup. |
 
 > An **unknown or empty** `reregistration_mode` is treated as `deny` (fail-closed), so a database created before #87 keeps the safest behaviour. The same fail-closed rule applies to `ephemeral_reregistration_mode`.
+
+> **Double registration with a report server.** A node whose LCM has both a `ConfigurationRepositoryWeb` and a `ReportServerWeb` pointing at the same pull server registers **twice** (`ConfigurationManager == reportserver`): once for the configuration repository and once for the report server. Both carry the same `agent_id` and the same certificate, so the second one is a **same-identity** re-registration, not an identity change. In `deny` mode this is what the `deny_same_cert` branch accepts (same certificate thumbprint). Note: the two registrations are **not** distinguishable via `RegistrationMessageType` or the source IP (verified by a protocol trace — a real double registration carries the same `RegistrationMessageType` and the same IP), so the **only reliable identity signal is the certificate thumbprint**. `deny` therefore accepts **any** same-thumbprint re-registration (this also covers an LCM restart with an unchanged certificate); a re-registration presenting a **different** thumbprint is the takeover case and is rejected.
 
 ### Ephemeral (non-persistent) nodes
 

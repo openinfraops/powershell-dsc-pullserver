@@ -217,11 +217,18 @@ func ListSecurityNotifications(database *sql.DB, f SecurityNotificationFilter) (
 	out := make([]SecurityNotification, 0)
 	for rows.Next() {
 		var n SecurityNotification
-		var first, last, ackAt, created, updated, ackBy sql.NullString
-		if err := rows.Scan(&n.ID, &n.Fingerprint, &n.Action, &n.Target, &n.Actor, &n.Severity, &n.Details, &n.Status,
+		// target, actor, severity and details can be NULL (the insert uses
+		// nullIfEmpty), so scan them through sql.NullString to avoid a "converting
+		// NULL to string" scan error on rows that predate the value.
+		var target, actor, severity, details, first, last, ackBy, ackAt, created, updated sql.NullString
+		if err := rows.Scan(&n.ID, &n.Fingerprint, &n.Action, &target, &actor, &severity, &details, &n.Status,
 			&n.OccurrenceCount, &first, &last, &ackBy, &ackAt, &created, &updated); err != nil {
 			return nil, err
 		}
+		n.Target = target.String
+		n.Actor = actor.String
+		n.Severity = severity.String
+		n.Details = details.String
 		n.FirstSeen = first.String
 		n.LastSeen = last.String
 		n.AcknowledgedBy = ackBy.String

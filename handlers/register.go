@@ -154,6 +154,16 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
 	detectAndAuditIdentityChange(database, driver, agentId, nodeName, thumbprint, registrationType, ip, isNewNode, tempAgentId)
 
+	// Observability for the re-registration policy (#87): capture, for EVERY
+	// registration (new enrollment, re-registration, rejected) the incoming
+	// envelope — source IP, RegistrationMessageType, thumbprint — so we can
+	// correlate a real LCM that registers twice (ConfigurationRepositoryWeb +
+	// ReportServerWeb) and confirm which fields actually differ between the two
+	// calls. Kept deliberately verbose; use this [REREG][OBS] tag to tail the
+	// trace.
+	logs.WriteLogFile(fmt.Sprintf("[REREG][OBS] incoming registration: node_name=%s agent_id=%s ip=%s registration_type=%q thumbprint=%s is_new_node=%v temp_agent_id=%q",
+		nodeName, agentId, ip, registrationType, thumbprint, isNewNode, tempAgentId))
+
 	// Re-registration policy (#87): the verdict is computed BEFORE the upsert to
 	// read the old thumbprint in its pre-modification state. A rejection stops
 	// the registration; a move to 'pending_reregistration' blocks serving the
@@ -162,7 +172,7 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	// For an ephemeral node re-registering under the same node_name with a new
 	// agent_id (LCM state loss), the policy is applied to the existing ephemeral
 	// row (the merge target): see mergeTargetID below.
-	dec := applyReregistrationPolicy(database, driver, agentId, nodeName, thumbprint, ip, isNewNode, tempAgentId)
+	dec := applyReregistrationPolicy(database, driver, agentId, nodeName, thumbprint, ip, isNewNode, tempAgentId, registrationType)
 	if dec.action == reregReject {
 		logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] Rejected re-registration of node agent_id=%s node_name=%s (mode=%s)", agentId, nodeName, dec.mode))
 		http.Error(w, "Forbidden: re-registration of this node is rejected by policy", http.StatusForbidden)
@@ -183,7 +193,7 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	if mergeTargetID != "" {
 		// The policy applies to the existing ephemeral row, not to the new
 		// agent_id (which is unknown: verdict not_applicable).
-		dec = applyReregistrationPolicy(database, driver, mergeTargetID, nodeName, thumbprint, ip, false, "")
+		dec = applyReregistrationPolicy(database, driver, mergeTargetID, nodeName, thumbprint, ip, false, "", registrationType)
 		if dec.action == reregReject {
 			logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] Rejected merged re-registration of ephemeral node agent_id=%s node_name=%s (mode=%s)", mergeTargetID, nodeName, dec.mode))
 			http.Error(w, "Forbidden: re-registration of this node is rejected by policy", http.StatusForbidden)

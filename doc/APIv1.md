@@ -141,6 +141,7 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - **Admin only.** Open a temporary re-registration window for a persistent node (`window` mode, #87), used to allow a one-off re-registration without permanently switching the policy to `allow`.
 - Body: `{ "hours": N }` (from now) **or** `{ "until": "RFC3339" }` (absolute limit). Exactly one is required.
 - Sets `agents.reregistration_window_until`; a re-registration is accepted while `now <=` that limit.
+- Returns `400` when the current `dsc_settings.reregistration_mode` is not `window`: a window is only honored in `window` mode, so opening one under any other mode would silently have no effect (the UI hides the action accordingly).
 - Audited (actor, source IP) with the `agent.reregistration_window` action.
 
 ### GET `/api/v1/agents/{id}/configs`

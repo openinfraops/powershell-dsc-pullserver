@@ -83,7 +83,7 @@ func validReregistrationMode(mode string) bool {
 // policy: we allow the normal flow. Each affected attempt is audited
 // (agent.reregistration) with the old and new thumbprint, the IP address, the
 // mode and the outcome.
-func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newThumb, ip string, isNewNode bool, tempAgentID string) reregDecision {
+func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newThumb, ip string, isNewNode bool, tempAgentID, regType string) reregDecision {
 	dec := reregDecision{action: reregAllow, mode: "", outcome: "not_applicable"}
 	if database == nil || isNewNode || tempAgentID != "" || strings.TrimSpace(nodeName) == "" {
 		return dec
@@ -92,11 +92,11 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 	// Read the node's pre-modification state: persistent flag, old thumbprint,
 	// current state, re-registration window bound.
 	var persistent bool
-	var oldThumb, state string
+	var oldThumb, state, oldRegType string
 	var windowUntil sql.NullString
 	err := database.QueryRow(`
-		SELECT persistent, COALESCE(certificate_thumbprint, ''), COALESCE(state, ''), COALESCE(reregistration_window_until, '')
-		FROM agents WHERE agent_id = ?`, agentId).Scan(&persistent, &oldThumb, &state, &windowUntil)
+		SELECT persistent, COALESCE(certificate_thumbprint, ''), COALESCE(state, ''), COALESCE(reregistration_window_until, ''), COALESCE(registration_type, '')
+		FROM agents WHERE agent_id = ?`, agentId).Scan(&persistent, &oldThumb, &state, &windowUntil, &oldRegType)
 	if err != nil {
 		// Node not found (race between two requests): let it pass, the upsert
 		// flow will create the row.
@@ -142,7 +142,27 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 			dec.action = reregReject
 			dec.outcome = "window_closed"
 		}
-	default: // deny (and any unknown mode)
+	case "deny":
+		// deny blocks an identity TAKEOVER: a re-registration that presents a
+		// DIFFERENT certificate thumbprint. A re-registration that keeps the SAME
+		// thumbprint is the same identity — the node re-registering with the same
+		// certificate, e.g. the companion ReportServerWeb registration when
+		// ConfigurationManager==reportserver, or an LCM restart. It is not an
+		// identity change, so we accept it (audited as deny_same_cert).
+		//
+		// The thumbprint is the ONLY reliable identity signal. The
+		// RegistrationMessageType and the source IP do NOT distinguish the two
+		// registrations (verified by protocol trace: a real double registration
+		// carries the SAME registration_type and the SAME IP), so we do not use
+		// them to decide.
+		if oldThumb != "" && strings.EqualFold(strings.TrimSpace(newThumb), strings.TrimSpace(oldThumb)) {
+			dec.action = reregAllow
+			dec.outcome = "deny_same_cert"
+		} else {
+			dec.action = reregReject
+			dec.outcome = "denied"
+		}
+	default: // unknown mode: fail-closed to a strict rejection
 		dec.action = reregReject
 		dec.outcome = "denied"
 	}
@@ -153,8 +173,14 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 	// free re-registration is the historical behavior, preserved as-is (no audit
 	// entry added).
 	if persistent || mode != reregistrationModeAllow {
-		auditReregistration(database, driver, agentId, nodeName, oldThumb, newThumb, ip, mode, dec.outcome)
+		auditReregistration(database, driver, agentId, nodeName, oldThumb, newThumb, oldRegType, regType, ip, mode, dec.outcome)
 	}
+	// Observability (#87): log the full comparison (stored vs incoming) for every
+	// gated decision, INCLUDING the ephemeral-allow case that the audit skips, so
+	// a real double registration can be correlated regardless of the mode/audit
+	// rules. Temporary; remove once the trace is validated.
+	logs.WriteLogFile(fmt.Sprintf("[REREG][DECISION] node_name=%s agent_id=%s mode=%s outcome=%s certificate_thumbprint %q -> %q registration_type %q -> %q ip=%s persistent=%v",
+		nodeName, agentId, mode, dec.outcome, oldThumb, newThumb, oldRegType, regType, ip, persistent))
 	return dec
 }
 
@@ -182,10 +208,10 @@ func reregWindowOpen(until sql.NullString, now time.Time) bool {
 // auditReregistration records a re-registration attempt of a persistent node:
 // old/new thumbprint, IP, mode and outcome. The actor is the node itself
 // (node:<agent_id>).
-func auditReregistration(database *sql.DB, driver, agentId, nodeName, oldThumb, newThumb, ip, mode, outcome string) {
+func auditReregistration(database *sql.DB, driver, agentId, nodeName, oldThumb, newThumb, oldRegType, regType, ip, mode, outcome string) {
 	details := fmt.Sprintf(
-		"Reregistration policy for node_name=%s agent_id=%s: mode=%s outcome=%s certificate_thumbprint %s -> %s",
-		nodeName, agentId, mode, outcome, oldThumb, newThumb,
+		"Reregistration policy for node_name=%s agent_id=%s: mode=%s outcome=%s certificate_thumbprint %s -> %s registration_type %s -> %s ip=%s",
+		nodeName, agentId, mode, outcome, oldThumb, newThumb, oldRegType, regType, ip,
 	)
 	_ = db.InsertAudit(database, driver, nodeActor(agentId), "agent.reregistration", "agent", details, ip)
 	logs.WriteLogFile(fmt.Sprintf("[REREGISTRATION] %s", details))

@@ -30,7 +30,14 @@ function renderNodeActionBlock() {
     if (isAdmin) {
         if (state.agent.persistent) {
             html += '<button id="unmark-persistent-btn" class="btn btn-outline-secondary btn-sm mr-1">Make non-persistent</button>';
-            html += '<button id="open-rereg-window-btn" class="btn btn-outline-warning btn-sm mr-1">Open re-registration window</button>';
+            // The re-registration window is only honored in "window" mode
+            // (dsc_settings.reregistration_mode). In any other mode opening a
+            // window has no effect, so the action is hidden to avoid misleading
+            // the operator.
+            const reregMode = (state.dscSettings && state.dscSettings.reregistration_mode || 'deny').toLowerCase();
+            if (reregMode === 'window') {
+                html += '<button id="open-rereg-window-btn" class="btn btn-outline-warning btn-sm mr-1">Open re-registration window</button>';
+            }
             if (String(state.agent.state || '').toLowerCase() === 'pending_reregistration') {
                 html += '<button id="approve-rereg-btn" class="btn btn-success btn-sm mr-1">Approve re-registration</button>';
             }
@@ -58,7 +65,8 @@ function renderReregBlock() {
             '<div class="small">This persistent node attempted to re-register; its configuration is not served until an admin approves it.</div>' +
             '</div>';
     }
-    if (a.reregistration_window_until) {
+    const reregMode = (state.dscSettings && state.dscSettings.reregistration_mode || 'deny').toLowerCase();
+    if (reregMode === 'window' && a.reregistration_window_until) {
         html += '<div class="alert alert-info py-2 px-3 mt-2" style="max-width:520px;">' +
             '<strong>🪟 Re-registration window open until:</strong> ' + escapeHtml(formatDateTime(a.reregistration_window_until)) +
             '</div>';
@@ -324,6 +332,10 @@ const state = {
     error: null,
     tags: {},
     agentHistory: null,
+    // Global DSC settings (GET /api/v1/dsc/settings, admin only). Used to gate
+    // the "Open re-registration window" action on reregistration_mode=window
+    // (a window is otherwise silently ignored by the policy -> misleading 403).
+    dscSettings: null,
 };
 
 function escapeHtml(text) {
@@ -770,6 +782,24 @@ function renderAgentHistory() {
     $('#agent-history-block').html(html);
 }
 
+// Loads the global DSC settings (GET /api/v1/dsc/settings, admin only). They
+// gate the re-registration-window action on reregistration_mode=window; the
+// settings are not present in the per-agent payload, so we fetch them once and
+// re-render when they arrive.
+function loadDscSettings() {
+    $.get('/api/v1/dsc/settings')
+        .done(function(s) {
+            state.dscSettings = s || {};
+            renderAll();
+        })
+        .fail(function() {
+            // Not admin (403) or endpoint unavailable: the window button is
+            // hidden, which is the safe default.
+            state.dscSettings = null;
+            renderAll();
+        });
+}
+
 // Reloads the node's change history (admin only). The block
 // is only visible to an admin; we re-evaluate the visibility at each render and
 // at the userReady signal (currentUser is populated asynchronously).
@@ -834,8 +864,10 @@ $(document).ready(function() {
     applyHistoryVisibility();
     window.addEventListener('userReady', applyTagFormVisibility);
     window.addEventListener('userReady', applyHistoryVisibility);
+    window.addEventListener('userReady', loadDscSettings);
     // Don't rewrite the HTML, just fill in the values
     renderAll();
+    loadDscSettings();
     if (!agentId) {
         state.error = 'Agent ID not found in URL';
         renderAll();

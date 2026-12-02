@@ -120,6 +120,36 @@ func TestSecurityNotificationDedupAndAcknowledge(t *testing.T) {
 	}
 }
 
+// TestListSecurityNotifications_NullColumns is a regression test for rows where
+// nullable columns (actor, target, severity, details) are NULL. The insert uses
+// nullIfEmpty, so legacy rows can carry NULL; scanning them straight into a
+// string used to fail with "converting NULL to string is unsupported", which
+// surfaced as a 500 on /api/v1/notifications and /summary.
+func TestListSecurityNotifications_NullColumns(t *testing.T) {
+	database := setupSecurityNotifDB(t)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	if _, err := database.Exec(
+		`INSERT INTO security_notifications
+			(fingerprint, action, target, actor, severity, details, status, occurrence_count, first_seen, last_seen, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+		"fp-null", "agent.reregistration", nil, nil, nil, "mode=deny outcome=denied",
+		NotificationStatusOpen, formatDBTime(now), formatDBTime(now), formatDBTime(now), formatDBTime(now)); err != nil {
+		t.Fatalf("insert null actor: %v", err)
+	}
+
+	items, err := ListSecurityNotifications(database, SecurityNotificationFilter{Status: NotificationStatusOpen})
+	if err != nil {
+		t.Fatalf("ListSecurityNotifications with NULL columns: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("expected 1 notification, got %d", len(items))
+	}
+	if items[0].Actor != "" || items[0].Target != "" || items[0].Severity != "" {
+		t.Fatalf("expected empty nullable fields, got actor=%q target=%q severity=%q", items[0].Actor, items[0].Target, items[0].Severity)
+	}
+}
+
 func assertOpenCount(t *testing.T, database *sql.DB, want int) {
 	t.Helper()
 	got, err := CountOpenSecurityNotifications(database)

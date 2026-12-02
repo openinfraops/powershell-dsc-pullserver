@@ -150,6 +150,15 @@ func SetReregistrationWindowHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Missing agent ID", http.StatusBadRequest)
 		return
 	}
+	// The re-registration window is only honored in "window" mode (the mode gate
+	// for a persistent node is dsc_settings.reregistration_mode). Opening a window
+	// under any other mode would silently have no effect and mislead the
+	// operator, so we refuse the request.
+	settings, sErr := db.GetDscSettings(database)
+	if sErr == nil && !strings.EqualFold(strings.TrimSpace(settings.ReregistrationMode), "window") {
+		http.Error(w, "Opening a re-registration window requires reregistration_mode=window (see DSC settings)", http.StatusBadRequest)
+		return
+	}
 	var req struct {
 		Hours int    `json:"hours"`
 		Until string `json:"until"`
