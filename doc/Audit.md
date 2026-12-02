@@ -116,6 +116,10 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
   LIMIT 100;
   ```
 
+The audit page provides filters for users, actions, and date range, along with a CSV export and paginated event list:
+
+![Audit page with event filters, export, and audit history](img/dsc_console_audit_trail.png)
+
 ---
 
 ## Retention

@@ -20,6 +20,8 @@ This page describes how the DSC Pull Server syncs a **Git-backed configuration r
 
 Web UI: the Scheduler page lives on **`/web/scheduler`** (any authenticated user). The task list and history are read-only; **modifying** the settings (and manual task execution) requires the admin role. The `GET`/`PUT /api/v1/scheduler/config` endpoints remain admin-only because the configuration may contain secrets.
 
+![Scheduler task list showing status, run history, configuration, and manual run actions](../img/dsc_console_scheduler.png)
+
 ---
 
 ## Settings

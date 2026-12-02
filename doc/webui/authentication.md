@@ -69,9 +69,11 @@ SAML Single Sign-On (SSO) allows integration with enterprise identity providers 
     }
 }
 ```
-**Configuration on application side**
+**Web UI configuration**
 
-![SAML Configuration Example](../img/saml_config.jpg)
+The SAML settings can be managed from the administration interface, including the IdP metadata URL, service-provider key and certificate, and claim mappings:
+
+![Web UI SAML authentication configuration](../img/saml_config.jpg)
 
 **Configuration on azure side**
 
