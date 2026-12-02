@@ -1,4 +1,4 @@
-# go-dsc-pull
+# DSC Pull Server
 
 A secure, versioned DSC Pull Server with a modern web interface, written in Go.
 
@@ -8,6 +8,8 @@ A secure, versioned DSC Pull Server with a modern web interface, written in Go.
 ## Purpose
 
 Centralized management of DSC configurations, modules, users, and reports, with advanced access controls and a user-friendly web UI. It implements the [MS-DSCPM] pull-server protocol for Windows DSC nodes (LCM) and exposes a REST API plus a PowerShell module for remote management.
+
+![DSC Pull Server home page showing server status and managed resources](doc/img/dsc_console_home_page.png)
 
 ## Documentation
 

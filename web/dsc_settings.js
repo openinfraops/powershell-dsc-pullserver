@@ -15,7 +15,8 @@ $(function() {
             reregistration_mode: c.reregistration_mode || 'deny',
             ephemeral_reregistration_mode: c.ephemeral_reregistration_mode || 'allow',
             default_persistent: !!c.default_persistent,
-            persistent_name_regex: c.persistent_name_regex || ''
+            persistent_name_regex: c.persistent_name_regex || '',
+            non_persistent_name_regex: c.non_persistent_name_regex || ''
         };
     }
 
@@ -29,6 +30,7 @@ $(function() {
                 $('#certificate_renewal_days').val(cfg.certificate_renewal_days);
                 $('#default_persistent').prop('checked', cfg.default_persistent);
                 $('#persistent_name_regex').val(cfg.persistent_name_regex);
+                $('#non_persistent_name_regex').val(cfg.non_persistent_name_regex);
             })
             .fail(function() {
                 showStatus('Unable to load settings.', 'red');
@@ -48,7 +50,8 @@ $(function() {
             reregistration_mode: $('#reregistration_mode').val(),
             ephemeral_reregistration_mode: $('#ephemeral_reregistration_mode').val(),
             default_persistent: $('#default_persistent').prop('checked'),
-            persistent_name_regex: $('#persistent_name_regex').val().trim()
+            persistent_name_regex: $('#persistent_name_regex').val().trim(),
+            non_persistent_name_regex: $('#non_persistent_name_regex').val().trim()
         };
         $.ajax({
             url: '/api/v1/dsc/settings',
@@ -99,6 +102,46 @@ $(function() {
         })
             .done(function(res) {
                 showStatus('Applied rule: matched ' + res.matched + ', marked ' + res.applied + ' persistent.', 'green');
+                loadSettings();
+            })
+            .fail(function(xhr) {
+                showStatus('Error: ' + (xhr.responseText || xhr.status), 'red');
+            });
+    });
+
+    // Preview (no write): how many PERSISTENT nodes match the entered
+    // non-persistent rule. The form's regex is sent, not the stored one.
+    $('#non-persistent-rule-preview-btn').on('click', function() {
+        const regex = $('#non_persistent_name_regex').val().trim();
+        if (!regex) { showStatus('Enter a name rule first.', 'red'); return; }
+        $.ajax({
+            url: '/api/v1/dsc/settings/non-persistent-rule/apply',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ dry_run: true, regex: regex })
+        })
+            .done(function(res) {
+                showStatus('Matched: ' + res.matched + ' persistent node(s).', 'blue');
+            })
+            .fail(function(xhr) {
+                showStatus('Error: ' + (xhr.responseText || xhr.status), 'red');
+            });
+    });
+
+    // Real application: marks as NON-persistent the PERSISTENT nodes whose
+    // name matches the rule. The rule only loosens (never marks persistent).
+    $('#non-persistent-rule-apply-btn').on('click', function() {
+        const regex = $('#non_persistent_name_regex').val().trim();
+        if (!regex) { showStatus('Enter a name rule first.', 'red'); return; }
+        if (!confirm("Mark ALL currently persistent nodes whose name matches this rule as NON-persistent?\n\nRule: " + regex + "\n\nThe rule only loosens; it never marks a node persistent.")) return;
+        $.ajax({
+            url: '/api/v1/dsc/settings/non-persistent-rule/apply',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ dry_run: false, regex: regex })
+        })
+            .done(function(res) {
+                showStatus('Applied rule: matched ' + res.matched + ', marked ' + res.applied + ' non-persistent.', 'green');
                 loadSettings();
             })
             .fail(function(xhr) {

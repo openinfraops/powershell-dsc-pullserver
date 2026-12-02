@@ -63,6 +63,7 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	// policy (applyReregistrationPolicy).
 	defaultPersistent := false
 	var nameRegex *regexp.Regexp
+	var nonPersistentNameRegex *regexp.Regexp
 	if settings, sErr := db.GetDscSettings(database); sErr == nil {
 		defaultPersistent = settings.DefaultPersistent
 		// "Persistent" name rule (#2): a regex stored in
@@ -73,6 +74,16 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 				nameRegex = re
 			} else {
 				logs.WriteLogFile(fmt.Sprintf("[REGISTER][CONFIG] invalid persistent_name_regex %q ignored: %v", *settings.PersistentNameRegex, rErr))
+			}
+		}
+		// "Non-persistent" name rule (#2): a regex stored in
+		// dsc_settings.non_persistent_name_regex marks as NON-persistent any node
+		// whose name matches. It only loosens. RE2 = linear time, no ReDoS.
+		if settings.NonPersistentNameRegex != nil && strings.TrimSpace(*settings.NonPersistentNameRegex) != "" {
+			if re, rErr := regexp.Compile(strings.TrimSpace(*settings.NonPersistentNameRegex)); rErr == nil {
+				nonPersistentNameRegex = re
+			} else {
+				logs.WriteLogFile(fmt.Sprintf("[REGISTER][CONFIG] invalid non_persistent_name_regex %q ignored: %v", *settings.NonPersistentNameRegex, rErr))
 			}
 		}
 	}
@@ -86,10 +97,16 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	nodeName, _ := agentInfo["NodeName"].(string)
 	// EFFECTIVE default persistence for a new node: persistent if the global
 	// default_persistent setting is true OR if its name matches the "persistent"
-	// name rule (#2). The rule only hardens (never un-marks).
+	// name rule (#2). The "non-persistent" name rule then wins: if the name also
+	// matches it, the node is born NON-persistent. The persistent rule only
+	// hardens (never un-marks), the non-persistent rule only loosens (never
+	// marks as persistent).
 	newNodePersistent := defaultPersistent
 	if nameRegex != nil && nameRegex.MatchString(nodeName) {
 		newNodePersistent = true
+	}
+	if nonPersistentNameRegex != nil && nonPersistentNameRegex.MatchString(nodeName) {
+		newNodePersistent = false
 	}
 	lcmVersion, _ := agentInfo["LCMVersion"].(string)
 	regInfo, _ := req["RegistrationInformation"].(map[string]interface{})
@@ -300,6 +317,22 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if agentOK && isNewNode && tempAgentId == "" {
 		triggerNodeRecompileAsync(agentId, nodeName)
+	}
+
+	// Audit the actual enrollment / re-registration (gap #2 of #95): the node
+	// actions are otherwise only recorded as log lines. The identity
+	// overwrite/collision/merge and re-registration policy events are audited
+	// separately by detectAndAuditIdentityChange.
+	if agentOK {
+		if isNewNode {
+			_ = db.InsertAudit(database, driver, nodeActor(agentId), "agent.register", "agent",
+				fmt.Sprintf("Node enrollment: agent_id=%s node_name=%s registration_type=%s", agentId, nodeName, registrationType), ip)
+			logs.WriteLogFile(fmt.Sprintf("[INFO][REGISTER][SUCCESS] Node enrolled: agent_id=%s node_name=%s registration_type=%s", agentId, nodeName, registrationType))
+		} else {
+			_ = db.InsertAudit(database, driver, nodeActor(agentId), "agent.register", "agent",
+				fmt.Sprintf("Node re-registration (certificate renewal): agent_id=%s node_name=%s registration_type=%s thumbprint=%s", agentId, nodeName, registrationType, thumbprint), ip)
+			logs.WriteLogFile(fmt.Sprintf("[INFO][REGISTER][SUCCESS] Node re-registered (certificate renewal): agent_id=%s node_name=%s registration_type=%s thumbprint=%s", agentId, nodeName, registrationType, thumbprint))
+		}
 	}
 
 	resp := schema.RegisterResponse{AgentId: agentId}

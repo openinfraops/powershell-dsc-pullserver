@@ -87,6 +87,7 @@ func setupDscSettingsDB(database *sql.DB, enabled bool) error {
 		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
+		non_persistent_name_regex TEXT NULL,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		return err
 	}

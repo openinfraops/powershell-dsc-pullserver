@@ -166,6 +166,8 @@ Approval is a **admin-only** action: `POST /api/v1/agents/{id}/approve-reregistr
 
 These actions are also exposed as **admin-only buttons**: the first three on the **node detail page** (`Make persistent` / `Make non-persistent` / `Open re-registration window` / `Approve re-registration`), together with the displayed persistent status. The global `default_persistent` setting and the `persistent_name_regex` rule (with its "Preview matched nodes" / "Mark matching non-persistent nodes" buttons) are edited on the admin **DSC Settings** page (see [Configuration](configuration.md#settings-stored-in-the-database-not-configjson)).
 
+![DSC settings page for re-registration policy and certificate rotation](../img/dsc_console_dsc_settings.png)
+
 ### Audit
 
 Every re-registration attempt subject to the policy is audited (action `agent.reregistration`, actor `node:<agent_id>`, target `agent`) with the old and new certificate thumbprint, the source IP, the mode and the outcome (`allowed` / `denied` / `pending` / `proof_ok` / `proof_failed` / `window_open` / `window_closed`). The admin actions above are audited with `agent.persistent`, `agent.approve_reregistration` and `agent.reregistration_window` (actor = the admin's email).

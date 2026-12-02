@@ -24,6 +24,42 @@ CREATE TABLE users (
     source NVARCHAR(50) DEFAULT 'local'
 );
 
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='audit' AND xtype='U')
+CREATE TABLE audit (
+    id INT IDENTITY(1,1) PRIMARY KEY,
+    user_email NVARCHAR(255) NULL,
+    action NVARCHAR(128) NOT NULL,
+    target NVARCHAR(255) NULL,
+    details NVARCHAR(MAX) NULL,
+    before_value NVARCHAR(MAX) NULL,
+    after_value NVARCHAR(MAX) NULL,
+    ip_address NVARCHAR(45) NULL,
+    created_at DATETIME DEFAULT GETUTCDATE()
+);
+
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='security_notifications' AND xtype='U')
+CREATE TABLE security_notifications (
+    id INT IDENTITY(1,1) PRIMARY KEY,
+    fingerprint NVARCHAR(64) NOT NULL,
+    action NVARCHAR(128) NOT NULL,
+    target NVARCHAR(255) NULL,
+    actor NVARCHAR(255) NULL,
+    severity NVARCHAR(32) NULL,
+    details NVARCHAR(MAX) NULL,
+    status NVARCHAR(32) NOT NULL DEFAULT 'open',
+    occurrence_count INT NOT NULL DEFAULT 1,
+    first_seen DATETIME NULL,
+    last_seen DATETIME NULL,
+    acknowledged_by NVARCHAR(255) NULL,
+    acknowledged_at DATETIME NULL,
+    created_at DATETIME DEFAULT GETUTCDATE(),
+    updated_at DATETIME DEFAULT GETUTCDATE()
+);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_security_notif_status' AND object_id = OBJECT_ID('security_notifications'))
+    CREATE INDEX idx_security_notif_status ON security_notifications(status, last_seen);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_security_notif_fingerprint' AND object_id = OBJECT_ID('security_notifications'))
+    CREATE INDEX idx_security_notif_fingerprint ON security_notifications(fingerprint);
+
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='user_api_tokens' AND xtype='U')
 CREATE TABLE user_api_tokens (
     id INT IDENTITY(1,1) PRIMARY KEY,
@@ -175,6 +211,7 @@ CREATE TABLE dsc_settings (
     ephemeral_reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'allow',
     default_persistent BIT NOT NULL DEFAULT 1,
     persistent_name_regex NVARCHAR(500) NULL,
+    non_persistent_name_regex NVARCHAR(500) NULL,
     updated_at DATETIME NOT NULL DEFAULT GETUTCDATE()
 );
 IF NOT EXISTS (SELECT 1 FROM dsc_settings WHERE id = 1)

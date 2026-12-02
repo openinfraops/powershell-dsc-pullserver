@@ -203,6 +203,7 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		// Brute-force protection: blocks the IP if too many failures within the window.
 		// Only honors X-Forwarded-For behind a configured proxy (trusted_proxies).
 		ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
+		driverName := global.AppConfig.Database.Driver
 		if !limiter.LoginAllowed(ip) {
 			w.Header().Set("Retry-After", "900")
 			w.Header().Set("X-RateLimit-Limit", "5")
@@ -224,6 +225,7 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 				       err := row.Scan(&id, &hash, &source, &role)
 			       if err == sql.ErrNoRows {
 				       limiter.LoginFailed(ip)
+				       _ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (no such user)", ip)
 				       http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 				       return
 			       } else if err != nil {
@@ -234,12 +236,14 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		       // If source = saml, we refuse password authentication
 		       if strings.ToLower(source) == "saml" {
 			       limiter.LoginFailed(ip)
+			       _ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (password auth not allowed for SAML user)", ip)
 			       http.Error(w, "Password authentication is not allowed for SAML users", http.StatusUnauthorized)
 			       return
 		       }
 		       // Password verification
 		       if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
 			       limiter.LoginFailed(ip)
+			       _ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (invalid password)", ip)
 			       http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			       return
 		       }

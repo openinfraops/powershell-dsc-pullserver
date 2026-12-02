@@ -3,6 +3,8 @@ package db
 import (
 	"database/sql"
 	"testing"
+
+	_ "modernc.org/sqlite"
 )
 
 func agentTrashTestSchema(t *testing.T, db *sql.DB) {
@@ -108,4 +110,104 @@ func TestPurgeDeletedAgentsCascadesAndKeepsFresh(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("fresh-1 should remain")
 	}
+}
+
+// newAgentTrashDB creates a minimal agents table for the ephemeral cleanup job
+// (the columns referenced by TrashInactiveEphemeralNodes).
+func newAgentTrashDB(t *testing.T) *sql.DB {
+	t.Helper()
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	database.SetMaxOpenConns(1)
+	if _, err := database.Exec(`CREATE TABLE agents (
+		agent_id TEXT PRIMARY KEY,
+		node_name TEXT,
+		persistent INTEGER DEFAULT 0,
+		deleted_at TIMESTAMP NULL,
+		deleted_by TEXT NULL,
+		state TEXT,
+		last_communication TIMESTAMP NULL,
+		registered_at TIMESTAMP NULL
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	return database
+}
+
+// TestTrashInactiveEphemeralNodes_ProtectsPreEnrollment verifies that the
+// inactive-node cleanup soft-deletes only non-persistent, non-pre-enrollment
+// nodes that have been inactive for the configured window. A pre-enrolled node
+// (agent_id TEMP-*, state waiting_for_registration) carries an old
+// last_communication and must never be deleted by this job.
+func TestTrashInactiveEphemeralNodes_ProtectsPreEnrollment(t *testing.T) {
+	database := newAgentTrashDB(t)
+	defer database.Close()
+
+	seed := []struct {
+		id, name, state string
+		persistent      int
+		lastComm        string
+	}{
+		// Inactive ephemeral node: eligible for cleanup.
+		{"a1", "ephem-01", "success", 0, "2020-01-01 00:00:00"},
+		// Pre-enrolled TEMP node (old last_communication): must be protected.
+		{"TEMP-abc", "pend-01", "waiting_for_registration", 0, "2020-01-01 00:00:00"},
+		// Non-TEMP node still waiting for registration: must be protected.
+		{"a2", "pend-02", "waiting_for_registration", 0, "2020-01-01 00:00:00"},
+		// Persistent node (old last_communication): protected by persistent=0 filter.
+		{"a3", "prod-01", "success", 1, "2020-01-01 00:00:00"},
+		// Recent ephemeral node: not inactive, so not trashed.
+		{"a4", "ephem-02", "success", 0, "now"},
+	}
+	for _, s := range seed {
+		if s.lastComm == "now" {
+			if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, state, persistent, last_communication, registered_at, deleted_at) VALUES (?, ?, ?, ?, datetime('now'), datetime('now'), NULL)`, s.id, s.name, s.state, s.persistent); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, state, persistent, last_communication, registered_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, NULL)`, s.id, s.name, s.state, s.persistent, s.lastComm, s.lastComm); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	trashed, err := TrashInactiveEphemeralNodes(database, "sqlite", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trashed != 1 {
+		t.Fatalf("expected 1 trashed node, got %d", trashed)
+	}
+
+	// The pre-enrollment TEMP node must still be present and not deleted.
+	if n := countRows(t, database, `SELECT COUNT(*) FROM agents WHERE agent_id = 'TEMP-abc' AND deleted_at IS NULL`); n != 1 {
+		t.Fatalf("expected TEMP-abc pre-enroll node to be preserved, got count=%d", n)
+	}
+	// The waiting_for_registration (non-TEMP) node must be preserved too.
+	if n := countRows(t, database, `SELECT COUNT(*) FROM agents WHERE agent_id = 'a2' AND deleted_at IS NULL`); n != 1 {
+		t.Fatalf("expected a2 (waiting_for_registration) to be preserved, got count=%d", n)
+	}
+	// The persistent node must be preserved.
+	if n := countRows(t, database, `SELECT COUNT(*) FROM agents WHERE agent_id = 'a3' AND deleted_at IS NULL`); n != 1 {
+		t.Fatalf("expected a3 (persistent) to be preserved, got count=%d", n)
+	}
+	// The recent ephemeral node must be preserved.
+	if n := countRows(t, database, `SELECT COUNT(*) FROM agents WHERE agent_id = 'a4' AND deleted_at IS NULL`); n != 1 {
+		t.Fatalf("expected a4 (recent) to be preserved, got count=%d", n)
+	}
+	// The inactive ephemeral node must be trashed.
+	if n := countRows(t, database, `SELECT COUNT(*) FROM agents WHERE agent_id = 'a1' AND deleted_at IS NOT NULL`); n != 1 {
+		t.Fatalf("expected a1 to be trashed, got count=%d", n)
+	}
+}
+
+func countRows(t *testing.T, database *sql.DB, query string) int {
+	t.Helper()
+	var n int
+	if err := database.QueryRow(query).Scan(&n); err != nil {
+		t.Fatalf("count query %q: %v", query, err)
+	}
+	return n
 }

@@ -20,12 +20,30 @@ type DscSettingsDTO struct {
 	EphemeralReregistrationMode string  `json:"ephemeral_reregistration_mode"`
 	DefaultPersistent           bool    `json:"default_persistent"`
 	PersistentNameRegex         *string `json:"persistent_name_regex"`
+	NonPersistentNameRegex      *string `json:"non_persistent_name_regex"`
 }
 
 // normalizePersistentRegex validates the "persistent" name rule (#2). Returns the
 // regex to store (nil if disabled) or an error if the provided regex is invalid.
 // Go regexp uses RE2 (linear time): no ReDoS.
 func normalizePersistentRegex(raw *string) (*string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if _, err := regexp.Compile(trimmed); err != nil {
+		return nil, err
+	}
+	return &trimmed, nil
+}
+
+// normalizeNonPersistentRegex validates the "non-persistent" name rule (#2).
+// Same semantics as normalizePersistentRegex: an empty/blank value disables the
+// rule (nil); an invalid RE2 regex returns an error.
+func normalizeNonPersistentRegex(raw *string) (*string, error) {
 	if raw == nil {
 		return nil, nil
 	}
@@ -66,6 +84,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			EphemeralReregistrationMode: settings.EphemeralReregistrationMode,
 			DefaultPersistent:           settings.DefaultPersistent,
 			PersistentNameRegex:         settings.PersistentNameRegex,
+			NonPersistentNameRegex:      settings.NonPersistentNameRegex,
 		})
 
 	case http.MethodPut:
@@ -93,6 +112,12 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "persistent_name_regex: "+err.Error(), http.StatusBadRequest)
 			return
 		}
+		// The "non-persistent" name rule (#2) must be a valid regex (RE2).
+		nonPersistRegexVal, err := normalizeNonPersistentRegex(req.NonPersistentNameRegex)
+		if err != nil {
+			http.Error(w, "non_persistent_name_regex: "+err.Error(), http.StatusBadRequest)
+			return
+		}
 		driver := global.AppConfig.Database.Driver
 		if err := db.SaveDscSettings(database, driver, db.DscSettings{
 			CertificateRotationEnabled:  req.CertificateRotationEnabled,
@@ -101,6 +126,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			EphemeralReregistrationMode: req.EphemeralReregistrationMode,
 			DefaultPersistent:           req.DefaultPersistent,
 			PersistentNameRegex:         regexVal,
+			NonPersistentNameRegex:      nonPersistRegexVal,
 			LegacyImported:              true,
 		}); err != nil {
 			http.Error(w, "Failed to save DSC settings", http.StatusInternalServerError)
@@ -179,6 +205,77 @@ func PersistentRuleApplyHandler(w http.ResponseWriter, r *http.Request) {
 		ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
 		_ = db.InsertAudit(database, global.AppConfig.Database.Driver, actor, "agent.persistent_rule_apply", "agent",
 			fmt.Sprintf("Applied persistent name rule %q: matched=%d applied=%d", regexStr, matched, applied), ip)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"matched": matched, "applied": applied, "dry_run": req.DryRun})
+}
+
+// NonPersistentRuleApplyHandler applies (or tests) the "non-persistent" name rule
+// (#2): marks as NON-persistent all persistent nodes whose name matches the regex
+// stored in dsc_settings.non_persistent_name_regex. The rule only loosens — it
+// never marks a node as persistent.
+//
+// POST /api/v1/dsc/settings/non-persistent-rule/apply, optional JSON body
+// {"dry_run": true|false}. With dry_run=true, the rule is only evaluated
+// (no write); otherwise the matching nodes are marked non-persistent. Admin only
+// (filtered at the routing level).
+func NonPersistentRuleApplyHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	database := db.Shared()
+	if database == nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	if !auth.IsAdmin(r, database) {
+		http.Error(w, "Forbidden: admin only", http.StatusForbidden)
+		return
+	}
+	var req struct {
+		DryRun bool    `json:"dry_run"`
+		Regex  *string `json:"regex"`
+	}
+	// The body is optional: on an empty body we fall back to the default
+	// behavior (actually applying the stored rule).
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	// The evaluated regex is either the one provided in the body (preview/apply
+	// from the form) or the one stored in the database.
+	regexStr := ""
+	if req.Regex != nil {
+		regexStr = strings.TrimSpace(*req.Regex)
+	}
+	if regexStr == "" {
+		settings, err := db.GetDscSettings(database)
+		if err != nil {
+			http.Error(w, "Failed to load DSC settings", http.StatusInternalServerError)
+			return
+		}
+		if settings.NonPersistentNameRegex != nil {
+			regexStr = strings.TrimSpace(*settings.NonPersistentNameRegex)
+		}
+	}
+	if regexStr == "" {
+		http.Error(w, "No non-persistent name rule configured", http.StatusBadRequest)
+		return
+	}
+	re, err := regexp.Compile(regexStr)
+	if err != nil {
+		http.Error(w, "non_persistent_name_regex: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	matched, applied, err := db.ApplyNonPersistentNameRule(database, re, req.DryRun)
+	if err != nil {
+		http.Error(w, "DB update error", http.StatusInternalServerError)
+		return
+	}
+	if !req.DryRun && applied > 0 {
+		actor := currentUserEmail(r, database)
+		ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
+		_ = db.InsertAudit(database, global.AppConfig.Database.Driver, actor, "agent.non_persistent_rule_apply", "agent",
+			fmt.Sprintf("Applied non-persistent name rule %q: matched=%d applied=%d", regexStr, matched, applied), ip)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"matched": matched, "applied": applied, "dry_run": req.DryRun})

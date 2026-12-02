@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS dsc_settings (
     ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
     default_persistent INTEGER NOT NULL DEFAULT 1,
     persistent_name_regex TEXT NULL,
+    non_persistent_name_regex TEXT NULL,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported) VALUES (1, 0, 30, 1);
@@ -244,3 +245,38 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT DEFAULT 'user',
     source TEXT DEFAULT 'local'
 );
+-- Table for the user audit trail
+CREATE TABLE IF NOT EXISTS audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_email TEXT,
+    action TEXT NOT NULL,
+    target TEXT,
+    details TEXT,
+    before_value TEXT,
+    after_value TEXT,
+    ip_address TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+-- Security notifications needing review (generated from sensitive audit events:
+-- identity overwrite/collision/merge, denied re-registration, failed login).
+-- Mirrors the error_groups workflow: an open notification is acknowledged, and
+-- a new occurrence of the same incident re-opens it (bumps occurrence_count).
+CREATE TABLE IF NOT EXISTS security_notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fingerprint TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT,
+    actor TEXT,
+    severity TEXT,
+    details TEXT,
+    status TEXT DEFAULT 'open',
+    occurrence_count INTEGER DEFAULT 1,
+    first_seen TIMESTAMP,
+    last_seen TIMESTAMP,
+    acknowledged_by TEXT,
+    acknowledged_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_security_notif_status ON security_notifications(status, last_seen);
+CREATE INDEX IF NOT EXISTS idx_security_notif_fingerprint ON security_notifications(fingerprint);

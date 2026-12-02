@@ -126,7 +126,7 @@ When `enable_error_detection` is `true`, a periodic task (default every **5 minu
 - **New** — the group was first seen within the last `error_new_window_hours` hours.
 - **After-deployment** — the group was first seen with the latest active configuration version, or first appeared within `error_deployment_window_mins` after the latest configuration publish.
 
-For each flagged group, a message is emitted to the **log file** and exposed on the API (`detection_alerted`, `spike`, `new`, `after_deployment`, `trend`). Alert delivery (webhook/notification) and a dedicated **Errors** UI page are not part of the backend yet — the results are available via the API under `/api/v1/error_groups` (see [API v1 reference](../APIv1.md)).
+For each flagged group, a message is emitted to the **log file** and exposed on the API (`detection_alerted`, `spike`, `new`, `after_deployment`, `trend`). Error groups can also be reviewed and triaged in the web interface; see [Errors](../webui/errors.md). The API is documented in the [API v1 reference](../APIv1.md#error-groups).
 
 ### Configuration reference
 

@@ -98,6 +98,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("GET /api/v1/dsc/settings", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.DscSettingsAPIHandler))))
 	mux.Handle("PUT /api/v1/dsc/settings", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.DscSettingsAPIHandler))))
 	mux.Handle("POST /api/v1/dsc/settings/persistent-rule/apply", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.PersistentRuleApplyHandler))))
+	mux.Handle("POST /api/v1/dsc/settings/non-persistent-rule/apply", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.NonPersistentRuleApplyHandler))))
 	// Scheduler tasks and history are read-only and visible to any authenticated
 	// user; execution (POST .../run) and configuration (GET/PUT .../config, which
 	// may contain secrets) stay admin-only.
@@ -140,6 +141,10 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("GET /api/v1/error_groups/{fingerprint}", jwtAuthMiddleware(http.HandlerFunc(handlers.ErrorGroupGetHandler)))
 	mux.Handle("GET /api/v1/error_groups/{fingerprint}/nodes", jwtAuthMiddleware(http.HandlerFunc(handlers.ErrorGroupNodesHandler)))
 	mux.Handle("PUT /api/v1/error_groups/{fingerprint}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.ErrorGroupUpdateHandler))))
+	// Reviewable security notifications (tray + admin page).
+	mux.Handle("GET /api/v1/notifications/summary", jwtAuthMiddleware(http.HandlerFunc(handlers.SecurityNotificationSummaryHandler)))
+	mux.Handle("GET /api/v1/notifications", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SecurityNotificationListHandler))))
+	mux.Handle("PUT /api/v1/notifications/{id}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SecurityNotificationAcknowledgeHandler))))
 	mux.Handle("POST /api/v1/modules/upload", jwtAuthMiddleware(http.HandlerFunc(handlers.ModuleUploadHandler(dbConn))))
 	mux.Handle("GET /api/v1/modules", jwtAuthMiddleware(http.HandlerFunc(handlers.ModuleListHandler(dbConn))))
 	mux.Handle("DELETE /api/v1/modules/delete", jwtAuthMiddleware(http.HandlerFunc(handlers.ModuleDeleteHandler(dbConn))))
@@ -234,7 +239,9 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("GET /api/v1/modules/{name}", jwtAuthMiddleware(http.HandlerFunc(handlers.GetModuleVersionHandler)))
 	mux.Handle("DELETE /api/v1/agents/{id}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.DeleteNodeHandler))))
 	mux.Handle("/web/admin/audit", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebAuditHandler))))
+	mux.Handle("/web/admin/notifications", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebSecurityNotificationsHandler))))
 	mux.Handle("GET /api/v1/audit", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AuditListHandler))))
 	mux.Handle("GET /api/v1/audit/filters", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AuditFilterOptionsHandler))))
 	mux.Handle("GET /api/v1/audit/export", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AuditExportCSVHandler))))
+	mux.Handle("GET /api/v1/audit/export/json", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AuditExportJSONHandler))))
 }
