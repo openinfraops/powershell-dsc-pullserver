@@ -6,7 +6,7 @@ require (
 	github.com/crewjam/saml v0.6.3
 	github.com/denisenkom/go-mssqldb v0.12.3
 	github.com/go-git/go-git/v5 v5.19.3
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/mattn/go-isatty v0.0.20
 	golang.org/x/crypto v0.59.0
 	golang.org/x/sys v0.50.0
