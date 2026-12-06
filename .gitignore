@@ -21,3 +21,6 @@ examples/*
 # Go coverage output (never commit; CI may regenerate it)
 coverage.out
 coverage.*
+
+# Graft context graph (local regenerable cache; see AGENTS.md / .ignore)
+/graft/
