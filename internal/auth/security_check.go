@@ -67,7 +67,7 @@ func FatalSecurityErrors(appCfg *schema.AppConfig) []string {
 	// endpoint is served over plain HTTP, no client certificate is negotiated
 	// on the pull endpoints, so they are NOT protected by mutual TLS. The
 	// operator would believe mTLS is on when it is not. Refuse to start.
-	if appCfg.DSCPullServer.EnableClientCertValidation && !appCfg.DSCPullServer.EnableHTTPS {
+	if appCfg.DSCPullServer.ClientCertValidationEnabled() && !appCfg.DSCPullServer.EnableHTTPS {
 		errs = append(errs, fmt.Sprintf(
 			"ERROR [SECURITY] enable_client_cert_validation is true but enable_https is false: the DSC pull endpoints would be served over plain HTTP with no client certificate (mTLS) protection. Refusing to start (fail-closed). Set enable_https: true and provide cert_file/key_file, or set enable_client_cert_validation: false."))
 	}

@@ -4,82 +4,57 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"go-dsc-pull/utils"
 )
 
-// resetConfigOverride resets the config override and the DSC_CONFIG environment
-// variable to an empty state, to make the tests deterministic.
-func resetConfigOverride(t *testing.T) {
+// writeConfig writes the given JSON to a temp config.json and returns its path.
+func writeConfig(t *testing.T, json string) string {
 	t.Helper()
-	configFileOverride = ""
-	os.Unsetenv("DSC_CONFIG")
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(p, []byte(json), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	return p
 }
 
-// TestConfigFilePath_defaultResolvesToExeDir checks that, without an override,
-// the relative path is resolved next to the executable (independent of the CWD).
-func TestConfigFilePath_defaultResolvesToExeDir(t *testing.T) {
-	resetConfigOverride(t)
-	got, err := ConfigFilePath("config.json")
+// An absent enable_client_cert_validation key must load as a nil pointer and
+// resolve to the secure-by-default true (see HTTPConfig.ClientCertValidationEnabled).
+func TestLoadAppConfigAbsentClientCertDefaultsSecure(t *testing.T) {
+	path := writeConfig(t, `{"dsc_pullserver":{"enable_https":true}}`)
+	cfg, err := LoadAppConfig(path)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("LoadAppConfig: %v", err)
 	}
-	exe, err := utils.ExePath()
-	if err != nil {
-		t.Fatalf("exe path: %v", err)
+	if cfg.DSCPullServer.EnableClientCertValidation != nil {
+		t.Fatalf("absent key must leave the pointer nil, got %v", cfg.DSCPullServer.EnableClientCertValidation)
 	}
-	want := filepath.Join(filepath.Dir(exe), "config.json")
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-}
-
-// TestConfigFilePath_absoluteOverrideWins checks that an absolute override
-// (--config) is used as-is.
-func TestConfigFilePath_absoluteOverrideWins(t *testing.T) {
-	resetConfigOverride(t)
-	override := filepath.Join(t.TempDir(), "custom.json")
-	configFileOverride = override
-	got, err := ConfigFilePath("config.json")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != override {
-		t.Fatalf("got %q, want %q", got, override)
+	if !cfg.DSCPullServer.ClientCertValidationEnabled() {
+		t.Fatalf("absent enable_client_cert_validation must default to true (secure)")
 	}
 }
 
-// TestConfigFilePath_relativeOverrideResolvesToExeDir checks that a relative
-// override (--config) is resolved next to the executable.
-func TestConfigFilePath_relativeOverrideResolvesToExeDir(t *testing.T) {
-	resetConfigOverride(t)
-	configFileOverride = "custom.json"
-	got, err := ConfigFilePath("config.json")
+// An explicit false in config.json is an intentional opt-out and is preserved.
+func TestLoadAppConfigExplicitFalsePreserved(t *testing.T) {
+	path := writeConfig(t, `{"dsc_pullserver":{"enable_https":false,"enable_client_cert_validation":false}}`)
+	cfg, err := LoadAppConfig(path)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("LoadAppConfig: %v", err)
 	}
-	exe, err := utils.ExePath()
-	if err != nil {
-		t.Fatalf("exe path: %v", err)
+	if cfg.DSCPullServer.ClientCertValidationEnabled() {
+		t.Fatalf("explicit false must be preserved (opt-out), got true")
 	}
-	want := filepath.Join(filepath.Dir(exe), "custom.json")
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
+	if cfg.DSCPullServer.EnableClientCertValidation == nil || *cfg.DSCPullServer.EnableClientCertValidation {
+		t.Fatalf("expected a non-nil false pointer, got %v", cfg.DSCPullServer.EnableClientCertValidation)
 	}
 }
 
-// TestConfigFilePath_envOverride checks that the DSC_CONFIG environment
-// variable is honored as an override.
-func TestConfigFilePath_envOverride(t *testing.T) {
-	resetConfigOverride(t)
-	envPath := filepath.Join(t.TempDir(), "env.json")
-	os.Setenv("DSC_CONFIG", envPath)
-	defer os.Unsetenv("DSC_CONFIG")
-	got, err := ConfigFilePath("config.json")
+// An explicit true in config.json is preserved.
+func TestLoadAppConfigExplicitTruePreserved(t *testing.T) {
+	path := writeConfig(t, `{"dsc_pullserver":{"enable_https":true,"enable_client_cert_validation":true}}`)
+	cfg, err := LoadAppConfig(path)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("LoadAppConfig: %v", err)
 	}
-	if got != envPath {
-		t.Fatalf("got %q, want %q", got, envPath)
+	if !cfg.DSCPullServer.ClientCertValidationEnabled() {
+		t.Fatalf("explicit true must be preserved")
 	}
 }

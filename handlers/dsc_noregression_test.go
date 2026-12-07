@@ -92,7 +92,7 @@ func setupDSCRegisterDB(t *testing.T) *sql.DB {
 	old := global.AppConfig
 	global.AppConfig = &schema.AppConfig{
 		Database:      schema.DBConfig{Driver: "sqlite"},
-		DSCPullServer: schema.HTTPConfig{RegistrationKey: dscRegKey, EnableClientCertValidation: true},
+		DSCPullServer: schema.HTTPConfig{RegistrationKey: dscRegKey, EnableClientCertValidation: schema.Ptr(true)},
 		WebUI:         schema.HTTPConfig{TrustedProxies: []string{}},
 	}
 	t.Cleanup(func() { global.AppConfig = old })

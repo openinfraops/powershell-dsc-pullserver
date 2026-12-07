@@ -15,7 +15,12 @@ type HTTPConfig struct {
 	ReadTimeoutSeconds         int  `json:"read_timeout_seconds"`
 	WriteTimeoutSeconds        int  `json:"write_timeout_seconds"`
 	IdleTimeoutSeconds         int  `json:"idle_timeout_seconds"`
-	EnableClientCertValidation bool `json:"enable_client_cert_validation"`
+	// EnableClientCertValidation is a *bool so the config loader can tell an
+	// absent key (nil) from an explicit false. When absent, the effective value
+	// is true (secure-by-default): a deployment that merely forgets the key must
+	// not silently run with the node's certificate-to-node binding skipped. An
+	// explicit false is an intentional opt-out (see ClientCertValidationEnabled).
+	EnableClientCertValidation *bool `json:"enable_client_cert_validation"`
 	BypassCAValidation         bool `json:"bypass_ca_validation"`
 	// SecretCertificateFile is the path of the PUBLIC (.cer) certificate used to
 	// encrypt the configuration secrets (Convert-DSCPassword). It is passed to the
@@ -132,6 +137,24 @@ type HTTPConfig struct {
 	// reserved for low-activity windows. Ignored for MSSQL.
 	IndexMaintenanceVacuum bool `json:"index_maintenance_vacuum"`
 }
+
+// ClientCertValidationEnabled reports whether client-certificate validation is
+// active for the DSC pull endpoints. When enable_client_cert_validation is
+// absent in config.json the pointer is nil, and we treat the setting as true
+// (secure-by-default) so an operator who forgets the key does not silently run
+// without mTLS node identity (report forgery / node takeover). An explicit
+// false in the file is an intentional opt-out and is honored as-is.
+func (h HTTPConfig) ClientCertValidationEnabled() bool {
+	if h.EnableClientCertValidation == nil {
+		return true
+	}
+	return *h.EnableClientCertValidation
+}
+
+// Ptr returns a pointer to v. It is used to hold an optional bool (such as
+// EnableClientCertValidation) so an absent config key can be distinguished from
+// an explicit false.
+func Ptr[T any](v T) *T { return &v }
 
 type AppConfig struct {
 	Driver        string       `json:"driver"`

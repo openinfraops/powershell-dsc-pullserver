@@ -109,7 +109,7 @@ func injectShared(t *testing.T, database *sql.DB, enableCertValidation bool) {
 	})
 	db.SetShared(database)
 	global.AppConfig = &schema.AppConfig{
-		DSCPullServer: schema.HTTPConfig{EnableClientCertValidation: enableCertValidation},
+		DSCPullServer: schema.HTTPConfig{EnableClientCertValidation: schema.Ptr(enableCertValidation)},
 	}
 }
 
