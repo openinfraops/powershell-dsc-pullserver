@@ -12,8 +12,8 @@ import (
 	"go-dsc-pull/internal"
 	"go-dsc-pull/internal/db"
 	"go-dsc-pull/internal/schema"
-	"golang.org/x/crypto/bcrypt"
 	"go-dsc-pull/utils"
+	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -69,12 +69,14 @@ func runInitBootstrapAdmin() int {
 	}
 
 	dbCfg := &schema.DBConfig{
-		Driver:   appCfg.Database.Driver,
-		Server:   appCfg.Database.Server,
-		Port:     appCfg.Database.Port,
-		User:     appCfg.Database.User,
-		Password: appCfg.Database.Password,
-		Database: appCfg.Database.Database,
+		Driver:                 appCfg.Database.Driver,
+		Server:                 appCfg.Database.Server,
+		Port:                   appCfg.Database.Port,
+		User:                   appCfg.Database.User,
+		Password:               appCfg.Database.Password,
+		Database:               appCfg.Database.Database,
+		UseEncryption:          appCfg.Database.UseEncryption,
+		TrustServerCertificate: appCfg.Database.TrustServerCertificate,
 	}
 	if dbCfg.Driver == "sqlite" && !filepath.IsAbs(dbCfg.Database) {
 		exePath, err := utils.ExePath()

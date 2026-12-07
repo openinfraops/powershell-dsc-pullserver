@@ -11,17 +11,17 @@ type HTTPConfig struct {
 	// headers, ReadTimeout the whole request, WriteTimeout the response (kept
 	// generous so large MOF/module downloads are not cut off), IdleTimeout the
 	// keep-alive idle time.
-	ReadHeaderTimeoutSeconds   int  `json:"read_header_timeout_seconds"`
-	ReadTimeoutSeconds         int  `json:"read_timeout_seconds"`
-	WriteTimeoutSeconds        int  `json:"write_timeout_seconds"`
-	IdleTimeoutSeconds         int  `json:"idle_timeout_seconds"`
+	ReadHeaderTimeoutSeconds int `json:"read_header_timeout_seconds"`
+	ReadTimeoutSeconds       int `json:"read_timeout_seconds"`
+	WriteTimeoutSeconds      int `json:"write_timeout_seconds"`
+	IdleTimeoutSeconds       int `json:"idle_timeout_seconds"`
 	// EnableClientCertValidation is a *bool so the config loader can tell an
 	// absent key (nil) from an explicit false. When absent, the effective value
 	// is true (secure-by-default): a deployment that merely forgets the key must
 	// not silently run with the node's certificate-to-node binding skipped. An
 	// explicit false is an intentional opt-out (see ClientCertValidationEnabled).
 	EnableClientCertValidation *bool `json:"enable_client_cert_validation"`
-	BypassCAValidation         bool `json:"bypass_ca_validation"`
+	BypassCAValidation         bool  `json:"bypass_ca_validation"`
 	// SecretCertificateFile is the path of the PUBLIC (.cer) certificate used to
 	// encrypt the configuration secrets (Convert-DSCPassword). It is passed to the
 	// compiler script via the -PublicKeyPath argument.
@@ -30,22 +30,22 @@ type HTTPConfig struct {
 	// certificate (with its private key) installed in the LocalMachine "My" store.
 	// The compiler script uses it to decrypt the [Encrypted] values via
 	// Unprotect-CmsMessage. Optional: empty => no secret decryption.
-	SecretCertificateThumbprint             string `json:"secret_certificate_thumbprint"`
-	RegistrationKey                         string `json:"registrationKey"`
-	SharedAccessSecret                      string `json:"shared_secret"`
-	EnableReportAutoCleanup                 bool   `json:"enable_report_auto_cleanup"`
-	ReportRetentionDays                     int    `json:"report_retention_days"`
-	ReportCleanupIntervalMins               int    `json:"report_cleanup_interval_mins"`
-	EnableReleaseCheck                      bool   `json:"enable_release_check"`
-	ReleaseCheckIntervalMins                int    `json:"release_check_interval_mins"`
-	EnableLogRotation                       bool   `json:"enable_log_rotation"`
-	LogRotateMaxSizeMB                      int    `json:"log_rotate_max_size_mb"`
-	LogRotateMaxBackups                     int    `json:"log_rotate_max_backups"`
-	LogRotateMaxAgeDays                     int    `json:"log_rotate_max_age_days"`
+	SecretCertificateThumbprint string `json:"secret_certificate_thumbprint"`
+	RegistrationKey             string `json:"registrationKey"`
+	SharedAccessSecret          string `json:"shared_secret"`
+	EnableReportAutoCleanup     bool   `json:"enable_report_auto_cleanup"`
+	ReportRetentionDays         int    `json:"report_retention_days"`
+	ReportCleanupIntervalMins   int    `json:"report_cleanup_interval_mins"`
+	EnableReleaseCheck          bool   `json:"enable_release_check"`
+	ReleaseCheckIntervalMins    int    `json:"release_check_interval_mins"`
+	EnableLogRotation           bool   `json:"enable_log_rotation"`
+	LogRotateMaxSizeMB          int    `json:"log_rotate_max_size_mb"`
+	LogRotateMaxBackups         int    `json:"log_rotate_max_backups"`
+	LogRotateMaxAgeDays         int    `json:"log_rotate_max_age_days"`
 	// DisableCategoryLogs disables writing the per-category log files
 	// (dsc-pull-server-{ui,dsc,scheduler,core}.log) in addition to the combined
 	// dsc-pull-server.log. Absent/false (default) => per-category files active.
-	DisableCategoryLogs bool `json:"disable_category_logs"`
+	DisableCategoryLogs                     bool   `json:"disable_category_logs"`
 	LegacyConfigurationRepoEnabled          bool   `json:"enable_configuration_repo_sync"`
 	LegacyConfigurationRepoURL              string `json:"configuration_repo_url"`
 	LegacyConfigurationRepoBranch           string `json:"configuration_repo_branch"`
@@ -209,6 +209,28 @@ type DBConfig struct {
 	User     string `json:"user"`
 	Password string `json:"password"`
 	Database string `json:"name"`
+	// UseEncryption controls whether the SQL Server connection is encrypted
+	// (go-mssqldb `encrypt` parameter). It is a *bool so an absent key is
+	// distinguishable from an explicit false: when absent, the effective value
+	// is true (secure-by-default), so database traffic is encrypted and an
+	// operator who forgets the key does not silently fall back to an
+	// unencrypted connection. An explicit false is an intentional opt-out.
+	UseEncryption *bool `json:"use_encryption"`
+	// TrustServerCertificate controls whether the SQL Server certificate is
+	// validated (go-mssqldb `trustservercertificate`, default false). When false
+	// the server certificate is validated; set true only for a self-signed
+	// certificate you cannot add to the trust store.
+	TrustServerCertificate bool `json:"trust_server_certificate"`
+}
+
+// UseEncryptionEnabled reports whether the SQL Server connection must be
+// encrypted. When use_encryption is absent the pointer is nil and the setting is
+// treated as true (secure-by-default).
+func (c DBConfig) UseEncryptionEnabled() bool {
+	if c.UseEncryption == nil {
+		return true
+	}
+	return *c.UseEncryption
 }
 
 type SAMLConfig struct {

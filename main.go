@@ -188,12 +188,14 @@ func main() {
 
 		// Automatic database initialization (CREATE IF NOT EXISTS)
 		dbCfg := &schema.DBConfig{
-			Driver:   global.AppConfig.Database.Driver,
-			Server:   global.AppConfig.Database.Server,
-			Port:     global.AppConfig.Database.Port,
-			User:     global.AppConfig.Database.User,
-			Password: global.AppConfig.Database.Password,
-			Database: global.AppConfig.Database.Database,
+			Driver:                 global.AppConfig.Database.Driver,
+			Server:                 global.AppConfig.Database.Server,
+			Port:                   global.AppConfig.Database.Port,
+			User:                   global.AppConfig.Database.User,
+			Password:               global.AppConfig.Database.Password,
+			Database:               global.AppConfig.Database.Database,
+			UseEncryption:          global.AppConfig.Database.UseEncryption,
+			TrustServerCertificate: global.AppConfig.Database.TrustServerCertificate,
 		}
 		dbPath := dbCfg.Database
 		if dbCfg.Driver == "sqlite" && !filepath.IsAbs(dbPath) {
