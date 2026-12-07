@@ -1,0 +1,68 @@
+name: MSSQL integration
+
+# Validates the SQL Server schema + token_sha256 migration (fresh AND
+# pre-existing databases) against a real SQL Server, on a hosted runner — no
+# infrastructure on your side. Purely read-only on the repository.
+#
+# This runs on demand and on a weekly schedule, NOT on every push/PR, so it never
+# slows the normal workflow or burns free minutes. The Go test it runs
+# (TestMSSQL_TokenSHA256SchemaFreshAndMigration) skips instantly unless
+# MSSQL_TEST_PASSWORD is set, so the main ci.yml is unaffected.
+#
+# Setup (one-time, on a public repo this is free):
+#   Settings → Secrets and variables → Actions → New repository secret
+#     Name : MSSQL_SA_PASSWORD
+#     Value: a strong password, 8+ chars with 3 of 4 of (upper, lower, digit,
+#            symbol). Must satisfy SQL Server complexity rules.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1' # Mon 03:17 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  mssql:
+    name: SQL Server schema + migration
+    runs-on: ubuntu-latest
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'select 1' || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 20s
+    env:
+      MSSQL_TEST_HOST: localhost
+      MSSQL_TEST_PORT: "1433"
+      MSSQL_TEST_USER: sa
+      MSSQL_TEST_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.11'
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      # Only the gated MSSQL integration test is run here; the rest of the suite
+      # is covered by ci.yml.
+      - name: Test SQL Server migration
+        run: go test -v -timeout 300s -run 'TestMSSQL_' ./internal/db/
