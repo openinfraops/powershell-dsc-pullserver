@@ -51,3 +51,27 @@ The map for Go is built with `graft build --lsp`, which adds compiler-grade
 - Install gopls (requires a Go toolchain ≥ 1.27 as of v0.24.0):
   `go install golang.org/x/tools/gopls@latest`.
 <!-- graft:end -->
+
+## Mandatory graft usage + token reporting
+
+The maintainer requires the agent to use the graft map for EVERY task in this
+repo, and to report the token savings at the end of each reply.
+
+Rules (non-negotiable):
+
+1. **Always use graft first.** Before grepping or opening source files, query
+   the map — `graft map` (orientation), `graft ask "<question>" --source`,
+   `graft skeleton <file>`, `graft grep "<literal>"`, `graft callers <symbol>`.
+   Pick the command that matches the task shape, per the section above.
+2. **Capture and report the savings.** Each graft command prints a line like
+   `[graft] tokens saved ≈ N (P%)`. Collect these across the turn and, at the
+   end of your reply, sum them and state the total, e.g.:
+   `🌱 graft saved ~N tokens this turn`.
+3. **Do not re-read whole files** the map already covers. Open a source file
+   only at the exact `file:line` a node points to, and only when the node lacks
+   a needed detail.
+4. **Keep the map fresh.** After any code change, run `graft build --lsp` so the
+   map (and the drift-check CI) stay accurate.
+5. **`graft/` is a local cache — never commit it.** Commit only the wiring
+   (`.claude/`, `AGENTS.md`, `opencode.json`, `.mcp.json`, `.github/`, `.ignore`).
+
