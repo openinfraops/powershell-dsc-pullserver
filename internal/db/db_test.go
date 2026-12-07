@@ -3,7 +3,7 @@ package db
 import (
 	"testing"
 
-	"github.com/denisenkom/go-mssqldb/msdsn"
+	"github.com/microsoft/go-mssqldb/msdsn"
 	"go-dsc-pull/internal/schema"
 )
 
@@ -23,7 +23,7 @@ func TestBuildMSDSN_EncodesCredentials(t *testing.T) {
 		t.Fatalf("credentials were not escaped in DSN: %s", dsn)
 	}
 
-	parsed, _, err := msdsn.Parse(dsn)
+	parsed, err := msdsn.Parse(dsn)
 	if err != nil {
 		t.Fatalf("msdsn.Parse(%q): %v", dsn, err)
 	}
@@ -54,7 +54,7 @@ func TestBuildMSDSN_DefaultEncryptsAndValidatesCert(t *testing.T) {
 	// Absent use_encryption (nil) => encrypt=true, trustservercertificate=false.
 	cfg := &schema.DBConfig{Driver: "sqlserver", Server: "db", Port: 1433, User: "u", Password: "p", Database: "d"}
 	dsn := buildMSDSN(cfg)
-	parsed, _, err := msdsn.Parse(dsn)
+	parsed, err := msdsn.Parse(dsn)
 	if err != nil {
 		t.Fatalf("msdsn.Parse(%q): %v", dsn, err)
 	}
@@ -75,7 +75,7 @@ func TestBuildMSDSN_ExplicitEncryptionFalse(t *testing.T) {
 		UseEncryption: schema.Ptr(false),
 	}
 	dsn := buildMSDSN(cfg)
-	parsed, _, err := msdsn.Parse(dsn)
+	parsed, err := msdsn.Parse(dsn)
 	if err != nil {
 		t.Fatalf("msdsn.Parse(%q): %v", dsn, err)
 	}
@@ -93,7 +93,7 @@ func TestBuildMSDSN_TrustServerCertificate(t *testing.T) {
 		TrustServerCertificate: true,
 	}
 	dsn := buildMSDSN(cfg)
-	parsed, _, err := msdsn.Parse(dsn)
+	parsed, err := msdsn.Parse(dsn)
 	if err != nil {
 		t.Fatalf("msdsn.Parse(%q): %v", dsn, err)
 	}

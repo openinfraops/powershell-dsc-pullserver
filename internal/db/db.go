@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	_ "github.com/denisenkom/go-mssqldb"
+	_ "github.com/microsoft/go-mssqldb"
 	"go-dsc-pull/internal"
 	"go-dsc-pull/internal/logs"
 	"go-dsc-pull/internal/schema"
