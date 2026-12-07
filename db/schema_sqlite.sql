@@ -12,12 +12,14 @@ CREATE TABLE IF NOT EXISTS user_api_tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
     token_hash TEXT NOT NULL,
+    token_sha256 TEXT NULL,
     label TEXT,
     is_active BOOLEAN DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     revoked_at TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_api_tokens_sha256 ON user_api_tokens(token_sha256);
 -- Table for uploaded DSC modules
 CREATE TABLE IF NOT EXISTS modules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

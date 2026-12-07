@@ -165,6 +165,7 @@ func TestMetricsHandler_UserAPIToken(t *testing.T) {
 	mustExec(t, database, `CREATE TABLE user_api_tokens (
 		user_id INTEGER NOT NULL,
 		token_hash TEXT NOT NULL,
+		token_sha256 TEXT NULL,
 		label TEXT,
 		is_active INTEGER DEFAULT 1,
 		created_at TEXT,
