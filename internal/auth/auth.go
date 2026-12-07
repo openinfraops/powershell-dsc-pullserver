@@ -4,85 +4,92 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/golang-jwt/jwt/v5"
+	"go-dsc-pull/internal"
+	"go-dsc-pull/internal/db"
 	"net/http"
 	"strings"
-	"go-dsc-pull/internal"
-	"github.com/golang-jwt/jwt/v5"
-	"go-dsc-pull/internal/db"
 )
 
 // JWT Bearer verification middleware
 func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			   // Always set auth
-			   auth := r.Header.Get("Authorization")
+			// Always set auth
+			auth := r.Header.Get("Authorization")
 
-			   // 1. Try to read the JWT from the cookie
-			   var tokenStr string
-			   if cookie, err := r.Cookie("jwt_token"); err == nil {
-				   tokenStr = cookie.Value
-			   } else if strings.HasPrefix(auth, "Bearer ") {
-				   // 2. Otherwise, fall back to the Authorization header (API, compatibility)
-				   tokenStr = strings.TrimPrefix(auth, "Bearer ")
-			   }
+			// 1. Try to read the JWT from the cookie
+			var tokenStr string
+			if cookie, err := r.Cookie("jwt_token"); err == nil {
+				tokenStr = cookie.Value
+			} else if strings.HasPrefix(auth, "Bearer ") {
+				// 2. Otherwise, fall back to the Authorization header (API, compatibility)
+				tokenStr = strings.TrimPrefix(auth, "Bearer ")
+			}
 
-			   if tokenStr != "" {
-				   appCfg, err := internal.LoadAppConfig("config.json")
-				   if err != nil {
-					   http.Error(w, "Server configuration error: unable to load config", http.StatusInternalServerError)
-					   return
-				   }
-				   secretValue := ResolveJWTSecret(appCfg)
-				   if secretValue == "" {
-					   http.Error(w, "Server configuration error: missing shared_secret", http.StatusInternalServerError)
-					   return
-				   }
-				   secret := []byte(secretValue)
-				   jwtToken, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
-					   if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-						   return nil, fmt.Errorf("Unexpected signing method")
-					   }
-					   return secret, nil
-				   })
-				   if err == nil && jwtToken.Valid {
-					   if claims, ok := jwtToken.Claims.(jwt.MapClaims); ok {
-						   if sub, ok := claims["sub"].(string); ok {
-							   ctx := context.WithValue(r.Context(), "userId", sub)
-							   r = r.WithContext(ctx)
-						   }
-					   }
-					   next.ServeHTTP(w, r)
-					   return
-				   }
-				   http.Error(w, "Invalid or expired token", http.StatusUnauthorized)
-				   return
-			   }
+			if tokenStr != "" {
+				appCfg, err := internal.LoadAppConfig("config.json")
+				if err != nil {
+					http.Error(w, "Server configuration error: unable to load config", http.StatusInternalServerError)
+					return
+				}
+				secretValue := ResolveJWTSecret(appCfg)
+				if secretValue == "" {
+					http.Error(w, "Server configuration error: missing shared_secret", http.StatusInternalServerError)
+					return
+				}
+				secret := []byte(secretValue)
+				jwtToken, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
+					if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+						return nil, fmt.Errorf("Unexpected signing method")
+					}
+					return secret, nil
+				})
+				if err == nil && jwtToken.Valid {
+					if claims, ok := jwtToken.Claims.(jwt.MapClaims); ok {
+						if sub, ok := claims["sub"].(string); ok {
+							// Reject a deactivated user: disabling an account must
+							// revoke access granted by an already-issued JWT rather
+							// than let it stay valid until expiry (GHSA-5x62).
+							if !db.IsUserActive(dbConn, sub) {
+								http.Error(w, "User not found or inactive", http.StatusUnauthorized)
+								return
+							}
+							ctx := context.WithValue(r.Context(), "userId", sub)
+							r = r.WithContext(ctx)
+						}
+					}
+					next.ServeHTTP(w, r)
+					return
+				}
+				http.Error(w, "Invalid or expired token", http.StatusUnauthorized)
+				return
+			}
 
-			   // If it is not Bearer, try the API token
-			   if strings.HasPrefix(auth, "Token ") {
-				   tokenStr := strings.TrimPrefix(auth, "Token ")
-				   userId, apiErr := db.CheckAPIToken(dbConn, tokenStr)
-				   if apiErr == nil && userId > 0 {
-					   // Verify that the user exists and is active
-					   var isActiveBool bool
-					   err := dbConn.QueryRow("SELECT is_active FROM users WHERE id = ?", userId).Scan(&isActiveBool)
-					   if err != nil || !isActiveBool {
-						   http.Error(w, "User not found or inactive", http.StatusUnauthorized)
-						   return
-					   }
-					   // Keep last login date fresh for API-token based sessions.
-					   _ = db.TouchLastLogon(dbConn, userId)
-					   ctx := context.WithValue(r.Context(), "userId", userId)
-					   r = r.WithContext(ctx)
-					   next.ServeHTTP(w, r)
-					   return
-				   }
-				   http.Error(w, "Invalid or expired API token", http.StatusUnauthorized)
-				   return
-			   }
-			   http.Error(w, "Missing or invalid Authorization header", http.StatusUnauthorized)
-			   return
+			// If it is not Bearer, try the API token
+			if strings.HasPrefix(auth, "Token ") {
+				tokenStr := strings.TrimPrefix(auth, "Token ")
+				userId, apiErr := db.CheckAPIToken(dbConn, tokenStr)
+				if apiErr == nil && userId > 0 {
+					// Verify that the user exists and is active
+					var isActiveBool bool
+					err := dbConn.QueryRow("SELECT is_active FROM users WHERE id = ?", userId).Scan(&isActiveBool)
+					if err != nil || !isActiveBool {
+						http.Error(w, "User not found or inactive", http.StatusUnauthorized)
+						return
+					}
+					// Keep last login date fresh for API-token based sessions.
+					_ = db.TouchLastLogon(dbConn, userId)
+					ctx := context.WithValue(r.Context(), "userId", userId)
+					r = r.WithContext(ctx)
+					next.ServeHTTP(w, r)
+					return
+				}
+				http.Error(w, "Invalid or expired API token", http.StatusUnauthorized)
+				return
+			}
+			http.Error(w, "Missing or invalid Authorization header", http.StatusUnauthorized)
+			return
 		})
 	}
 }

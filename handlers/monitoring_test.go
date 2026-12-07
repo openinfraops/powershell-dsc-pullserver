@@ -171,6 +171,15 @@ func TestMetricsHandler_UserAPIToken(t *testing.T) {
 		created_at TEXT,
 		revoked_at TEXT NULL
 	)`)
+	// A deactivated user must be denied even with a valid token (GHSA-5x62),
+	// so the token's owning user must exist and be active.
+	mustExec(t, database, `CREATE TABLE users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		email TEXT NOT NULL UNIQUE,
+		password_hash TEXT NOT NULL,
+		is_active BOOLEAN DEFAULT 1,
+		role TEXT DEFAULT 'user')`)
+	mustExec(t, database, `INSERT INTO users (id, email, password_hash, is_active, role) VALUES (1, 'zabbix@user.local', 'x', 1, 'user')`)
 	plain := "zabbix-api-token"
 	// AppConfig with driver "" (sqlite) so StoreAPIToken uses the sqlite branch.
 	setMetricsToken(t, "")
@@ -206,6 +215,42 @@ func TestMetricsHandler_UserAPIToken(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong api token status = %d, want 401", rec.Code)
+	}
+}
+
+// TestMetricsHandler_InactiveUserAPITokenDenied: a deactivated account must be
+// denied /metrics even while it holds a still-valid user API token (GHSA-5x62).
+func TestMetricsHandler_InactiveUserAPITokenDenied(t *testing.T) {
+	database := setupMonitoringDB(t)
+	mustExec(t, database, `CREATE TABLE user_api_tokens (
+		user_id INTEGER NOT NULL,
+		token_hash TEXT NOT NULL,
+		token_sha256 TEXT NULL,
+		label TEXT,
+		is_active INTEGER DEFAULT 1,
+		created_at TEXT,
+		revoked_at TEXT NULL
+	)`)
+	mustExec(t, database, `CREATE TABLE users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		email TEXT NOT NULL UNIQUE,
+		password_hash TEXT NOT NULL,
+		is_active BOOLEAN DEFAULT 1,
+		role TEXT DEFAULT 'user')`)
+	// Token owner exists but is deactivated (is_active = 0).
+	mustExec(t, database, `INSERT INTO users (id, email, password_hash, is_active, role) VALUES (1, 'dead@user.local', 'x', 0, 'user')`)
+	setMetricsToken(t, "")
+	plain := "inactive-api-token"
+	if err := db.StoreAPIToken(database, 1, plain, "zabbix"); err != nil {
+		t.Fatalf("store api token: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req.Header.Set("Authorization", "Token "+plain)
+	rec := httptest.NewRecorder()
+	MetricsHandler(database).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("inactive user api token status = %d, want 401", rec.Code)
 	}
 }
 

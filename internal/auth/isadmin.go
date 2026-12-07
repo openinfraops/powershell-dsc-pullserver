@@ -26,6 +26,11 @@ func IsAdmin(r *http.Request, dbConn *sql.DB) bool {
 		if err != nil || userId <= 0 {
 			return false
 		}
+		// A deactivated user must not retain administrator access via a still
+		// valid API token (GHSA-5x62).
+		if !db.IsUserActiveByID(dbConn, userId) {
+			return false
+		}
 		var role string
 		if err := dbConn.QueryRow("SELECT role FROM users WHERE id = ?", userId).Scan(&role); err != nil {
 			return false
@@ -84,6 +89,12 @@ func IsAdmin(r *http.Request, dbConn *sql.DB) bool {
 	emailRaw := claims["sub"]
 	email, ok := emailRaw.(string)
 	if !ok || email == "" {
+		return false
+	}
+
+	// A deactivated user must not be treated as an administrator even while
+	// holding a still-valid JWT (GHSA-5x62).
+	if !db.IsUserActive(dbConn, email) {
 		return false
 	}
 
