@@ -63,10 +63,13 @@ Rules (non-negotiable):
    the map — `graft map` (orientation), `graft ask "<question>" --source`,
    `graft skeleton <file>`, `graft grep "<literal>"`, `graft callers <symbol>`.
    Pick the command that matches the task shape, per the section above.
-2. **Capture and report the savings.** Each graft command prints a line like
-   `[graft] tokens saved ≈ N (P%)`. Collect these across the turn and, at the
-   end of your reply, sum them and state the total, e.g.:
-   `🌱 graft saved ~N tokens this turn`.
+2. **Capture and report the savings and the consumption.** Each graft command
+   prints two figures: `[graft] tokens saved ≈ N (P%)` and
+   `this output ≈ X tok` (the actual context tokens the graft output consumed).
+   Collect the per-call `N` (saved) and `X` (consumed) across the turn and, at
+   the end of your reply, sum each and state both totals, e.g.:
+   `🌱 graft saved ~N tokens this turn · consumed ~X tokens`.
+   Report consumed alongside saved on every reply, not just the savings.
 3. **Do not re-read whole files** the map already covers. Open a source file
    only at the exact `file:line` a node points to, and only when the node lacks
    a needed detail.
