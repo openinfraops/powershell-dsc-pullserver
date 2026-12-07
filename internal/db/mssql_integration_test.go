@@ -113,9 +113,10 @@ func mssqlSchemaPath(t *testing.T) string {
 func columnCount(t *testing.T, database *sql.DB, col string) int {
 	t.Helper()
 	var n int
-	// Parameterizing a catalog/object name is not supported, but both values are
-	// constants from our own schema, never user input.
-	row := database.QueryRow(`SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'user_api_tokens' AND COLUMN_NAME = ?`, col)
+	// The column/table name is a constant from our own schema (never user
+	// input), so it is interpolated directly: go-mssqldb does not accept a `?`
+	// placeholder here.
+	row := database.QueryRow(`SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'user_api_tokens' AND COLUMN_NAME = '` + col + `'`)
 	if err := row.Scan(&n); err != nil {
 		t.Fatalf("count column %s: %v", col, err)
 	}
@@ -125,7 +126,7 @@ func columnCount(t *testing.T, database *sql.DB, col string) int {
 func indexCount(t *testing.T, database *sql.DB, name string) int {
 	t.Helper()
 	var n int
-	row := database.QueryRow(`SELECT COUNT(*) FROM sys.indexes WHERE name = ? AND object_id = OBJECT_ID('user_api_tokens')`, name)
+	row := database.QueryRow(`SELECT COUNT(*) FROM sys.indexes WHERE name = '` + name + `' AND object_id = OBJECT_ID('user_api_tokens')`)
 	if err := row.Scan(&n); err != nil {
 		t.Fatalf("count index %s: %v", name, err)
 	}
