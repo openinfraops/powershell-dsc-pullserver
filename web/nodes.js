@@ -238,7 +238,10 @@ $(document).ready(function() {
                     return '<input type="checkbox" class="agent-select-checkbox" value="' + esc(row.agent_id) + '"' + checked + '>';
                 }
             },
-            { data: 'node_name', title: 'Name' },
+            {
+                data: 'node_name', title: 'Name',
+                render: function(data) { return esc(data); }
+            },
             {
                 data: 'last_communication', title: 'Last Communication',
                 render: function(data, type) { return type === 'sort' ? data : formatDate(data); }

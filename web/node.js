@@ -392,8 +392,8 @@ function renderRebootInfo() {
     let html = '<div class="alert ' + (loop ? 'alert-danger' : 'alert-warning') + ' py-2 px-3" style="max-width:520px;">';
     html += '<strong>' + (loop ? '⚠️ Reboot loop' : '🔄 Reboot requested') + '</strong>';
     html += '<ul class="mb-0 pl-3 mt-1" style="font-size:0.95em;">';
-    if (since) html += '<li>Requested since: ' + since + '</li>';
-    if (by) html += '<li>By: ' + by + '</li>';
+    if (since) html += '<li>Requested since: ' + escapeHtml(since) + '</li>';
+    if (by) html += '<li>By: ' + escapeHtml(by) + '</li>';
     html += '<li>Consecutive reports: ' + count + '</li>';
     if (loop) html += '<li>The node does not seem to reboot despite repeated requests.</li>';
     html += '</ul></div>';
@@ -463,7 +463,7 @@ function fillAgentInfo() {
     $('#agent-rereg-block').html(renderReregBlock());
     if (Array.isArray(state.agent.configurations) && state.agent.configurations.length > 0) {
         let html = `<strong>Associated configuration${state.agent.configurations.length > 1 ? 's' : ''}:</strong> ` +
-            state.agent.configurations.map(c => `<span class="badge badge-info mr-1">${c}</span>`).join(' ');
+            state.agent.configurations.map(c => `<span class="badge badge-info mr-1">${escapeHtml(c)}</span>`).join(' ');
         $('#agent-config-block').html(html);
     } else {
         $('#agent-config-block').html('');
@@ -502,7 +502,7 @@ function renderSelectedReport() {
         // Removes the StartDate, ModuleVersion, ResourceId and SourceInfo columns if present
         cols = cols.filter(c => c !== 'StartDate' && c !== 'ModuleVersion' && c !== 'ResourceId' && c !== 'SourceInfo');
         let html = `<p><strong>${title}</strong></p><table style="width:100%" class="table table-bordered table-sm"><thead><tr>`;
-        html += cols.map(c => `<th>${c}</th>`).join('');
+        html += cols.map(c => `<th>${escapeHtml(c)}</th>`).join('');
         html += '</tr></thead><tbody>';
         const isNotDesired = title.toLowerCase().includes('not in desired');
         for(const [rowIdx, res] of resources.entries()) {
@@ -511,17 +511,17 @@ function renderSelectedReport() {
                     let mod = res[c] || '';
                     let version = res['ModuleVersion'] || '';
                     if (mod) {
-                        return `<td>${mod}${version ? '<span class="badge badge-info" style="font-size:90%; margin-left:6px;">' + version + '</span>' : ''}</td>`;
+                        return `<td>${escapeHtml(mod)}${version ? '<span class="badge badge-info" style="font-size:90%; margin-left:6px;">' + escapeHtml(version) + '</span>' : ''}</td>`;
                     } else {
                         return `<td></td>`;
                     }
                 } else if (c.toLowerCase() === 'error' && isNotDesired) {
                     let err = res[c] || '';
                     let shortErr = err.length > 60 ? err.substring(0, 60) + '…' : err;
-                    let btn = err ? `<a href="#" class="show-error-modal" data-error="${encodeURIComponent(err)}" data-row="${rowIdx}">${shortErr}</a>` : '';
+                    let btn = err ? `<a href="#" class="show-error-modal" data-error="${encodeURIComponent(err)}" data-row="${rowIdx}">${escapeHtml(shortErr)}</a>` : '';
                     return `<td>${btn}</td>`;
                 } else {
-                    return `<td>${res[c] || ''}</td>`;
+                    return `<td>${escapeHtml(res[c] || '')}</td>`;
                 }
             }).join('') + '</tr>';
         }
@@ -573,28 +573,28 @@ function renderSelectedReport() {
         try {
             const first = JSON.parse(report.Errors[0]);
             cols = Object.keys(first);
-            table += cols.map(c => `<th>${c}</th>`).join('');
+            table += cols.map(c => `<th>${escapeHtml(c)}</th>`).join('');
             table += '</tr></thead><tbody>';
             for(const errStr of report.Errors) {
                 try {
                     const err = JSON.parse(errStr);
-                    table += '<tr>' + cols.map(c => `<td>${err[c] || ''}</td>`).join('') + '</tr>';
+                    table += '<tr>' + cols.map(c => `<td>${escapeHtml(err[c] || '')}</td>`).join('') + '</tr>';
                 } catch(e) {
-                    table += `<tr><td colspan="${cols.length}">${errStr}</td></tr>`;
+                    table += `<tr><td colspan="${cols.length}">${escapeHtml(errStr)}</td></tr>`;
                 }
             }
             table += '</tbody></table>';
         } catch(e) {
-            table = report.Errors.join('<br>');
+            table = report.Errors.map(x => escapeHtml(x)).join('<br>');
         }
         errorsHtml = `<p><strong>Errors:</strong></p>${table}`;
     }
 
     return `
-        <div class="${statusClass}" style="padding:8px 12px;"><strong>Status:</strong> <span id="report-status">${statusText}</span></div>
-        <div><strong>Start Time:</strong> <span id="report-starttime">${startTime}</span></div>
-        <div><strong>End Time:</strong> <span id="report-endtime">${endTime}</span></div>
-        <div><strong>Operation Type:</strong> <span id="report-operationtype">${operationType}</span></div>
+        <div class="${statusClass}" style="padding:8px 12px;"><strong>Status:</strong> <span id="report-status">${escapeHtml(statusText)}</span></div>
+        <div><strong>Start Time:</strong> <span id="report-starttime">${escapeHtml(startTime)}</span></div>
+        <div><strong>End Time:</strong> <span id="report-endtime">${escapeHtml(endTime)}</span></div>
+        <div><strong>Operation Type:</strong> <span id="report-operationtype">${escapeHtml(operationType)}</span></div>
         <div><strong>Reboot Requested:</strong> <span id="report-rebootreq">${rebootRequested ? 'Yes' : 'No'}</span></div>
         <hr>
         ${renderResourceTable(resourcesInDesired, 'Resources In Desired State')}
@@ -603,7 +603,7 @@ function renderSelectedReport() {
         <div style="margin-top:1em;">
             <button id="toggle-raw-json" class="btn btn-outline-secondary btn-sm" type="button" style="margin-bottom:5px;">Show raw data</button>
             <div id="raw-json-block" style="display:none; max-width:100%; overflow-x:auto;">
-                <pre id="report-json" style="background:#eee; padding:10px;">${JSON.stringify(report, null, 2)}</pre>
+                <pre id="report-json" style="background:#eee; padding:10px;">${escapeHtml(JSON.stringify(report, null, 2))}</pre>
             </div>
         </div>
                 <script>

@@ -84,17 +84,24 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 			txFailed := false
 			reportId := int64(0)
 
-			// Checks whether a report already exists for this job_id
-			var count int
-			err = tx.QueryRow("SELECT COUNT(*) FROM reports WHERE job_id = ?", report.JobId).Scan(&count)
-			if err != nil {
-				log.Printf("[SENDREPORT] Error SELECT COUNT on reports: %v", err)
+			// A DSC job_id belongs to a single node. A node may re-send (update) a
+			// report it already owns, but must never overwrite or claim another
+			// node's report by reusing its job_id (GHSA-j7jm-8j59-cf2x): the update
+			// is scoped to (job_id, agent_id), and a job_id owned by another node is
+			// refused rather than reattributed to the caller.
+			var owned, foreign int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM reports WHERE job_id = ? AND agent_id = ?`, report.JobId, agentId).Scan(&owned); err != nil {
+				log.Printf("[SENDREPORT] Error SELECT COUNT (owned) on reports: %v", err)
 			}
-			if count > 0 {
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM reports WHERE job_id = ? AND agent_id <> ?`, report.JobId, agentId).Scan(&foreign); err != nil {
+				log.Printf("[SENDREPORT] Error SELECT COUNT (foreign) on reports: %v", err)
+			}
+			switch {
+			case owned > 0:
 				log.Printf("[SENDREPORT] Updating report in database: agent_id=%s, job_id=%s, operation_type=%s", agentId, report.JobId, report.OperationType)
 				_, err = tx.Exec(`UPDATE reports SET 
 						agent_id=?, report_format_version=?, operation_type=?, refresh_mode=?, status=?, start_time=?, end_time=?, reboot_requested=?, errors=?, status_data=?, additional_data=?, mof_applied=?, raw_json=?
-						WHERE job_id=?`,
+						WHERE job_id=? AND agent_id=?`,
 					agentId,
 					report.ReportFormatVersion,
 					report.OperationType,
@@ -109,15 +116,19 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 					mofApplied,
 					string(reportBody),
 					report.JobId,
+					agentId,
 				)
 				if err != nil {
 					log.Printf("[SENDREPORT] Error updating report in database: %v", err)
 					txFailed = true
 				}
 				if !txFailed {
-					_ = tx.QueryRow(`SELECT id FROM reports WHERE job_id = ?`, report.JobId).Scan(&reportId)
+					_ = tx.QueryRow(`SELECT id FROM reports WHERE job_id = ? AND agent_id = ?`, report.JobId, agentId).Scan(&reportId)
 				}
-			} else {
+			case foreign > 0:
+				log.Printf("[SENDREPORT] Refusing job_id=%q for agent_id=%q: already owned by another node", report.JobId, agentId)
+				txFailed = true
+			default:
 				log.Printf("[SENDREPORT] Inserting report in database: agent_id=%s, job_id=%s, operation_type=%s", agentId, report.JobId, report.OperationType)
 				insRes, err := tx.Exec(`INSERT INTO reports (
 						agent_id, job_id, report_format_version, operation_type, refresh_mode, status, start_time, end_time, reboot_requested, errors, status_data, additional_data, mof_applied, raw_json, created_at

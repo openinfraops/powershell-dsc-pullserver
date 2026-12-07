@@ -146,7 +146,7 @@ func parsePublicKeyField(value string) (publicKey, algorithm string) {
 // enabled but no certificate is presented (e.g. plain HTTP), we fail closed
 // because the identity cannot be established.
 func verifyNodeCertBinding(r *http.Request, dbConn *sql.DB, agentId string) (bool, string) {
-	if global.AppConfig == nil || !global.AppConfig.DSCPullServer.EnableClientCertValidation {
+	if global.AppConfig == nil || !global.AppConfig.DSCPullServer.ClientCertValidationEnabled() {
 		return true, ""
 	}
 	presented := clientCertThumbprint(r)

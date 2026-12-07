@@ -76,7 +76,7 @@ func TestFatalSecurityErrorsCertValidationOverHTTP(t *testing.T) {
 	// fail-open configuration: no client certificate is negotiated, so the
 	// pull endpoints are NOT protected by mTLS. The server must refuse to start.
 	cfg := &schema.AppConfig{}
-	cfg.DSCPullServer.EnableClientCertValidation = true
+	cfg.DSCPullServer.EnableClientCertValidation = schema.Ptr(true)
 	cfg.DSCPullServer.EnableHTTPS = false
 
 	errs := FatalSecurityErrors(cfg)
@@ -96,7 +96,7 @@ func TestFatalSecurityErrorsCertValidationOverHTTP(t *testing.T) {
 func TestFatalSecurityErrorsCertValidationOverHTTPS(t *testing.T) {
 	// The valid production combination must not be rejected.
 	cfg := &schema.AppConfig{}
-	cfg.DSCPullServer.EnableClientCertValidation = true
+	cfg.DSCPullServer.EnableClientCertValidation = schema.Ptr(true)
 	cfg.DSCPullServer.EnableHTTPS = true
 	if errs := FatalSecurityErrors(cfg); len(errs) != 0 {
 		t.Fatalf("expected no fatal errors for mTLS over HTTPS, got %v", errs)
@@ -107,9 +107,43 @@ func TestFatalSecurityErrorsNoCertValidationOverHTTP(t *testing.T) {
 	// HTTP without client-certificate validation is an explicit opt-out (no
 	// mTLS expected), so it is allowed (only a startup WARN is emitted).
 	cfg := &schema.AppConfig{}
-	cfg.DSCPullServer.EnableClientCertValidation = false
+	cfg.DSCPullServer.EnableClientCertValidation = schema.Ptr(false)
 	cfg.DSCPullServer.EnableHTTPS = false
 	if errs := FatalSecurityErrors(cfg); len(errs) != 0 {
 		t.Fatalf("expected no fatal errors for HTTP without client-cert validation, got %v", errs)
+	}
+}
+
+// ClientCertValidationEnabled returns the secure default (true) when the config
+// key is absent (nil pointer), and honors an explicit false/true.
+func TestClientCertValidationEnabledDefault(t *testing.T) {
+	// Absent key => secure-by-default true.
+	if !(schema.HTTPConfig{}).ClientCertValidationEnabled() {
+		t.Fatalf("absent enable_client_cert_validation must default to true (secure)")
+	}
+	if !(schema.HTTPConfig{EnableClientCertValidation: schema.Ptr(true)}).ClientCertValidationEnabled() {
+		t.Fatalf("explicit true must be honored")
+	}
+	if (schema.HTTPConfig{EnableClientCertValidation: schema.Ptr(false)}).ClientCertValidationEnabled() {
+		t.Fatalf("explicit false (opt-out) must be honored as false")
+	}
+}
+
+// An absent key (nil) is treated as true: over HTTP that is a fail-open
+// configuration and must refuse to start, exactly like an explicit true.
+func TestFatalSecurityErrorsAbsentCertValidationOverHTTP(t *testing.T) {
+	cfg := &schema.AppConfig{}
+	cfg.DSCPullServer.EnableHTTPS = false
+	if errs := FatalSecurityErrors(cfg); len(errs) != 1 {
+		t.Fatalf("absent enable_client_cert_validation over HTTP must be fatal, got %v", errs)
+	}
+}
+
+// An absent key over HTTPS is the secure-by-default combination and is allowed.
+func TestFatalSecurityErrorsAbsentCertValidationOverHTTPS(t *testing.T) {
+	cfg := &schema.AppConfig{}
+	cfg.DSCPullServer.EnableHTTPS = true
+	if errs := FatalSecurityErrors(cfg); len(errs) != 0 {
+		t.Fatalf("absent enable_client_cert_validation over HTTPS must be allowed, got %v", errs)
 	}
 }

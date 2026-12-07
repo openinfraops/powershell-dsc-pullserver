@@ -121,19 +121,42 @@ func ExportAgentsCSVHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		_ = cw.Write([]string{
-			nodeName,
-			agentID,
-			deref(lcmVersion),
-			deref(registrationType),
-			deref(state),
-			deref(registeredAt),
-			deref(lastComm),
-			deref(certNotAfter),
+			neutralCSVFormula(nodeName),
+			neutralCSVFormula(agentID),
+			neutralCSVFormula(deref(lcmVersion)),
+			neutralCSVFormula(deref(registrationType)),
+			neutralCSVFormula(deref(state)),
+			neutralCSVFormula(deref(registeredAt)),
+			neutralCSVFormula(deref(lastComm)),
+			neutralCSVFormula(deref(certNotAfter)),
 			strconv.FormatBool(needsRecompile),
-			deref(deletedAt),
-			deref(deletedBy),
+			neutralCSVFormula(deref(deletedAt)),
+			neutralCSVFormula(deref(deletedBy)),
 		})
 	}
+}
+
+// neutralCSVFormula neutralizes spreadsheet formula injection in a CSV cell that
+// holds a value drawn from the database (e.g. a node-supplied node_name). A cell
+// beginning with =, +, -, @, or a tab/newline character can be executed as a
+// spreadsheet formula (or break out of its cell) when the exported file is
+// opened, so we prefix it with a single quote to force text mode.
+func neutralCSVFormula(s string) string {
+	if s == "" {
+		return s
+	}
+	if neutralCSVDangerousStart(s[0]) {
+		return "'" + s
+	}
+	return s
+}
+
+func neutralCSVDangerousStart(c byte) bool {
+	switch c {
+	case '=', '+', '-', '@', '\t', '\r', '\n':
+		return true
+	}
+	return false
 }
 
 // deref returns the pointed value, or an empty string when the pointer is nil.

@@ -82,7 +82,11 @@ func validMetricsToken(r *http.Request, expected string, dbConn *sql.DB) bool {
 	// 2. Fall back to a valid user API token, so the same {TOKEN_API} used for
 	//    /api/v1/* can also scrape /metrics.
 	if userId, err := internaldb.CheckAPIToken(dbConn, provided); err == nil && userId > 0 {
-		return true
+		// The owning user must still be active: disabling a user revokes API
+		// token access used to scrape metrics too (GHSA-5x62).
+		if internaldb.IsUserActiveByID(dbConn, userId) {
+			return true
+		}
 	}
 
 	return false

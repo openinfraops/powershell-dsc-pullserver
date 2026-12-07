@@ -3,7 +3,9 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"go-dsc-pull/internal/auth"
 	"go-dsc-pull/internal/db"
 	"go-dsc-pull/internal/global"
 )
@@ -17,17 +19,33 @@ func AgentConfigsAPIHandlerPostDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	database := db.Shared()
+	if database == nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	// Admin only: this link decides which configuration a node downloads and
+	// applies as SYSTEM, so a low-privileged user must not be able to assign or
+	// remove configurations on any node. (The route only authenticates; it does
+	// not authorize, hence the explicit check below, matching the other mutating
+	// handlers.)
+	if !auth.IsAdmin(r, database) {
+		http.Error(w, "Forbidden: admin only", http.StatusForbidden)
+		return
+	}
+
+	driver := global.AppConfig.Database.Driver
+	actor := currentUserEmail(r, database)
+	ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
 
 	switch r.Method {
 	case http.MethodPost, http.MethodDelete:
-		   // TODO: Replace with new admin check middleware if needed
 		if r.Method == http.MethodPost {
 			var req struct { ConfigurationName string `json:"configuration_name"` }
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ConfigurationName == "" {
 				http.Error(w, "Missing or invalid configuration name", http.StatusBadRequest)
 				return
 			}
-			   driver := global.AppConfig.Database.Driver
 			   if driver == "sqlite" {
 				   _, err := database.Exec(`INSERT OR REPLACE INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, req.ConfigurationName)
 				   if err != nil {
@@ -41,6 +59,8 @@ func AgentConfigsAPIHandlerPostDelete(w http.ResponseWriter, r *http.Request) {
 					   return
 				   }
 			   }
+			   _ = db.InsertAudit(database, driver, actor, "agent.configuration.assign", "agent",
+				   fmt.Sprintf("Assigned configuration %q to agent %s", req.ConfigurationName, agentId), ip)
 			   w.WriteHeader(http.StatusCreated)
 		} else {
 			var req struct { ConfigurationName string `json:"configuration_name"` }
@@ -53,6 +73,8 @@ func AgentConfigsAPIHandlerPostDelete(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Error deleting config", http.StatusInternalServerError)
 				return
 			}
+			_ = db.InsertAudit(database, driver, actor, "agent.configuration.unassign", "agent",
+				fmt.Sprintf("Removed configuration %q from agent %s", req.ConfigurationName, agentId), ip)
 			w.WriteHeader(http.StatusNoContent)
 		}
 	default:

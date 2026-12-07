@@ -188,12 +188,14 @@ func main() {
 
 		// Automatic database initialization (CREATE IF NOT EXISTS)
 		dbCfg := &schema.DBConfig{
-			Driver:   global.AppConfig.Database.Driver,
-			Server:   global.AppConfig.Database.Server,
-			Port:     global.AppConfig.Database.Port,
-			User:     global.AppConfig.Database.User,
-			Password: global.AppConfig.Database.Password,
-			Database: global.AppConfig.Database.Database,
+			Driver:                 global.AppConfig.Database.Driver,
+			Server:                 global.AppConfig.Database.Server,
+			Port:                   global.AppConfig.Database.Port,
+			User:                   global.AppConfig.Database.User,
+			Password:               global.AppConfig.Database.Password,
+			Database:               global.AppConfig.Database.Database,
+			UseEncryption:          global.AppConfig.Database.UseEncryption,
+			TrustServerCertificate: global.AppConfig.Database.TrustServerCertificate,
 		}
 		dbPath := dbCfg.Database
 		if dbCfg.Driver == "sqlite" && !filepath.IsAbs(dbPath) {
@@ -288,7 +290,7 @@ func main() {
 					// Thumbprint verification if client certificate validation is enabled
 					// We do NOT perform this check for the DSC registration route (PUT /PSDSCPullServer.svc/{node})
 					isRegister := r.Method == "PUT" && strings.HasPrefix(r.URL.Path, "/PSDSCPullServer.svc/") && len(strings.Split(r.URL.Path, "/")) == 3
-					if global.AppConfig.DSCPullServer.EnableClientCertValidation && !isRegister {
+					if global.AppConfig.DSCPullServer.ClientCertValidationEnabled() && !isRegister {
 						// Checks the presence of the thumbprint in the database (thumbprints
 						// are stored in lowercase, the comparison stays index-friendly).
 						registered, err := db.IsCertificateThumbprintRegistered(dbConn, sha1sumLower)
@@ -347,7 +349,7 @@ func main() {
 				MinVersion: tls.VersionTLS12,
 			}
 			// Checks whether client certificate validation is enabled.
-			if global.AppConfig.DSCPullServer.EnableClientCertValidation {
+			if global.AppConfig.DSCPullServer.ClientCertValidationEnabled() {
 				// Always require a client certificate: the thumbprint middleware
 				// (node enrollment) only runs if a certificate is presented.
 				// bypass_ca_validation only conditions the CA chain validation,

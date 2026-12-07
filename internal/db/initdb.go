@@ -77,6 +77,11 @@ func InitDB(cfg *schema.DBConfig) {
 		os.Exit(1)
 	}
 
+	if err := EnsureAPITokenSchema(database, cfg.Driver); err != nil {
+		logs.WriteLogFile("ERROR [INITDB] Failed to ensure user_api_tokens schema columns: " + err.Error())
+		os.Exit(1)
+	}
+
 	if _, err := InitializeDscSettings(database, cfg.Driver); err != nil {
 		logs.WriteLogFile("ERROR [INITDB] Failed to initialize dsc_settings: " + err.Error())
 		os.Exit(1)

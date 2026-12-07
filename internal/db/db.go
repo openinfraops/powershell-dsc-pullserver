@@ -1,19 +1,22 @@
 package db
 
 import (
-	"time"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
-	"log"
-	"path/filepath"
-	"go-dsc-pull/utils"
-	"go-dsc-pull/internal/schema"
+	_ "github.com/microsoft/go-mssqldb"
 	"go-dsc-pull/internal"
 	"go-dsc-pull/internal/logs"
-	 _ "modernc.org/sqlite"
-	 _ "github.com/denisenkom/go-mssqldb"
+	"go-dsc-pull/internal/schema"
+	"go-dsc-pull/utils"
+	"log"
+	_ "modernc.org/sqlite"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
 )
 
 // InsertAudit inserts an audit entry (generic, without structured before/after
@@ -110,25 +113,50 @@ func LoadDBConfig(path string) (*schema.DBConfig, error) {
 		absPath = path
 	} else {
 		exeDir, err := utils.ExePath()
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		absPath = filepath.Join(filepath.Dir(exeDir), path)
 	}
 	f, err := os.Open(absPath)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer f.Close()
 	var raw map[string]interface{}
-	if err := json.NewDecoder(f).Decode(&raw); err != nil { return nil, err }
+	if err := json.NewDecoder(f).Decode(&raw); err != nil {
+		return nil, err
+	}
 	dbRaw, ok := raw["database"].(map[string]interface{})
 	if !ok {
 		return nil, fmt.Errorf("database config not found or invalid format")
 	}
 	cfg := &schema.DBConfig{}
-	if v, ok := dbRaw["driver"].(string); ok { cfg.Driver = v }
-	if v, ok := dbRaw["server"].(string); ok { cfg.Server = v }
-	if v, ok := dbRaw["port"].(float64); ok { cfg.Port = int(v) }
-	if v, ok := dbRaw["user"].(string); ok { cfg.User = v }
-	if v, ok := dbRaw["password"].(string); ok { cfg.Password = v }
-	if v, ok := dbRaw["name"].(string); ok { cfg.Database = v }
+	if v, ok := dbRaw["driver"].(string); ok {
+		cfg.Driver = v
+	}
+	if v, ok := dbRaw["server"].(string); ok {
+		cfg.Server = v
+	}
+	if v, ok := dbRaw["port"].(float64); ok {
+		cfg.Port = int(v)
+	}
+	if v, ok := dbRaw["user"].(string); ok {
+		cfg.User = v
+	}
+	if v, ok := dbRaw["password"].(string); ok {
+		cfg.Password = v
+	}
+	if v, ok := dbRaw["name"].(string); ok {
+		cfg.Database = v
+	}
+	if v, ok := dbRaw["use_encryption"].(bool); ok {
+		b := v
+		cfg.UseEncryption = &b
+	}
+	if v, ok := dbRaw["trust_server_certificate"].(bool); ok {
+		cfg.TrustServerCertificate = v
+	}
 	return cfg, nil
 }
 
@@ -146,9 +174,40 @@ func OpenDB(cfg *schema.DBConfig) (*sql.DB, error) {
 	} else if cfg.Driver == "postgres" {
 		dsn = fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", cfg.User, cfg.Password, cfg.Server, cfg.Port, cfg.Database)
 	} else if cfg.Driver == "mssql" || cfg.Driver == "sqlserver" {
-		dsn = fmt.Sprintf("sqlserver://%s:%s@%s:%d?database=%s", cfg.User, cfg.Password, cfg.Server, cfg.Port, cfg.Database)
+		dsn = buildMSDSN(cfg)
 	}
 	return sql.Open(cfg.Driver, dsn)
+}
+
+// buildMSDSN builds the SQL Server (go-mssqldb) connection string.
+//
+// Credentials and the database name are percent-encoded so special characters
+// (@, :, /, #) cannot break, mis-parse or be injected into the DSN. Encryption
+// is forced on by default (encrypt=true, trustservercertificate=false) so
+// database traffic beyond the login packet is encrypted and the server
+// certificate is validated; both are configurable via UseEncryption and
+// TrustServerCertificate (GHSA-gp9p-6g5c-cfw7).
+func buildMSDSN(cfg *schema.DBConfig) string {
+	q := url.Values{}
+	if cfg.Database != "" {
+		q.Set("database", cfg.Database)
+	}
+	if cfg.UseEncryptionEnabled() {
+		q.Set("encrypt", "true")
+	} else {
+		// Explicit opt-out: use the driver's "disable" value so no TLS is set up
+		// at all (encrypt=false still populates a TLS config).
+		q.Set("encrypt", "disable")
+	}
+	q.Set("trustservercertificate", strconv.FormatBool(cfg.TrustServerCertificate))
+
+	u := &url.URL{
+		Scheme:   "sqlserver",
+		User:     url.UserPassword(cfg.User, cfg.Password),
+		Host:     net.JoinHostPort(cfg.Server, strconv.Itoa(cfg.Port)),
+		RawQuery: q.Encode(),
+	}
+	return u.String()
 }
 
 // shared is the process-wide connection pool created once at startup.

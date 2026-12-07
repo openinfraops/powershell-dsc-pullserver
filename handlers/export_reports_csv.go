@@ -79,13 +79,13 @@ func ExportAgentReportsCSVHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		_ = cw.Write([]string{
-			jobID,
-			createdAt,
-			status,
-			operationType,
+			neutralCSVFormula(jobID),
+			neutralCSVFormula(createdAt),
+			neutralCSVFormula(status),
+			neutralCSVFormula(operationType),
 			strconv.Itoa(mofApplied),
-			deref(startTime),
-			deref(endTime),
+			neutralCSVFormula(deref(startTime)),
+			neutralCSVFormula(deref(endTime)),
 		})
 	}
 }

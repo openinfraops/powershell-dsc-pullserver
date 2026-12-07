@@ -65,12 +65,18 @@ CREATE TABLE user_api_tokens (
     id INT IDENTITY(1,1) PRIMARY KEY,
     user_id INT NOT NULL,
     token_hash NVARCHAR(255) NOT NULL,
+    token_sha256 NVARCHAR(64) NULL,
     label NVARCHAR(255),
     is_active BIT DEFAULT 1,
     created_at DATETIME DEFAULT GETUTCDATE(),
     revoked_at DATETIME,
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
+-- The idx_user_api_tokens_sha256 unique index is deliberately NOT created here:
+-- on a pre-existing database the column token_sha256 may not exist yet (added by
+-- a later release), so a guarded CREATE INDEX on an absent column would fail. It
+-- is created idempotently by EnsureAPITokenSchema (runs right after this schema)
+-- for both fresh and existing databases.
 
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='modules' AND xtype='U')
 CREATE TABLE modules (
@@ -143,7 +149,7 @@ IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='dsc_infra_info' AND xtype='U
 CREATE TABLE dsc_infra_info (
     id INT PRIMARY KEY CHECK (id = 1),
     web_version NVARCHAR(20) DEFAULT '0.0.1',
-    db_version NVARCHAR(20) DEFAULT '1.11.0',
+    db_version NVARCHAR(20) DEFAULT '1.12.0',
     latest_release NVARCHAR(50) NULL,
     latest_release_url NVARCHAR(255) NULL,
     update_available BIT DEFAULT 0,
@@ -152,10 +158,10 @@ CREATE TABLE dsc_infra_info (
     updated_at DATETIME DEFAULT GETUTCDATE()
 );
 IF NOT EXISTS (SELECT 1 FROM dsc_infra_info WHERE id = 1)
-    INSERT INTO dsc_infra_info (id, web_version, db_version, updated_at) VALUES (1, '0.0.1', '1.11.0', GETUTCDATE());
+    INSERT INTO dsc_infra_info (id, web_version, db_version, updated_at) VALUES (1, '0.0.1', '1.12.0', GETUTCDATE());
 -- Raise db_version (read by the "About" page) even on an existing database,
 -- as schema_sqlite.sql does at startup.
-UPDATE dsc_infra_info SET db_version = '1.11.0', updated_at = GETUTCDATE() WHERE id = 1;
+UPDATE dsc_infra_info SET db_version = '1.12.0', updated_at = GETUTCDATE() WHERE id = 1;
 
 IF EXISTS (SELECT * FROM sysobjects WHERE name='dsc_infra_info' AND xtype='U')
 BEGIN

@@ -106,7 +106,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 	old := global.AppConfig
 	global.AppConfig = &schema.AppConfig{
 		Database:      schema.DBConfig{Driver: "sqlite"},
-		DSCPullServer: schema.HTTPConfig{RegistrationKey: "test-registration-key"},
+		DSCPullServer: schema.HTTPConfig{RegistrationKey: "test-registration-key", EnableClientCertValidation: schema.Ptr(false)},
 		WebUI:         schema.HTTPConfig{TrustedProxies: []string{}},
 	}
 	t.Cleanup(func() { global.AppConfig = old })

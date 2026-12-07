@@ -5,7 +5,9 @@
     "server": "localhost",
     "user": "sa",
     "password": "YourStrongPassword",
-    "port": 1433
+    "port": 1433,
+    "use_encryption": true,
+    "trust_server_certificate": false
   },
   "dsc_pullserver": {
     "cert_file": "dsc-dev.local.crt",

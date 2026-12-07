@@ -80,13 +80,29 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 		}
 		var userId int
 		var isActiveBool bool
-		err := dbConn.QueryRow("SELECT id, is_active FROM users WHERE email = ?", email).Scan(&userId, &isActiveBool)
+		// Only match SAML-origin accounts. A local (or any non-SAML) account
+		// that happens to share the same e-mail must NEVER be matched or have
+		// its role overwritten by a SAML login — otherwise a SAML user whose
+		// e-mail collides with a local account (e.g. the break-glass
+		// administrator) would get a session on that account and change its
+		// role to the SAML-derived one (identity confusion / role takeover).
+		// The local password login path already refuses source='saml'; here we
+		// mirror that by refusing to match non-SAML accounts.
+		source := "saml"
+		err := dbConn.QueryRow("SELECT id, is_active FROM users WHERE email = ? AND source = ?", email, source).Scan(&userId, &isActiveBool)
 		if err == sql.ErrNoRows {
+			// No SAML account for this e-mail. Create one. If another account
+			// (local, or any other source) already owns this e-mail, the
+			// UNIQUE constraint on users.email makes the INSERT fail — we must
+			// NOT fall back to that account, so we deny access instead.
 			log.Printf("[SAML] Creating new user: %s %s <%s> (role: %s)", firstName, lastName, email, role)
 			_, err := dbConn.Exec("INSERT INTO users (first_name, last_name, email, password_hash, is_active, last_logon_date, source, role) VALUES (?, ?, ?, '', 1, ?, 'saml', ?)", firstName, lastName, email, time.Now().Format("2006-01-02 15:04:05"), role)
 			if err != nil {
-				log.Printf("[SAML] Error creating user: %v", err)
-				http.Error(w, "Error creating user", http.StatusInternalServerError)
+				// The e-mail is already owned by a non-SAML account (UNIQUE
+				// constraint). Explicitly deny: never open a session on the
+				// colliding account nor touch its role.
+				log.Printf("[SAML] Denied: e-mail %s already belongs to a non-SAML account: %v", email, err)
+				http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
 				return
 			}
 		} else if err != nil && err != sql.ErrNoRows {
@@ -99,7 +115,9 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			http.Redirect(w, r, "/web/login?error=blocked", http.StatusFound)
 			return
 		} else {
-			// Update the last logon date
+			// SAML account already exists: update the last logon date and its
+			// role from the SAML-derived value. This is safe here because the
+			// account is guaranteed to be source='saml' (see the query above).
 			if err := db.UpdateLastLogon(dbConn, userId); err != nil {
 				log.Printf("[SAML] Error updating last_logon_date: %v", err)
 			}

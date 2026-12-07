@@ -92,7 +92,7 @@ func TestConfigurationContentHandler_ExtractsAgentIdFromDSCWrapper(t *testing.T)
 	}()
 	db.SetShared(database)
 	global.AppConfig = &schema.AppConfig{
-		DSCPullServer: schema.HTTPConfig{EnableClientCertValidation: true, BypassCAValidation: true},
+		DSCPullServer: schema.HTTPConfig{EnableClientCertValidation: schema.Ptr(true), BypassCAValidation: true},
 	}
 
 	req := httptest.NewRequest(http.MethodGet,
