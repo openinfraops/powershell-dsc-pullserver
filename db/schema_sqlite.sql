@@ -19,7 +19,11 @@ CREATE TABLE IF NOT EXISTS user_api_tokens (
     revoked_at TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_user_api_tokens_sha256 ON user_api_tokens(token_sha256);
+-- The idx_user_api_tokens_sha256 unique index is deliberately NOT created here:
+-- on a pre-existing database the column token_sha256 may not exist yet (added by
+-- a later release), so a CREATE INDEX would fail with "no such column". It is
+-- created idempotently by EnsureAPITokenSchema (runs right after this schema)
+-- for both fresh and existing databases.
 -- Table for uploaded DSC modules
 CREATE TABLE IF NOT EXISTS modules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

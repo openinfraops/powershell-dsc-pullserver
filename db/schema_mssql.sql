@@ -72,8 +72,11 @@ CREATE TABLE user_api_tokens (
     revoked_at DATETIME,
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_user_api_tokens_sha256' AND object_id = OBJECT_ID('user_api_tokens'))
-    CREATE UNIQUE INDEX idx_user_api_tokens_sha256 ON user_api_tokens(token_sha256) WHERE token_sha256 IS NOT NULL;
+-- The idx_user_api_tokens_sha256 unique index is deliberately NOT created here:
+-- on a pre-existing database the column token_sha256 may not exist yet (added by
+-- a later release), so a guarded CREATE INDEX on an absent column would fail. It
+-- is created idempotently by EnsureAPITokenSchema (runs right after this schema)
+-- for both fresh and existing databases.
 
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='modules' AND xtype='U')
 CREATE TABLE modules (
