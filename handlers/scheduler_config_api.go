@@ -26,7 +26,33 @@ const (
 	schedulerTaskConfigurationVersionCleanup = "configuration_version_cleanup"
 	schedulerTaskEphemeralNodeCleanup        = "ephemeral_node_cleanup"
 	schedulerTaskIndexMaintenance            = "index_maintenance"
+
+	// maskedRepoPassword is the placeholder returned by the GET scheduler config
+	// API in place of the real Git repository password. The secret is never
+	// echoed, so it cannot leak through API responses, browser history,
+	// reverse-proxy logs or a stored XSS in the console. The edit form echoes
+	// this value back on save, and PUT interprets it (and an empty field) as
+	// "keep the existing password".
+	maskedRepoPassword = "********"
 )
+
+// maskRepoPassword returns a masked placeholder when a repository password is
+// configured, and an empty string when it is not. The real value is never
+// returned to clients.
+func maskRepoPassword(password string) string {
+	if password == "" {
+		return ""
+	}
+	return maskedRepoPassword
+}
+
+// passwordPreservesExisting reports whether a submitted repository password
+// means "keep the already-stored value" (an empty field, or the masked
+// placeholder that the edit form sends back after a GET) rather than a new
+// secret to persist.
+func passwordPreservesExisting(submitted string) bool {
+	return submitted == "" || submitted == maskedRepoPassword
+}
 
 func schedulerDisplayName(taskName string) string {
 	switch taskName {
@@ -257,7 +283,7 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			ConfigurationCompilerScript:             repoSettings.CompilerScript,
 			ConfigurationPowerShellExecutable:       repoSettings.PowerShellExecutable,
 			ConfigurationRepoUsername:               repoSettings.RepositoryUsername,
-			ConfigurationRepoPassword:               repoSettings.RepositoryPassword,
+			ConfigurationRepoPassword:               maskRepoPassword(repoSettings.RepositoryPassword),
 			CompileOnNodeRegistration:               repoSettings.CompileOnNodeRegistration,
 			EnableAgentPurge:                        cfg.DSCPullServer.EnableAgentPurge,
 			AgentPurgeRetentionDays:                 cfg.DSCPullServer.AgentPurgeRetentionDays,
@@ -418,6 +444,16 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		database := db.Shared()
+		// The password is never returned by GET (only a masked placeholder).
+		// A PUT that carries an empty field or that masked placeholder (the edit
+		// form echoes it back) must not wipe or replace the stored secret, so we
+		// fall back to the currently stored value.
+		saveRepoPassword := req.ConfigurationRepoPassword
+		if passwordPreservesExisting(saveRepoPassword) {
+			if existing, gerr := db.GetConfigurationRepoSettings(database); gerr == nil {
+				saveRepoPassword = existing.RepositoryPassword
+			}
+		}
 		if err := db.SaveConfigurationRepoSettings(database, global.AppConfig.Database.Driver, db.ConfigurationRepoSettings{
 			Enabled:                   req.EnableConfigurationRepoSync,
 			URL:                       req.ConfigurationRepoURL,
@@ -426,7 +462,7 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			CompilerScript:            req.ConfigurationCompilerScript,
 			PowerShellExecutable:      req.ConfigurationPowerShellExecutable,
 			RepositoryUsername:        req.ConfigurationRepoUsername,
-			RepositoryPassword:        req.ConfigurationRepoPassword,
+			RepositoryPassword:        saveRepoPassword,
 			SyncIntervalMins:          req.ConfigurationRepoSyncIntervalMins,
 			CompileOnNodeRegistration: req.CompileOnNodeRegistration,
 			LegacyImported:            true,
