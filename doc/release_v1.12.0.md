@@ -130,7 +130,9 @@ The release workflow now runs a `mssql-test` job against a real SQL Server
 (hosted runner + SQL Server container, no self-hosted infrastructure) and only
 publishes a release if the schema/migration validates on a fresh **and** a
 pre-existing database. The migration invariants are also unit-tested without a
-database.
+database. Additionally, a `guard` job fails the release unless the tag's commit
+is an ancestor of `main`, so a release can never be built from a tag that points
+at code not merged into the default branch.
 
 ## Impacted files
 
