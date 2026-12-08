@@ -10,12 +10,38 @@ application's origin when an administrator opened the page.
 
 ## API changes
 
-**No API changes.** The `/api/v1/audit` endpoint still returns the stored audit
-values unchanged; the fix is applied at rendering time in the admin audit table
-(the cells are now HTML-escaped text), so no endpoint, field or response shape
-changed.
+- **Admin-only endpoints now return `403 Forbidden` instead of `401 Unauthorized`**
+  for an authenticated, non-admin caller. `adminOnly` runs after authentication,
+  so a refusal means "authenticated but not an administrator"; returning 401 made
+  the web client treat a denied action as an expired session and force-redirect to
+  `/web/login`, logging the user out. These endpoints now return 403:
+  `/api/v1/agents/preenroll`, the bulk agent operations, tag/recompile/certificate
+  operations, the scheduler run endpoints, `saml/config`, `dsc/settings`, `audit`,
+  `notifications`, `users`, `configuration_models/{id}/revert`, and related admin
+  routes. Unauthenticated callers still receive 401.
+- **The Go module path was renamed** (see below); external consumers must update
+  their import path from `go-dsc-pull/...` to
+  `github.com/openinfraops/powershell-dsc-pullserver/...`.
+- The `/api/v1/audit` endpoint still returns the stored audit values unchanged;
+  the stored-XSS fix is applied at rendering time in the admin audit table (the
+  cells are now HTML-escaped text), so no endpoint, field or response shape
+  changed.
 
 ## Changes
+
+### Add-node action hidden from non-admins (no forced logout on deny)
+
+The "Add node" (pre-enrollment) button is only meaningful for administrators: the
+pre-enroll API is admin-only, so a non-admin who clicked it was denied by the API
+and, because the route-level `adminOnly` middleware returned `401 Unauthorized`,
+the web client treated the refusal as an expired session and force-redirected to
+`/web/login` — abruptly logging the user out.
+
+The `#preenroll-btn` button is now hidden for users without the admin role (on the
+`userReady` event, the point at which `user_session.js` has populated
+`window.currentUser`), and `adminOnly` returns `403 Forbidden` instead of `401`
+for authenticated non-admin callers, so a denied admin action no longer logs the
+user out.
 
 ### DOM XSS: safely render the release tag in the About modal
 
@@ -74,6 +100,8 @@ columns are `UserEmail`, `Target` and `Details`.
 
 ## Impacted files
 
+- `web/nodes.js`
+- `internal/routes/web_routes.go`
 - `web/user_session.js`
 - `internal/service/release_check.go`
 - `internal/service/release_check_test.go`
