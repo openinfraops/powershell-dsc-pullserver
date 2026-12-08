@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"go-dsc-pull/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 )
 
 // setupMergeDB builds a DB to test the ephemeral identity merge: the

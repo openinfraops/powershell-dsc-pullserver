@@ -3,7 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
-	"go-dsc-pull/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 )
 
 // AgentConfigsAPIHandler returns the list of configurations for a given agent

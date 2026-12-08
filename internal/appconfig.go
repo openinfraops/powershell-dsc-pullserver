@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"go-dsc-pull/internal/schema"
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
 // configFileOverride, when set, overrides the location of the configuration

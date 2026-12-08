@@ -6,17 +6,17 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"fmt"
-	"go-dsc-pull/internal"
-	"go-dsc-pull/internal/auth"
-	"go-dsc-pull/internal/buildinfo"
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/logs"
-	"go-dsc-pull/internal/monitor"
-	"go-dsc-pull/internal/routes"
-	"go-dsc-pull/internal/schema"
-	"go-dsc-pull/internal/service"
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/monitor"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/routes"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"net/http"
 	"os"
 	"os/signal"
@@ -243,6 +243,13 @@ func main() {
 		if err != nil {
 			logs.WriteLogFile(fmt.Sprintf("ERROR [CONFIGURATION REPO] Failed to load database settings: %v", err))
 			repoSettings = db.ConfigurationRepoSettings{Branch: "main", Directory: "data/configuration-repository", CompilerScript: "scripts/Compile-Configurations.ps1", PowerShellExecutable: "pwsh", SyncIntervalMins: 60}
+		}
+		// Apply the same transport boundary to legacy-imported settings: a
+		// non-HTTPS repository URL must not be synchronized.
+		if legacyURL := global.AppConfig.DSCPullServer.LegacyConfigurationRepoURL; legacyURL != "" {
+			if legacyErr := service.ValidateConfigurationRepoURL(legacyURL); legacyErr != nil {
+				logs.WriteLogFile(fmt.Sprintf("ERROR [CONFIGURATION REPO] Rejecting legacy repository URL: %v", legacyErr))
+			}
 		}
 
 		// Registers then starts the scheduled tasks via the registry.

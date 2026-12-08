@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/utils"
 )
 
 // configModelDTRow is the row returned to DataTable (without the mof_file BLOB,

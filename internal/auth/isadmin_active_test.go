@@ -12,8 +12,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	_ "modernc.org/sqlite"
 
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 var isactiveDBSec uint64

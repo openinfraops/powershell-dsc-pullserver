@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 )
 
 // ExportAgentsCSVHandler exports the agents (nodes) list as a CSV file.

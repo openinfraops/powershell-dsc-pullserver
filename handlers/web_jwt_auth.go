@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"github.com/golang-jwt/jwt/v5"
-	"go-dsc-pull/internal/auth"
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"net/http"
 	"strings"
 )

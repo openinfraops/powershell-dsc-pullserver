@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"strings"
 
-	"go-dsc-pull/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 )
 
 // tagValuesForAudit returns the current values of a tag key for an agent, as a

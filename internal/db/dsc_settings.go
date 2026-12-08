@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"regexp"
 
-	"go-dsc-pull/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 )
 
 // DscSettings groups the DSC server settings stored in the database (table

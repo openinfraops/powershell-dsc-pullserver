@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"go-dsc-pull/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 // minimumSecretLen is the recommended minimum length (in characters) for a

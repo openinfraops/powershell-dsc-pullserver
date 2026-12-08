@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"go-dsc-pull/internal/auth"
-	"go-dsc-pull/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 )
 
 // AgentRecompileHandler triggers the recompilation of an agent's

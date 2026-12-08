@@ -3,9 +3,9 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/schema"
-	"go-dsc-pull/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"log"
 )
 

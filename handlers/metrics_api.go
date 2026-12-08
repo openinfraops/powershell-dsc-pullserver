@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"go-dsc-pull/internal/buildinfo"
-	internaldb "go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/monitor"
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo"
+	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/monitor"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
 // MetricsHandler returns the GET /metrics endpoint (Prometheus text format).

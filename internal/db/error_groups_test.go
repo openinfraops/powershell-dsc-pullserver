@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"go-dsc-pull/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 
 	_ "modernc.org/sqlite"
 )

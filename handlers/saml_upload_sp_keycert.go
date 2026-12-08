@@ -14,7 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
 var allowedSPFiles = map[string]bool{

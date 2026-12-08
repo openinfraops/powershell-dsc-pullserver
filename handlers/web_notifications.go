@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
 // WebSecurityNotificationsHandler renders the admin page that lists reviewable

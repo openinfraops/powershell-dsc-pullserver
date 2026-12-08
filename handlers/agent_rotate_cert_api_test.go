@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"go-dsc-pull/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 
 	"golang.org/x/crypto/bcrypt"
 )

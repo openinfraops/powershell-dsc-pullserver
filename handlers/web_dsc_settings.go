@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
 // WebDscSettingsHandler serves the DSC settings admin page. Read-only page: the

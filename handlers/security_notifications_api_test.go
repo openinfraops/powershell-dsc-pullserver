@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	internaldb "go-dsc-pull/internal/db"
+	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 )
 
 // setupSecurityNotifAPIDB creates an in-memory SQLite DB with the tables needed

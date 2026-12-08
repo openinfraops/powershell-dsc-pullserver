@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"log"
 	"strings"
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 )
 
 func GetModuleVersionHandler(w http.ResponseWriter, r *http.Request) {

@@ -7,9 +7,9 @@ import (
 	"regexp"
 	"strings"
 
-	"go-dsc-pull/internal/auth"
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 )
 
 // DscSettingsDTO is the JSON body exchanged with the admin API /api/v1/dsc/settings.

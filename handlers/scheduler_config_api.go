@@ -8,13 +8,13 @@ import (
 	"strconv"
 	"time"
 
-	"go-dsc-pull/internal"
-	"go-dsc-pull/internal/buildinfo"
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/logs"
-	"go-dsc-pull/internal/schema"
-	"go-dsc-pull/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
 const (
@@ -345,6 +345,17 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "configuration repository URL, directory, and compiler script are required"})
 			return
+		}
+		// Enforce the transport boundary: only HTTPS is allowed for the
+		// repository (credentials are sent to the host and the fetched content is
+		// trusted). Reject an HTTP/non-HTTPS URL at save time so the insecure
+		// configuration can never be persisted.
+		if req.ConfigurationRepoURL != "" {
+			if err := service.ValidateConfigurationRepoURL(req.ConfigurationRepoURL); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				return
+			}
 		}
 		if req.EnableAgentPurge && req.AgentPurgeRetentionDays <= 0 {
 			w.WriteHeader(http.StatusBadRequest)

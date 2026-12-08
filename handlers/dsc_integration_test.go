@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/schema"
-	"go-dsc-pull/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
 const (

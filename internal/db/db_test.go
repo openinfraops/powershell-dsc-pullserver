@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/microsoft/go-mssqldb/msdsn"
-	"go-dsc-pull/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 func TestBuildMSDSN_EncodesCredentials(t *testing.T) {

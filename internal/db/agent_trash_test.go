@@ -112,6 +112,63 @@ func TestPurgeDeletedAgentsCascadesAndKeepsFresh(t *testing.T) {
 	}
 }
 
+func TestPurgeAgentSingleForcePurge(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	agentTrashTestSchema(t, db)
+
+	// Trash the fresh node (recently deleted, i.e. still within retention).
+	if _, err := db.Exec(`UPDATE agents SET deleted_at = datetime('now') WHERE agent_id = 'fresh-1'`); err != nil {
+		t.Fatal(err)
+	}
+
+	purged, err := PurgeAgent(db, "sqlite", "fresh-1")
+	if err != nil {
+		t.Fatalf("PurgeAgent: %v", err)
+	}
+	if !purged {
+		t.Fatalf("expected a trashed node to be purged even though it is within retention")
+	}
+	var count int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = 'fresh-1'`).Scan(&count)
+	if count != 0 {
+		t.Fatalf("fresh-1 should be permanently deleted")
+	}
+	// The active node stays.
+	_ = db.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = 'old-1'`).Scan(&count)
+	if count != 1 {
+		t.Fatalf("old-1 (active) should remain")
+	}
+}
+
+func TestPurgeAgentRefusesActiveNode(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	agentTrashTestSchema(t, db)
+
+	// old-1 is active (deleted_at NULL); it must not be force-purged.
+	purged, err := PurgeAgent(db, "sqlite", "old-1")
+	if err != nil {
+		t.Fatalf("PurgeAgent: %v", err)
+	}
+	if purged {
+		t.Fatalf("an active node must not be purged")
+	}
+	var count int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = 'old-1'`).Scan(&count)
+	if count != 1 {
+		t.Fatalf("old-1 (active) should remain")
+	}
+}
+
 // newAgentTrashDB creates a minimal agents table for the ephemeral cleanup job
 // (the columns referenced by TrashInactiveEphemeralNodes).
 func newAgentTrashDB(t *testing.T) *sql.DB {

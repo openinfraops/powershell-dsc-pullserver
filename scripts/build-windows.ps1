@@ -106,7 +106,13 @@ Write-Utf8NoBom -Path $versionInfoPath -Content $versionInfoJson
 
 try {
     if ($targetWindows) {
-        go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@latest
+        # goversioninfo is pinned in go.mod / go.sum (see tools.go, build tag
+        # "tools") so its exact version and checksum are repository-controlled.
+        # Installing the pinned version (no @latest) resolves it through the
+        # module graph and verifies it against go.sum, instead of fetching a
+        # mutable latest release at release time and executing unreviewed code
+        # with the release job's permissions.
+        go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo
 
         $goBin = (go env GOPATH).Trim()
         $goversioninfoSuffix = if ($isWindowsHost) { ".exe" } else { "" }
@@ -118,7 +124,7 @@ try {
         & $goversioninfo -64 -o $sysoPath $versionInfoPath
     }
 
-    $ldflags = "-X go-dsc-pull/internal/buildinfo.Version=$versionRaw -X go-dsc-pull/internal/buildinfo.Commit=$commit -X go-dsc-pull/internal/buildinfo.BuildDate=$buildDate"
+    $ldflags = "-X github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo.Version=$versionRaw -X github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo.Commit=$commit -X github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo.BuildDate=$buildDate"
     go build -ldflags $ldflags -o $Output
 }
 finally {

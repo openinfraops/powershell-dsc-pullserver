@@ -3,10 +3,10 @@ package routes
 import (
 	"database/sql"
 	samlsp "github.com/crewjam/saml/samlsp"
-	"go-dsc-pull/handlers"
-	"go-dsc-pull/internal/auth"
-	"go-dsc-pull/internal/middleware"
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/handlers"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/middleware"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"html/template"
 	"net/http"
 	"path"
@@ -21,7 +21,12 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	adminOnly := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !auth.IsAdmin(r, dbConn) {
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				// The user is already authenticated (jwtAuthMiddleware runs
+				// first), so being refused here means "authenticated but not
+				// admin". Return 403, not 401: the web client treats any 401 as
+				// an expired/invalid session and force-redirects to login, which
+				// would log the user out on every denied admin action.
+				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -226,6 +231,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("POST /api/v1/agents/{id}/rotate-certificate", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentRotateCertificateHandler))))
 	mux.Handle("DELETE /api/v1/agents/{id}/rotate-certificate", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentRotateCertificateHandler))))
 	mux.Handle("POST /api/v1/agents/{id}/restore", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RestoreNodeHandler))))
+	mux.Handle("POST /api/v1/agents/{id}/purge", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.PurgeNodeHandler))))
 	// Re-registration of persistent nodes (#87)
 	mux.Handle("PUT /api/v1/agents/{id}/persistent", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SetAgentPersistentHandler))))
 	mux.Handle("POST /api/v1/agents/{id}/approve-reregistration", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.ApproveReregistrationHandler))))

@@ -10,7 +10,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"go-dsc-pull/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 )
 
 // setupAgentConfigsTestDB creates an in-memory SQLite DB with the tables the

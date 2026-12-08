@@ -3,8 +3,8 @@ package logs
 import (
 	"bufio"
 	"fmt"
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"os"
 	"path/filepath"
 	"sort"

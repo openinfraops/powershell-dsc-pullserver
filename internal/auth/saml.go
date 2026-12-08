@@ -5,12 +5,12 @@ import (
 	"crypto/tls"
 	"fmt"
 	"path/filepath"
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"net/http"
 	"net/url"
 	"crypto"
 	samlsp "github.com/crewjam/saml/samlsp"
-	"go-dsc-pull/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 // InitSamlMiddleware initializes the SAML middleware if enabled, otherwise returns nil

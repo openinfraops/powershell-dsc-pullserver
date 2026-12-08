@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"go-dsc-pull/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 )
 
 // ScheduledTask describes one recurring background task. Run performs a single

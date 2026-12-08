@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"testing"
 
-	"go-dsc-pull/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
 func TestImportCompiledConfigurationsVersionsChanges(t *testing.T) {

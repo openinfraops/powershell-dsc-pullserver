@@ -2,12 +2,12 @@ package handlers
 
 import (
 	"database/sql"
-	"go-dsc-pull/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"net/http"
 	"strconv"
 	"fmt"
-	"go-dsc-pull/internal/global"
-	internaldb "go-dsc-pull/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 )
 
 // ModuleDeleteHandler deletes a module by id (admin only)

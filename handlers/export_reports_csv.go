@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"go-dsc-pull/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 )
 
 // ExportAgentReportsCSVHandler exports the DSC reports of a single agent as a

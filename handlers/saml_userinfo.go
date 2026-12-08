@@ -3,7 +3,7 @@ package handlers
 import (
 	"net/http"
 	"github.com/crewjam/saml/samlsp"
-	"go-dsc-pull/internal"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal"
 	"encoding/json"
 )
 

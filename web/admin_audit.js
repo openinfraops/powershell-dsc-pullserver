@@ -1,3 +1,10 @@
+function esc(text) {
+    if (text === null || text === undefined) return '';
+    return String(text)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 $(document).ready(function() {
     if(window.location.pathname !== '/web/admin/audit') {
         return;
@@ -71,11 +78,11 @@ $(document).ready(function() {
                 });
         },
         columns: [
-            { data: 'UserEmail', defaultContent: '' },
-            { data: 'Action', defaultContent: '' },
-            { data: 'Target', defaultContent: '' },
-            { data: 'Details', defaultContent: '' },
-            { data: 'CreatedAt', defaultContent: '' }
+            { data: 'UserEmail', defaultContent: '', render: function(data) { return esc(data); } },
+            { data: 'Action', defaultContent: '', render: function(data) { return esc(data); } },
+            { data: 'Target', defaultContent: '', render: function(data) { return esc(data); } },
+            { data: 'Details', defaultContent: '', render: function(data) { return esc(data); } },
+            { data: 'CreatedAt', defaultContent: '', render: function(data) { return esc(data); } }
         ]
     });
 
