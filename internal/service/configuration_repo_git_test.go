@@ -138,3 +138,37 @@ func TestSyncGitRepositoryReportsChange(t *testing.T) {
 		t.Fatal("sync after a new remote commit should report a change")
 	}
 }
+
+func TestValidateConfigurationRepoURL(t *testing.T) {
+	valid := []string{
+		"https://github.com/openinfraops/configurations.git",
+		"https://git.example.com/org/repo",
+		"https://github.com/org/repo.git",
+	}
+	for _, u := range valid {
+		if err := ValidateConfigurationRepoURL(u); err != nil {
+			t.Errorf("expected %q to be accepted, got error: %v", u, err)
+		}
+	}
+
+	// An HTTP repository would send BasicAuth credentials in cleartext and let an
+	// on-path attacker substitute the fetched content (compiler). It must be
+	// rejected, as must every other non-HTTPS scheme.
+	invalid := []string{
+		"",
+		"http://github.com/openinfraops/configurations.git",
+		"http://git.example.com/org/repo",
+		"ssh://git@github.com/openinfraops/configurations.git",
+		"git@github.com:openinfraops/configurations.git",
+		"git://github.com/openinfraops/configurations.git",
+		"file:///srv/configurations",
+		"https://",
+		"https:///path",
+		"not a url",
+	}
+	for _, u := range invalid {
+		if err := ValidateConfigurationRepoURL(u); err == nil {
+			t.Errorf("expected %q to be rejected, but it was accepted", u)
+		}
+	}
+}

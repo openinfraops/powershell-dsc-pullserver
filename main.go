@@ -244,6 +244,13 @@ func main() {
 			logs.WriteLogFile(fmt.Sprintf("ERROR [CONFIGURATION REPO] Failed to load database settings: %v", err))
 			repoSettings = db.ConfigurationRepoSettings{Branch: "main", Directory: "data/configuration-repository", CompilerScript: "scripts/Compile-Configurations.ps1", PowerShellExecutable: "pwsh", SyncIntervalMins: 60}
 		}
+		// Apply the same transport boundary to legacy-imported settings: a
+		// non-HTTPS repository URL must not be synchronized.
+		if legacyURL := global.AppConfig.DSCPullServer.LegacyConfigurationRepoURL; legacyURL != "" {
+			if legacyErr := service.ValidateConfigurationRepoURL(legacyURL); legacyErr != nil {
+				logs.WriteLogFile(fmt.Sprintf("ERROR [CONFIGURATION REPO] Rejecting legacy repository URL: %v", legacyErr))
+			}
+		}
 
 		// Registers then starts the scheduled tasks via the registry.
 		driver := global.AppConfig.Database.Driver

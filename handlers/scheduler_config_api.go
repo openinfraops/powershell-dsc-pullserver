@@ -346,6 +346,17 @@ func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "configuration repository URL, directory, and compiler script are required"})
 			return
 		}
+		// Enforce the transport boundary: only HTTPS is allowed for the
+		// repository (credentials are sent to the host and the fetched content is
+		// trusted). Reject an HTTP/non-HTTPS URL at save time so the insecure
+		// configuration can never be persisted.
+		if req.ConfigurationRepoURL != "" {
+			if err := service.ValidateConfigurationRepoURL(req.ConfigurationRepoURL); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				return
+			}
+		}
 		if req.EnableAgentPurge && req.AgentPurgeRetentionDays <= 0 {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "agent_purge_retention_days must be > 0 when agent purge is enabled"})

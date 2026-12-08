@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,9 +117,39 @@ func SyncAndCompileConfigurationsForNode(config ConfigurationRepoConfig, names [
 	return SyncAndCompileConfigurationsForNodeContext(config, names, nodeName, nil, "")
 }
 
+// ValidateConfigurationRepoURL returns an error unless the repository URL is a
+// plain HTTPS URL. Repository credentials (HTTP BasicAuth) are sent to the
+// repository host, and the fetched content (including the compiler script that
+// is later executed) is trusted, so only HTTPS is accepted: an HTTP transport
+// would let an on-path attacker capture the credential and substitute
+// attacker-controlled refs/objects. Non-HTTPS schemes (http, ssh, git@..., file,
+// ...) are rejected so an operator cannot silently configure an insecure or
+// unsupported repository.
+func ValidateConfigurationRepoURL(u string) error {
+	if strings.TrimSpace(u) == "" {
+		return fmt.Errorf("repository URL is empty")
+	}
+	parsed, err := url.Parse(u)
+	if err != nil {
+		return fmt.Errorf("repository URL is invalid: %w", err)
+	}
+	if parsed.Scheme != "https" {
+		return fmt.Errorf("repository URL must use HTTPS (got scheme %q); an HTTP or other non-HTTPS repository is not allowed because repository credentials are sent to the host and the fetched content is trusted", parsed.Scheme)
+	}
+	if parsed.Host == "" {
+		return fmt.Errorf("repository URL must include a host")
+	}
+	return nil
+}
+
 func SyncAndCompileConfigurationsForNodeContext(config ConfigurationRepoConfig, names []string, nodeName string, tags map[string][]string, certDER string) ([]CompiledConfiguration, error) {
 	if strings.TrimSpace(config.URL) == "" || strings.TrimSpace(config.Directory) == "" || strings.TrimSpace(config.CompilerScript) == "" {
 		return nil, fmt.Errorf("repository URL, working directory, and compiler script are required")
+	}
+	// Enforce the transport boundary before any Git operation: only HTTPS is
+	// allowed for the repository (see ValidateConfigurationRepoURL).
+	if err := ValidateConfigurationRepoURL(config.URL); err != nil {
+		return nil, err
 	}
 	if config.PowerShellExecutable == "" {
 		config.PowerShellExecutable = "pwsh"

@@ -26,8 +26,51 @@ application's origin when an administrator opened the page.
   the stored-XSS fix is applied at rendering time in the admin audit table (the
   cells are now HTML-escaped text), so no endpoint, field or response shape
   changed.
+- **New endpoint** `POST /api/v1/agents/{id}/purge` (admin-only): permanently
+  deletes a single node that is already in the trash, bypassing the configured
+  agent-purge retention period. It returns `404` if the node is not in the trash
+  (an active node must first be soft-deleted) and audits a distinct `purge`
+  action.
+- **`PUT /api/v1/settings/scheduler` (and the configuration-repo settings) now
+  reject a non-HTTPS repository URL.** When configuration-repo synchronization or
+  compile-on-node-registration is enabled, saving an `http://` (or any
+  non-`https://`) repository URL returns `400 Bad Request` with an explanatory
+  error. This is a behavioral change: a previously accepted HTTP repository can
+  no longer be saved, and a legacy HTTP repository is logged and refused at
+  startup.
 
 ## Changes
+
+### Configuration-repository sync: enforce HTTPS (credential + code-injection guard)
+
+The scheduler API and the central synchronization validation only required
+non-empty repository fields, so an `http://` repository URL was accepted. Because
+the configured HTTP BasicAuth credentials were passed unchanged to `go-git` for
+clone/fetch/pull and the transport had no TLS, an on-path attacker could capture
+the repository credential and substitute the fetched branch with a
+self-consistent descendant containing an attacker-controlled compiler. The
+relative compiler path is resolved inside the fetched checkout and executed with
+PowerShell `ExecutionPolicy Bypass` under the pull-server service account, so a
+substituted checkout is equivalent to arbitrary code execution.
+
+Fixes:
+- New `ValidateConfigurationRepoURL` at the central sync boundary parses the URL
+  and rejects anything that is not a plain `https://` URL (with a host), so no
+  Git operation ever runs against an HTTP or unsupported transport.
+- The `PUT` settings handler validates the repository URL at save time, so an
+  insecure HTTP repository can never be persisted.
+- Legacy-imported settings (from config file) are validated too: a non-HTTPS
+  legacy repository URL is logged and refused at startup instead of being
+  synchronized.
+
+### Force-purge a trashed node, bypassing the retention period
+
+The trash permanently deletes nodes only once they have been in the trash for the
+configured agent-purge retention period; an operator who wanted to remove a
+trashed node immediately had to wait (or empty the whole trash). A per-node
+"Purge now" now permanently deletes a single trashed node immediately. The trash
+remains the mandatory path: an active node cannot be purged in one click — it
+must first be soft-deleted, then purged.
 
 ### CI: stop releasing from an attacker-controlled tag (PowerShell injection)
 
@@ -123,7 +166,15 @@ columns are `UserEmail`, `Target` and `Details`.
 ## Impacted files
 
 - `.github/workflows/release.yml`
+- `internal/service/configuration_repo.go`
+- `internal/service/configuration_repo_git_test.go`
+- `handlers/scheduler_config_api.go`
+- `handlers/agent_api.go`
+- `internal/db/agent_trash.go`
+- `internal/db/agent_trash_test.go`
+- `main.go`
 - `web/nodes.js`
+- `web/node.js`
 - `internal/routes/web_routes.go`
 - `web/user_session.js`
 - `internal/service/release_check.go`
