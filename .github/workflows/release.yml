@@ -1,6 +1,4 @@
 name: Build and Release DSC Admin Console
-permissions:
-  contents: write
 
 on:
   push:
@@ -29,6 +27,18 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} is not reachable from main. Refusing to build a release from an unmerged branch. Create this tag on a commit that is on main (e.g. after merging the release branch)."
             exit 1
           fi
+      - name: Guard - tag version format
+        # The tag name is used as the shipped version and is later consumed by the
+        # Windows build step. Restrict it to the strict version shape so a tag
+        # carrying shell metacharacters (", ;, #) can never reach a script. The
+        # tag is read from the GITHUB_REF_NAME environment variable (never
+        # interpolated into this script), so it is not itself a parser sink.
+        shell: bash
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag name '${GITHUB_REF_NAME}' does not match the required version format v<major>.<minor>.<patch> (e.g. v1.13.0)."
+            exit 1
+          fi
 
   build-windows:
     needs: guard
@@ -43,9 +53,19 @@ jobs:
           go-version: '1.26.11'
 
       - name: Sync version.json from tag
+        # The tag name is untrusted input (any actor who can push a v* tag). It is
+        # passed via an environment variable and validated against the strict
+        # version shape; interpolating it directly into PowerShell source would
+        # let a tag such as v";Set-Content injected.txt x;# execute arbitrary
+        # PowerShell in this job.
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          $tagVersion = "${{ github.ref_name }}".TrimStart('v', 'V')
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Invalid release tag '$env:RELEASE_TAG' (expected v<major>.<minor>.<patch>, e.g. v1.13.0)"
+          }
+          $tagVersion = $env:RELEASE_TAG.TrimStart('v', 'V')
           $jsonPath = "build/version.json"
           $cfg = Get-Content -Raw -Path $jsonPath | ConvertFrom-Json
           $cfg.version = $tagVersion
@@ -141,6 +161,13 @@ jobs:
   release:
     needs: [build-windows, zip-powershell, mssql-test]
     runs-on: windows-latest
+    # Only this job needs to create the GitHub release and upload assets; the
+    # build/test jobs only produce artifacts. Grant contents: write here instead
+    # of at the workflow level so no other job (including the one running the
+    # attacker-influenced tag) can mutate repository contents.
+    permissions:
+      contents: write
+      actions: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v7

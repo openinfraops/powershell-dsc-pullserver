@@ -29,6 +29,28 @@ application's origin when an administrator opened the page.
 
 ## Changes
 
+### CI: stop releasing from an attacker-controlled tag (PowerShell injection)
+
+The release workflow pushed on any `v*` tag and the Windows build job embedded
+`${{ github.ref_name }}` directly inside a double-quoted PowerShell string
+(`$tagVersion = "${{ github.ref_name }}"...`). Git ref names may contain
+characters such as `"`, `;` and `#`, so a tag like
+`v";Set-Content injected.txt x;#` turned the intended string assignment into
+attacker-selected PowerShell. Because the ancestry guard only validated the
+tagged commit (not the tag name), a malicious tag pointing at an existing commit
+on `main` could still reach the build job, and the workflow's `contents: write`
+let the injected code mutate repository contents or release metadata.
+
+Fixes:
+- The tag name now reaches the release jobs **via an environment variable**
+  (`RELEASE_TAG`), never interpolated into PowerShell source.
+- The tag is **validated against the strict shape** `^v[0-9]+\.[0-9]+\.[0-9]+$`
+  both in the `guard` job (so a bad tag fails before any build) and in the build
+  step (defense in depth). A non-version tag is rejected.
+- `contents: write` is **scoped to the `release` job only** (plus `actions: read`
+  for artifact download) instead of the whole workflow, so the jobs running the
+  attacker-influenced tag can no longer mutate repository contents.
+
 ### Add-node action hidden from non-admins (no forced logout on deny)
 
 The "Add node" (pre-enrollment) button is only meaningful for administrators: the
@@ -100,6 +122,7 @@ columns are `UserEmail`, `Target` and `Details`.
 
 ## Impacted files
 
+- `.github/workflows/release.yml`
 - `web/nodes.js`
 - `internal/routes/web_routes.go`
 - `web/user_session.js`
