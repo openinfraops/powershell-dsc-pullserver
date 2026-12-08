@@ -25,7 +25,7 @@ The full [documentation index](doc/README.md) lists every reference page, sectio
 The REST API under `/api/v1/` is consumed by third-party tools for automation and monitoring. See [Integrations](doc/Integrations.md) for the **API compatibility matrix**, the **API versioning & breaking-changes policy**, and the **minimal role a Terraform API token must hold**.
 
 - [Terraform / OpenTofu provider `dscpull`](https://github.com/openinfraops/terraform-provider-dscpull) — declarative provisioning of DSC Pull Server nodes.
-- [Zabbix template](doc/Integrations.md#zabbix-template) — planned.
+- [Zabbix template](doc/Integrations.md#zabbix-template).
 
 > **API stability.** The API is versioned by its URL prefix (`/api/v1/`). Breaking changes must be recorded in the release note's `API changes` section — see the [release-notes template](doc/release-notes-template.md) — and coordinated with the Terraform provider.
 
