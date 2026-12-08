@@ -1,6 +1,6 @@
 module github.com/openinfraops/powershell-dsc-pullserver
 
-go 1.26.0
+go 1.26.11
 
 require (
 	github.com/crewjam/saml v0.6.3
