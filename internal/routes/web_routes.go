@@ -231,6 +231,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("POST /api/v1/agents/{id}/rotate-certificate", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentRotateCertificateHandler))))
 	mux.Handle("DELETE /api/v1/agents/{id}/rotate-certificate", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentRotateCertificateHandler))))
 	mux.Handle("POST /api/v1/agents/{id}/restore", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RestoreNodeHandler))))
+	mux.Handle("POST /api/v1/agents/{id}/purge", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.PurgeNodeHandler))))
 	// Re-registration of persistent nodes (#87)
 	mux.Handle("PUT /api/v1/agents/{id}/persistent", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SetAgentPersistentHandler))))
 	mux.Handle("POST /api/v1/agents/{id}/approve-reregistration", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.ApproveReregistrationHandler))))

@@ -170,7 +170,8 @@ $(document).ready(function() {
         if (row.deleted_at) {
             let actions = `<a class='btn btn-outline-secondary btn-sm' href="/web/node/${encodeURIComponent(data)}">View</a>`;
             if (isAdmin) {
-                actions = `<button class="btn btn-outline-success btn-sm mr-1 restore-agent-btn" data-id="${encodeURIComponent(data)}">Restore</button>` + actions;
+                actions = `<button class="btn btn-outline-success btn-sm mr-1 restore-agent-btn" data-id="${encodeURIComponent(data)}">Restore</button>` +
+                          `<button class="btn btn-outline-danger btn-sm mr-1 purge-agent-btn" data-id="${encodeURIComponent(data)}">Purge</button>` + actions;
             }
             return actions;
         }
@@ -430,6 +431,24 @@ $(document).ready(function() {
             },
             error: function(xhr) {
                 alert('Restore error: ' + (xhr.responseText || xhr.status));
+            }
+        });
+    });
+
+    // Permanently purge an individual node from the trash, bypassing retention
+    // (admin). Irreversible, so the row is removed from the trash view directly.
+    $(document).on('click', '.purge-agent-btn', function() {
+        const id = $(this).data('id');
+        if (!id) return;
+        if (!confirm('Permanently delete this node now, bypassing the retention period? This cannot be undone.')) return;
+        $.ajax({
+            url: '/api/v1/agents/' + encodeURIComponent(id) + '/purge',
+            method: 'POST',
+            success: function() {
+                dataTable.ajax.reload(null, false);
+            },
+            error: function(xhr) {
+                alert('Purge error: ' + (xhr.responseText || xhr.status));
             }
         });
     });

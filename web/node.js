@@ -5,9 +5,11 @@ function renderNodeActionBlock() {
     const isDeleted = !!state.agent.deleted_at;
     let html = '';
     if (isDeleted) {
-        // Node in the trash: it can only be restored (admin).
+        // Node in the trash: it can only be restored (admin), or permanently
+        // purged now, bypassing the configured retention period (admin).
         if (isAdmin) {
-            html += '<button id="restore-node-btn" class="btn btn-success btn-sm">Restore this node</button>';
+            html += '<button id="restore-node-btn" class="btn btn-success btn-sm mr-1">Restore this node</button>';
+            html += '<button id="purge-node-btn" class="btn btn-danger btn-sm">Purge now (permanent)</button>';
         }
         return html;
     }
@@ -142,6 +144,24 @@ $(document).on('click', '#restore-node-btn', function() {
         },
         error: function(xhr) {
             showNodeMessage('Restore error: ' + (xhr.responseText || xhr.status), 'error');
+        }
+    });
+});
+
+// Permanently delete a node from the trash, bypassing the retention period.
+$(document).on('click', '#purge-node-btn', function() {
+    const nodeId = getNodeIdFromUrl();
+    if (!nodeId) return;
+    if (!confirm('Permanently delete this node now, bypassing the retention period? This cannot be undone.')) return;
+    $.ajax({
+        url: '/api/v1/agents/' + encodeURIComponent(nodeId) + '/purge',
+        type: 'POST',
+        success: function() {
+            showNodeMessage('Node permanently deleted.', 'success');
+            setTimeout(function(){ window.location.href = '/web/nodes'; }, 1000);
+        },
+        error: function(xhr) {
+            showNodeMessage('Purge error: ' + (xhr.responseText || xhr.status), 'error');
         }
     });
 });

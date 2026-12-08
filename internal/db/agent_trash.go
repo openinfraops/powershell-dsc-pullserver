@@ -54,18 +54,7 @@ func PurgeDeletedAgents(database *sql.DB, driver string, retentionDays int) (int
 
 	var purged int64
 	for _, id := range ids {
-		for _, q := range []string{
-			`DELETE FROM agent_tags WHERE agent_id = ?`,
-			`DELETE FROM reports WHERE agent_id = ?`,
-			`DELETE FROM agent_configurations WHERE agent_id = ?`,
-			`DELETE FROM agent_ips WHERE agent_id = ?`,
-			`DELETE FROM node_properties WHERE node_id = ?`,
-		} {
-			if _, err := tx.Exec(q, id); err != nil {
-				return purged, err
-			}
-		}
-		if _, err := tx.Exec(`DELETE FROM agents WHERE agent_id = ?`, id); err != nil {
+		if err := purgeAgentTx(tx, id); err != nil {
 			return purged, err
 		}
 		purged++
@@ -75,6 +64,52 @@ func PurgeDeletedAgents(database *sql.DB, driver string, retentionDays int) (int
 		return purged, err
 	}
 	return purged, nil
+}
+
+// purgeAgentTx deletes a single agent row and all its dependencies within the
+// given transaction.
+func purgeAgentTx(tx *sql.Tx, id string) error {
+	for _, q := range []string{
+		`DELETE FROM agent_tags WHERE agent_id = ?`,
+		`DELETE FROM reports WHERE agent_id = ?`,
+		`DELETE FROM agent_configurations WHERE agent_id = ?`,
+		`DELETE FROM agent_ips WHERE agent_id = ?`,
+		`DELETE FROM node_properties WHERE node_id = ?`,
+	} {
+		if _, err := tx.Exec(q, id); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(`DELETE FROM agents WHERE agent_id = ?`, id)
+	return err
+}
+
+// PurgeAgent permanently deletes a single agent that is already in the trash,
+// together with its dependencies, regardless of the configured retention period
+// (force purge). It refuses to delete an active (non-trashed) node, which must
+// first be moved to the trash with SoftDeleteAgent. Returns whether the agent
+// was actually purged.
+func PurgeAgent(database *sql.DB, driver, agentId string) (bool, error) {
+	driver = strings.ToLower(driver)
+	var inTrash int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NOT NULL`, agentId).Scan(&inTrash); err != nil {
+		return false, err
+	}
+	if inTrash == 0 {
+		return false, nil
+	}
+	tx, err := database.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if err := purgeAgentTx(tx, agentId); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // TrashInactiveEphemeralNodes soft-deletes the ephemeral nodes

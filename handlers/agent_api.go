@@ -287,7 +287,6 @@ func RestoreNodeHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "DB update error", http.StatusInternalServerError)
 		return
 	}
-
 	// On return from trash, the node's configuration must be recalculated.
 	_, _ = dbConn.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, agentId)
 	var nodeName string
@@ -303,4 +302,51 @@ func RestoreNodeHandler(w http.ResponseWriter, r *http.Request) {
 	_ = db.InsertAudit(dbConn, global.AppConfig.Database.Driver, deletedBy, "restore", "agent", "Restored agent from trash: "+agentId, "")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "restored", "agent_id": agentId})
+}
+
+// POST /api/v1/agents/{id}/purge
+// Permanently deletes a node that is already in the trash, bypassing the
+// configured retention period (force purge). Irreversible. Only a trashed node
+// can be purged; an active node must first be moved to the trash (then either
+// restored or purged now).
+func PurgeNodeHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	dbConn := db.Shared()
+
+	agentId := r.PathValue("id")
+	if agentId == "" {
+		http.Error(w, "Missing agent ID", http.StatusBadRequest)
+		return
+	}
+
+	var inTrash int
+	if err := dbConn.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NOT NULL`, agentId).Scan(&inTrash); err != nil || inTrash == 0 {
+		http.Error(w, "Agent not found in trash", http.StatusNotFound)
+		return
+	}
+
+	purged, err := db.PurgeAgent(dbConn, global.AppConfig.Database.Driver, agentId)
+	if err != nil {
+		log.Printf("[API][DB] Failed to purge agent %s: %v", agentId, err)
+		http.Error(w, "DB purge error", http.StatusInternalServerError)
+		return
+	}
+	if !purged {
+		http.Error(w, "Agent not found in trash", http.StatusNotFound)
+		return
+	}
+
+	actor := "?"
+	if r.Context().Value("userId") != nil {
+		if sub, ok := r.Context().Value("userId").(string); ok && sub != "" {
+			actor = sub
+		}
+	}
+	// Purges are destructive and bypass retention: audit them distinctly.
+	_ = db.InsertAudit(dbConn, global.AppConfig.Database.Driver, actor, "purge", "agent", "Force-purged node (bypasses retention): "+agentId, "")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "purged", "agent_id": agentId})
 }
