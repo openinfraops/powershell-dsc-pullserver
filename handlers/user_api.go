@@ -7,14 +7,14 @@ import (
 	"strings"
 	"golang.org/x/crypto/bcrypt"
 	"log"
-	"go-dsc-pull/internal/auth"
-	"go-dsc-pull/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"time"
 	"strconv"
 	"github.com/golang-jwt/jwt/v5"
 	samlsp "github.com/crewjam/saml/samlsp"
-	internaldb "go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/schema"
+	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 // callerUserID resolves the numeric identifier of the current user from the

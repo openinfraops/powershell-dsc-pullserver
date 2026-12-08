@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"html/template"
 	"path/filepath"
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
 // WebLoginHandler serves the login page

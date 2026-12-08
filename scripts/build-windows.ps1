@@ -118,7 +118,7 @@ try {
         & $goversioninfo -64 -o $sysoPath $versionInfoPath
     }
 
-    $ldflags = "-X go-dsc-pull/internal/buildinfo.Version=$versionRaw -X go-dsc-pull/internal/buildinfo.Commit=$commit -X go-dsc-pull/internal/buildinfo.BuildDate=$buildDate"
+    $ldflags = "-X github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo.Version=$versionRaw -X github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo.Commit=$commit -X github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo.BuildDate=$buildDate"
     go build -ldflags $ldflags -o $Output
 }
 finally {

@@ -11,8 +11,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 // newAuditTestDB creates an in-memory SQLite DB with the `users` and `audit`

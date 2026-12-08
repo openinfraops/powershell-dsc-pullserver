@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/schema"
-	"go-dsc-pull/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 )
 
 // --- Properties CRUD ---

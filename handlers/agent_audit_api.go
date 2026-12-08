@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"go-dsc-pull/internal/auth"
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 )
 
 // agentAuditEntry is the JSON representation of an audit entry returned by

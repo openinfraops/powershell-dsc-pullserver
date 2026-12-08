@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"go-dsc-pull/internal/logs"
-	"go-dsc-pull/internal/monitor"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/monitor"
 )
 
 // shutdownServers blocks until shutdown is triggered either by context

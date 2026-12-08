@@ -6,9 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 func TestExtractRebootRequester(t *testing.T) {

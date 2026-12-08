@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/logs"
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
 // parseCertTime interprets a certificate date in the format sent by the LCM.

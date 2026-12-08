@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"go-dsc-pull/internal/logs"
-	"go-dsc-pull/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
 func ListNodeCompilationContextsWithAgentIDs(database *sql.DB) ([]service.NodeCompilationContext, map[string]string, error) {

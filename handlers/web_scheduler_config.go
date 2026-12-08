@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
 // WebSchedulerConfigHandler serves the scheduler page. It is reachable by any

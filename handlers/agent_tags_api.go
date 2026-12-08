@@ -3,10 +3,10 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
-	"go-dsc-pull/internal/auth"
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 	"io"
 	"net/http"
 )

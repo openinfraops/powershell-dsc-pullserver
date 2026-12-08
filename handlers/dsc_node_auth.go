@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 )
 
 // clientCertThumbprint returns the SHA-1 thumbprint (lowercase hex) of the first

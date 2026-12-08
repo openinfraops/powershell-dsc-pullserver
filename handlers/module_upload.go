@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"strings"
 	"path/filepath"
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/auth"
-	internaldb "go-dsc-pull/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 )
 
 // Helper: extract module name/version from .psd1

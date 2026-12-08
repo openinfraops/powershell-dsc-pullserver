@@ -10,9 +10,9 @@ import (
 
 	samlsp "github.com/crewjam/saml/samlsp"
 
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/logs"
-	"go-dsc-pull/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 // mockSAMLSession is a minimal samlsp.Session that carries SAML attributes, so

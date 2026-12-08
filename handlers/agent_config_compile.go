@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/logs"
-	"go-dsc-pull/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
 // compileNodeConfig compiles a node's configuration from the configuration

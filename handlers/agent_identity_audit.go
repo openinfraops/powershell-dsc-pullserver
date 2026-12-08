@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 )
 
 // collisionDetectionWindowMinutes is the window (in minutes) during which two

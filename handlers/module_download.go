@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"go-dsc-pull/internal/auth"
-	internaldb "go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 )
 
 // DSC Handler: serves the DSC module (zip) if name, version, checksum match

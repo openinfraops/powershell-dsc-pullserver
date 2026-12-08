@@ -3,7 +3,7 @@ package middleware
 import (
     "net/http"
     "database/sql"
-    "go-dsc-pull/internal/auth"
+    "github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 )
 
 // WebAdminOnly returns a middleware that restricts access to admins (calls renderDenied on failure)

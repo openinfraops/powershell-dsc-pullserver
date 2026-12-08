@@ -1,6 +1,6 @@
 package auth
 
-import "go-dsc-pull/internal/schema"
+import "github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 
 // ResolveJWTSecret returns the JWT signing secret used by web authentication.
 // Priority is web_ui.shared_secret, then dsc_pullserver.shared_secret for backward compatibility.

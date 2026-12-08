@@ -3,11 +3,11 @@ package db
 
 import (
     "os"
-    "go-dsc-pull/internal/logs"
-    "go-dsc-pull/internal/schema"
+    "github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+    "github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
     "io/ioutil"
     "path/filepath"
-    "go-dsc-pull/utils"
+    "github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
 

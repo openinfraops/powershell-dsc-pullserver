@@ -1,6 +1,6 @@
 package global
 
-import "go-dsc-pull/internal/schema"
+import "github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 
 // Global application config (set at startup)
 var AppConfig *schema.AppConfig

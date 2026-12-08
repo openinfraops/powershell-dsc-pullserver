@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"go-dsc-pull/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 const (

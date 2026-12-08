@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"go-dsc-pull/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 )
 
 // ConfigurationModelDiffHandler returns the decoded MOF text of two versions of

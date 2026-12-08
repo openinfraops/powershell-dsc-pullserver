@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 )
 
 // agentDTRow is the row returned to DataTable for the Nodes page (without the

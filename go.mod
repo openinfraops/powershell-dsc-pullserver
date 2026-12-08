@@ -1,4 +1,4 @@
-module go-dsc-pull
+module github.com/openinfraops/powershell-dsc-pullserver
 
 go 1.26.0
 

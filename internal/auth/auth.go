@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/golang-jwt/jwt/v5"
-	"go-dsc-pull/internal"
-	"go-dsc-pull/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"net/http"
 	"strings"
 )

@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"time"
 
-	"go-dsc-pull/internal/buildinfo"
-	"go-dsc-pull/internal/db"
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/logs"
-	"go-dsc-pull/internal/schema"
-	"go-dsc-pull/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
 // Canonical keys of the scheduled tasks (identify scheduler_tasks rows).

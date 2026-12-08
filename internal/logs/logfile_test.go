@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"go-dsc-pull/internal/global"
-	"go-dsc-pull/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 func TestClassifyMessage(t *testing.T) {

@@ -2,8 +2,8 @@ package routes
 
 import (
 	"net/http"
-	"go-dsc-pull/handlers"
-	"go-dsc-pull/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/handlers"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"database/sql"
 	"strings"
 	"log"

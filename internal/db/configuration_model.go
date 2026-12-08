@@ -2,8 +2,8 @@ package db
 
 import (
 	"database/sql"
-	"go-dsc-pull/internal/schema"
-	"go-dsc-pull/internal/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/utils"
 )
 
 // ConfigurationModel represents a MOF configuration model.
