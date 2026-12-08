@@ -75,16 +75,28 @@ document.addEventListener('DOMContentLoaded', function() {
                 document.getElementById('aboutDbVersion').textContent = info.db_version || '-';
                 var latest = document.getElementById('aboutLatestRelease');
                 if (info.release_check_ok && info.latest_release) {
+                    // Build the release link with the DOM API so the upstream
+                    // tag and URL are rendered as text/data, never parsed as
+                    // HTML (the tag and URL come from the configured release
+                    // repository and are therefore untrusted).
+                    latest.textContent = '';
                     if (info.latest_release_url) {
-                        latest.innerHTML = '<a href="' + info.latest_release_url + '" target="_blank" rel="noopener noreferrer">' + info.latest_release + '</a>';
+                        var a = document.createElement('a');
+                        a.href = info.latest_release_url;
+                        a.target = '_blank';
+                        a.rel = 'noopener noreferrer';
+                        a.textContent = info.latest_release;
+                        latest.appendChild(a);
                     } else {
                         latest.textContent = info.latest_release;
                     }
-                    if (info.update_available) {
-                        latest.innerHTML += ' <span class="badge badge-warning ml-1">Update available</span>';
-                    } else {
-                        latest.innerHTML += ' <span class="badge badge-success ml-1">OK</span>';
-                    }
+                    var badge = document.createElement('span');
+                    var badgeText = info.update_available ? 'Update available' : 'OK';
+                    badge.className = info.update_available
+                        ? 'badge badge-warning ml-1'
+                        : 'badge badge-success ml-1';
+                    badge.textContent = badgeText;
+                    latest.appendChild(badge);
                 } else {
                     latest.textContent = 'Unavailable';
                 }
