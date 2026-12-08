@@ -351,6 +351,16 @@ $(document).ready(function() {
 
     // --- Pre-enrollment ------------------------------------------------------
 
+    // The pre-enrollment ("Add node") API is admin-only. Hide the action from
+    // users without the admin role so the button is not offered to them. The
+    // role is populated asynchronously by user_session.js, which dispatches
+    // 'userReady' once window.currentUser is available.
+    window.addEventListener('userReady', function() {
+        if (!(window.currentUser && window.currentUser.role === 'admin')) {
+            $('#preenroll-btn').hide();
+        }
+    });
+
     $('#preenroll-btn').click(function() {
         $('#preenrollModal').modal('show');
     });

@@ -21,7 +21,12 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	adminOnly := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !auth.IsAdmin(r, dbConn) {
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				// The user is already authenticated (jwtAuthMiddleware runs
+				// first), so being refused here means "authenticated but not
+				// admin". Return 403, not 401: the web client treats any 401 as
+				// an expired/invalid session and force-redirects to login, which
+				// would log the user out on every denied admin action.
+				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
 			next.ServeHTTP(w, r)
