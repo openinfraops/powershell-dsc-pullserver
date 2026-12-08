@@ -17,6 +17,23 @@ changed.
 
 ## Changes
 
+### DOM XSS: safely render the release tag in the About modal
+
+The authenticated About modal injected the latest upstream GitHub release tag
+and URL into an HTML string via `latest.innerHTML`, so a release tag containing
+markup (for example `<svg/onload=alert(1)>`) would execute script in the
+application origin when an authenticated user opened About. The tag and URL
+come from the configured release repository and are therefore untrusted.
+
+The release link and badge are now built with the DOM API
+(`createElement` + `textContent`) instead of `innerHTML`, so the tag is rendered
+as text and the URL is set as an `href` property (never parsed as HTML). The
+upstream values are also sanitized server-side before they are returned and
+persisted: tags carrying HTML-/attribute-sensitive characters are dropped, and
+only a genuine `http(s)` URL is accepted (a `javascript:`/`data:` link or one
+with attribute-breaking/whitespace characters is rejected). An invalid value
+leaves the fields empty, which the client renders as plain text.
+
 ### Go module path renamed
 
 The Go module path is now `github.com/openinfraops/powershell-dsc-pullserver`
@@ -57,6 +74,9 @@ columns are `UserEmail`, `Target` and `Details`.
 
 ## Impacted files
 
+- `web/user_session.js`
+- `internal/service/release_check.go`
+- `internal/service/release_check_test.go`
 - `web/admin_audit.js`
 - `go.mod`
 - `scripts/build-windows.ps1`
