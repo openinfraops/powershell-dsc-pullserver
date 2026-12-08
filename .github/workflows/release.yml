@@ -17,6 +17,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # The guard only inspects commits; it never needs the workflow token.
+          # Avoid persisting credentials on this checkout.
+          persist-credentials: false
       - name: Guard - tag must be reachable from main
         shell: bash
         run: |
@@ -46,6 +49,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          # Build-only checkout: the job produces an artifact and never needs the
+          # workflow token, so avoid persisting credentials that a compromised
+          # build step (e.g. an imported tool) could read.
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -103,6 +111,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          # Build-only checkout; the workflow token is not needed here.
+          persist-credentials: false
 
       - name: Zip PowerShell module
         run: |
@@ -143,6 +154,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          # Test-only checkout; the workflow token is not needed here.
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@v7

@@ -41,6 +41,15 @@ application's origin when an administrator opened the page.
 
 ## Changes
 
+### Release build: pin the Windows version-info tool (supply-chain guard)
+
+The Windows release script installed `github.com/josephspurrier/goversioninfo/cmd/goversioninfo@latest` at release time and immediately executed it to generate the Windows resource file. `@latest` is not constrained by the repository's `go.mod`/`go.sum`, so a compromised or maliciously published upstream version would run with the release job's permissions and could alter the Windows artifact before it is archived and uploaded.
+
+Fixes:
+- `goversioninfo` is now **pinned to `v1.7.0`** and managed through the repository's module graph via a new `tools.go` (build tag `tools`), so its exact version and checksums are recorded in `go.mod`/`go.sum` and verified by Go at install time.
+- The build script now runs `go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo` (the pinned version resolved through the module metadata) instead of `@latest`.
+- **Build-only checkouts** (`guard`, `build-windows`, `zip-powershell`, `mssql-test`) now use `persist-credentials: false`, so a compromised build step cannot read the persisted workflow token. Only the `release` job (the only job that needs it) retains credentials.
+
 ### Configuration-repository sync: enforce HTTPS (credential + code-injection guard)
 
 The scheduler API and the central synchronization validation only required
@@ -166,6 +175,10 @@ columns are `UserEmail`, `Target` and `Details`.
 ## Impacted files
 
 - `.github/workflows/release.yml`
+- `scripts/build-windows.ps1`
+- `tools.go`
+- `go.mod`
+- `go.sum`
 - `internal/service/configuration_repo.go`
 - `internal/service/configuration_repo_git_test.go`
 - `handlers/scheduler_config_api.go`
@@ -180,6 +193,4 @@ columns are `UserEmail`, `Target` and `Details`.
 - `internal/service/release_check.go`
 - `internal/service/release_check_test.go`
 - `web/admin_audit.js`
-- `go.mod`
-- `scripts/build-windows.ps1`
 - `doc/release_v1.13.0.md`
