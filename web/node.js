@@ -787,6 +787,14 @@ function renderAgentHistory() {
 // settings are not present in the per-agent payload, so we fetch them once and
 // re-render when they arrive.
 function loadDscSettings() {
+    // The settings only drive an admin-only action. Non-admins must not call the
+    // admin-only endpoint (it would be denied); the window button simply stays
+    // hidden, which is the safe default.
+    if (!window.currentUser || window.currentUser.role !== 'admin') {
+        state.dscSettings = null;
+        renderAll();
+        return;
+    }
     $.get('/api/v1/dsc/settings')
         .done(function(s) {
             state.dscSettings = s || {};
