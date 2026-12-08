@@ -22,11 +22,17 @@ changed.
 The Go module path is now `github.com/openinfraops/powershell-dsc-pullserver`
 (previously `go-dsc-pull`). The old path has no dot in its first element, so it
 is a valid local module path but cannot be fetched from the Go module proxy and
-is not indexed by the Go ecosystem (GitHub advisories, OSV, `govulncheck`). The
-new path is the repo's canonical GitHub path, so the module is resolvable and
-ecosystem-recognized. All internal imports were updated, and the build's
-`-ldflags -X` package paths were adjusted so `Version`/`Commit`/`BuildDate` are
-still injected. This changes the import path for any external consumer.
+is not indexed by the Go ecosystem. The new path is the repo's canonical GitHub
+path, so the module is resolvable and ecosystem-recognized. All internal imports
+were updated, and the build's `-ldflags -X` package paths were adjusted so
+`Version`/`Commit`/`BuildDate` are still injected. This changes the import path
+for any external consumer.
+
+This also improves how the project is referenced across the Go ecosystem: a
+domain-qualified module path lets the Go module proxy, `govulncheck`/OSV and the
+vulnerability databases (including GitHub Security Advisories and published
+CVEs) correctly associate security advisories and package metadata with this
+module, instead of leaving them unindexed under a non-fetchable local path.
 
 The binary name and artifact are unchanged (`DSC-Admin-Console.exe` /
 `DSC-Admin-Console.zip`); product branding (registry/data folder names,
