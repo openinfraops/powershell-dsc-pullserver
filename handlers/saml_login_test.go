@@ -196,6 +196,26 @@ func TestSAMLLogin_EmailIsMutableProfileData(t *testing.T) {
 	}
 }
 
+// TestSAMLLogin_RefusesWhenDisabledAtRuntime is the runtime-revocation
+// regression test: if SAML was enabled at startup but an administrator disables
+// it at runtime, the login handler must NOT issue an application session even if
+// an assertion was accepted by a middleware created before the change.
+func TestSAMLLogin_RefusesWhenDisabledAtRuntime(t *testing.T) {
+	samlTestConfig(t)
+	// Simulate the runtime disablement: the live config has SAML disabled.
+	global.AppConfig.SAML.Enabled = false
+	database := newSAMLLoginTestDB(t)
+
+	rr := runSAMLLogin(t, database, "user@example.test", "dsc-user")
+	if !strings.Contains(rr.Header().Get("Location"), "error=deny") {
+		t.Fatalf("expected deny redirect when SAML is disabled at runtime, got Location=%q", rr.Header().Get("Location"))
+	}
+	// No session cookie may be issued.
+	if rr.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("expected no session cookie when SAML is disabled, got %q", rr.Header().Get("Set-Cookie"))
+	}
+}
+
 // TestSAMLLogin_MigratesLegacyBindinglessAccount verifies the one-time migration
 // bridge: an existing SAML account (no federated binding yet) is bound to the
 // incoming immutable identity on its next login, and email is refreshed.

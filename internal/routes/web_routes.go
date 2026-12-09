@@ -2,7 +2,6 @@ package routes
 
 import (
 	"database/sql"
-	samlsp "github.com/crewjam/saml/samlsp"
 	"github.com/openinfraops/powershell-dsc-pullserver/handlers"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/middleware"
@@ -79,10 +78,6 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 		panic("Failed to get executable path: " + err.Error())
 	}
 	baseDir := filepath.Dir(exeDir)
-	var samlSPMiddleware *samlsp.Middleware
-	if smw, ok := samlMiddleware.(*samlsp.Middleware); ok {
-		samlSPMiddleware = smw
-	}
 	mux.Handle("GET /api/v1/about", jwtAuthMiddleware(http.HandlerFunc(handlers.AboutAPIHandler(dbConn))))
 	mux.Handle("GET /api/v1/my", jwtAuthMiddleware(http.HandlerFunc(handlers.MyUserInfoHandler(dbConn))))
 	mux.Handle("/web/profile", handlers.WebJWTAuthMiddleware(http.HandlerFunc(handlers.ProfileHandler)))
@@ -121,9 +116,11 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("GET /web/saml_config", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebSAMLConfigHandler))))
 	mux.Handle("GET /web/scheduler", handlers.WebJWTAuthMiddleware(http.HandlerFunc(handlers.WebSchedulerConfigHandler)))
 	mux.Handle("GET /web/admin/dsc_settings", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebDscSettingsHandler))))
-	if samlMiddleware != nil {
-		mux.Handle("/saml/", samlMiddleware)
-	}
+	// SAML endpoints dispatch through the LIVE runtime middleware (see
+	// auth.CurrentSamlMiddleware). Disabling SAML or rotating IdP trust at
+	// runtime therefore takes effect immediately: when SAML is disabled these
+	// routes stop serving and the SAML authentication path is revoked.
+	mux.HandleFunc("/saml/", samlServeCurrent)
 	// API REST endpoints (agents, configs, reports, modules, properties, configuration_models, users, login)
 	mux.Handle("GET /api/v1/agents", jwtAuthMiddleware(http.HandlerFunc(handlers.GetAgentsHandler)))
 	mux.Handle("GET /api/v1/agents/export", jwtAuthMiddleware(http.HandlerFunc(handlers.ExportAgentsCSVHandler)))
@@ -164,14 +161,12 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("PUT /api/v1/configuration_models/{id}", jwtAuthMiddleware(http.HandlerFunc(handlers.UpdateConfigurationModelHandler)))
 	mux.Handle("DELETE /api/v1/configuration_models", jwtAuthMiddleware(http.HandlerFunc(handlers.DeleteConfigurationModelHandler)))
 	mux.Handle("POST /api/v1/login", handlers.LoginHandler(dbConn))
-	mux.Handle("POST /api/v1/logout", handlers.LogoutHandler(samlSPMiddleware))
+	mux.Handle("POST /api/v1/logout", handlers.LogoutHandler())
 	mux.HandleFunc("/web/login", WebLoginHandler)
-	if smw, ok := samlMiddleware.(*samlsp.Middleware); ok {
-		mux.Handle("/web/login/saml", smw.RequireAccount(handlers.SAMLLoginHandler(dbConn)))
-		mux.HandleFunc("/saml/login", func(w http.ResponseWriter, r *http.Request) { smw.ServeHTTP(w, r) })
-		mux.HandleFunc("/saml/acs", func(w http.ResponseWriter, r *http.Request) { smw.ServeHTTP(w, r) })
-		mux.HandleFunc("/saml/metadata", func(w http.ResponseWriter, r *http.Request) { smw.ServeHTTP(w, r) })
-	}
+	mux.Handle("/web/login/saml", samlRequireAccount(handlers.SAMLLoginHandler(dbConn)))
+	mux.HandleFunc("/saml/login", samlServeCurrent)
+	mux.HandleFunc("/saml/acs", samlServeCurrent)
+	mux.HandleFunc("/saml/metadata", samlServeCurrent)
 
 	webStatic := http.FileServer(http.Dir(filepath.Join(baseDir, "web")))
 
@@ -250,4 +245,31 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("GET /api/v1/audit/filters", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AuditFilterOptionsHandler))))
 	mux.Handle("GET /api/v1/audit/export", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AuditExportCSVHandler))))
 	mux.Handle("GET /api/v1/audit/export/json", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AuditExportJSONHandler))))
+}
+
+// samlServeCurrent dispatches a SAML endpoint through the LIVE runtime
+// middleware (auth.CurrentSamlMiddleware). When SAML is disabled at runtime the
+// live middleware is nil, so the route fails closed (no SAML authentication
+// path) instead of serving a stale middleware captured at startup.
+func samlServeCurrent(w http.ResponseWriter, r *http.Request) {
+	smw := auth.CurrentSamlMiddleware()
+	if smw == nil {
+		http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+		return
+	}
+	smw.ServeHTTP(w, r)
+}
+
+// samlRequireAccount wraps a handler with the LIVE SAML middleware's
+// RequireAccount, so the account requirement (and IdP trust) is always the
+// current one. When SAML is disabled the route fails closed.
+func samlRequireAccount(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		smw := auth.CurrentSamlMiddleware()
+		if smw == nil {
+			http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+			return
+		}
+		smw.RequireAccount(handler).ServeHTTP(w, r)
+	})
 }

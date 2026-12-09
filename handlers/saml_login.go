@@ -161,7 +161,16 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 				log.Printf("[SAML] Error updating last_logon_date: %v", err)
 			}
 		}
-		
+
+		// Fail-closed: enforce the CURRENT enabled state immediately before
+		// issuing the application JWT. If an administrator disabled SAML at
+		// runtime, no session may be minted even if an assertion was accepted by
+		// a middleware captured before the change (runtime revocation).
+		if !appCfg.SAML.Enabled {
+			log.Printf("[SAML] SAML is disabled; refusing to issue a session")
+			http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+			return
+		}
 
 	secretValue := auth.ResolveJWTSecret(appCfg)
 	if secretValue == "" {
@@ -175,6 +184,11 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			"sub": email,
 			"exp": expiresAt,
 			"role": role,
+			// Mark the session as SAML-derived and record the IdP issuer it was
+			// minted under, so that disabling SAML or rotating the IdP trust can
+			// revoke this session at request time (see SamlIssuedSessionRevoked).
+			"src":         "saml",
+			"saml_issuer": issuer,
 		}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString(secret)

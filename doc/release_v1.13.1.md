@@ -14,10 +14,13 @@ This release:
 - **fails closed when the JWT shared secret is guessable** so an administrator
   session cannot be forged,
 - **requires SAML IdP metadata over HTTPS** so the IdP signing key cannot be
-  substituted via an attacker-downgradable transport, and
+  substituted via an attacker-downgradable transport,
 - **binds SAML accounts to an immutable federated identity** (IdP issuer +
   Subject/NameID) instead of the mutable e-mail, so a different principal cannot
-  reuse a former principal's account.
+  reuse a former principal's account, and
+- **revokes the live SAML authentication path immediately** when SAML is disabled
+  or its IdP trust is rotated at runtime, instead of leaving the startup-created
+  middleware and routes active until a restart.
 
 The three stored-XSS fixes are:
 
@@ -289,6 +292,50 @@ assertion Subject/`NameID` — never by the mutable e-mail:
   and role are not reused, and the e-mail `UNIQUE` constraint prevents silently
   creating a second account on the same e-mail.
 
+### SAML runtime disablement / trust rotation now revoke the live authentication path
+
+The SAML configuration endpoint (`PUT /api/v1/saml/config`) updated the persisted
+and in-memory configuration but left the startup-created SAML middleware and route
+bindings active. `InitSamlMiddleware` made the enabled decision and loaded the IdP
+metadata only at startup, and the registered SAML route handlers captured that
+middleware in closures. Changing the configuration without restarting therefore
+did not disable the old SAML flow, and `SAMLLoginHandler` did not check the
+current enabled flag before signing the application JWT. An assertion accepted by
+the retired or disabled IdP trust could continue establishing application
+sessions until a restart.
+
+The live SAML authentication path is now **atomically replaceable** and revoked
+immediately on change:
+
+- `InitSamlMiddleware` installs the middleware into a runtime holder
+  (`SetSamlMiddleware`/`CurrentSamlMiddleware`) that the SAML routes dispatch
+  through at request time — never a stale closure captured at startup.
+- The SAML routes (`/web/login/saml`, `/saml/login`, `/saml/acs`,
+  `/saml/metadata`, `/saml/`, and logout) resolve the **current** middleware on
+  every request. When SAML is disabled the live middleware is removed, so these
+  routes fail closed (no SAML authentication path), and a rotated IdP trust is the
+  one used to validate assertions at the ACS immediately.
+- `PUT /api/v1/saml/config` now **rebuilds the middleware from the proposed
+  configuration before persisting anything**; if the build fails it returns an
+  error and leaves the running configuration (routes, middleware and file)
+  untouched — it never reports success for a change that did not take effect
+  (fail-closed). On success it atomically installs the new middleware + IdP
+  issuer.
+- `SAMLLoginHandler` enforces the **current** `SAML.Enabled` state immediately
+  before issuing the application JWT, so disabling SAML stops new sessions
+  immediately.
+- **Existing SAML-derived sessions are revoked at request time**: SAML login
+  tokens carry a `src="saml"` marker and the IdP issuer they were minted under.
+  The web and API JWT auth now reject a SAML-sourced token when SAML is disabled,
+  or when its recorded issuer no longer matches the current issuer (trust
+  rotation). Local/password sessions are unaffected.
+
+> **Note.** SAML sessions issued *before* upgrading to this version were not
+> minted with the `src`/`saml_issuer` marker and so cannot be revoked at request
+> time. They expire within their normal 60-minute window; an operator who must
+> revoke them immediately should restart the service after disabling SAML or
+> rotating trust.
+
 ## Impacted files
 
 - `web/node.js`
@@ -301,8 +348,12 @@ assertion Subject/`NameID` — never by the mutable e-mail:
 - `internal/auth/security_check.go`
 - `internal/auth/isadmin.go`
 - `internal/auth/saml.go`
+- `internal/auth/auth.go`
+- `internal/routes/web_routes.go`
 - `handlers/saml_config_api.go`
 - `handlers/saml_login.go`
+- `handlers/web_jwt_auth.go`
+- `handlers/user_api.go`
 - `internal/db/saml_federation.go` (new: immutable federated lookup + migration bridge)
 - `db/schema_sqlite.sql`
 - `db/schema_mssql.sql`

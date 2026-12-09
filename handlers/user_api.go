@@ -12,7 +12,6 @@ import (
 	"time"
 	"strconv"
 	"github.com/golang-jwt/jwt/v5"
-	samlsp "github.com/crewjam/saml/samlsp"
 	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
@@ -507,11 +506,14 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 }
 
 // Logout handler: deletes the JWT cookie server-side
-func LogoutHandler(samlMiddleware *samlsp.Middleware) http.HandlerFunc {
+func LogoutHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		clearJWTCookie(w)
-		if samlMiddleware != nil && samlMiddleware.Session != nil {
-			if err := samlMiddleware.Session.DeleteSession(w, r); err != nil {
+		// Deleting the SAML session uses the LIVE runtime middleware so a logout
+		// honours the current configuration (and does nothing when SAML is
+		// disabled, since the live middleware is then nil).
+		if smw := auth.CurrentSamlMiddleware(); smw != nil && smw.Session != nil {
+			if err := smw.Session.DeleteSession(w, r); err != nil {
 				log.Printf("[LOGOUT] Failed to delete SAML session: %v", err)
 			}
 		}

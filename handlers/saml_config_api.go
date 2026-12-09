@@ -49,6 +49,19 @@ func SAMLConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		// Fail-closed: rebuild the SAML middleware from the proposed configuration
+		// BEFORE persisting anything. If the new config is invalid or the IdP
+		// metadata cannot be fetched, we return an error and leave the running
+		// configuration (routes + middleware + file) untouched — we never report
+		// success for a change that did not take effect.
+		candidate := *global.AppConfig
+		candidate.SAML = newSAML
+		newMw, newIssuer, err := auth.BuildSamlMiddleware(&candidate)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(map[string]string{"error": "Failed to build SAML middleware from the updated configuration: " + err.Error()})
+			return
+		}
 		// Load the existing config file
 		fileData, err := ioutil.ReadFile(configPath)
 		if err != nil {
@@ -78,6 +91,12 @@ func SAMLConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		// Update the in-memory global config (hot reload)
 		global.AppConfig.SAML = newSAML
+
+		// Atomically replace the live SAML middleware and IdP issuer so the
+		// change takes effect immediately (disabling SAML removes the live
+		// authentication path; rotating trust swaps the trust configuration),
+		// without a restart.
+		auth.InstallSamlMiddleware(newMw, newIssuer)
 
 		// Audit the SAML config modification (opens a temporary DB connection)
 		driverName := global.AppConfig.Database.Driver
