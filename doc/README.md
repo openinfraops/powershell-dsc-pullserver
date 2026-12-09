@@ -46,6 +46,7 @@ Dates per the Microsoft lifecycle pages for [Windows Server 2019](https://learn.
 
 > New release notes must follow the [release-notes template](release-notes-template.md), which includes a mandatory **`API changes`** section.
 
+- [v1.14.0](release_v1.14.0.md)
 - [v1.13.2](release_v1.13.2.md)
 - [v1.13.0](release_v1.13.0.md)
 - [v1.12.0](release_v1.12.0.md)
