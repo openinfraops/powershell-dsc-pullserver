@@ -26,6 +26,7 @@ $(function() {
     $.get('/api/v1/my', function(user) {
         if (!user) return;
         console.log(user);
+        $('#profileEmail').text(user.email || '');
         $('#profileName').text(user.first_name + ' ' + user.last_name);
         userId = user.id;
         currentUserId = user.id; // Store the user ID in the global variable
