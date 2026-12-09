@@ -294,7 +294,8 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT DEFAULT 'user',
     source TEXT DEFAULT 'local',
     saml_issuer TEXT,
-    saml_subject TEXT
+    saml_subject TEXT,
+    saml_subject_format TEXT
 );
 -- A SAML account is bound to its immutable federated identity (IdP issuer +
 -- assertion Subject/NameID), never to the mutable e-mail. The unique index
@@ -303,6 +304,9 @@ CREATE TABLE IF NOT EXISTS users (
 -- a no-op there, so creating the index in this file would fail on the missing
 -- columns). A plain UNIQUE index allows multiple NULLs, so local users (both
 -- columns NULL) are unaffected.
+-- The saml_subject_format column records the NameID format (or the claim marker)
+-- the binding was made with, so a transient/entity binding (re-issued per login)
+-- can be recognized and safely re-bound to a stable identity on migration.
 -- Table for the user audit trail
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

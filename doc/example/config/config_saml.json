@@ -44,7 +44,8 @@
     "user_mapping": {
       "email": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
       "sn": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
-      "givenName": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname"
+      "givenName": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname",
+      "subject": "http://schemas.microsoft.com/identity/claims/objectidentifier"
     },
     "group_mapping": {
       "attribute": "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",

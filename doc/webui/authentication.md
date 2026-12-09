@@ -21,6 +21,7 @@ SAML Single Sign-On (SSO) allows integration with enterprise identity providers 
 - `email`: SAML attribute for user email.
 - `sn`: SAML attribute for surname (last name).
 - `givenName`: SAML attribute for given name (first name).
+- `subject`: **Stable identity** SAML attribute used as the immutable federated identity instead of the assertion Subject/NameID. Set this when your IdP issues a transient or entity NameID (an opaque value re-issued on every login, e.g. Azure AD); otherwise login will be refused. Example: `"http://schemas.microsoft.com/identity/claims/objectidentifier"`.
 - `group_mapping::attribute`: SAML attribute containing group or role attributes value(s).
 - `admin_value`: Value identifying admin group(s).
 - `user_value`: Value identifying user group(s).

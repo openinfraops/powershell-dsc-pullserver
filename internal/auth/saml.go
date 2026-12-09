@@ -208,6 +208,34 @@ func SamlIssuedSessionRevoked(claims jwt.MapClaims) bool {
 	return tokIssuer == "" || tokIssuer != SamlIdPIssuer()
 }
 
+// StableSAMLNameIDFormats are the SAML NameID formats whose value identifies a
+// principal across logins. Assertion Subject values reused every login are the
+// only ones safe to use as the immutable federated identity.
+var StableSAMLNameIDFormats = map[string]bool{
+	"urn:oasis:names:tc:SAML:1.1:nameid-format:emailaddress": true,
+	"urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified":  true,
+	"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent":   true,
+	"urn:oasis:names:tc:SAML:2.0:nameid-format:emailaddress": true,
+	"urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified":  true,
+}
+
+// IsStableSAMLNameIDFormat reports whether a SAML NameID format yields a value
+// that is stable across logins (persistent / e-mail / unspecified), so it may be
+// used as the immutable federated identity. A transient or entity NameID is
+// re-issued on (or per) login and must never be used as an identity — an IdP
+// that issues a transient Subject would otherwise re-bind a different value on
+// every login, breaking login on the second assertion.
+func IsStableSAMLNameIDFormat(format string) bool {
+	if format == "" {
+		// An unspecified/omitted format is treated as stable: the value is the
+		// principal's name as the IdP issued it and is not transient by contract.
+		return true
+	}
+	// SAML NameID format URIs are case-sensitive (the "SAML" token is uppercase),
+	// so a plain lookup is correct; lowercasing the whole URI would break it.
+	return StableSAMLNameIDFormats[strings.TrimSpace(format)]
+}
+
 // newMetadataHTTPClient returns the dedicated HTTP client used to fetch the SAML
 // IdP metadata. It enforces HTTPS at every hop via a redirect policy that
 // rejects any redirect that downgrades to plain HTTP, and that restricts

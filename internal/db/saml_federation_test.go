@@ -27,7 +27,8 @@ func createSAMLTestDB(t *testing.T) *sql.DB {
 		role TEXT DEFAULT 'readonly',
 		source TEXT DEFAULT 'local',
 		saml_issuer TEXT,
-		saml_subject TEXT
+		saml_subject TEXT,
+		saml_subject_format TEXT
 	)`); err != nil {
 		t.Fatalf("create users: %v", err)
 	}
@@ -49,8 +50,8 @@ func TestEnsureSAMLUsersSchema_AddsColumnsIdempotently(t *testing.T) {
 
 func TestSAMLFederationSchemaStatements_MSSQLGuarded(t *testing.T) {
 	stmts := samlUsersSchemaStatements("mssql")
-	if len(stmts) != 3 {
-		t.Fatalf("expected 3 statements, got %d", len(stmts))
+	if len(stmts) != 4 {
+		t.Fatalf("expected 4 statements, got %d", len(stmts))
 	}
 	for _, s := range stmts {
 		if !strings.Contains(s, "IF NOT EXISTS") {
@@ -58,18 +59,18 @@ func TestSAMLFederationSchemaStatements_MSSQLGuarded(t *testing.T) {
 		}
 	}
 	// The index must be filtered to non-NULL rows so local users are unconstrained.
-	if !strings.Contains(stmts[2], "WHERE saml_issuer IS NOT NULL AND saml_subject IS NOT NULL") {
-		t.Errorf("mssql index must be filtered on non-NULL federated identity: %q", stmts[2])
+	if !strings.Contains(stmts[3], "WHERE saml_issuer IS NOT NULL AND saml_subject IS NOT NULL") {
+		t.Errorf("mssql index must be filtered on non-NULL federated identity: %q", stmts[3])
 	}
 }
 
 func TestSAMLFederationSchemaStatements_SQLite(t *testing.T) {
 	stmts := samlUsersSchemaStatements("sqlite")
-	if len(stmts) != 3 {
-		t.Fatalf("expected 3 statements, got %d", len(stmts))
+	if len(stmts) != 4 {
+		t.Fatalf("expected 4 statements, got %d", len(stmts))
 	}
-	if !strings.Contains(stmts[2], "IF NOT EXISTS") {
-		t.Errorf("sqlite index should be idempotent: %q", stmts[2])
+	if !strings.Contains(stmts[3], "IF NOT EXISTS") {
+		t.Errorf("sqlite index should be idempotent: %q", stmts[3])
 	}
 }
 
@@ -128,11 +129,94 @@ func TestBindSamlUserFederation_SetsImmutableBinding(t *testing.T) {
 	}
 	id, _ := res.LastInsertId()
 
-	if err := BindSamlUserFederation(database, "sqlite", id, "https://idp", "subject-l", "l@example.test", "L", "S", "user"); err != nil {
+	if err := BindSamlUserFederation(database, "sqlite", id, "https://idp", "subject-l", "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent", "l@example.test", "L", "S", "user"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
 	got, _, err := GetSamlUserByFederation(database, "https://idp", "subject-l")
 	if err != nil || got != int(id) {
 		t.Fatalf("expected the account to be resolvable by its new binding, got id=%d err=%v", got, err)
+	}
+}
+
+func TestIsUnstableSAMLBindingFormat(t *testing.T) {
+	cases := []struct {
+		format string
+		want   bool
+	}{
+		{"", true}, // legacy / unknown format
+		{"urn:oasis:names:tc:SAML:2.0:nameid-format:transient", true},
+		{"urn:oasis:names:tc:SAML:2.0:nameid-format:entity", true},
+		{"URN:OASIS:NAMES:TC:SAML:2.0:NAMEID-FORMAT:TRANSIENT", true},
+		{"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent", false},
+		{"urn:oasis:names:tc:SAML:1.1:nameid-format:emailaddress", false},
+		{"urn:openinfraops:saml:subject:claim", false},
+	}
+	for _, c := range cases {
+		if got := IsUnstableSAMLBindingFormat(c.format); got != c.want {
+			t.Errorf("IsUnstableSAMLBindingFormat(%q)=%v, want %v", c.format, got, c.want)
+		}
+	}
+}
+
+func TestGetUnstableSamlUserByEmail_OnlyUnstableBindings(t *testing.T) {
+	database := createSAMLTestDB(t)
+	// A stable (persistent) binding must not be re-bindable by e-mail.
+	if _, err := database.Exec(`INSERT INTO users (first_name, last_name, email, password_hash, role, source, saml_issuer, saml_subject, saml_subject_format) VALUES ('S','Stable','stable@example.test','','user','saml','https://idp','s-stable','urn:oasis:names:tc:SAML:2.0:nameid-format:persistent')`); err != nil {
+		t.Fatalf("seed stable: %v", err)
+	}
+	if _, err := GetUnstableSamlUserByEmail(database, "stable@example.test"); err != sql.ErrNoRows {
+		t.Fatalf("expected a stable binding to be non-rebindable, got %v", err)
+	}
+	// A transient binding (legacy, format unknown) IS re-bindable.
+	if _, err := database.Exec(`INSERT INTO users (first_name, last_name, email, password_hash, role, source, saml_issuer, saml_subject, saml_subject_format) VALUES ('T','Transient','trans@example.test','','user','saml','https://idp','s-trans','urn:oasis:names:tc:SAML:2.0:nameid-format:transient')`); err != nil {
+		t.Fatalf("seed transient: %v", err)
+	}
+	if _, err := GetUnstableSamlUserByEmail(database, "trans@example.test"); err != nil {
+		t.Fatalf("expected a transient binding to be rebindable, got %v", err)
+	}
+	// A local account must never match.
+	if _, err := database.Exec(`INSERT INTO users (first_name, last_name, email, password_hash, role, source) VALUES ('L','Local','local@example.test','','admin','local')`); err != nil {
+		t.Fatalf("seed local: %v", err)
+	}
+	if _, err := GetUnstableSamlUserByEmail(database, "local@example.test"); err != sql.ErrNoRows {
+		t.Fatalf("expected a local account to never match, got %v", err)
+	}
+}
+
+func TestRebindUnstableSamlUser_RebindsTransientBinding(t *testing.T) {
+	database := createSAMLTestDB(t)
+	if _, err := database.Exec(`INSERT INTO users (first_name, last_name, email, password_hash, role, source, saml_issuer, saml_subject, saml_subject_format) VALUES ('T','Transient','t@example.test','','user','saml','https://idp','old-transient','urn:oasis:names:tc:SAML:2.0:nameid-format:transient')`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	newID, err := RebindUnstableSamlUser(database, "sqlite", "t@example.test", "https://idp", "object-id-123", "urn:openinfraops:saml:subject:claim", "T", "Transient", "admin")
+	if err != nil {
+		t.Fatalf("rebind: %v", err)
+	}
+	if newID == 0 {
+		t.Fatalf("expected a non-zero id from rebind")
+	}
+	got, _, err := GetSamlUserByFederation(database, "https://idp", "object-id-123")
+	if err != nil || got != int(newID) {
+		t.Fatalf("expected the account to resolve by its new stable identity, got id=%d err=%v", got, err)
+	}
+	// It is now bound to a stable identity and so must NOT be re-bindable by e-mail.
+	if _, err := GetUnstableSamlUserByEmail(database, "t@example.test"); err != sql.ErrNoRows {
+		t.Fatalf("expected the re-bound account to be non-rebindable, got %v", err)
+	}
+}
+
+func TestRebindUnstableSamlUser_DoesNotRebindStableBinding(t *testing.T) {
+	database := createSAMLTestDB(t)
+	if _, err := database.Exec(`INSERT INTO users (first_name, last_name, email, password_hash, role, source, saml_issuer, saml_subject, saml_subject_format) VALUES ('S','Stable','s@example.test','','user','saml','https://idp','s-stable','urn:oasis:names:tc:SAML:2.0:nameid-format:persistent')`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := RebindUnstableSamlUser(database, "sqlite", "s@example.test", "https://idp", "new-subject", "urn:openinfraops:saml:subject:claim", "S", "Stable", "user"); err != sql.ErrNoRows {
+		t.Fatalf("expected a stable binding to not be re-bound, got %v", err)
+	}
+	// The account is unchanged.
+	got, _, err := GetSamlUserByFederation(database, "https://idp", "s-stable")
+	if err != nil || got == 0 {
+		t.Fatalf("expected the stable account to be untouched, got id=%d err=%v", got, err)
 	}
 }

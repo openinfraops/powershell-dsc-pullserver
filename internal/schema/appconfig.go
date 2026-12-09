@@ -278,6 +278,12 @@ type SAMLAttributeMapping struct {
 	Email     string `json:"email"`
 	Sn        string `json:"sn"`
 	GivenName string `json:"givenname"`
+	// Subject, when set, names the SAML attribute whose value is used as the
+	// immutable federated identity (in place of the assertion Subject/NameID).
+	// It is required when the IdP issues a transient/entity NameID (an opaque
+	// value re-issued on every login), e.g. Azure AD, where a stable attribute
+	// such as objectidentifier must be used instead.
+	Subject string `json:"subject,omitempty"`
 }
 
 type SAMLGroupMapping struct {

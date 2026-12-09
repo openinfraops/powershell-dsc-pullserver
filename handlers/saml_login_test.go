@@ -25,8 +25,9 @@ const testSamlIdPIssuer = "https://idp.example.test/metadata"
 // NameID, so a SAML login handler can read them via SessionWithAttributes and
 // SessionWithSAMLNameID (as a real JWTSessionClaims does).
 type mockSAMLSession struct {
-	attrs  samlsp.Attributes
-	nameID string
+	attrs         samlsp.Attributes
+	nameID        string
+	nameIDFormat  string
 }
 
 func (m mockSAMLSession) GetAttributes() samlsp.Attributes { return m.attrs }
@@ -35,7 +36,11 @@ func (m mockSAMLSession) GetSAMLNameID() (saml.NameID, bool) {
 	if m.nameID == "" {
 		return saml.NameID{}, false
 	}
-	return saml.NameID{Value: m.nameID, Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent", NameQualifier: testSamlIdPIssuer}, true
+	format := m.nameIDFormat
+	if format == "" {
+		format = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
+	}
+	return saml.NameID{Value: m.nameID, Format: format, NameQualifier: testSamlIdPIssuer}, true
 }
 
 // newSAMLLoginTestDB returns an in-memory SQLite DB with the `users` table in
@@ -60,7 +65,8 @@ func newSAMLLoginTestDB(t *testing.T) *sql.DB {
 		role TEXT DEFAULT 'readonly',
 		source TEXT DEFAULT 'local',
 		saml_issuer TEXT,
-		saml_subject TEXT
+		saml_subject TEXT,
+		saml_subject_format TEXT
 	)`); err != nil {
 		t.Fatalf("create users: %v", err)
 	}
@@ -356,5 +362,137 @@ func TestSAMLLogin_HappyPathNoPanic(t *testing.T) {
 	rr := runSAMLLogin(t, database, "ok@example.test", "dsc-user")
 	if rr.Code != http.StatusFound {
 		t.Fatalf("expected 302, got %d", rr.Code)
+	}
+}
+
+// runSAMLLoginFull builds a session with arbitrary attributes, NameID value and
+// NameID format, so a test can exercise the transient-format rejection and the
+// stable-claim resolution independently of the e-mail.
+func runSAMLLoginFull(t *testing.T, database *sql.DB, email, nameID, nameIDFormat string, attrs map[string]string, group string) *httptest.ResponseRecorder {
+	t.Helper()
+	m := map[string][]string{"groups": {group}}
+	for k, v := range attrs {
+		m[k] = []string{v}
+	}
+	session := mockSAMLSession{attrs: samlsp.Attributes(m), nameID: nameID, nameIDFormat: nameIDFormat}
+	ctx := samlsp.ContextWithSession(context.Background(), session)
+	req := httptest.NewRequest(http.MethodPost, "/saml/login", nil).WithContext(ctx)
+	rr := httptest.NewRecorder()
+	SAMLLoginHandler(database).ServeHTTP(rr, req)
+	return rr
+}
+
+// TestSAMLLogin_RejectsTransientNameID is the regression test for the transient
+// NameID issue: an IdP (Azure AD) that issues a transient Subject re-issues a
+// new opaque value on every login, so it can never be used as an immutable
+// federated identity. Without a configured user_mapping.subject the login must
+// fail closed instead of binding a value that changes on the next assertion.
+func TestSAMLLogin_RejectsTransientNameID(t *testing.T) {
+	samlTestConfig(t) // no user_mapping.subject configured
+	database := newSAMLLoginTestDB(t)
+
+	rr := runSAMLLoginFull(t, database, "azure@example.test", "transient--value-A",
+		"urn:oasis:names:tc:SAML:2.0:nameid-format:transient",
+		map[string]string{"email": "azure@example.test", "givenname": "Az", "sn": "Ure"}, "dsc-user")
+
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for a transient NameID, got %d", rr.Code)
+	}
+	// No account may be created for an unstable identity.
+	var n int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM users WHERE email = ?`, "azure@example.test").Scan(&n); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("expected no account created for an unstable identity, found %d", n)
+	}
+}
+
+// TestSAMLLogin_SubjectClaimRepairsTransientBoundAccount is the regression test
+// for the transient->stable migration: an account that was bound to a transient
+// NameID (by the pre-fix code) must be re-bound to the configured stable claim
+// (objectidentifier) on login, and no new account is created.
+func TestSAMLLogin_SubjectClaimRepairsTransientBoundAccount(t *testing.T) {
+	samlTestConfig(t)
+	// The operator configures a stable identity claim (Azure objectidentifier).
+	global.AppConfig.SAML.UserMapping.Subject = "http://schemas.microsoft.com/identity/claims/objectidentifier"
+	database := newSAMLLoginTestDB(t)
+
+	// Seed: a SAML account previously bound to a transient NameID.
+	if _, err := database.Exec(`INSERT INTO users (first_name, last_name, email, password_hash, role, source, saml_issuer, saml_subject, saml_subject_format) VALUES ('Az','Ure','azure@example.test','','user','saml', ?, 'transient--old', ?)`,
+		testSamlIdPIssuer, "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"); err != nil {
+		t.Fatalf("seed transient-bound account: %v", err)
+	}
+
+	// Login: subject comes from the objectidentifier claim (not the NameID).
+	rr := runSAMLLoginFull(t, database, "azure@example.test", "transient--NEW",
+		"urn:oasis:names:tc:SAML:2.0:nameid-format:transient",
+		map[string]string{
+			"email":     "azure@example.test",
+			"givenname": "Az",
+			"sn":        "Ure",
+			"http://schemas.microsoft.com/identity/claims/objectidentifier": "object-id-123",
+		}, "dsc-admin")
+
+	if !strings.Contains(rr.Header().Get("Location"), "/web") {
+		t.Fatalf("expected redirect to /web after re-bind, got %q status=%d", rr.Header().Get("Location"), rr.Code)
+	}
+
+	var subject, format, role string
+	var n int
+	if err := database.QueryRow(`SELECT saml_subject, saml_subject_format, role FROM users WHERE email = ?`, "azure@example.test").Scan(&subject, &format, &role); err != nil {
+		t.Fatalf("read back account: %v", err)
+	}
+	if subject != "object-id-123" {
+		t.Errorf("expected the account to be re-bound to the stable claim, got subject=%q", subject)
+	}
+	if format != samlSubjectFormatClaim {
+		t.Errorf("expected the claim binding format, got %q", format)
+	}
+	if role != "admin" {
+		t.Errorf("expected role refreshed to admin, got %q", role)
+	}
+	if err := database.QueryRow(`SELECT COUNT(*) FROM users WHERE email = ?`, "azure@example.test").Scan(&n); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("expected exactly one account, got %d", n)
+	}
+}
+
+// TestSAMLLogin_SubjectClaimDoesNotHijackStableBoundAccount ensures the repair
+// never re-binds an account that is already bound to a STABLE identity by
+// e-mail: a different principal presenting the same e-mail is denied, and the
+// stable account is untouched.
+func TestSAMLLogin_SubjectClaimDoesNotHijackStableBoundAccount(t *testing.T) {
+	samlTestConfig(t)
+	global.AppConfig.SAML.UserMapping.Subject = "http://schemas.microsoft.com/identity/claims/objectidentifier"
+	database := newSAMLLoginTestDB(t)
+
+	// Victim account bound to a stable (persistent) identity.
+	if _, err := database.Exec(`INSERT INTO users (first_name, last_name, email, password_hash, role, source, saml_issuer, saml_subject, saml_subject_format) VALUES ('Victim','User','shared@example.test','','user','saml', ?, 'victim-stable', 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent')`,
+		testSamlIdPIssuer); err != nil {
+		t.Fatalf("seed victim: %v", err)
+	}
+
+	// Different principal (different objectidentifier) claiming the same e-mail.
+	rr := runSAMLLoginFull(t, database, "shared@example.test", "whatever",
+		"urn:oasis:names:tc:SAML:2.0:nameid-format:transient",
+		map[string]string{
+			"email":     "shared@example.test",
+			"givenname": "Mallory",
+			"sn":        "Attacker",
+			"http://schemas.microsoft.com/identity/claims/objectidentifier": "mallory-object-id",
+		}, "dsc-user")
+
+	if !strings.Contains(rr.Header().Get("Location"), "error=deny") {
+		t.Fatalf("expected deny for a different stable identity reusing the e-mail, got %q status=%d", rr.Header().Get("Location"), rr.Code)
+	}
+	var subject string
+	if err := database.QueryRow(`SELECT saml_subject FROM users WHERE email = ?`, "shared@example.test").Scan(&subject); err != nil {
+		t.Fatalf("read back victim: %v", err)
+	}
+	if subject != "victim-stable" {
+		t.Fatalf("victim account was hijacked: subject=%q", subject)
 	}
 }

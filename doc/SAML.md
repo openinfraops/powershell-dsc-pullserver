@@ -24,7 +24,8 @@ SAML settings are defined in `config.json` under the `saml` section:
   "user_mapping": {
     "email": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
     "sn": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
-    "givenName": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname"
+    "givenName": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname",
+    "subject": "http://schemas.microsoft.com/identity/claims/objectidentifier"
   },
   "group_mapping": {
     "attribute": "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
@@ -40,6 +41,7 @@ SAML settings are defined in `config.json` under the `saml` section:
 - **sp_key_file**: Path to the SP private key.
 - **sp_cert_file**: Path to the SP certificate.
 - **user_mapping**: Maps SAML attributes to user fields.
+  - `subject` (**recommended**): the SAML attribute value used as the immutable federated identity. Set it to a stable claim (e.g. Azure `objectidentifier`) when the IdP issues a **transient** or **entity** NameID — an opaque value re-issued on every login that cannot be used as an identity. Without it, SAML login for such an IdP fails closed.
 - **group_mapping**: Maps SAML group claims to roles.
 
 ---

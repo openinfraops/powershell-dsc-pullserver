@@ -135,6 +135,7 @@ The Git-backed **configuration repository** settings are **stored in the databas
 | email      | string  | SAML attribute for email                    | `"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"` |
 | sn         | string  | SAML attribute for surname                  | `"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname"`      |
 | givenName  | string  | SAML attribute for given name               | `"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname"`    |
+| subject    | string  | **Stable identity** SAML attribute, used as the immutable federated identity in place of the assertion Subject/NameID. **Required** when the IdP issues a transient or entity NameID (an opaque value re-issued on every login — e.g. Azure AD) — see [SAML.md](SAML.md). | `"http://schemas.microsoft.com/identity/claims/objectidentifier"` |
 
 ### `group_mapping` (object)
 
@@ -190,7 +191,8 @@ The Git-backed **configuration repository** settings are **stored in the databas
     "user_mapping": {
       "email": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
       "sn": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
-      "givenName": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname"
+      "givenName": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname",
+      "subject": "http://schemas.microsoft.com/identity/claims/objectidentifier"
     },
     "group_mapping": {
       "attribute": "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",

@@ -9,9 +9,58 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 	samlsp "github.com/crewjam/saml/samlsp"
 	jwt "github.com/golang-jwt/jwt/v5"
 )
+
+// samlSubjectFormatClaim is the binding format recorded when the federated
+// identity is resolved from a configured, stable SAML claim (user_mapping.subject)
+// rather than the assertion Subject/NameID. It is not a NameID format; it marks
+// the binding as stable and claim-derived. It must equal db.samlSubjectFormatClaim.
+const samlSubjectFormatClaim = "urn:openinfraops:saml:subject:claim"
+
+// resolveSamlFederatedSubject returns the stable, immutable federated identity
+// and the binding format to record, or ok=false with a reason when it cannot be
+// determined. It prefers the configured user_mapping.subject claim (which lets an
+// operator use a stable attribute such as objectidentifier when the IdP issues a
+// transient/entity NameID). Without a configured claim it falls back to the
+// assertion Subject/NameID, but only when its format is stable; a transient or
+// entity NameID is re-issued per login and would break the binding, so it is
+// rejected (fail-closed) to avoid re-binding a different value on every login.
+func resolveSamlFederatedSubject(appCfg *schema.AppConfig, session samlsp.Session, attrMap samlsp.Attributes) (subject, format string, ok bool, reason string) {
+	if appCfg.SAML.UserMapping.Subject != "" {
+		v := strings.TrimSpace(firstAttr(attrMap, appCfg.SAML.UserMapping.Subject))
+		if v == "" {
+			return "", "", false, "configured user_mapping.subject claim is empty"
+		}
+		return v, samlSubjectFormatClaim, true, ""
+	}
+	sid, hasNameID := session.(samlsp.SessionWithSAMLNameID)
+	if !hasNameID {
+		return "", "", false, "no SAML Subject/NameID"
+	}
+	nameID, okNameID := sid.GetSAMLNameID()
+	if !okNameID {
+		return "", "", false, "SAML Subject/NameID missing"
+	}
+	if !auth.IsStableSAMLNameIDFormat(nameID.Format) {
+		return "", "", false, "NameID format is not stable (" + nameID.Format + "); configure user_mapping.subject"
+	}
+	v := strings.TrimSpace(nameID.Value)
+	if v == "" {
+		return "", "", false, "SAML Subject/NameID value is empty"
+	}
+	return v, nameID.Format, true, ""
+}
+
+func firstAttr(attrMap samlsp.Attributes, key string) string {
+	if vals, ok := attrMap[key]; ok && len(vals) > 0 {
+		return vals[0]
+	}
+	return ""
+}
+
 
 // SAMLLoginHandler handles SAML login, user mapping, and JWT issuance
 func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
@@ -80,23 +129,24 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			return
 		}
 		// Immutable federated identity: the validated IdP issuer (recorded at
-		// startup from the fetched metadata) plus the assertion Subject/NameID.
-		// This — never the mutable e-mail — identifies the SAML principal and
-		// the account it is bound to. Binding by e-mail would let a different
-		// principal reuse a former principal's account when the IdP reassigns an
-		// e-mail or lets a user control that claim (mutable-email binding).
+		// startup from the fetched metadata) plus a STABLE subject. This — never
+		// the mutable e-mail — identifies the SAML principal and the account it is
+		// bound to. Binding by e-mail would let a different principal reuse a
+		// former principal's account when the IdP reassigns an e-mail or lets a
+		// user control that claim (mutable-email binding). The subject must be
+		// stable across logins: a transient/entity NameID is re-issued on every
+		// login, so it can never be used as an immutable identity (see
+		// resolveSamlFederatedSubject).
 		issuer := auth.SamlIdPIssuer()
-		subject := ""
-		if sid, ok := attributesIface.(samlsp.SessionWithSAMLNameID); ok {
-			if nameID, ok := sid.GetSAMLNameID(); ok {
-				subject = strings.TrimSpace(nameID.Value)
-			}
+		subject, subjectFormat, subjectOK, subjectReason := resolveSamlFederatedSubject(appCfg, attributesIface, attrMap)
+		if issuer == "" {
+			subjectReason = "IdP issuer is not initialized"
 		}
-		if issuer == "" || subject == "" {
+		if issuer == "" || !subjectOK {
 			// Without a verifiable immutable federated identifier we refuse to
 			// bind the principal (fail-closed): falling back to the mutable
 			// e-mail would re-open the identity-rewriting vulnerability.
-			log.Printf("[SAML] Missing immutable federated identity (issuer=%q subject=%q); access denied", issuer, subject)
+			log.Printf("[SAML] Missing immutable federated identity (issuer=%q subject=%q reason=%q); access denied", issuer, subject, subjectReason)
 			http.Error(w, "SAML federated identity missing", http.StatusForbidden)
 			return
 		}
@@ -112,7 +162,7 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			legacyId, lerr := db.GetBindinglessSamlUserByEmail(dbConn, email)
 			if lerr == nil {
 				log.Printf("[SAML] Binding federated identity to legacy SAML account id=%d for %s", legacyId, email)
-				if err := db.BindSamlUserFederation(dbConn, driverName, legacyId, issuer, subject, email, firstName, lastName, role); err != nil {
+				if err := db.BindSamlUserFederation(dbConn, driverName, legacyId, issuer, subject, subjectFormat, email, firstName, lastName, role); err != nil {
 					log.Printf("[SAML] Error binding federated identity: %v", err)
 					http.Error(w, "DB error", http.StatusInternalServerError)
 					return
@@ -122,19 +172,42 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 					log.Printf("[SAML] Error updating last_logon_date: %v", err)
 				}
 			} else if lerr == sql.ErrNoRows {
-				// No legacy account to migrate. Create a new one. If the e-mail
-				// is already owned by another account (local, or a differently
-				// bound SAML account) the UNIQUE constraint on users.email makes
-				// the INSERT fail — we must NOT fall back to that account, so we
-				// deny access instead.
-				log.Printf("[SAML] Creating new user: %s %s <%s> (role: %s)", firstName, lastName, email, role)
-				newId, cerr := db.CreateSamlUser(dbConn, driverName, issuer, subject, email, firstName, lastName, role)
-				if cerr != nil {
-					log.Printf("[SAML] Denied: e-mail %s already belongs to another account: %v", email, cerr)
-					http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+				// No legacy account to migrate. Repair: a SAML account whose only
+				// binding is an *unstable* one (a transient/entity NameID recorded
+				// before this fix, re-issued on every login) cannot match the new
+				// stable identity, so re-bind it by e-mail. This is gated on a
+				// configured user_mapping.subject (the operator's assertion that
+				// the identity claim and the e-mail key are trustworthy) and only
+				// ever re-binds an account whose binding format is unstable — a
+				// local account or an account already bound to a stable identity
+				// can never be hijacked by e-mail.
+				reboundId, rerr := db.RebindUnstableSamlUser(dbConn, driverName, email, issuer, subject, subjectFormat, firstName, lastName, role)
+				switch {
+				case rerr == nil:
+					log.Printf("[SAML] Re-bound unstable SAML binding to stable identity for %s", email)
+					userId = int(reboundId)
+					if err := db.UpdateLastLogon(dbConn, userId); err != nil {
+						log.Printf("[SAML] Error updating last_logon_date: %v", err)
+					}
+				case rerr == sql.ErrNoRows:
+					// No unstable-bound account to repair. Create a new one. If
+					// the e-mail is already owned by another account (local, or a
+					// differently bound SAML account) the UNIQUE constraint on
+					// users.email makes the INSERT fail — we must NOT fall back to
+					// that account, so we deny access instead.
+					log.Printf("[SAML] Creating new user: %s %s <%s> (role: %s)", firstName, lastName, email, role)
+					newId, cerr := db.CreateSamlUser(dbConn, driverName, issuer, subject, subjectFormat, email, firstName, lastName, role)
+					if cerr != nil {
+						log.Printf("[SAML] Denied: e-mail %s already belongs to another account: %v", email, cerr)
+						http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+						return
+					}
+					userId = int(newId)
+				default:
+					log.Printf("[SAML] DB error: %v", rerr)
+					http.Error(w, "DB error", http.StatusInternalServerError)
 					return
 				}
-				userId = int(newId)
 			} else {
 				log.Printf("[SAML] DB error: %v", lerr)
 				http.Error(w, "DB error", http.StatusInternalServerError)
