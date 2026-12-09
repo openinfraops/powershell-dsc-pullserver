@@ -617,8 +617,8 @@ function renderSelectedReport() {
         <div><strong>Operation Type:</strong> <span id="report-operationtype">${escapeHtml(operationType)}</span></div>
         <div><strong>Reboot Requested:</strong> <span id="report-rebootreq">${rebootRequested ? 'Yes' : 'No'}</span></div>
         <hr>
-        ${renderResourceTable(resourcesInDesired, 'Resources In Desired State')}
-        ${renderResourceTable(resourcesNotInDesired, 'Resources Not In Desired State')}
+        ${renderResourceTable(resourcesNotInDesired, 'Resources Not In Desired State (After apply)')}
+        ${renderResourceTable(resourcesInDesired, 'Resources In Desired State (After apply)')}
         ${errorsHtml}
         <div style="margin-top:1em;">
             <button id="toggle-raw-json" class="btn btn-outline-secondary btn-sm" type="button" style="margin-bottom:5px;">Show raw data</button>
