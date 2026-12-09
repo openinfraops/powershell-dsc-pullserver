@@ -296,9 +296,12 @@ CREATE TABLE IF NOT EXISTS users (
     saml_subject TEXT
 );
 -- A SAML account is bound to its immutable federated identity (IdP issuer +
--- assertion Subject/NameID), never to the mutable e-mail. A plain UNIQUE index
--- allows multiple NULLs, so local users (both columns NULL) are unaffected.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_saml_federation ON users(saml_issuer, saml_subject);
+-- assertion Subject/NameID), never to the mutable e-mail. The unique index
+-- on (saml_issuer, saml_subject) is created by EnsureSAMLUsersSchema, which also
+-- backfills these columns on an existing database (CREATE TABLE IF NOT EXISTS is
+-- a no-op there, so creating the index in this file would fail on the missing
+-- columns). A plain UNIQUE index allows multiple NULLs, so local users (both
+-- columns NULL) are unaffected.
 -- Table for the user audit trail
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

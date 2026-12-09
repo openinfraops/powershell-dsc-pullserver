@@ -26,10 +26,12 @@ CREATE TABLE users (
     saml_subject NVARCHAR(512) NULL
 );
 -- A SAML account is bound to its immutable federated identity (IdP issuer +
--- assertion Subject/NameID), never to the mutable e-mail. The filtered index
+-- assertion Subject/NameID), never to the mutable e-mail. The filtered unique
+-- index is created by EnsureSAMLUsersSchema, which also backfills these columns
+-- on an existing database (CREATE TABLE is guarded by IF NOT EXISTS, so creating
+-- the index in this file would fail on the missing columns). The filtered index
 -- only constrains rows that have a federated binding, so local users (both
 -- columns NULL) are unaffected.
-CREATE UNIQUE INDEX idx_users_saml_federation ON users(saml_issuer, saml_subject) WHERE saml_issuer IS NOT NULL AND saml_subject IS NOT NULL;
 
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='audit' AND xtype='U')
 CREATE TABLE audit (
