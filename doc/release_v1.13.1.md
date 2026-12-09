@@ -20,7 +20,9 @@ This release:
   reuse a former principal's account, and
 - **revokes the live SAML authentication path immediately** when SAML is disabled
   or its IdP trust is rotated at runtime, instead of leaving the startup-created
-  middleware and routes active until a restart.
+  middleware and routes active until a restart, and
+- **upgrades a transitive dependency** (`github.com/ProtonMail/go-crypto`) to
+  fix an improper-input-validation denial of service.
 
 The three stored-XSS fixes are:
 
@@ -336,6 +338,17 @@ immediately on change:
 > revoke them immediately should restart the service after disabling SAML or
 > rotating trust.
 
+### Transitive dependency: `github.com/ProtonMail/go-crypto` (improper input validation)
+
+`github.com/ProtonMail/go-crypto` is pulled in transitively (via the SAML
+library `github.com/crewjam/saml`) and was pinned to `v1.1.6`. Versions
+`1.0.0`–`1.4.0` do not properly validate a user-controlled elliptic-curve point
+during encapsulation and may panic on malformed input instead of safely rejecting
+it, enabling a denial of service and potential invalid-public-point abuse.
+
+The dependency is upgraded to the patched **`v1.4.1`** (fixed in `1.4.1`). No
+application code or API changed — it is a build-time dependency bump only.
+
 ## Impacted files
 
 - `web/node.js`
@@ -354,6 +367,7 @@ immediately on change:
 - `handlers/saml_login.go`
 - `handlers/web_jwt_auth.go`
 - `handlers/user_api.go`
+- `go.mod` / `go.sum` (dependency upgrade: `github.com/ProtonMail/go-crypto` → `v1.4.1`)
 - `internal/db/saml_federation.go` (new: immutable federated lookup + migration bridge)
 - `db/schema_sqlite.sql`
 - `db/schema_mssql.sql`
