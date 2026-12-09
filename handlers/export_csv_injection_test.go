@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 )
 
 // TestNeutralCSVFormula verifies the formula-injection neutralizer: a cell
@@ -48,6 +50,8 @@ func parseCSVBody(t *testing.T, body string) [][]string {
 func TestExportAgentsCSV_NeutralizesNodeName(t *testing.T) {
 	database := setupAgentsDB(t)
 	injectShared(t, database, false)
+	global.AppConfig.Database.Driver = "sqlite"
+	token := seedAPIToken(t, database, "admin")
 
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, state) VALUES (?, ?, ?)`,
 		"AAAAAAAA-1111-2222-3333-444444444444", "=1+1", "compliant")
@@ -55,6 +59,7 @@ func TestExportAgentsCSV_NeutralizesNodeName(t *testing.T) {
 		"BBBBBBBB-1111-2222-3333-444444444444", "-2+3", "compliant")
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents/export", nil)
+	req.Header.Set("Authorization", "Token "+token)
 	rec := httptest.NewRecorder()
 	ExportAgentsCSVHandler(rec, req)
 
@@ -135,5 +140,24 @@ func TestExportReportsCSV_NeutralizesReportFields(t *testing.T) {
 	}
 	if row[3] != "'+SUM(A1)" {
 		t.Fatalf("operation_type not neutralized: %q", row[3])
+	}
+}
+
+// TestExportAgentsCSV_NonAdminForbidden verifies that a non-admin authenticated
+// user is refused (403) on the node CSV export, which is reserved for
+// administrators.
+func TestExportAgentsCSV_NonAdminForbidden(t *testing.T) {
+	database := setupAgentsDB(t)
+	injectShared(t, database, false)
+	global.AppConfig.Database.Driver = "sqlite"
+	token := seedAPIToken(t, database, "user")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents/export", nil)
+	req.Header.Set("Authorization", "Token "+token)
+	rec := httptest.NewRecorder()
+	ExportAgentsCSVHandler(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for a non-admin, got %d (body: %s)", rec.Code, rec.Body.String())
 	}
 }

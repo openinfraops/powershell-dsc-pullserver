@@ -123,7 +123,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.HandleFunc("/saml/", samlServeCurrent)
 	// API REST endpoints (agents, configs, reports, modules, properties, configuration_models, users, login)
 	mux.Handle("GET /api/v1/agents", jwtAuthMiddleware(http.HandlerFunc(handlers.GetAgentsHandler)))
-	mux.Handle("GET /api/v1/agents/export", jwtAuthMiddleware(http.HandlerFunc(handlers.ExportAgentsCSVHandler)))
+	mux.Handle("GET /api/v1/agents/export", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.ExportAgentsCSVHandler))))
 	mux.Handle("GET /api/v1/search", jwtAuthMiddleware(http.HandlerFunc(handlers.GlobalSearchHandler)))
 	mux.Handle("GET /api/v1/agents/tags/options", jwtAuthMiddleware(http.HandlerFunc(handlers.AgentTagsOptionsHandler)))
 	mux.Handle("POST /api/v1/agents/bulk/recompile", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.BulkAgentsRecompileHandler))))

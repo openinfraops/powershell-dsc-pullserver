@@ -28,7 +28,9 @@ This release:
   right-to-left,
 - **revokes node interaction for soft-deleted agents** so a trashed node can no
   longer submit reports or pull configuration, and raises a security notification
-  when a soft-deleted agent still attempts to communicate, and
+  when a soft-deleted agent still attempts to communicate,
+- **restricts the node CSV export to administrators** so an authenticated non-admin
+  can no longer download the active or soft-deleted node inventory, and
 - **upgrades a transitive dependency** (`github.com/ProtonMail/go-crypto`) to
   fix an improper-input-validation denial of service.
 
@@ -454,6 +456,21 @@ certificate still present on the host, or a node trashed by mistake), the server
 reach the server. Repeated attempts deduplicate into a single open notification
 whose `occurrence_count` is bumped.
 
+### Node CSV export is restricted to administrators
+
+`GET /api/v1/agents/export` was registered with `jwtAuthMiddleware` alone, while
+neighbouring bulk agent operations are wrapped with `adminOnly`. A valid
+non-admin JWT therefore allowed downloading a CSV of active or soft-deleted node
+inventory (node names, agent identifiers, lifecycle and communication state,
+certificate expiration, deletion metadata) — a bulk export that the documented
+role model reserves for administrators.
+
+The export route is now wrapped with `adminOnly` (server-side authority), and
+`ExportAgentsCSVHandler` additionally checks `auth.IsAdmin` as a defensive
+backstop, so the handler is safe even if it is ever wired without the
+middleware. The "Export" control is also hidden for non-admins in the Nodes page
+as a UI consistency measure; the server-side check remains the source of truth.
+
 ## Impacted files
 
 - `web/node.js`
@@ -478,6 +495,10 @@ whose `occurrence_count` is bumped.
 - `internal/auth/login_ratelimit_test.go` (regression tests: spoofed prefix / proxy chain / malformed)
 - `handlers/dsc_node_auth.go` (reject soft-deleted agents before processing; `deleted_at IS NULL` in the binding lookup; security notification on contact)
 - `handlers/dsc_node_auth_softdelete_test.go` (new: soft-delete rejection + notification tests)
+- `internal/routes/web_routes.go` (export agents route wrapped with `adminOnly`)
+- `handlers/export_agents_csv.go` (internal `auth.IsAdmin` backstop on node CSV export)
+- `web/nodes.js` (hide the CSV export control for non-admins)
+- `handlers/export_csv_injection_test.go` (seed admin context; new non-admin forbidden test)
 - `internal/db/mssql_integration_test.go` (comment: CI job location)
 - `internal/db/saml_federation.go` (new: immutable federated lookup + migration bridge)
 - `db/schema_sqlite.sql`

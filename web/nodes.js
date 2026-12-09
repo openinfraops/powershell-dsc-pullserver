@@ -362,6 +362,15 @@ $(document).ready(function() {
         }
     });
 
+    // The CSV export endpoint is admin-only (enforced server-side). Hide the
+    // control from users without the admin role as a UI consistency measure; the
+    // server-side check is the authority.
+    window.addEventListener('userReady', function() {
+        if (!(window.currentUser && window.currentUser.role === 'admin')) {
+            $('#export-agents-csv-btn').hide();
+        }
+    });
+
     $('#preenroll-btn').click(function() {
         $('#preenrollModal').modal('show');
     });
