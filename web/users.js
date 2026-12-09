@@ -1,3 +1,16 @@
+// HTML-escapes a value for safe insertion into a DataTables cell. The profile
+// fields (first_name, last_name, email) are populated from SAML-mapped claims that
+// an ordinary provisioned user can control, and DataTables' default string-cell
+// writer assigns the value directly as cell HTML. Without escaping, attacker
+// markup such as <img src=x onerror=alert(1)> executes when an administrator opens
+// /web/users.
+function esc(text) {
+    if (text === null || text === undefined) return '';
+    return String(text)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 $(function() {
     let usersTable = $('#users-table').DataTable({
         ajax: {
@@ -5,12 +18,12 @@ $(function() {
             dataSrc: ''
         },
         columns: [
-            { data: 'first_name' },
-            { data: 'last_name' },
-            { data: 'email' },
+            { data: 'first_name', defaultContent: '', render: function(data) { return esc(data); } },
+            { data: 'last_name', defaultContent: '', render: function(data) { return esc(data); } },
+            { data: 'email', defaultContent: '', render: function(data) { return esc(data); } },
             { data: 'is_active', render: function(data) { return `<span class="badge badge-${data ? 'success' : 'danger'}">${data ? 'Yes' : 'No'}</span>`; } },
-            { data: 'created_at', defaultContent: '' },
-            { data: 'last_logon_date', defaultContent: '' },
+            { data: 'created_at', defaultContent: '', render: function(data) { return esc(data); } },
+            { data: 'last_logon_date', defaultContent: '', render: function(data) { return esc(data); } },
             { data: null, orderable: false, render: function(data, type, row) {
                 let html = `
                     <button class="btn btn-sm btn-info edit-user" data-id="${row.id}"><i class="fas fa-edit"></i></button>
