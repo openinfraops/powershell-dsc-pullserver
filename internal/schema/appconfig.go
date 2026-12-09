@@ -31,8 +31,17 @@ type HTTPConfig struct {
 	// The compiler script uses it to decrypt the [Encrypted] values via
 	// Unprotect-CmsMessage. Optional: empty => no secret decryption.
 	SecretCertificateThumbprint string `json:"secret_certificate_thumbprint"`
-	RegistrationKey             string `json:"registrationKey"`
-	SharedAccessSecret          string `json:"shared_secret"`
+	// CredentialEncryptionKey is a secret used to encrypt at rest the
+	// configuration-repository Git credential (repository_password) so it is
+	// never stored in plaintext in the database. It is held outside the
+	// database (in config.json, gitignored and written 0600). Generate it with
+	// scripts/Generate-CredentialEncryptionKey.ps1, or set any strong passphrase
+	// (it is SHA-256 derived). When a repository credential is configured the
+	// application refuses to start if this key is missing or invalid. Rotate it
+	// with the --rotate-credential-key subcommand.
+	CredentialEncryptionKey string `json:"credential_encryption_key"`
+	RegistrationKey         string `json:"registrationKey"`
+	SharedAccessSecret      string `json:"shared_secret"`
 	EnableReportAutoCleanup     bool   `json:"enable_report_auto_cleanup"`
 	ReportRetentionDays         int    `json:"report_retention_days"`
 	ReportCleanupIntervalMins   int    `json:"report_cleanup_interval_mins"`
@@ -124,6 +133,23 @@ type HTTPConfig struct {
 	// ErrorDetectionGraceMinutes is the grace period after a node starts during
 	// which a new error is not alerted. 0 -> default 5.
 	ErrorDetectionGraceMinutes int `json:"error_detection_grace_minutes"`
+	// EnableDriftDetection enables drift detection: it flags resources whose
+	// state changes (flips out of / into desired) on successive reports while the
+	// node's configuration (MOF checksum) has not changed.
+	EnableDriftDetection bool `json:"enable_drift_detection"`
+	// DriftDetectionIntervalMins is the frequency (in minutes) of the drift
+	// detection/alert task. 0/absent -> default 5.
+	DriftDetectionIntervalMins int `json:"drift_detection_interval_mins"`
+	// DriftTransitionThreshold is the number of state flips a resource must show
+	// within the drift period for a recurring/flip drift to be flagged.
+	// 0/absent -> default 2.
+	DriftTransitionThreshold int `json:"drift_transition_threshold"`
+	// DriftPeriodHours is the window (in hours) within which a resource's state
+	// transitions are counted for drift detection. 0/absent -> default 24.
+	DriftPeriodHours int `json:"drift_period_hours"`
+	// DriftAlertRepeatMinutes is the minimum delay between two alerts for the
+	// same drift event. 0 -> no temporal deduplication.
+	DriftAlertRepeatMinutes int `json:"drift_alert_repeat_minutes"`
 	// EnableIndexMaintenance enables the scheduled index-optimization task (and,
 	// if IndexMaintenanceVacuum is true, the SQLite file compaction). Opt-in:
 	// disabled by default. 0/absent -> disabled.

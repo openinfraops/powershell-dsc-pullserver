@@ -87,7 +87,13 @@ func TestIsAdmin_JWTRejectsInactiveUser(t *testing.T) {
 	os.Setenv("JWT_SECRET", secret)
 	oldCfg := global.AppConfig
 	global.AppConfig = &schema.AppConfig{}
-	t.Cleanup(func() { global.AppConfig = oldCfg })
+	t.Cleanup(func() {
+		global.AppConfig = oldCfg
+		// Do not leak JWT_SECRET into other tests (it is a weak test value and
+		// ResolveJWTSecret now honors it, which would otherwise perturb
+		// SecurityWarnings / FatalSecurityErrors).
+		os.Unsetenv("JWT_SECRET")
+	})
 	seedUser(t, dbConn, "active@admin.local", "admin", true)
 	seedUser(t, dbConn, "dead@admin.local", "admin", false)
 

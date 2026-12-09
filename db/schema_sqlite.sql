@@ -81,6 +81,43 @@ CREATE TABLE IF NOT EXISTS error_occurrences (
 );
 CREATE INDEX IF NOT EXISTS idx_error_occ_fp_lastseen ON error_occurrences(fingerprint, last_seen);
 CREATE INDEX IF NOT EXISTS idx_error_occ_node ON error_occurrences(node_id);
+-- Table tracking the last observed state of each resource under a configuration,
+-- so state transitions (drift) can be detected incrementally per report.
+CREATE TABLE IF NOT EXISTS drift_state (
+    agent_id TEXT NOT NULL,
+    config_checksum TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    resource_name TEXT,
+    instance_name TEXT,
+    module_name TEXT,
+    config_version TEXT,
+    last_state INTEGER NOT NULL DEFAULT -1,
+    transition_count INTEGER NOT NULL DEFAULT 0,
+    first_seen TIMESTAMP,
+    last_seen TIMESTAMP,
+    last_flip TIMESTAMP,
+    PRIMARY KEY (agent_id, config_checksum, resource_id)
+);
+-- Detected configuration drift events (a resource drifting under an unchanged
+-- configuration). One row per (agent, config checksum, resource).
+CREATE TABLE IF NOT EXISTS drift_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    config_checksum TEXT NOT NULL,
+    config_version TEXT,
+    resource_id TEXT NOT NULL,
+    resource_name TEXT,
+    instance_name TEXT,
+    module_name TEXT,
+    drift_type TEXT,
+    transition_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'open',
+    first_seen TIMESTAMP,
+    last_seen TIMESTAMP,
+    last_alerted_at TIMESTAMP,
+    UNIQUE (agent_id, config_checksum, resource_id)
+);
+CREATE INDEX IF NOT EXISTS idx_drift_events_status ON drift_events(status, last_seen);
 -- Table to track DSC infrastructure information (web version, db version, update date)
 CREATE TABLE IF NOT EXISTS dsc_infra_info (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -135,6 +172,11 @@ CREATE TABLE IF NOT EXISTS dsc_settings (
     default_persistent INTEGER NOT NULL DEFAULT 1,
     persistent_name_regex TEXT NULL,
     non_persistent_name_regex TEXT NULL,
+    drift_enabled INTEGER NULL,
+    drift_detection_interval_mins INTEGER NULL,
+    drift_transition_threshold INTEGER NULL,
+    drift_period_hours INTEGER NULL,
+    drift_alert_repeat_minutes INTEGER NULL,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported) VALUES (1, 0, 30, 1);
@@ -249,8 +291,14 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     last_logon_date TIMESTAMP,
     role TEXT DEFAULT 'user',
-    source TEXT DEFAULT 'local'
+    source TEXT DEFAULT 'local',
+    saml_issuer TEXT,
+    saml_subject TEXT
 );
+-- A SAML account is bound to its immutable federated identity (IdP issuer +
+-- assertion Subject/NameID), never to the mutable e-mail. A plain UNIQUE index
+-- allows multiple NULLs, so local users (both columns NULL) are unaffected.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_saml_federation ON users(saml_issuer, saml_subject);
 -- Table for the user audit trail
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

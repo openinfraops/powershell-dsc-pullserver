@@ -374,12 +374,12 @@ function renderAgentTags() {
             if (Array.isArray(values)) {
                 for (const v of values) {
                     html += `<li class="list-group-item py-1 px-2 d-flex justify-content-between align-items-center" style="font-size:0.97em;">
-                        <span><span class="badge badge-secondary mr-2" style="font-size:0.93em;">${k}</span> <span>${v}</span></span>` + (isAdmin ? `<button class="btn btn-outline-danger btn-xs delete-tag-btn" data-key="${k}" data-value="${v}" style="padding:2px 8px;font-size:0.92em;">✕</button>` : '') + `
+                        <span><span class="badge badge-secondary mr-2" style="font-size:0.93em;">${escapeHtml(k)}</span> <span>${escapeHtml(v)}</span></span>` + (isAdmin ? `<button class="btn btn-outline-danger btn-xs delete-tag-btn" data-key="${escapeHtml(k)}" data-value="${escapeHtml(v)}" style="padding:2px 8px;font-size:0.92em;">✕</button>` : '') + `
                     </li>`;
                 }
             } else {
                 html += `<li class="list-group-item py-1 px-2 d-flex justify-content-between align-items-center" style="font-size:0.97em;">
-                    <span><span class="badge badge-secondary mr-2" style="font-size:0.93em;">${k}</span> <span>${values}</span></span>` + (isAdmin ? `<button class="btn btn-outline-danger btn-xs delete-tag-btn" data-key="${k}" data-value="${values}" style="padding:2px 8px;font-size:0.92em;">✕</button>` : '') + `
+                    <span><span class="badge badge-secondary mr-2" style="font-size:0.93em;">${escapeHtml(k)}</span> <span>${escapeHtml(values)}</span></span>` + (isAdmin ? `<button class="btn btn-outline-danger btn-xs delete-tag-btn" data-key="${escapeHtml(k)}" data-value="${escapeHtml(values)}" style="padding:2px 8px;font-size:0.92em;">✕</button>` : '') + `
                 </li>`;
             }
         }
@@ -617,8 +617,8 @@ function renderSelectedReport() {
         <div><strong>Operation Type:</strong> <span id="report-operationtype">${escapeHtml(operationType)}</span></div>
         <div><strong>Reboot Requested:</strong> <span id="report-rebootreq">${rebootRequested ? 'Yes' : 'No'}</span></div>
         <hr>
-        ${renderResourceTable(resourcesInDesired, 'Resources In Desired State')}
-        ${renderResourceTable(resourcesNotInDesired, 'Resources Not In Desired State')}
+        ${renderResourceTable(resourcesNotInDesired, 'Resources Not In Desired State (After apply)')}
+        ${renderResourceTable(resourcesInDesired, 'Resources In Desired State (After apply)')}
         ${errorsHtml}
         <div style="margin-top:1em;">
             <button id="toggle-raw-json" class="btn btn-outline-secondary btn-sm" type="button" style="margin-bottom:5px;">Show raw data</button>

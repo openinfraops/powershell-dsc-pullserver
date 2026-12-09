@@ -163,7 +163,13 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 		}
 		if allOk {
 			nodeStatus = "OK"
-			_, err = database.Exec("UPDATE agents SET last_communication = "+db.NowExpr(global.AppConfig.Database.Driver)+", state = 'OK' WHERE agent_id = ?", agentId)
+			// Update the heartbeat unconditionally, but only promote the state to
+			// 'OK' when the node is not already carrying a report-derived outcome
+			// (Success/Failure). GetAction answers "is your config up to date",
+			// not "did your last apply succeed": overwriting a report Failure with
+			// 'OK' here made a node with a failing DSC report appear as OK on the
+			// Nodes page while /web/node still showed the Failure.
+			_, err = database.Exec("UPDATE agents SET last_communication = "+db.NowExpr(global.AppConfig.Database.Driver)+", state = CASE WHEN LOWER(COALESCE(state, '')) IN ('success', 'failure') THEN state ELSE 'OK' END WHERE agent_id = ?", agentId)
 			if err != nil {
 				log.Printf("[GETDSCACTION-NODE] Error updating last_communication state OK: %v", err)
 			}

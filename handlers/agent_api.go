@@ -240,12 +240,7 @@ func DeleteNodeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deletedBy := "?"
-	if r.Context().Value("userId") != nil {
-		if sub, ok := r.Context().Value("userId").(string); ok && sub != "" {
-			deletedBy = sub
-		}
-	}
+	deletedBy := currentUserEmail(r, dbConn)
 
 	if err := db.SoftDeleteAgent(dbConn, global.AppConfig.Database.Driver, agentId, deletedBy); err != nil {
 		log.Printf("[API][DB] Failed to trash agent %s: %v", agentId, err)
@@ -293,12 +288,7 @@ func RestoreNodeHandler(w http.ResponseWriter, r *http.Request) {
 	_ = dbConn.QueryRow(`SELECT node_name FROM agents WHERE agent_id = ?`, agentId).Scan(&nodeName)
 	triggerNodeRecompileAsync(agentId, nodeName)
 
-	deletedBy := "?"
-	if r.Context().Value("userId") != nil {
-		if sub, ok := r.Context().Value("userId").(string); ok && sub != "" {
-			deletedBy = sub
-		}
-	}
+	deletedBy := currentUserEmail(r, dbConn)
 	_ = db.InsertAudit(dbConn, global.AppConfig.Database.Driver, deletedBy, "restore", "agent", "Restored agent from trash: "+agentId, "")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "restored", "agent_id": agentId})
@@ -339,12 +329,7 @@ func PurgeNodeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	actor := "?"
-	if r.Context().Value("userId") != nil {
-		if sub, ok := r.Context().Value("userId").(string); ok && sub != "" {
-			actor = sub
-		}
-	}
+	actor := currentUserEmail(r, dbConn)
 	// Purges are destructive and bypass retention: audit them distinctly.
 	_ = db.InsertAudit(dbConn, global.AppConfig.Database.Driver, actor, "purge", "agent", "Force-purged node (bypasses retention): "+agentId, "")
 	w.WriteHeader(http.StatusOK)

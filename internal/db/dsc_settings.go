@@ -40,14 +40,23 @@ type DscSettings struct {
 	DefaultPersistent           bool    `json:"default_persistent"`
 	PersistentNameRegex         *string `json:"persistent_name_regex"`
 	NonPersistentNameRegex      *string `json:"non_persistent_name_regex"`
-	LegacyImported              bool    `json:"-"`
-	UpdatedAt                   string  `json:"-"`
+	// Drift settings. These are pointers so that a NULL database value means
+	// "not configured" (fall back to config.json / built-in defaults); an
+	// explicitly set value (even false / 0) is authoritative. See
+	// ResolveDriftConfig.
+	DriftEnabled               *bool `json:"drift_enabled"`
+	DriftDetectionIntervalMins *int  `json:"drift_detection_interval_mins"`
+	DriftTransitionThreshold   *int  `json:"drift_transition_threshold"`
+	DriftPeriodHours           *int  `json:"drift_period_hours"`
+	DriftAlertRepeatMinutes    *int  `json:"drift_alert_repeat_minutes"`
+	LegacyImported             bool  `json:"-"`
+	UpdatedAt                  string `json:"-"`
 }
 
 // GetDscSettings reads the single row (id=1) of the dsc_settings table.
 func GetDscSettings(database *sql.DB) (DscSettings, error) {
 	var settings DscSettings
-	err := database.QueryRow(`SELECT certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, non_persistent_name_regex, legacy_imported FROM dsc_settings WHERE id = 1`).Scan(
+	err := database.QueryRow(`SELECT certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, non_persistent_name_regex, drift_enabled, drift_detection_interval_mins, drift_transition_threshold, drift_period_hours, drift_alert_repeat_minutes, legacy_imported FROM dsc_settings WHERE id = 1`).Scan(
 		&settings.CertificateRotationEnabled,
 		&settings.CertificateRenewalDays,
 		&settings.ReregistrationMode,
@@ -55,6 +64,11 @@ func GetDscSettings(database *sql.DB) (DscSettings, error) {
 		&settings.DefaultPersistent,
 		&settings.PersistentNameRegex,
 		&settings.NonPersistentNameRegex,
+		&settings.DriftEnabled,
+		&settings.DriftDetectionIntervalMins,
+		&settings.DriftTransitionThreshold,
+		&settings.DriftPeriodHours,
+		&settings.DriftAlertRepeatMinutes,
 		&settings.LegacyImported,
 	)
 	return settings, err
@@ -67,18 +81,18 @@ func SaveDscSettings(database *sql.DB, driver string, settings DscSettings) erro
 	nowExpr := NowExpr(driver)
 	if driver == "mssql" || driver == "sqlserver" {
 		_, err := database.Exec(`IF EXISTS (SELECT 1 FROM dsc_settings WHERE id = 1)
-UPDATE dsc_settings SET certificate_rotation_enabled = ?, certificate_renewal_days = ?, reregistration_mode = ?, ephemeral_reregistration_mode = ?, default_persistent = ?, persistent_name_regex = ?, non_persistent_name_regex = ?, legacy_imported = ?, updated_at = `+nowExpr+` WHERE id = 1
+UPDATE dsc_settings SET certificate_rotation_enabled = ?, certificate_renewal_days = ?, reregistration_mode = ?, ephemeral_reregistration_mode = ?, default_persistent = ?, persistent_name_regex = ?, non_persistent_name_regex = ?, drift_enabled = ?, drift_detection_interval_mins = ?, drift_transition_threshold = ?, drift_period_hours = ?, drift_alert_repeat_minutes = ?, legacy_imported = ?, updated_at = `+nowExpr+` WHERE id = 1
 ELSE
-INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, non_persistent_name_regex, legacy_imported) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.NonPersistentNameRegex, settings.LegacyImported,
-			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.NonPersistentNameRegex, settings.LegacyImported,
+INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, non_persistent_name_regex, drift_enabled, drift_detection_interval_mins, drift_transition_threshold, drift_period_hours, drift_alert_repeat_minutes, legacy_imported) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.NonPersistentNameRegex, settings.DriftEnabled, settings.DriftDetectionIntervalMins, settings.DriftTransitionThreshold, settings.DriftPeriodHours, settings.DriftAlertRepeatMinutes, settings.LegacyImported,
+			settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.NonPersistentNameRegex, settings.DriftEnabled, settings.DriftDetectionIntervalMins, settings.DriftTransitionThreshold, settings.DriftPeriodHours, settings.DriftAlertRepeatMinutes, settings.LegacyImported,
 		)
 		return err
 	}
-	_, err := database.Exec(`INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, non_persistent_name_regex, legacy_imported, updated_at)
-VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, `+nowExpr+`)
-ON CONFLICT(id) DO UPDATE SET certificate_rotation_enabled = excluded.certificate_rotation_enabled, certificate_renewal_days = excluded.certificate_renewal_days, reregistration_mode = excluded.reregistration_mode, ephemeral_reregistration_mode = excluded.ephemeral_reregistration_mode, default_persistent = excluded.default_persistent, persistent_name_regex = excluded.persistent_name_regex, non_persistent_name_regex = excluded.non_persistent_name_regex, legacy_imported = excluded.legacy_imported, updated_at = `+nowExpr+``,
-		settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.NonPersistentNameRegex, settings.LegacyImported,
+	_, err := database.Exec(`INSERT INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, reregistration_mode, ephemeral_reregistration_mode, default_persistent, persistent_name_regex, non_persistent_name_regex, drift_enabled, drift_detection_interval_mins, drift_transition_threshold, drift_period_hours, drift_alert_repeat_minutes, legacy_imported, updated_at)
+VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+nowExpr+`)
+ON CONFLICT(id) DO UPDATE SET certificate_rotation_enabled = excluded.certificate_rotation_enabled, certificate_renewal_days = excluded.certificate_renewal_days, reregistration_mode = excluded.reregistration_mode, ephemeral_reregistration_mode = excluded.ephemeral_reregistration_mode, default_persistent = excluded.default_persistent, persistent_name_regex = excluded.persistent_name_regex, non_persistent_name_regex = excluded.non_persistent_name_regex, drift_enabled = excluded.drift_enabled, drift_detection_interval_mins = excluded.drift_detection_interval_mins, drift_transition_threshold = excluded.drift_transition_threshold, drift_period_hours = excluded.drift_period_hours, drift_alert_repeat_minutes = excluded.drift_alert_repeat_minutes, legacy_imported = excluded.legacy_imported, updated_at = `+nowExpr+``,
+		settings.CertificateRotationEnabled, settings.CertificateRenewalDays, settings.ReregistrationMode, settings.EphemeralReregistrationMode, settings.DefaultPersistent, settings.PersistentNameRegex, settings.NonPersistentNameRegex, settings.DriftEnabled, settings.DriftDetectionIntervalMins, settings.DriftTransitionThreshold, settings.DriftPeriodHours, settings.DriftAlertRepeatMinutes, settings.LegacyImported,
 	)
 	return err
 }

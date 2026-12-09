@@ -58,6 +58,12 @@ func WebJWTAuthMiddleware(next http.Handler) http.Handler {
 		// Reject a deactivated user: disabling an account must revoke access
 		// granted by an already-issued JWT on web routes too (GHSA-5x62).
 		if claims, ok := jwtToken.Claims.(jwt.MapClaims); ok {
+			// Revoke a SAML-derived session when SAML was disabled at runtime or
+			// its IdP trust was rotated (runtime revocation).
+			if auth.SamlIssuedSessionRevoked(claims) {
+				http.Redirect(w, r, "/web/login", http.StatusFound)
+				return
+			}
 			if sub, ok := claims["sub"].(string); ok {
 				dbConn := db.Shared()
 				if dbConn != nil && !db.IsUserActive(dbConn, sub) {

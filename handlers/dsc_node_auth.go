@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 )
@@ -142,10 +143,31 @@ func parsePublicKeyField(value string) (publicKey, algorithm string) {
 // registered agent that presents any known thumbprint.
 //
 // If client certificate validation is disabled, the deployment has explicitly
-// opted out of mTLS identity (alert emitted at boot): we do not block. If it is
-// enabled but no certificate is presented (e.g. plain HTTP), we fail closed
-// because the identity cannot be established.
+// opted out of mTLS identity (alert emitted at boot): we do not block on the
+// certificate itself. If it is enabled but no certificate is presented (e.g.
+// plain HTTP), we fail closed because the identity cannot be established.
+//
+// A soft-deleted (trashed) agent is rejected unconditionally, before any report
+// is processed, regardless of the client-certificate mode. Trashing an agent is
+// a lifecycle revocation: it must no longer be able to submit reports or pull
+// configuration. A trashed node that still reaches the server (zombie LCM, a
+// certificate still present on the host, or an operator mistake) is refused and
+// surfaces a security notification so the operator is alerted that the node is
+// still trying to communicate.
 func verifyNodeCertBinding(r *http.Request, dbConn *sql.DB, agentId string) (bool, string) {
+	// Lifecycle check first: a soft-deleted agent cannot interact with the server
+	// even when client-certificate validation is disabled.
+	if dbConn != nil && agentId != "" {
+		softDeleted, err := agentIsSoftDeleted(dbConn, agentId)
+		if err != nil {
+			// Best effort: on a query error we cannot determine the lifecycle state.
+			_ = logs.WriteLogFile(fmt.Sprintf("[ERROR][DSC][AUTH] Failed to check soft-delete state for agentId=%q: %v", agentId, err))
+		} else if softDeleted {
+			_ = notifySoftDeletedAgentContact(dbConn, agentId)
+			return false, "agent is soft-deleted"
+		}
+	}
+
 	if global.AppConfig == nil || !global.AppConfig.DSCPullServer.ClientCertValidationEnabled() {
 		return true, ""
 	}
@@ -155,7 +177,7 @@ func verifyNodeCertBinding(r *http.Request, dbConn *sql.DB, agentId string) (boo
 	}
 	var registered string
 	if err := dbConn.QueryRow(
-		`SELECT certificate_thumbprint FROM agents WHERE agent_id = ?`, agentId,
+		`SELECT certificate_thumbprint FROM agents WHERE agent_id = ? AND deleted_at IS NULL`, agentId,
 	).Scan(&registered); err != nil {
 		return false, "unknown agent or missing certificate"
 	}
@@ -195,4 +217,29 @@ func refreshAgentCertificateDER(dbConn *sql.DB, agentId, presentedDER string) {
 	if _, err := dbConn.Exec(`UPDATE agents SET certificate_der = ? WHERE agent_id = ?`, presentedDER, agentId); err != nil {
 		_ = logs.WriteLogFile(fmt.Sprintf("[ERROR][DSC][CERT] Error refreshing agent certificate DER: %v (agentId=%s)", err, agentId))
 	}
+}
+
+// agentIsSoftDeleted reports whether the agent row exists and has been moved to
+// the trash (deleted_at is set). It returns (false, nil) when the agent is
+// unknown or not deleted. The COUNT form is driver-agnostic (works for both
+// SQLite and MSSQL deleted_at columns).
+func agentIsSoftDeleted(dbConn *sql.DB, agentId string) (bool, error) {
+	var deleted int
+	if err := dbConn.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NOT NULL`, agentId).Scan(&deleted); err != nil {
+		return false, err
+	}
+	return deleted > 0, nil
+}
+
+// notifySoftDeletedAgentContact records (or bumps) a security notification so the
+// operator is told that a soft-deleted agent is still attempting to communicate
+// with the server. Best-effort: a failure to record the notification never
+// blocks the request (which is already being rejected).
+func notifySoftDeletedAgentContact(dbConn *sql.DB, agentId string) error {
+	driver := ""
+	if global.AppConfig != nil {
+		driver = global.AppConfig.Database.Driver
+	}
+	details := fmt.Sprintf("soft-deleted agent attempted communication: agent_id=%s", agentId)
+	return db.InsertOrBumpSecurityNotification(dbConn, driver, "agent.deleted.communication", agentId, "", "medium", details, time.Now().UTC())
 }

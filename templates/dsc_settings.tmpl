@@ -127,6 +127,51 @@
         </form>
       </div>
     </div>
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">Configuration drift detection</h3>
+      </div>
+      <div class="card-body">
+        <form id="dsc-settings-drift-form">
+          <div class="form-group">
+            <label for="drift_enabled">Drift detection</label>
+            <select class="form-control" id="drift_enabled" name="drift_enabled">
+              <option value="">&mdash; inherit (config.json / default) &mdash;</option>
+              <option value="true">Enabled</option>
+              <option value="false">Disabled</option>
+            </select>
+            <small class="form-text text-muted">
+              Store this setting in the database (single row, shared across all
+              application nodes). Leave <em>inherit</em> to fall back to
+              <code>dsc_pullserver.enable_drift_detection</code> in
+              <code>config.json</code>, then to the built-in default (off).
+            </small>
+          </div>
+          <div class="form-group">
+            <label for="drift_detection_interval_mins">Detection interval (minutes)</label>
+            <input type="number" min="1" class="form-control" id="drift_detection_interval_mins" name="drift_detection_interval_mins">
+            <small class="form-text text-muted">How often the periodic drift task runs. Default 5. Leave blank to inherit.</small>
+          </div>
+          <div class="form-group">
+            <label for="drift_transition_threshold">Flip threshold (state transitions)</label>
+            <input type="number" min="0" class="form-control" id="drift_transition_threshold" name="drift_transition_threshold">
+            <small class="form-text text-muted">A resource is flagged as <em>flip</em> once it oscillates at least this many times within the period. Default 2. Leave blank to inherit.</small>
+          </div>
+          <div class="form-group">
+            <label for="drift_period_hours">Counting period (hours)</label>
+            <input type="number" min="1" class="form-control" id="drift_period_hours" name="drift_period_hours">
+            <small class="form-text text-muted">Window used to count transitions. Default 24. Leave blank to inherit.</small>
+          </div>
+          <div class="form-group">
+            <label for="drift_alert_repeat_minutes">Alert repeat cooldown (minutes)</label>
+            <input type="number" min="1" class="form-control" id="drift_alert_repeat_minutes" name="drift_alert_repeat_minutes">
+            <small class="form-text text-muted">Minimum delay between two alerts for the same drift event. Default 360 (6h). Leave blank to inherit.</small>
+          </div>
+          <button type="submit" class="btn btn-primary">Save</button>
+          <span id="dsc-settings-status-drift" class="ml-3"></span>
+        </form>
+      </div>
+    </div>
   </div>
 </section>
 <script src="/web/dsc_settings.js"></script>

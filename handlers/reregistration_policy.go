@@ -85,7 +85,7 @@ func validReregistrationMode(mode string) bool {
 // mode and the outcome.
 func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newThumb, ip string, isNewNode bool, tempAgentID, regType string) reregDecision {
 	dec := reregDecision{action: reregAllow, mode: "", outcome: "not_applicable"}
-	if database == nil || isNewNode || tempAgentID != "" || strings.TrimSpace(nodeName) == "" {
+	if database == nil || isNewNode || tempAgentID != "" {
 		return dec
 	}
 
@@ -103,6 +103,21 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 		return dec
 	}
 	dec.oldThumb = oldThumb
+
+	// A re-registration against an EXISTING agent_id (the URL-selected row) must
+	// carry a NodeName. The URL agent_id is attacker-chosen and is NOT covered by
+	// the registration MAC (ValidateDSCRegistrationKey signs only bodyHash+date),
+	// so an omitted or malformed AgentInformation — producing an empty NodeName —
+	// would reach the existing-agent UPDATE and replace the target's certificate
+	// binding while skipping the re-registration policy. Fail closed: reject the
+	// empty-NodeName attempt on an existing node.
+	if strings.TrimSpace(nodeName) == "" {
+		dec.action = reregReject
+		dec.mode = "rejected"
+		dec.outcome = "empty_node_name"
+		auditReregistration(database, driver, agentId, nodeName, oldThumb, newThumb, oldRegType, regType, ip, dec.mode, dec.outcome)
+		return dec
+	}
 
 	// Default mode based on persistence: deny for a persistent node (the safest),
 	// allow for an ephemeral node (historical behavior preserved).

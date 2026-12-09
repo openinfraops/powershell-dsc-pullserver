@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 )
@@ -26,6 +27,15 @@ func ExportAgentsCSVHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	database := db.Shared()
+
+	// Node export is reserved for administrators (see doc/webui/nodes.md and
+	// permissions.md). This check mirrors the adminOnly middleware on the route
+	// and is a defensive backstop so the handler is safe even if it is ever wired
+	// without the middleware.
+	if !auth.IsAdmin(r, database) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 
 	q := `SELECT node_name, agent_id, lcm_version, registration_type, state, registered_at, last_communication, certificate_notafter, needs_recompile, deleted_at, deleted_by FROM agents WHERE 1=1`
 	args := []interface{}{}

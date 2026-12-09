@@ -4,8 +4,8 @@ package db
 //
 // This test ONLY runs when the environment variable MSSQL_TEST_PASSWORD is set;
 // otherwise it skips instantly, so the normal unit-test CI (go test ./...) stays
-// fast and needs no database. A dedicated GitHub Actions job (see
-// .github/workflows/mssql.yml) spins up a real SQL Server container on a hosted
+// fast and needs no database. A dedicated GitHub Actions job (the `mssql-test`
+// job in .github/workflows/release.yml) spins up a real SQL Server container on a hosted
 // runner and sets these variables to prove the schema + migration on a real
 // engine — the only thing a unit test of the statement strings cannot do.
 //

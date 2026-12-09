@@ -8,20 +8,35 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/crewjam/saml"
 	samlsp "github.com/crewjam/saml/samlsp"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
-// mockSAMLSession is a minimal samlsp.Session that carries SAML attributes, so
-// a SAML login handler can read them via SessionWithAttributes.
+// testSamlIdPIssuer is the IdP entity ID injected into auth for tests, so the
+// handler can resolve the immutable federated identity (issuer + Subject).
+const testSamlIdPIssuer = "https://idp.example.test/metadata"
+
+// mockSAMLSession is a minimal samlsp.Session that carries SAML attributes and a
+// NameID, so a SAML login handler can read them via SessionWithAttributes and
+// SessionWithSAMLNameID (as a real JWTSessionClaims does).
 type mockSAMLSession struct {
-	attrs samlsp.Attributes
+	attrs  samlsp.Attributes
+	nameID string
 }
 
 func (m mockSAMLSession) GetAttributes() samlsp.Attributes { return m.attrs }
+
+func (m mockSAMLSession) GetSAMLNameID() (saml.NameID, bool) {
+	if m.nameID == "" {
+		return saml.NameID{}, false
+	}
+	return saml.NameID{Value: m.nameID, Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent", NameQualifier: testSamlIdPIssuer}, true
+}
 
 // newSAMLLoginTestDB returns an in-memory SQLite DB with the `users` table in
 // its production shape (including the `source` column with default 'local').
@@ -43,7 +58,9 @@ func newSAMLLoginTestDB(t *testing.T) *sql.DB {
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		last_logon_date TIMESTAMP,
 		role TEXT DEFAULT 'readonly',
-		source TEXT DEFAULT 'local'
+		source TEXT DEFAULT 'local',
+		saml_issuer TEXT,
+		saml_subject TEXT
 	)`); err != nil {
 		t.Fatalf("create users: %v", err)
 	}
@@ -72,24 +89,159 @@ func samlTestConfig(t *testing.T) {
 		},
 		WebUI: schema.HTTPConfig{SharedAccessSecret: "test-shared-secret"},
 	}
-	t.Cleanup(func() { global.AppConfig = old })
+	auth.SetSamlIdPIssuer(testSamlIdPIssuer)
+	t.Cleanup(func() {
+		global.AppConfig = old
+		// Do not leak the test IdP issuer into other tests.
+		auth.SetSamlIdPIssuer("")
+	})
 }
 
 // runSAMLLogin performs a SAML login handler request with the given attributes
 // and group membership. Returns the recorder.
 func runSAMLLogin(t *testing.T, database *sql.DB, email, group string) *httptest.ResponseRecorder {
 	t.Helper()
-	session := mockSAMLSession{attrs: samlsp.Attributes{
-		"email":     {email},
-		"givenname": {"Sam"},
-		"sn":        {"Test"},
-		"groups":    {group},
-	}}
+	session := mockSAMLSession{
+		attrs: samlsp.Attributes{
+			"email":     {email},
+			"givenname": {"Sam"},
+			"sn":        {"Test"},
+			"groups":    {group},
+		},
+		nameID: email,
+	}
 	ctx := samlsp.ContextWithSession(context.Background(), session)
 	req := httptest.NewRequest(http.MethodPost, "/saml/login", nil).WithContext(ctx)
 	rr := httptest.NewRecorder()
 	SAMLLoginHandler(database).ServeHTTP(rr, req)
 	return rr
+}
+
+// runSAMLLoginNameID is like runSAMLLogin but lets the test set the immutable
+// Subject/NameID independently of the e-mail, to exercise the federated binding.
+func runSAMLLoginNameID(t *testing.T, database *sql.DB, email, subject, group string) *httptest.ResponseRecorder {
+	t.Helper()
+	session := mockSAMLSession{
+		attrs: samlsp.Attributes{
+			"email":     {email},
+			"givenname": {"Sam"},
+			"sn":        {"Test"},
+			"groups":    {group},
+		},
+		nameID: subject,
+	}
+	ctx := samlsp.ContextWithSession(context.Background(), session)
+	req := httptest.NewRequest(http.MethodPost, "/saml/login", nil).WithContext(ctx)
+	rr := httptest.NewRecorder()
+	SAMLLoginHandler(database).ServeHTTP(rr, req)
+	return rr
+}
+
+// TestSAMLLogin_MutableEmailDoesNotReuseBoundAccount is the regression test for
+// the mutable-email binding vulnerability: a SAML account is bound to an
+// immutable federated identity (issuer + Subject), so a DIFFERENT principal that
+// presents a formerly-used e-mail must NOT open a session on that account.
+func TestSAMLLogin_MutableEmailDoesNotReuseBoundAccount(t *testing.T) {
+	samlTestConfig(t)
+	database := newSAMLLoginTestDB(t)
+
+	// Principal A (Subject "subject-a") binds the shared e-mail.
+	if rr := runSAMLLoginNameID(t, database, "shared@example.test", "subject-a", "dsc-user"); rr.Code != http.StatusFound {
+		t.Fatalf("first login should succeed, got %d", rr.Code)
+	}
+	var role, subject string
+	if err := database.QueryRow(`SELECT role, saml_subject FROM users WHERE email = ?`, "shared@example.test").Scan(&role, &subject); err != nil {
+		t.Fatalf("read back A's account: %v", err)
+	}
+	if subject != "subject-a" {
+		t.Fatalf("expected A's binding to be subject-a, got %q", subject)
+	}
+
+	// Principal B presents the SAME e-mail with a DIFFERENT Subject. It must be
+	// denied, not opened on A's account.
+	rr := runSAMLLoginNameID(t, database, "shared@example.test", "subject-b", "dsc-user")
+	if !strings.Contains(rr.Header().Get("Location"), "error=deny") {
+		t.Fatalf("expected deny for a different subject reusing the e-mail, got Location=%q", rr.Header().Get("Location"))
+	}
+
+	// A's account must be untouched: still bound to subject-a, role unchanged.
+	if err := database.QueryRow(`SELECT role, saml_subject FROM users WHERE email = ?`, "shared@example.test").Scan(&role, &subject); err != nil {
+		t.Fatalf("read back A's account after B: %v", err)
+	}
+	if subject != "subject-a" || role != "user" {
+		t.Fatalf("A's account was modified: role=%q subject=%q", role, subject)
+	}
+}
+
+// TestSAMLLogin_EmailIsMutableProfileData ensures the e-mail is treated as
+// mutable profile data: the SAME federated identity logging in with a changed
+// e-mail updates the account in place rather than creating a new one.
+func TestSAMLLogin_EmailIsMutableProfileData(t *testing.T) {
+	samlTestConfig(t)
+	database := newSAMLLoginTestDB(t)
+
+	if rr := runSAMLLoginNameID(t, database, "old@example.test", "subject-c", "dsc-user"); rr.Code != http.StatusFound {
+		t.Fatalf("first login should succeed, got %d", rr.Code)
+	}
+	if rr := runSAMLLoginNameID(t, database, "new@example.test", "subject-c", "dsc-user"); rr.Code != http.StatusFound {
+		t.Fatalf("second login with changed e-mail should succeed, got %d", rr.Code)
+	}
+
+	var email, subject string
+	if err := database.QueryRow(`SELECT email, saml_subject FROM users WHERE saml_subject = ?`, "subject-c").Scan(&email, &subject); err != nil {
+		t.Fatalf("read back account: %v", err)
+	}
+	if email != "new@example.test" {
+		t.Fatalf("expected e-mail updated to new@example.test, got %q", email)
+	}
+}
+
+// TestSAMLLogin_RefusesWhenDisabledAtRuntime is the runtime-revocation
+// regression test: if SAML was enabled at startup but an administrator disables
+// it at runtime, the login handler must NOT issue an application session even if
+// an assertion was accepted by a middleware created before the change.
+func TestSAMLLogin_RefusesWhenDisabledAtRuntime(t *testing.T) {
+	samlTestConfig(t)
+	// Simulate the runtime disablement: the live config has SAML disabled.
+	global.AppConfig.SAML.Enabled = false
+	database := newSAMLLoginTestDB(t)
+
+	rr := runSAMLLogin(t, database, "user@example.test", "dsc-user")
+	if !strings.Contains(rr.Header().Get("Location"), "error=deny") {
+		t.Fatalf("expected deny redirect when SAML is disabled at runtime, got Location=%q", rr.Header().Get("Location"))
+	}
+	// No session cookie may be issued.
+	if rr.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("expected no session cookie when SAML is disabled, got %q", rr.Header().Get("Set-Cookie"))
+	}
+}
+
+// TestSAMLLogin_MigratesLegacyBindinglessAccount verifies the one-time migration
+// bridge: an existing SAML account (no federated binding yet) is bound to the
+// incoming immutable identity on its next login, and email is refreshed.
+func TestSAMLLogin_MigratesLegacyBindinglessAccount(t *testing.T) {
+	samlTestConfig(t)
+	database := newSAMLLoginTestDB(t)
+
+	// A legacy SAML account exists, created before the immutable binding.
+	if _, err := database.Exec(`INSERT INTO users (first_name, last_name, email, password_hash, role, source) VALUES (?, ?, ?, '', 'user', 'saml')`,
+		"Legacy", "Saml", "legacy@example.test"); err != nil {
+		t.Fatalf("seed legacy saml account: %v", err)
+	}
+
+	// The same Subject, hoping to migrate the legacy account.
+	rr := runSAMLLoginNameID(t, database, "legacy@example.test", "subject-legacy", "dsc-user")
+	if rr.Code != http.StatusFound {
+		t.Fatalf("expected legacy migration login to succeed, got %d", rr.Code)
+	}
+
+	var subject, source string
+	if err := database.QueryRow(`SELECT saml_subject, source FROM users WHERE email = ?`, "legacy@example.test").Scan(&subject, &source); err != nil {
+		t.Fatalf("read back migrated account: %v", err)
+	}
+	if subject != "subject-legacy" || source != "saml" {
+		t.Fatalf("expected the legacy account to be bound to subject-legacy (source saml), got subject=%q source=%q", subject, source)
+	}
 }
 
 // TestSAMLLogin_DoesNotHijackLocalAccountWithSameEmail is the regression test

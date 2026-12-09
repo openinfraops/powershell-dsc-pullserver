@@ -81,6 +81,11 @@ func setupReregDB(t *testing.T) *sql.DB {
 			default_persistent INTEGER DEFAULT 1,
 			persistent_name_regex TEXT NULL,
 			non_persistent_name_regex TEXT NULL,
+			drift_enabled INTEGER NULL,
+			drift_detection_interval_mins INTEGER NULL,
+			drift_transition_threshold INTEGER NULL,
+			drift_period_hours INTEGER NULL,
+			drift_alert_repeat_minutes INTEGER NULL,
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE TABLE audit (
@@ -339,6 +344,61 @@ func TestReregPolicy_NewNodeNotGated(t *testing.T) {
 	}
 }
 
+// TestReregPolicy_ExistingNodeEmptyNodeNameRejected verifies the
+// GHSA-6rpp-p242-hx28 fix: a re-registration against an EXISTING agent_id (the
+// URL-selected row) must carry a NodeName. The URL agent_id is attacker-chosen
+// and is NOT covered by the registration MAC, so an empty NodeName must be
+// rejected (fail-closed) instead of auto-allowed, otherwise the target's
+// certificate binding could be replaced while the re-registration policy (and
+// its deny/proof/approval/window controls) is skipped.
+func TestReregPolicy_ExistingNodeEmptyNodeNameRejected(t *testing.T) {
+	database := setupReregDB(t)
+	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", true, nil)
+
+	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "", "NEW", "10.0.0.1", false, "", "Initial")
+	if dec.action != reregReject {
+		t.Fatalf("expected reject for empty NodeName on an existing node, got %v", dec.action)
+	}
+	if dec.outcome != "empty_node_name" {
+		t.Fatalf("expected outcome=empty_node_name, got %s", dec.outcome)
+	}
+	if n := countAuditAction(t, database, "agent.reregistration"); n != 1 {
+		t.Fatalf("expected 1 reregistration audit, got %d", n)
+	}
+	if !strings.Contains(lastAuditDetails(t, database, "agent.reregistration"), "empty_node_name") {
+		t.Fatalf("expected empty_node_name in audit, got %q", lastAuditDetails(t, database, "agent.reregistration"))
+	}
+}
+
+// TestReregPolicy_ExistingNodeWhitespaceNodeNameRejected: a whitespace-only
+// NodeName is just as invalid as an empty one (the body technically carried a
+// NodeName field but with no usable value).
+func TestReregPolicy_ExistingNodeWhitespaceNodeNameRejected(t *testing.T) {
+	database := setupReregDB(t)
+	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", true, nil)
+
+	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "   ", "NEW", "10.0.0.1", false, "", "Initial")
+	if dec.action != reregReject {
+		t.Fatalf("expected reject for whitespace NodeName on an existing node, got %v", dec.action)
+	}
+	if dec.outcome != "empty_node_name" {
+		t.Fatalf("expected outcome=empty_node_name, got %s", dec.outcome)
+	}
+}
+
+// TestReregPolicy_NewNodeEmptyNodeNameStillAllowed: a brand-new enrollment (no
+// agent row yet) is NOT subject to the re-registration policy, so an empty
+// NodeName there is still allowed (the node is created, not an existing identity
+// being replaced). The fix must not break new enrollment.
+func TestReregPolicy_NewNodeEmptyNodeNameStillAllowed(t *testing.T) {
+	database := setupReregDB(t)
+
+	dec := applyReregistrationPolicy(database, "sqlite", "agent-new", "", "THUMB", "10.0.0.1", true, "", "Initial")
+	if dec.action != reregAllow {
+		t.Fatalf("expected allow for new node with empty NodeName, got %v", dec.action)
+	}
+}
+
 func TestReregPolicy_TempMigrationNotGated(t *testing.T) {
 	database := setupReregDB(t)
 	seedPersistentAgent(t, database, "TEMP-abc", "node-1", "", "waiting_for_registration", false, nil)
@@ -577,6 +637,36 @@ func TestRegisterHandler_ProofMatchingAccepts(t *testing.T) {
 	}
 	if !strings.Contains(lastAuditDetails(t, database, "agent.reregistration"), "proof_ok") {
 		t.Fatalf("expected proof_ok outcome, got %q", lastAuditDetails(t, database, "agent.reregistration"))
+	}
+}
+
+// TestRegisterHandler_EmptyNodeNameRejects verifies the GHSA-6rpp-p242-hx28 fix
+// end-to-end: a caller that omits AgentInformation.NodeName but names an EXISTING
+// agent_id in the URL must be rejected (403) and the target's stored certificate
+// binding must NOT be replaced.
+func TestRegisterHandler_EmptyNodeNameRejects(t *testing.T) {
+	database := setupReregDB(t)
+	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", true, nil)
+
+	// Empty NodeName (omitted AgentInformation) with a NEW thumbprint, naming the
+	// existing agent_id in the URL. Under the old behaviour this auto-allowed and
+	// replaced the certificate binding.
+	body := reregPayload("", "NEW")
+	w := httptest.NewRecorder()
+	RegisterHandler(w, newRegisterRequest(t, "agent-1", body, "test-registration-key"))
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on empty-NodeName re-registration against an existing agent, got %d (body=%s)", w.Code, w.Body.String())
+	}
+	var thumb string
+	if err := database.QueryRow(`SELECT certificate_thumbprint FROM agents WHERE agent_id = ?`, "agent-1").Scan(&thumb); err != nil {
+		t.Fatalf("read thumbprint: %v", err)
+	}
+	if thumb != "OLD" {
+		t.Fatalf("expected the certificate binding to be preserved (OLD), got %q", thumb)
+	}
+	if n := countAuditAction(t, database, "agent.reregistration"); n != 1 {
+		t.Fatalf("expected 1 reregistration audit, got %d", n)
 	}
 }
 

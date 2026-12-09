@@ -47,6 +47,12 @@ func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler
 				})
 				if err == nil && jwtToken.Valid {
 					if claims, ok := jwtToken.Claims.(jwt.MapClaims); ok {
+						// Revoke a SAML-derived session when SAML was disabled at
+						// runtime or its IdP trust was rotated.
+						if SamlIssuedSessionRevoked(claims) {
+							http.Error(w, "SAML session revoked", http.StatusUnauthorized)
+							return
+						}
 						if sub, ok := claims["sub"].(string); ok {
 							// Reject a deactivated user: disabling an account must
 							// revoke access granted by an already-issued JWT rather

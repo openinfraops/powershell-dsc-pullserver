@@ -107,6 +107,10 @@ jobs:
           path: DSC-Admin-Console.zip
 
   zip-powershell:
+    # This job also checks out the triggering tag (which is not bound to a branch)
+    # and zips it. Gating it on guard ensures an unmerged tag cannot be processed
+    # at all; only tags whose commit is an ancestor of main are built.
+    needs: guard
     runs-on: windows-latest
     steps:
       - name: Checkout code
@@ -130,27 +134,18 @@ jobs:
     # Validates the DB migration (fresh AND pre-existing databases) against a real
     # SQL Server before the release proceeds. Runs on a hosted runner (container),
     # so no self-hosted infrastructure is required. Free on a public repo.
+    #
+    # This job checks out the triggering tag's code and runs `go test`. A git tag
+    # is not bound to a branch, so without gating it a matching tag could point at
+    # an unmerged commit containing malicious Go test/package code that executes
+    # with the CI credentials. It MUST depend on the `guard` job, which refuses to
+    # proceed unless the tagged commit is an ancestor of main.
+    needs: guard
     runs-on: ubuntu-latest
-    services:
-      sqlserver:
-        image: mcr.microsoft.com/mssql/server:2022-latest
-        env:
-          ACCEPT_EULA: "Y"
-          MSSQL_PID: Developer
-          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
-        ports:
-          - 1433:1433
-        options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'select 1' || exit 1"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 12
-          --health-start-period 20s
-    env:
-      MSSQL_TEST_HOST: localhost
-      MSSQL_TEST_PORT: "1433"
-      MSSQL_TEST_USER: sa
-      MSSQL_TEST_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+    # The SQL Server container is local to this job and thrown away afterwards, so
+    # it needs no real credential. We generate a strong, ephemeral password at run
+    # time instead of exposing a repository secret to the (potentially
+    # attacker-influenced) tested code.
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -163,6 +158,35 @@ jobs:
         with:
           go-version: '1.26.11'
 
+      - name: Generate ephemeral SQL password
+        shell: bash
+        run: |
+          # Strong enough for SQL Server's password-complexity policy (upper,
+          # lower, digit and a non-alphanumeric char) and shell-safe (no spaces,
+          # quotes or metacharacters). Never a repository secret: the container is
+          # local to this job and destroyed afterwards.
+          echo "MSSQL_SA_PASSWORD=Aa1-$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: Start SQL Server container
+        shell: bash
+        run: |
+          docker run -d --name mssql \
+            -e ACCEPT_EULA=Y \
+            -e MSSQL_PID=Developer \
+            -e MSSQL_SA_PASSWORD="$MSSQL_SA_PASSWORD" \
+            -p 1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest
+          # Wait for the engine to accept queries (absorbs container warm-up).
+          for i in $(seq 1 60); do
+            if docker exec mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q 'select 1' >/dev/null 2>&1; then
+              echo "SQL Server is ready"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "SQL Server did not become ready"
+          exit 1
+
       - name: Build
         run: go build ./...
 
@@ -170,6 +194,8 @@ jobs:
         run: go vet ./...
 
       - name: Test SQL Server migration
+        env:
+          MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
         run: go test -v -timeout 300s -run 'TestMSSQL_' ./internal/db/
 
   release:
@@ -196,7 +222,10 @@ jobs:
         run: |
           Get-ChildItem -Path ${{ github.workspace }} -Recurse -File | Select-Object FullName, Length
       - name: Create GitHub Release and upload assets
-        uses: softprops/action-gh-release@v2
+        # Pinned to the commit of the v2 tag to prevent a supply-chain attack if
+        # the action's floating major tag were ever repointed at a compromised
+        # revision. See https://github.com/softprops/action-gh-release/releases/tag/v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}

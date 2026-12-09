@@ -42,14 +42,19 @@
     "error_deployment_window_mins": 60,
     "error_fingerprint_daily_limit": 1000,
     "error_detection_repeat_minutes": 0,
-    "error_detection_grace_minutes": 5
+    "error_detection_grace_minutes": 5,
+    "enable_drift_detection": false,
+    "drift_detection_interval_mins": 5,
+    "drift_transition_threshold": 2,
+    "drift_period_hours": 24,
+    "drift_alert_repeat_minutes": 360
   },
   "web_ui": {
     "cert_file": "dsc-dev.local.crt",
     "enable_https": true,
     "key_file": "dsc-dev.local.key",
     "metrics_token": "",
-    "shared_secret": "pQw8vZ3rT6sJkL2xQ9eBfG7hN1uVtX4yC5zR8aW0sD3mPqE6bH0jKfL9nS2tU7vY1",
+    "shared_secret": "{RECOMMANDED_SECRET_VALUE}",
     "port": 443,
     "read_header_timeout_seconds": 10,
     "read_timeout_seconds": 120,

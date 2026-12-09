@@ -51,6 +51,11 @@ The server is a single self-contained **Go** executable (no Go runtime required 
      .\scripts\Generate-SecureKeys.ps1
      ```
      The script prints strong values and can emit them as JSON (`-AsJson`) or write them to a file (`-OutputFile .\secret-keys.txt`). Never use a short/guessable secret.
+   - **Generate the configuration-repository credential-encryption key.** If you use the Git-backed **configuration repository** (Scheduler), generate the `dsc_pullserver.credential_encryption_key` with the dedicated script, which adds it to `config.json` and **refuses to overwrite an existing key**:
+     ```sh
+     .\scripts\Generate-CredentialEncryptionKey.ps1
+     ```
+     The repository Git password/token stored in the database is **encrypted at rest** with this key (AES-256-GCM). **If a repository credential is configured but `credential_encryption_key` is missing, the server refuses to start.** (If you do not use the configuration repository, this step is not required.)
 
 3. **Database setup:**
    - **SQLite:** nothing to do. The server creates the `dsc.db` file and the tables automatically on first start (`db.InitDB`).
@@ -126,14 +131,16 @@ The server is a single self-contained **Go** executable (no Go runtime required 
 
 - **Run as a least-privilege service account**, not `LocalSystem`. Grant only the permissions the server needs:
   - read: the executable, `config.json`, the TLS certificate/key, the SAML SP key/cert, and the `web/`, `templates/`, and `db/` (schema) directories;
-  - write: the **installation directory** (for the SQLite `dsc.db` file and the log files `dsc-pull-server.log` + `dsc-pull-server-*.log`), and the configuration-repository checkout directory (if used).
+  - write: a **separate data directory** (for the SQLite `dsc.db` file and the log files `dsc-pull-server.log` + `dsc-pull-server-*.log`) and the configuration-repository checkout directory (if used). **Do not grant the service account write access to the installation (code) tree**: it contains the service binary and the uninstall script, and a writable tree would let a low-privilege principal replace them for later privileged execution.
   - If the account does not have rights to `C:\Windows\System32\...` etc., that is expected — do not widen permissions.
+- **Protect the installation tree.** The install/update scripts now restrict the installation directory so only **Administrators** and **SYSTEM** can modify it (inheritance disabled, owner = Administrators). Keep the executable, `web/`, `templates/`, `db/` and the uninstall script under this protected tree; never place the writable data directory (DB, logs) inside it. Use the default protected `Program Files` path, or verify that a custom install path is not writable by a standard user.
 - **Restrict file permissions.** Set `config.json` to `0600` (it holds secrets and the DB password). Protect the TLS private key and the SAML SP key the same way. The server writes `config.json` with `0600` when it persists settings.
 - **Use a properly formed HTTPS certificate.** The certificate hostname/SAN must match the hostname or IP the clients use. For the DSC endpoint the certificate is presented to the node LCM; for the web UI it is presented to browsers. The server warns at startup when HTTPS is disabled, and **refuses to start** (fail-closed) if `enable_client_cert_validation` is enabled while the DSC endpoint is served over plain HTTP (see [DSC security](dscpull/security.md)).
 - **Open only the needed ports** in the firewall (DSC `8484`, web UI `443`). Do not expose plain HTTP to the network.
 - **Enable log rotation** (`enable_log_rotation: true`) and monitor the size of the log files (`dsc-pull-server.log` and the per-category `dsc-pull-server-*.log`) and their rotated backups. To keep only the combined log, set `dsc_pullserver.disable_category_logs: true`.
 - **Graceful shutdown.** Stopping the Windows service lets in-flight requests finish and the scheduler tasks stop cleanly (the service uses a cancellable context): prefer `sc.exe stop DSC-Console` over killing the process. Avoid `taskkill /F`, which tears down requests mid-flight. On **non-Windows** (Docker, systemd), send **`SIGTERM`** or **`SIGINT`** so the process shuts down gracefully (it drains in-flight requests within the 10 s shutdown window) instead of `SIGKILL`.
 - **Upgrade procedure.** Back up the database and `config.json` first. Apply the relevant `db/migration_*.sql` script, replace the executable, then restart the service. Verify schema initialisation in `dsc-pull-server.log`.
+- **Upgrading an existing deployment with a configuration-repository credential.** The Git password/token previously stored in **plaintext** in the database is now **encrypted at rest**. On first start after this upgrade, the server **migrates the existing credential to ciphertext** automatically — **provided `dsc_pullserver.credential_encryption_key` is set**. If that key is missing while a repository credential exists, the server **refuses to start**: run `.\scripts\Generate-CredentialEncryptionKey.ps1` to add the key, then start. (If you do not use the configuration repository, no key is required.)
 - **Back up the database** (and the configuration-repository checkout if used) before any upgrade or maintenance.
 
 ## Security Notes

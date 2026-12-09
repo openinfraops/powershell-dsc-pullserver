@@ -236,7 +236,8 @@ function egRenderDetailNodes() {
     }
     let html = '<table class="table table-bordered table-sm"><thead><tr><th>Node</th><th>Occurrences</th><th>First</th><th>Last</th></tr></thead><tbody>';
     egState.nodes.forEach(function(o) {
-        html += '<tr><td>' + egEsc(o.NodeID || o.node_id) + '</td><td>' + egEsc(String(o.Count || o.count)) + '</td><td>' + egFmtDate(o.FirstSeen || o.first_seen) + '</td><td>' + egFmtDate(o.LastSeen || o.last_seen) + '</td></tr>';
+        var nodeLabel = o.NodeName || o.node_name || o.NodeID || o.node_id;
+        html += '<tr><td>' + egEsc(nodeLabel) + '</td><td>' + egEsc(String(o.Count || o.count)) + '</td><td>' + egFmtDate(o.FirstSeen || o.first_seen) + '</td><td>' + egFmtDate(o.LastSeen || o.last_seen) + '</td></tr>';
     });
     html += '</tbody></table>';
     $nodes.html(html);
@@ -262,6 +263,61 @@ function egChangeStatus(status) {
     });
 }
 
+// --- Configuration drift events (GET /api/v1/drift_events) ---
+
+function dgStatusBadge(status) {
+    const map = {
+        open:     ['badge-warning', 'Open'],
+        resolved: ['badge-success', 'Resolved'],
+    };
+    const entry = map[status] || ['badge-secondary', status || '—'];
+    return `<span class="badge ${entry[0]}">${egEsc(entry[1])}</span>`;
+}
+
+function dgTypeBadge(t) {
+    if (t === 'regression') return '<span class="badge badge-danger">Regression</span>';
+    if (t === 'flip') return '<span class="badge badge-warning">Flip</span>';
+    return '<span class="badge badge-secondary">' + egEsc(t || '—') + '</span>';
+}
+
+function dgLoadDrift() {
+    const status = $('#dg-filter-status').val();
+    const url = '/api/v1/drift_events?limit=200' + (status ? '&status=' + encodeURIComponent(status) : '');
+    $('#dg-count').html('<span class="spinner-border spinner-border-sm"></span> Loading…');
+    $.ajax({
+        url: url,
+        method: 'GET',
+        dataType: 'json',
+        success: function(resp) {
+            const events = resp.events || [];
+            const $tbody = $('#dg-tbody').empty();
+            if (!events.length) {
+                $tbody.html('<tr><td colspan="9" class="text-center text-muted">No drift events.</td></tr>');
+                $('#dg-count').text('0 drift event(s).');
+                return;
+            }
+            events.forEach(function(e) {
+                const resource = e.resource_name || e.resource_id || '—';
+                const tr = $('<tr>');
+                tr.append($('<td>').text(e.node_name || '—'));
+                tr.append($('<td>').html('<code>' + egEsc(resource) + '</code>'));
+                tr.append($('<td>').text(e.instance_name || '—'));
+                tr.append($('<td>').text(e.module_name || '—'));
+                tr.append($('<td>').html(dgTypeBadge(e.drift_type)));
+                tr.append($('<td>').text(e.transition_count));
+                tr.append($('<td>').html(dgStatusBadge(e.status)));
+                tr.append($('<td>').text(egFmtDate(e.first_seen)));
+                tr.append($('<td>').text(egFmtDate(e.last_seen)));
+                $tbody.append(tr);
+            });
+            $('#dg-count').text(events.length + ' drift event(s).');
+        },
+        error: function(xhr) {
+            $('#dg-count').html('<span class="text-danger">Load error: ' + egEsc(xhr.responseText || xhr.status) + '</span>');
+        }
+    });
+}
+
 $(document).ready(function() {
     // Click on a row: opens the detail.
     $(document).on('click', '#eg-tbody tr[data-fp]', function() {
@@ -280,5 +336,8 @@ $(document).ready(function() {
     // Typing in a filter field also triggers filtering.
     $('#eg-filter-category').on('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); egState.offset = 0; egLoadGroups(0); } });
     $('#eg-filter-minnodes').on('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); egState.offset = 0; egLoadGroups(0); } });
+    $('#dg-refresh').on('click', function() { dgLoadDrift(); });
+    $('#dg-filter-status').on('change', function() { dgLoadDrift(); });
     egLoadGroups(0);
+    dgLoadDrift();
 });

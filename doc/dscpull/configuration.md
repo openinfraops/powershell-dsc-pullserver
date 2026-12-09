@@ -16,7 +16,7 @@ Example:
     "key_file": "dsc-dev.local.key",
     "port": 8484,
     "registrationKey": "AnyString",
-    "shared_secret": "pQw8vZ3rT6sJkL2xQ9eBfG7hN1uVtX4yC5zR8aW0sD3mPqE6bH0jKfL9nS2tU7vY1"
+    "shared_secret": "{RECOMMANDED_SECRET_VALUE}"
   }
 }
 ```
@@ -37,11 +37,13 @@ Example:
 
 > **Generating secure secrets:** use [scripts/Generate-SecureKeys.ps1](../../scripts/Generate-SecureKeys.ps1) to generate a cryptographically strong `shared_secret` and `registrationKey`. **The server also emits a `WARN [SECURITY]` at startup if either value is too short, is a known placeholder, or has too little character diversity.**
 
+> **⚠️ Configuration-repository credential at rest.** If you use the Git-backed configuration repository, generate `dsc_pullserver.credential_encryption_key` with [scripts/Generate-CredentialEncryptionKey.ps1](../../scripts/Generate-CredentialEncryptionKey.ps1) (it adds the key to `config.json` and refuses to overwrite an existing one). The Git password/token stored in the database is **encrypted at rest** (AES-256-GCM) with this key, and the server **refuses to start if a repository credential is configured but the key is missing**. Rotate the key with the `rotate-credential-key` subcommand. See [Configuration repository (Git) & Scheduler](configuration-repo.md).
+
 ### Optional / operational keys
 
 These keys are also accepted in the `dsc_pullserver` block (shared `HTTPConfig` struct). They are documented in [Configuration.md](../Configuration.md) and can be left at their default in a minimal setup:
 
-- **shared_secret**: JWT signing secret for the web/API. `web_ui.shared_secret` takes precedence when both are set. Example (replace with your own strong value): `"pQw8vZ3rT6sJkL2xQ9eBfG7hN1uVtX4yC5zR8aW0sD3mPqE6bH0jKfL9nS2tU7vY1"`.
+- **shared_secret**: JWT signing secret for the web/API. `web_ui.shared_secret` takes precedence when both are set. Example (replace with your own strong value): `"{RECOMMANDED_SECRET_VALUE}"`.
 - **enable_report_auto_cleanup**, **report_retention_days**, **report_cleanup_interval_mins**: periodic cleanup of old reports.
 - **enable_release_check**, **release_check_interval_mins**: periodic GitHub latest-release check.
 - **enable_log_rotation**, **log_rotate_max_size_mb**, **log_rotate_max_backups**, **log_rotate_max_age_days**: log file rotation.

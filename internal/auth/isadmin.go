@@ -6,7 +6,6 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -64,10 +63,10 @@ func IsAdmin(r *http.Request, dbConn *sql.DB) bool {
 	if appCfg == nil {
 		return false
 	}
-	secretValue := os.Getenv("JWT_SECRET")
-	if secretValue == "" {
-		secretValue = ResolveJWTSecret(appCfg)
-	}
+	// ResolveJWTSecret is the single source of truth (JWT_SECRET env override,
+	// then web_ui.shared_secret, then dsc_pullserver.shared_secret), so the
+	// verification key always matches the key the login flow signs with.
+	secretValue := ResolveJWTSecret(appCfg)
 	if secretValue == "" {
 		return false
 	}

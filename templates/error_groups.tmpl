@@ -63,6 +63,42 @@
             <div id="eg-pagination" class="mt-2"></div>
         </div>
     </div>
+
+    <!-- Configuration drift events -->
+    <div class="card mt-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Configuration drift</span>
+            <div class="d-flex align-items-center">
+                <select id="dg-filter-status" class="form-control form-control-sm mr-1" style="width:auto;">
+                    <option value="open">Open</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="">All</option>
+                </select>
+                <button id="dg-refresh" class="btn btn-outline-primary btn-sm" type="button">Refresh</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div id="dg-count" class="text-muted mb-2"></div>
+            <div class="table-responsive">
+                <table id="dg-table" class="table table-bordered table-sm" style="width:100%">
+                    <thead>
+                        <tr>
+                            <th>Node</th>
+                            <th>Resource</th>
+                            <th>Instance</th>
+                            <th>Module</th>
+                            <th style="width:90px;">Type</th>
+                            <th style="width:70px;">Trans.</th>
+                            <th style="width:80px;">Status</th>
+                            <th style="width:140px;">First</th>
+                            <th style="width:140px;">Last</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dg-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- Error group detail modal -->

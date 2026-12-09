@@ -12,7 +12,6 @@ import (
 	"time"
 	"strconv"
 	"github.com/golang-jwt/jwt/v5"
-	samlsp "github.com/crewjam/saml/samlsp"
 	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
@@ -233,18 +232,21 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 				       http.Error(w, "Internal error", http.StatusInternalServerError)
 				       return
 			       }
-		       // If source = saml, we refuse password authentication
+		       // If source = saml, we refuse password authentication. The response
+		       // is intentionally identical to the generic failure below so the
+		       // endpoint does not act as an account / identity-provider oracle; the
+		       // detailed reason is recorded only in the server-side audit log.
 		       if strings.ToLower(source) == "saml" {
 			       limiter.LoginFailed(ip)
 			       _ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (password auth not allowed for SAML user)", ip)
-			       http.Error(w, "Password authentication is not allowed for SAML users", http.StatusUnauthorized)
+			       http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			       return
 		       }
 		       // Password verification
 		       if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
 			       limiter.LoginFailed(ip)
 			       _ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (invalid password)", ip)
-			       http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			       http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			       return
 		       }
 		       limiter.LoginSucceeded(ip)
@@ -400,12 +402,7 @@ func DeleteUserHandler(db *sql.DB) http.HandlerFunc {
 	       return func(w http.ResponseWriter, r *http.Request) {
 		       id := r.PathValue("id")
 		       // actorEmail = userId/sub from context
-		       actorEmail := "?"
-		       if r.Context().Value("userId") != nil {
-			       if sub, ok := r.Context().Value("userId").(string); ok {
-				       actorEmail = sub
-			       }
-		       }
+		       actorEmail := currentUserEmail(r, db)
 		       // Get email of the user being deleted
 		       deletedEmail := "?"
 		       row := db.QueryRow("SELECT email FROM users WHERE id = ?", id)
@@ -435,12 +432,7 @@ func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
 			       isActive = 1
 		       }
 		       // actorEmail = userId/sub from context
-		       actorEmail := "?"
-		       if r.Context().Value("userId") != nil {
-			       if sub, ok := r.Context().Value("userId").(string); ok {
-				       actorEmail = sub
-			       }
-		       }
+		       actorEmail := currentUserEmail(r, db)
 		       // Get email of the user being activated/deactivated
 		       targetEmail := "?"
 		       row := db.QueryRow("SELECT email FROM users WHERE id = ?", id)
@@ -488,12 +480,7 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 		       return
 	       }
 	       // userId context contains JWT sub (email in this app).
-	       actorEmail := "?"
-	       if r.Context().Value("userId") != nil {
-		       if sub, ok := r.Context().Value("userId").(string); ok {
-			       actorEmail = sub
-		       }
-	       }
+	       actorEmail := currentUserEmail(r, db)
 	       _, err = db.Exec("UPDATE users SET password_hash=? WHERE id=?", string(hash), id)
 	       if err != nil {
 		       http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -507,11 +494,14 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 }
 
 // Logout handler: deletes the JWT cookie server-side
-func LogoutHandler(samlMiddleware *samlsp.Middleware) http.HandlerFunc {
+func LogoutHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		clearJWTCookie(w)
-		if samlMiddleware != nil && samlMiddleware.Session != nil {
-			if err := samlMiddleware.Session.DeleteSession(w, r); err != nil {
+		// Deleting the SAML session uses the LIVE runtime middleware so a logout
+		// honours the current configuration (and does nothing when SAML is
+		// disabled, since the live middleware is then nil).
+		if smw := auth.CurrentSamlMiddleware(); smw != nil && smw.Session != nil {
+			if err := smw.Session.DeleteSession(w, r); err != nil {
 				log.Printf("[LOGOUT] Failed to delete SAML session: %v", err)
 			}
 		}

@@ -55,6 +55,7 @@ type ErrorGroup struct {
 type ErrorOccurrence struct {
 	Fingerprint  string
 	NodeID       string
+	NodeName     string
 	FirstSeen    time.Time
 	LastSeen     time.Time
 	Count        int
@@ -637,7 +638,7 @@ func GetErrorGroup(database *sql.DB, fingerprint string) (*ErrorGroup, error) {
 // ListErrorGroupNodes returns the affected nodes (with their counters) for a
 // group, most recently seen first.
 func ListErrorGroupNodes(database *sql.DB, fingerprint string, offset, limit int) ([]ErrorOccurrence, error) {
-	q := `SELECT fingerprint, node_id, first_seen, last_seen, count, last_report_id FROM error_occurrences WHERE fingerprint = ? ORDER BY last_seen DESC, node_id ASC`
+	q := `SELECT o.fingerprint, o.node_id, COALESCE(a.node_name, ''), o.first_seen, o.last_seen, o.count, o.last_report_id FROM error_occurrences o LEFT JOIN agents a ON a.agent_id = o.node_id WHERE o.fingerprint = ? ORDER BY o.last_seen DESC, o.node_id ASC`
 	args := []interface{}{fingerprint}
 	if limit > 0 {
 		if isMSSQL() {
@@ -660,7 +661,7 @@ func ListErrorGroupNodes(database *sql.DB, fingerprint string, offset, limit int
 			o                   ErrorOccurrence
 			firstSeen, lastSeen interface{}
 		)
-		if err := rows.Scan(&o.Fingerprint, &o.NodeID, &firstSeen, &lastSeen, &o.Count, &o.LastReportID); err != nil {
+		if err := rows.Scan(&o.Fingerprint, &o.NodeID, &o.NodeName, &firstSeen, &lastSeen, &o.Count, &o.LastReportID); err != nil {
 			return nil, err
 		}
 		o.FirstSeen, _ = parseDBTime(firstSeen)
