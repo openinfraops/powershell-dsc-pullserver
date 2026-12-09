@@ -115,29 +115,64 @@ func (l *LoginRateLimiter) RemainingAttempts(ip string) int {
 // client (RemoteAddr) belongs to the list of trusted proxies (trustedProxies,
 // exact addresses or CIDRs). Otherwise, these headers are ignored so that an
 // attacker cannot bypass the rate limit by sending a different header on each
-// attempt.
+// attempt. When the direct peer IS trusted, the client address is resolved by
+// walking the forwarding proxy chain from the RIGHT (the closest proxy appended
+// the rightmost value), validating each entry as an IP and stopping at the first
+// address that is not a trusted proxy. This prevents a bypass where an
+// append-style proxy leaves an attacker-chosen prefix intact while appending the
+// observed client address at the end.
 func ClientIP(r *http.Request, trustedProxies []string) string {
 	if r == nil {
 		return ""
 	}
 	peer := peerIP(r.RemoteAddr)
-	if isTrustedProxy(peer, trustedProxies) {
-		for _, h := range []string{"X-Forwarded-For", "X-Real-IP"} {
-			val := strings.TrimSpace(r.Header.Get(h))
-			if val == "" {
+	if !isTrustedProxy(peer, trustedProxies) {
+		// Not behind a trusted proxy: never trust client-supplied headers.
+		return peer
+	}
+	if ip := resolveForwardedClient(r, trustedProxies); ip != "" {
+		return ip
+	}
+	// No usable forwarded value (all entries trusted proxies / malformed /
+	// absent): fall back to the direct peer rather than arbitrary header text.
+	return peer
+}
+
+// resolveForwardedClient resolves the real client address from the forwarded
+// headers when the direct peer is a trusted proxy. It returns "" when no
+// trusted value can be determined.
+func resolveForwardedClient(r *http.Request, trusted []string) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		parts := strings.Split(xff, ",")
+		// Walk the chain from the RIGHT (closest trusted proxy first) toward the
+		// leftmost (nearest the actual client). Each appended entry is the
+		// address observed by the proxy immediately to its right.
+		for i := len(parts) - 1; i >= 0; i-- {
+			entry := strings.TrimSpace(parts[i])
+			if entry == "" {
 				continue
 			}
-			// X-Forwarded-For may be a comma-separated list; take the first entry.
-			if i := strings.IndexByte(val, ','); i >= 0 {
-				val = val[:i]
+			// Reject malformed / arbitrary text instead of using it as a key.
+			if net.ParseIP(entry) == nil {
+				return ""
 			}
-			val = strings.TrimSpace(val)
-			if val != "" {
-				return val
+			if isTrustedProxy(entry, trusted) {
+				// This hop is itself a trusted proxy; keep walking left.
+				continue
 			}
+			return entry
+		}
+		// Every entry is a trusted proxy: cannot determine the real client.
+		return ""
+	}
+	// X-Real-IP is a single authoritative value set by the trusted proxy; use it
+	// only if it is a valid IP.
+	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+		if net.ParseIP(xri) != nil {
+			return xri
 		}
 	}
-	return peer
+	return ""
 }
 
 // peerIP extracts the raw IP address (without port) from RemoteAddr.

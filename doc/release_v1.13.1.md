@@ -22,7 +22,10 @@ This release:
   or its IdP trust is rotated at runtime, instead of leaving the startup-created
   middleware and routes active until a restart,
 - **hardens the release workflow** so an unmerged tag cannot run CI test code with
-  a repository secret, and
+  a repository secret,
+- **closes a trusted-proxy login rate-limit bypass** (spoofed `X-Forwarded-For`
+  prefix via an append-style proxy) by resolving the client from the proxy chain
+  right-to-left, and
 - **upgrades a transitive dependency** (`github.com/ProtonMail/go-crypto`) to
   fix an improper-input-validation denial of service.
 
@@ -391,6 +394,33 @@ The action is now **pinned to a full commit hash**
 so only that exact revision can ever run. GitHub's first-party `actions/*` actions
 used by the workflow are unaffected.
 
+### Login rate limit: resolve the client from the trusted-proxy chain (right-to-left)
+
+`ClientIP` honored `X-Forwarded-For` / `X-Real-IP` whenever the direct peer was a
+trusted proxy, but took the **leftmost** value of `X-Forwarded-For` without
+validating it or walking the proxy chain. With an append-style proxy (one that
+appends the observed client address while leaving an existing header intact), a
+request carrying an attacker-chosen `X-Forwarded-For` prefix reached the
+application with that prefix intact and the proxy's observed address appended.
+The login handler used this value as both the rate-limit check and failure key,
+so an attacker could vary the prefix to get a fresh bucket per attempt and bypass
+the five-failure block.
+
+`ClientIP` now treats the forwarding headers as a **proxy chain**:
+
+- The direct peer must still be a trusted proxy for the headers to be honored;
+  otherwise the headers are ignored (as before).
+- `X-Forwarded-For` is walked **right-to-left**, validating each entry with
+  `net.ParseIP`, skipping entries that are themselves a trusted proxy, and
+  returning the **first untrusted address** (the real client). A malformed /
+  non-IP entry is rejected rather than used as the key.
+- If no usable value remains (all entries trusted, malformed, or absent), the
+  function **falls back to the direct peer** instead of arbitrary header text.
+- `X-Real-IP` is honored only when it is a single valid IP.
+
+Deployments with a proxy that overwrites/sanitizes the headers, and deployments
+without a trusted proxy, are unaffected.
+
 ## Impacted files
 
 - `web/node.js`
@@ -411,6 +441,8 @@ used by the workflow are unaffected.
 - `handlers/user_api.go`
 - `go.mod` / `go.sum` (dependency upgrade: `github.com/ProtonMail/go-crypto` → `v1.4.1`)
 - `.github/workflows/release.yml` (gate tag-triggered jobs on `guard`; ephemeral SQL-test password; pin third-party action)
+- `internal/auth/login_ratelimit.go` (trusted-proxy client resolution right-to-left)
+- `internal/auth/login_ratelimit_test.go` (regression tests: spoofed prefix / proxy chain / malformed)
 - `internal/db/mssql_integration_test.go` (comment: CI job location)
 - `internal/db/saml_federation.go` (new: immutable federated lookup + migration bridge)
 - `db/schema_sqlite.sql`
