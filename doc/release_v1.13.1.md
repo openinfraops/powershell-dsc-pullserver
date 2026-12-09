@@ -2,7 +2,7 @@
 
 Date: 2026-12-09
 
-This release fixes two stored cross-site scripting (XSS) vulnerabilities:
+This release fixes three stored cross-site scripting (XSS) vulnerabilities:
 
 - In the administrator **Users page**: when SAML provisioning is enabled and the
   identity provider lets an ordinary user control a mapped name or email claim,
@@ -13,16 +13,39 @@ This release fixes two stored cross-site scripting (XSS) vulnerabilities:
   (key/value) that is later interpolated into HTML and inserted with
   `jQuery.html()` without escaping, so the script executes when another
   authenticated user views the affected node.
+- In the **custom properties page**: an administrator can store a property
+  name/description that is later interpolated into HTML and inserted with
+  `$('#propertiesTable tbody').html(...)` without escaping, so the script executes
+  when any authenticated user opens the properties page.
 
 ## API changes
 
-**No API changes.** The Users list endpoint (`GET /api/v1/users`) and the agent
-tag endpoints (`PUT`/`GET /api/v1/agents/{id}/tags`) still return the stored
-values unchanged. Both stored-XSS fixes are applied at rendering time: the
-Users-table profile cells and the node tag key/value text (and their `data-*`
-attributes) are now HTML-escaped. No endpoint, field or response shape changed.
+**No API changes.** The Users list endpoint (`GET /api/v1/users`), the agent tag
+endpoints (`PUT`/`GET /api/v1/agents/{id}/tags`) and the properties endpoints
+(`GET`/`POST`/`PUT /api/v1/properties`) still return the stored values unchanged.
+All stored-XSS fixes are applied at rendering time: the Users-table profile cells,
+the node tag key/value text (and their `data-*` attributes), and the properties
+name/description cells (and the `data-id` attributes) are now HTML-escaped. No
+endpoint, field or response shape changed.
 
 ## Changes
+
+### Stored XSS: escape the custom-property name/description text
+
+The property create/update handlers persist administrator-supplied `name` and
+`description` values unchanged (`handlers/properties_api.go`). The authenticated
+properties page retrieved those values and concatenated them into table-row HTML
+before passing the result to `$('#propertiesTable tbody').html(tbody)`
+(`web/properties.js`). A property name or description such as an `<img>` element
+with an `onerror` handler therefore executed in the pull-server origin when any
+authenticated user opened the properties page — the page is protected by web
+authentication only, so an authenticated non-administrator can be the victim.
+
+The property cells are now rendered through a page-local `esc` helper (the same
+pattern used for the other stored-XSS fixes): `id`, `name`, `description`,
+`priority` and the `data-id` attributes are HTML-escaped text, so markup can no
+longer be interpreted. The per-node properties list (`web/node_properties.js`)
+already rendered the property name via `jQuery.text()`, which is safe.
 
 ### Stored XSS: escape the node agent-tag key/value text
 
@@ -66,4 +89,5 @@ columns are escaped too for defense in depth.
 
 - `web/node.js`
 - `web/users.js`
+- `web/properties.js`
 - `doc/release_v1.13.1.md`

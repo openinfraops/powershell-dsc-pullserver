@@ -1,16 +1,28 @@
 $(document).ready(function() {
+    // HTML-escapes a value for safe insertion into the properties table. The
+    // name and description are admin-controlled and persisted unchanged, and
+    // DataTables/this renderer writes them directly as cell HTML. Without
+    // escaping, a payload such as <img src=x onerror=alert(1)> executes when any
+    // authenticated user opens the properties page.
+    function esc(text) {
+        if (text === null || text === undefined) return '';
+        return String(text)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
     function loadProperties() {
         $.getJSON('/api/v1/properties', function(data) {
             var tbody = '';
             data.forEach(function(prop) {
                 tbody += '<tr>' +
-                    '<td>' + prop.id + '</td>' +
-                    '<td>' + prop.name + '</td>' +
-                    '<td>' + (prop.description || '') + '</td>' +
-                    '<td>' + prop.priority + '</td>' +
+                    '<td>' + esc(prop.id) + '</td>' +
+                    '<td>' + esc(prop.name) + '</td>' +
+                    '<td>' + esc(prop.description || '') + '</td>' +
+                    '<td>' + esc(prop.priority) + '</td>' +
                     '<td>' +
-                        '<button class="btn btn-sm btn-info edit-btn" data-id="' + prop.id + '"><i class="fas fa-edit"></i></button> ' +
-                        '<button class="btn btn-sm btn-danger delete-btn" data-id="' + prop.id + '"><i class="fas fa-trash"></i></button>' +
+                        '<button class="btn btn-sm btn-info edit-btn" data-id="' + esc(prop.id) + '"><i class="fas fa-edit"></i></button> ' +
+                        '<button class="btn btn-sm btn-danger delete-btn" data-id="' + esc(prop.id) + '"><i class="fas fa-trash"></i></button>' +
                     '</td>' +
                 '</tr>';
             });
