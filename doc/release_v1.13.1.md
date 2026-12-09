@@ -380,6 +380,17 @@ The release workflow is now hardened:
   loop awaiting readiness before the tests run. The integration test still reads
   `MSSQL_TEST_PASSWORD` and skips when it is absent.
 
+### Release workflow: pin third-party GitHub Actions
+
+The release workflow imported a third-party GitHub Action (`softprops/action-gh-release`)
+by its floating major tag (`@v2`). A floating tag can be repointed at a
+compromised revision, exposing the CI/CD to a supply-chain attack.
+
+The action is now **pinned to a full commit hash**
+(`3bb12739c298aeb8a4eeaf626c5b8d85266b0e65`, the commit the `v2` tag points at),
+so only that exact revision can ever run. GitHub's first-party `actions/*` actions
+used by the workflow are unaffected.
+
 ## Impacted files
 
 - `web/node.js`
@@ -399,7 +410,7 @@ The release workflow is now hardened:
 - `handlers/web_jwt_auth.go`
 - `handlers/user_api.go`
 - `go.mod` / `go.sum` (dependency upgrade: `github.com/ProtonMail/go-crypto` → `v1.4.1`)
-- `.github/workflows/release.yml` (gate tag-triggered jobs on `guard`; ephemeral SQL-test password)
+- `.github/workflows/release.yml` (gate tag-triggered jobs on `guard`; ephemeral SQL-test password; pin third-party action)
 - `internal/db/mssql_integration_test.go` (comment: CI job location)
 - `internal/db/saml_federation.go` (new: immutable federated lookup + migration bridge)
 - `db/schema_sqlite.sql`
