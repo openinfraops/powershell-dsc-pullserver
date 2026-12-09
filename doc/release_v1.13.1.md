@@ -6,9 +6,11 @@ This release:
 
 - fixes three stored cross-site scripting (XSS) vulnerabilities,
 - **hardens the configuration-repository Git credential** so it is no longer
-  stored in plaintext in the database, and
+  stored in plaintext in the database,
 - **fixes a re-registration policy bypass** that let an empty `NodeName` replace
-  an existing node's certificate binding.
+  an existing node's certificate binding, and
+- **protects the Windows installation tree** so the service binary and uninstall
+  script cannot be replaced by a low-privilege principal.
 
 The three stored-XSS fixes are:
 
@@ -147,12 +149,44 @@ migrations are unaffected. The URL agent ID is still not covered by the MAC, but
 an empty `NodeName` can no longer slide past the re-registration policy to replace
 an existing node's certificate binding.
 
+### Windows installer: protect the installation tree against privileged code replacement
+
+The Windows installer registers an executable and machine-wide uninstall values
+that invoke a script from an installation directory whose ACL was neither
+enforced nor validated. The service is registered without `-Credential`, so
+Windows runs it as **LocalSystem** by default; the HKLM uninstall commands invoke
+`scripts\uninstall-windows.ps1` with `ExecutionPolicy Bypass`. If that directory
+was writable by a standard user or the service account, a low-privilege principal
+could replace the service binary (later executed as LocalSystem) or the uninstall
+script (later executed by an administrator), bypassing the script's own admin
+check. The documented least-privilege setup explicitly granted the service
+account write access to the installation directory, and the installer accepted
+arbitrary writable custom paths.
+
+The install and update scripts now **protect the installation tree** after
+resolving and after populating it:
+
+- The directory ACL is reset so only **Administrators** and **SYSTEM** can modify
+  it (inheritance disabled, owner = `Administrators`). Any pre-existing grant to
+  a standard user or the service account is revoked, and every copied/overwritten
+  file inherits the protected ACL.
+- The protection is applied both before and after copying content, since
+  `Copy-Item` preserves the destination file's ACL.
+
+Operators must **not** grant the service account write access to the code tree:
+the writable data directory (SQLite DB, logs) belongs outside it, and the
+default protected `Program Files` location is recommended. The installation
+documentation has been updated accordingly (see
+[Windows Deployment Best Practices](installation.md)).
+
 ## Impacted files
 
 - `web/node.js`
 - `web/users.js`
 - `web/properties.js`
 - `handlers/reregistration_policy.go`
+- `scripts/install-windows.ps1`
+- `scripts/update-windows.ps1`
 - `internal/cryptosecret/cryptosecret.go` (new: AES-256-GCM at-rest encryption)
 - `internal/db/configuration_repo_settings.go`
 - `internal/schema/appconfig.go`

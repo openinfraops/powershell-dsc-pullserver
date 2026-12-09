@@ -69,6 +69,50 @@ function Copy-DirectoryContent {
     }
 }
 
+# Protect-InstallTree makes the installation (code) tree writable only by
+# Administrators and SYSTEM. The service binary (run as LocalSystem by default)
+# and the uninstall script (run by an administrator) live here, so a tree that a
+# standard user or the service account can write lets a low-privilege principal
+# replace them for later privileged execution. Inheritance is disabled and the
+# owner is set to Administrators, so the ACL is authoritative even when the
+# parent grants write to standard users. Call it again after copying content
+# (Copy-Item preserves the destination file's existing ACL, so overwritten files
+# must be re-protected).
+function Protect-InstallTree {
+    param([Parameter(Mandatory = $true)][string]$Root)
+
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
+        throw "InstallPath introuvable: $Root"
+    }
+
+    $admin = New-Object System.Security.Principal.NTAccount("BUILTIN\Administrators")
+    $system = New-Object System.Security.Principal.NTAccount("NT AUTHORITY\SYSTEM")
+
+    $acl = (Get-Item -LiteralPath $Root).GetAccessControl()
+    # Disable inheritance and drop every existing rule so only the protected
+    # rules below remain, revoking any pre-existing grant to a standard user.
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.Access | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }
+    try {
+        $acl.SetOwner($admin)
+    } catch {
+        Write-Warning "Impossible de definir le proprietaire de $Root : $($_.Exception.Message)"
+    }
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($admin, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow")))
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($system, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow")))
+    [System.IO.Directory]::SetAccessControl($Root, $acl)
+
+    # Re-apply inheritance to every existing child so it inherits the protected
+    # ACL from the root.
+    Get-ChildItem -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+            $itemAcl = $_.GetAccessControl()
+            $itemAcl.SetAccessRuleProtection($true, $true)
+            $_.SetAccessControl($itemAcl)
+        } catch { }
+    }
+}
+
 function Stop-AppServiceIfExists {
     param([Parameter(Mandatory = $true)][string]$Name)
 
@@ -242,6 +286,11 @@ try {
     }
 
     Copy-DirectoryContent -From $source -To $resolvedInstallPath -SkipConfig:$skipConfig
+
+    # Re-apply the protected ACL to the copied/overwritten files (Copy-Item
+    # preserves the destination file's ACL), so the code tree is never writable
+    # by a standard user or the service account.
+    Protect-InstallTree -Root $resolvedInstallPath
 
     $installedExePath = Join-Path $resolvedInstallPath $ExeName
     $version = $null
