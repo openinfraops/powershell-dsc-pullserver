@@ -2,22 +2,45 @@
 
 Date: 2026-12-09
 
-This release fixes a stored cross-site scripting (XSS) vulnerability in the
-administrator Users page. When SAML provisioning is enabled and the identity
-provider lets an ordinary user control a mapped name or email claim, the claim is
-stored in the user profile and later rendered by the Users table without HTML
-escaping. An administrator opening `/web/users` could execute attacker-controlled
-script in the application origin.
+This release fixes two stored cross-site scripting (XSS) vulnerabilities:
+
+- In the administrator **Users page**: when SAML provisioning is enabled and the
+  identity provider lets an ordinary user control a mapped name or email claim,
+  the claim is stored in the user profile and later rendered by the Users table
+  without HTML escaping. An administrator opening `/web/users` could execute
+  attacker-controlled script in the application origin.
+- In the **node detail page**: an administrator can store an arbitrary agent tag
+  (key/value) that is later interpolated into HTML and inserted with
+  `jQuery.html()` without escaping, so the script executes when another
+  authenticated user views the affected node.
 
 ## API changes
 
-**No API changes.** The Users list endpoint (`GET /api/v1/users`) still returns
-the stored profile fields unchanged. The stored-XSS fix is applied at rendering
-time in the administrator Users table: the `first_name`, `last_name`, `email`,
-`created_at` and `last_logon_date` cells are now HTML-escaped text. No endpoint,
-field or response shape changed.
+**No API changes.** The Users list endpoint (`GET /api/v1/users`) and the agent
+tag endpoints (`PUT`/`GET /api/v1/agents/{id}/tags`) still return the stored
+values unchanged. Both stored-XSS fixes are applied at rendering time: the
+Users-table profile cells and the node tag key/value text (and their `data-*`
+attributes) are now HTML-escaped. No endpoint, field or response shape changed.
 
 ## Changes
+
+### Stored XSS: escape the node agent-tag key/value text
+
+The admin-only tag write path (`PUT /api/v1/agents/{id}/tags`) accepts arbitrary
+non-empty key and value strings and persists them unchanged. `renderAgentTags()`
+concatenated those values into HTML text and, for administrators, into quoted
+`data-key` / `data-value` attributes **without** applying the existing
+`escapeHtml` helper; `renderAll()` then inserted the result with
+`$('#agent-tags-block').html(...)`. A tag value such as an `<img>` element with an
+event handler therefore executed in the pull-server origin when any authenticated
+user opened the affected node. This is a cross-user stored-XSS issue: an
+administrator (or compromised admin account) plants the tag, and a normal
+authenticated victim executing the payload triggers same-origin requests.
+
+The tag key and value are now passed through `escapeHtml` in both the array and
+scalar render branches, including the `data-key` / `data-value` attributes, so
+the cells and attributes are HTML-escaped text and markup can no longer be
+interpreted. The tag-filter dropdown in the node list already escaped via `esc`.
 
 ### Stored XSS: escape the Users-table profile cells
 
@@ -41,5 +64,6 @@ columns are escaped too for defense in depth.
 
 ## Impacted files
 
+- `web/node.js`
 - `web/users.js`
 - `doc/release_v1.13.1.md`
