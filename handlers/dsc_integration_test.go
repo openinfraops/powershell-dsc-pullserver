@@ -245,6 +245,62 @@ func TestGetDscAction_Success_OK(t *testing.T) {
 	}
 }
 
+// TestGetDscAction_PreservesReportFailure verifies that a successful GetAction
+// does not overwrite the report-derived state: a node whose last DSC report was
+// a Failure must keep state='Failure' on the Nodes page (the badge reflects the
+// report outcome), even though GetAction confirms its config checksum matches.
+func TestGetDscAction_PreservesReportFailure(t *testing.T) {
+	database := setupDSCIntegrationDB(t)
+	injectShared(t, database, true)
+
+	cert := genDSCClientCert(t)
+	thumb := thumbprintOf(t, cert)
+	// The node last applied a failing report -> state='Failure'.
+	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state, has_error_last_report) VALUES (?, ?, ?, ?, ?)`,
+		dscAgentID, dscNodeName, thumb, "Failure", 1)
+	mustExec(t, database, `INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`,
+		dscAgentID, dscConfigName)
+
+	mof := []byte("instance of MSFT_RoleResource as $ref { ResourceID = \"[xWebSite]demo\"; };")
+	mustExec(t, database, `INSERT INTO configuration_model (name, mof_file, uploaded_by) VALUES (?, ?, ?)`,
+		dscConfigName, mof, "test")
+
+	checksum := sha256SumHex(mof)
+	body := fmt.Sprintf(`{"ClientStatus":[{"ConfigurationName":%q,"Checksum":%q,"ChecksumAlgorithm":"SHA-256"}]}`,
+		dscConfigName, checksum)
+
+	req := httptest.NewRequest(http.MethodPost,
+		"/PSDSCPullServer.svc/Nodes(AgentId='"+dscAgentID+"')/GetDscAction",
+		strings.NewReader(body))
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+
+	rec := httptest.NewRecorder()
+	GetDscActionNodeHandlerWithId(rec, req, dscAgentID)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+	var resp schema.DscActionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode GetDscAction response: %v", err)
+	}
+	if resp.NodeStatus != "OK" {
+		t.Fatalf("expected NodeStatus OK, got %q", resp.NodeStatus)
+	}
+	// The report-derived Failure must be preserved, not clobbered to OK.
+	var state string
+	var hasErr int
+	if err := database.QueryRow(`SELECT state, has_error_last_report FROM agents WHERE agent_id = ?`, dscAgentID).Scan(&state, &hasErr); err != nil {
+		t.Fatalf("read agent state: %v", err)
+	}
+	if state != "Failure" {
+		t.Fatalf("expected state preserved as Failure, got %q", state)
+	}
+	if hasErr != 1 {
+		t.Fatalf("expected has_error_last_report=1, got %d", hasErr)
+	}
+}
+
 // TestGetDscAction_403_CertMismatch verifies that a client cert that does not
 // match the node's registered thumbprint is refused with 403.
 func TestGetDscAction_403_CertMismatch(t *testing.T) {

@@ -35,6 +35,9 @@ This release:
   the actor is resolved to the token owner's identity instead of `?`,
 - **closes a login account-enumeration oracle** so the unauthenticated login
   endpoint no longer reveals whether an account is active or SAML-backed, and
+- **fixes the node Status badge** so a node whose last DSC report failed no
+  longer turns back to OK in the Nodes page because of a later configuration
+  checksum check, and
 - **upgrades a transitive dependency** (`github.com/ProtonMail/go-crypto`) to
   fix an improper-input-validation denial of service.
 
@@ -514,6 +517,24 @@ local account with a wrong password and an active SAML-backed account, so the
 endpoint cannot be used to enumerate whether candidate accounts exist or use
 SAML. The detailed reason is recorded only in the server-side audit log.
 
+### Node Status badge reflects the last DSC report, not a config checksum check
+
+The Nodes page Status badge is driven by `agents.state`. The `sendreport` path
+sets it to `Success`/`Failure` from the outcome of the last applied DSC report
+(`mof_applied=1`), while the GetAction path (`getdscaction_node.go`) overwrote it
+to `OK` whenever the node's reported configuration checksum matched the stored
+MOF. Because the LCM polls GetAction regularly, a node whose last applied report
+was a `Failure` could be flipped back to `OK` on the Nodes page even though
+`/web/node/...` still showed the failing report — the two views disagreed.
+
+`getdscaction_node.go` now only promotes the state to `OK` when the node is not
+already carrying a report-derived outcome: `Success` and `Failure` states are
+preserved (they answer "did the last apply succeed"), the heartbeat
+(`last_communication`) still updates on every poll, and registration states
+(`pending_apply`, `waiting_for_registration`, empty) still transition to `OK`. A
+later successful report updates the state to `Success` as before, so the badge
+returns to OK when the node actually recovers.
+
 ## Impacted files
 
 - `web/node.js`
@@ -543,6 +564,11 @@ SAML. The detailed reason is recorded only in the server-side audit log.
 - `web/nodes.js` (hide the CSV export control for non-admins)
 - `handlers/export_csv_injection_test.go` (seed admin context; new non-admin forbidden test)
 - `handlers/error_groups_api.go` (`currentUserEmail` now resolves the int64 API-token id and guards a nil DB)
+- `handlers/getdscaction_node.go` (preserve report-derived `Success`/`Failure` node state; GetAction no longer flips a failing node back to `OK`)
+- `handlers/dsc_integration_test.go` (new: `TestGetDscAction_PreservesReportFailure`)
+- `internal/db/error_groups.go` (affected-nodes query now joins the agent node name; `ErrorOccurrence.NodeName`)
+- `internal/db/error_groups_test.go`, `handlers/error_groups_api_test.go` (node-name assertions)
+- `web/error_groups.js` (render the node name in the affected-nodes table)
 - `handlers/user_api.go`, `handlers/saml_config_api.go` (audit actor resolved via `currentUserEmail`)
 - `handlers/agent_api.go`, `handlers/agent_bulk_api.go`, `handlers/configuration_model_api.go`, `handlers/configuration_model_revert.go`, `handlers/module_delete.go`, `handlers/module_upload.go`, `handlers/scheduler_config_api.go` (API-token actor resolution for audit attribution)
 - `handlers/user_api_apitoken_actor_test.go` (new: API-token actor resolution tests)
