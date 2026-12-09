@@ -136,7 +136,8 @@ CREATE TABLE error_groups (
     status_changed_by NVARCHAR(200),
     status_changed_at DATETIME,
     note NVARCHAR(MAX),
-    last_alerted_at DATETIME
+    last_alerted_at DATETIME,
+    archived BIT NOT NULL DEFAULT 0
 );
 
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='error_occurrences' AND xtype='U')

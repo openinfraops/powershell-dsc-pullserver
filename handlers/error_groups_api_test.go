@@ -32,7 +32,8 @@ func setupErrorHandlerDB(t *testing.T) *sql.DB {
 			status_changed_by TEXT,
 			status_changed_at TIMESTAMP,
 			note TEXT,
-			last_alerted_at TIMESTAMP
+			last_alerted_at TIMESTAMP,
+			archived INTEGER DEFAULT 0
 		)`,
 		`CREATE TABLE error_occurrences (
 			fingerprint TEXT,

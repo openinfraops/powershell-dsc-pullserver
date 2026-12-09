@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS error_groups (
     status_changed_by TEXT,
     status_changed_at TIMESTAMP,
     note TEXT,
-    last_alerted_at TIMESTAMP
+    last_alerted_at TIMESTAMP,
+    archived INTEGER DEFAULT 0
 );
 -- Table to count occurrences per node and fingerprint (one row per pair).
 CREATE TABLE IF NOT EXISTS error_occurrences (

@@ -83,6 +83,7 @@ This page describes all configuration options available in `config.json` for the
 | error_categories | array | Ordered (first match wins) category rules. When absent, the built-in defaults apply (module_missing, access_denied, credential_decryption, reboot_required, timeout_network, checksum_download, unknown). Each rule: `{ "name": "...", "pattern": "...", "resource_type": "..." }`. | see below |
 | error_detection_repeat_minutes | int | Minimum delay between two alerts for the same fingerprint. `0` = no temporal deduplication. | `0` |
 | error_detection_grace_minutes | int | Grace period after a node registers during which a new error is not alerted. `0`/absent = default `5`. | `5` |
+| error_archive_resolved_after_days | int | Auto-archive: the error-detection task archives a resolved error group that has not occurred for more than this many days (into the "Archived Errors" view). A group that reappears is unarchived and flagged **reopened**. `0`/absent = auto-archive disabled. | `0` (disabled) |
 | enable_index_maintenance | bool | Enable the periodic index-optimization task. Opt-in (default off). SQLite: `PRAGMA optimize` + `REINDEX`. MSSQL: online `ALTER INDEX … REORGANIZE`. | `false` |
 | index_maintenance_interval_mins | int | Execution interval of the index-optimization task, in minutes. `0`/absent = default `1440` (1×/day). | `1440` |
 | index_maintenance_vacuum | bool | For SQLite only: additionally run `VACUUM` to reclaim free pages (needs an exclusive lock — can stall DSC traffic). Ignored for MSSQL. | `false` |

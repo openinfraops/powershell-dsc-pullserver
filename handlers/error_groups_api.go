@@ -38,6 +38,7 @@ type errorGroupResponse struct {
 	NodeCountPrevHour   int        `json:"node_count_prev_hour"`
 	DetectionAlerted    bool       `json:"detection_alerted"`
 	DetectionSuppressed bool       `json:"detection_suppressed"`
+	Archived            bool       `json:"archived"`
 }
 
 func timePtr(t time.Time, ok bool) *time.Time {
@@ -61,6 +62,7 @@ func toErrorGroupResponse(g db.ErrorGroup, det *db.DetectionResult) errorGroupRe
 		StatusChangedAt:    timePtr(g.StatusChangedAt, !g.StatusChangedAt.IsZero()),
 		Note:               g.Note,
 		NodeCount:          g.NodeCount,
+		Archived:           g.Archived,
 	}
 	if det != nil {
 		r.Spike = det.Spike
@@ -112,7 +114,15 @@ func errorDetectionParams() db.ErrorDetectionParams {
 
 // ErrorGroupsListHandler handles GET /api/v1/error_groups. Filters: status,
 // category, since, min_nodes, tag (key:value, repeatable), limit, offset.
+// When the DataTables `draw` parameter is present the request is delegated to
+// the serverSide handler (pagination, column sorting, global search, archived
+// view), so the /web/errors page never loads the whole table.
 func ErrorGroupsListHandler(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("draw") != "" {
+		ErrorGroupsDataTableHandler(w, r)
+		return
+	}
+
 	database := db.Shared()
 	f, err := parseErrorGroupFilter(r)
 	if err != nil {
@@ -241,6 +251,42 @@ func ErrorGroupUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	action := "error_group." + req.Status
 	_ = db.InsertAudit(database, global.AppConfig.Database.Driver, currentUserEmail(r, database), action, "error_groups", "Set error group "+fingerprint+" to "+req.Status, auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ErrorGroupArchiveHandler handles PUT /api/v1/error_groups/{fingerprint}/archive
+// (admin only): archive (archived=true) or unarchive (archived=false) a group.
+func ErrorGroupArchiveHandler(w http.ResponseWriter, r *http.Request) {
+	fingerprint := r.PathValue("fingerprint")
+	database := db.Shared()
+	if !auth.IsAdmin(r, database) {
+		http.Error(w, "Forbidden: admin only", http.StatusForbidden)
+		return
+	}
+	var req struct {
+		Archived bool `json:"archived"`
+	}
+	body := http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := json.NewDecoder(body).Decode(&req); err != nil {
+		http.Error(w, "Invalid body", http.StatusBadRequest)
+		return
+	}
+
+	rows, err := db.UpdateErrorGroupArchived(database, fingerprint, req.Archived, currentUserEmail(r, database), time.Now())
+	if err != nil {
+		logs.WriteLogFile("ErrorGroupArchiveHandler: DB update error: " + err.Error())
+		http.Error(w, "DB update error: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if rows == 0 {
+		http.Error(w, "Not found", http.StatusNotFound)
+		return
+	}
+	action := "error_group.archive"
+	if !req.Archived {
+		action = "error_group.unarchive"
+	}
+	_ = db.InsertAudit(database, global.AppConfig.Database.Driver, currentUserEmail(r, database), action, "error_groups", "Set error group "+fingerprint+" archived="+strconv.FormatBool(req.Archived), auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
 	w.WriteHeader(http.StatusNoContent)
 }
 
