@@ -20,7 +20,9 @@ This release:
   reuse a former principal's account, and
 - **revokes the live SAML authentication path immediately** when SAML is disabled
   or its IdP trust is rotated at runtime, instead of leaving the startup-created
-  middleware and routes active until a restart, and
+  middleware and routes active until a restart,
+- **hardens the release workflow** so an unmerged tag cannot run CI test code with
+  a repository secret, and
 - **upgrades a transitive dependency** (`github.com/ProtonMail/go-crypto`) to
   fix an improper-input-validation denial of service.
 
@@ -349,6 +351,35 @@ it, enabling a denial of service and potential invalid-public-point abuse.
 The dependency is upgraded to the patched **`v1.4.1`** (fixed in `1.4.1`). No
 application code or API changed — it is a build-time dependency bump only.
 
+### Release workflow: gate tag-triggered jobs and stop exposing a repository secret
+
+The `mssql-test` job in `.github/workflows/release.yml` ran independently of the
+workflow's `guard` job. A git tag is not bound to a branch, so a user who can push
+a matching `v*` tag could point it at an **unmerged** commit containing malicious
+Go test or package code. That job checked out the triggering tag and ran `go test
+./internal/db/` with the repository secret `MSSQL_SA_PASSWORD` in its environment,
+so the unattested code could read and exfiltrate the configured secret before the
+guarded release path could block publication. The `zip-powershell` job likewise
+checked out the triggering tag without being gated by `guard`.
+
+The release workflow is now hardened:
+
+- `mssql-test` **and** `zip-powershell` now declare `needs: guard`, so both only
+  run after the guard job confirms the tagged commit is an ancestor of `main`.
+  `build-windows` already had this dependency. Since `release` depends on all
+  three, a release can now never be produced from a tag pointing at unmerged
+  code.
+- The `mssql-test` job no longer uses the `MSSQL_SA_PASSWORD` **repository
+  secret**. The SQL Server container is local to the job and destroyed
+  afterwards, so a **strong, ephemeral password is generated at run time**
+  (`Aa1-<hex>`, satisfying SQL Server's password-complexity policy, shell-safe)
+  and passed to both the container and the test as `MSSQL_TEST_PASSWORD`. No CI
+  credential is exposed to the tested code.
+- The container is started with `docker run` in a step (instead of a `services`
+  block) so the generated password can be injected, with a local health-check
+  loop awaiting readiness before the tests run. The integration test still reads
+  `MSSQL_TEST_PASSWORD` and skips when it is absent.
+
 ## Impacted files
 
 - `web/node.js`
@@ -368,6 +399,8 @@ application code or API changed — it is a build-time dependency bump only.
 - `handlers/web_jwt_auth.go`
 - `handlers/user_api.go`
 - `go.mod` / `go.sum` (dependency upgrade: `github.com/ProtonMail/go-crypto` → `v1.4.1`)
+- `.github/workflows/release.yml` (gate tag-triggered jobs on `guard`; ephemeral SQL-test password)
+- `internal/db/mssql_integration_test.go` (comment: CI job location)
 - `internal/db/saml_federation.go` (new: immutable federated lookup + migration bridge)
 - `db/schema_sqlite.sql`
 - `db/schema_mssql.sql`
