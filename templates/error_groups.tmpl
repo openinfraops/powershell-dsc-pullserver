@@ -2,7 +2,10 @@
 <div class="container-fluid mt-4 px-3">
     <div class="d-flex justify-content-between align-items-center mb-2">
         <h2 class="mb-0">DSC errors</h2>
-        <button id="eg-refresh" class="btn btn-outline-primary btn-sm" type="button">Refresh</button>
+        <div class="d-flex align-items-center">
+            <button id="eg-toggle-archived" class="btn btn-outline-secondary btn-sm mr-1" type="button">Archived Errors</button>
+            <button id="eg-refresh" class="btn btn-outline-primary btn-sm" type="button">Refresh</button>
+        </div>
     </div>
 
     <!-- Filters -->
@@ -16,6 +19,7 @@
                         <option value="open">Open</option>
                         <option value="known">Known</option>
                         <option value="resolved">Resolved</option>
+                        <option value="reopened">Reopened</option>
                     </select>
                 </div>
                 <div class="form-group col-md-2 mb-2">
@@ -55,12 +59,12 @@
                             <th style="width:110px;">Detection</th>
                             <th style="width:140px;">First</th>
                             <th style="width:140px;">Last</th>
+                            <th style="width:110px;">Action</th>
                         </tr>
                     </thead>
-                    <tbody id="eg-tbody"></tbody>
+                    <tbody></tbody>
                 </table>
             </div>
-            <div id="eg-pagination" class="mt-2"></div>
         </div>
     </div>
 

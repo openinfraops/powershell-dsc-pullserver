@@ -60,7 +60,8 @@ func setupErrorDB(t *testing.T) *sql.DB {
 			status_changed_by TEXT,
 			status_changed_at TIMESTAMP,
 			note TEXT,
-			last_alerted_at TIMESTAMP
+			last_alerted_at TIMESTAMP,
+			archived INTEGER DEFAULT 0
 		)`,
 		`CREATE TABLE error_occurrences (
 			fingerprint TEXT,
@@ -433,4 +434,130 @@ func TestErrorFingerprintViaSchema(t *testing.T) {
 	if a != b {
 		t.Fatalf("fingerprints differ for normalized-equivalent messages: %q vs %q", a, b)
 	}
+}
+
+// TestReappearingArchivedGroupIsUnarchivedAndReopened verifies that a group
+// that has been archived surfaces again (archived=0) with status "reopened" as
+// soon as a report carries it again.
+func TestReappearingArchivedGroupIsUnarchivedAndReopened(t *testing.T) {
+	database := setupErrorDB(t)
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	seedErrAgent(t, database, "n1", base.Add(-time.Hour))
+
+	// First occurrence.
+	applyErrorGroups(t, database, ErrorGroupWriteInput{
+		AgentID: "n1", ReportID: 1,
+		Errors: []string{"Transient failure"}, StatusData: []string{},
+		Now: base, Rules: nil, DailyLimit: 1000,
+	})
+	fp := fingerprintFor(t, database)
+
+	// Archive it manually (as an admin would).
+	if _, err := database.Exec(`UPDATE error_groups SET archived=1, status=? WHERE fingerprint=?`, ErrorGroupStatusResolved, fp); err != nil {
+		t.Fatalf("archive group: %v", err)
+	}
+
+	// The same error reappears on a later report.
+	applyErrorGroups(t, database, ErrorGroupWriteInput{
+		AgentID: "n1", ReportID: 2,
+		Errors: []string{"Transient failure"}, StatusData: []string{},
+		Now: base.Add(time.Hour), Rules: nil, DailyLimit: 1000,
+	})
+
+	var archived bool
+	var status string
+	if err := database.QueryRow(`SELECT archived, status FROM error_groups WHERE fingerprint = ?`, fp).Scan(&archived, &status); err != nil {
+		t.Fatalf("read group: %v", err)
+	}
+	if archived {
+		t.Fatalf("archived = true, want false (group reappeared)")
+	}
+	if status != ErrorGroupStatusReopened {
+		t.Fatalf("status = %q, want %q", status, ErrorGroupStatusReopened)
+	}
+}
+
+// TestArchiveResolvedErrorGroups verifies that only resolved groups idle for
+// more than the configured number of days are archived, while recent resolved
+// and non-resolved groups are left untouched.
+func TestArchiveResolvedErrorGroups(t *testing.T) {
+	database := setupErrorDB(t)
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	for _, node := range []string{"n1", "n2", "n3"} {
+		seedErrAgent(t, database, node, base.Add(-time.Hour))
+	}
+
+	// Old resolved group (> 30 days idle).
+	applyErrorGroups(t, database, ErrorGroupWriteInput{
+		AgentID: "n1", ReportID: 1,
+		Errors: []string{"old resolved"}, StatusData: []string{},
+		Now: base.Add(-40 * 24 * time.Hour), Rules: nil, DailyLimit: 1000,
+	})
+	fpOld := fingerprintForNode(t, database, "n1")
+	if _, err := database.Exec(`UPDATE error_groups SET status=?, last_seen=? WHERE fingerprint=?`, ErrorGroupStatusResolved, formatDBTime(base.Add(-40*24*time.Hour)), fpOld); err != nil {
+		t.Fatalf("mark old resolved: %v", err)
+	}
+
+	// Recent resolved group (< 30 days idle): must NOT be archived.
+	applyErrorGroups(t, database, ErrorGroupWriteInput{
+		AgentID: "n2", ReportID: 1,
+		Errors: []string{"recent resolved"}, StatusData: []string{},
+		Now: base.Add(-10 * 24 * time.Hour), Rules: nil, DailyLimit: 1000,
+	})
+	fpRecent := fingerprintForNode(t, database, "n2")
+	if _, err := database.Exec(`UPDATE error_groups SET status=?, last_seen=? WHERE fingerprint=?`, ErrorGroupStatusResolved, formatDBTime(base.Add(-10*24*time.Hour)), fpRecent); err != nil {
+		t.Fatalf("mark recent resolved: %v", err)
+	}
+
+	// Old OPEN group: must NOT be archived.
+	applyErrorGroups(t, database, ErrorGroupWriteInput{
+		AgentID: "n3", ReportID: 1,
+		Errors: []string{"old open"}, StatusData: []string{},
+		Now: base.Add(-40 * 24 * time.Hour), Rules: nil, DailyLimit: 1000,
+	})
+
+	archived, err := ArchiveResolvedErrorGroups(database, "sqlite", 30, base)
+	if err != nil {
+		t.Fatalf("ArchiveResolvedErrorGroups: %v", err)
+	}
+	if archived != 1 {
+		t.Fatalf("archived = %d, want 1", archived)
+	}
+
+	var n int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM error_groups WHERE archived = 1`).Scan(&n); err != nil {
+		t.Fatalf("count archived: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("archived rows = %d, want 1", n)
+	}
+
+	// days <= 0 disables the auto-archive.
+	archived, err = ArchiveResolvedErrorGroups(database, "sqlite", 0, base)
+	if err != nil {
+		t.Fatalf("ArchiveResolvedErrorGroups(0): %v", err)
+	}
+	if archived != 0 {
+		t.Fatalf("archived with days=0 = %d, want 0", archived)
+	}
+}
+
+// fingerprintFor returns the fingerprint of the first group in the database.
+func fingerprintFor(t *testing.T, database *sql.DB) string {
+	t.Helper()
+	var fp string
+	if err := database.QueryRow(`SELECT fingerprint FROM error_groups LIMIT 1`).Scan(&fp); err != nil {
+		t.Fatalf("resolve fingerprint: %v", err)
+	}
+	return fp
+}
+
+// fingerprintForNode returns the fingerprint of the group created for a node.
+func fingerprintForNode(t *testing.T, database *sql.DB, node string) string {
+	t.Helper()
+	var fp string
+	if err := database.QueryRow(`SELECT fingerprint FROM error_occurrences WHERE node_id = ? LIMIT 1`, node).Scan(&fp); err != nil {
+		t.Fatalf("resolve fingerprint for node %s: %v", node, err)
+	}
+	return fp
 }

@@ -1,13 +1,11 @@
 // error_groups.js — page /web/errors (DSC errors)
-// Consumes GET/PUT /api/v1/error_groups.
-// The JWT is sent automatically via the HttpOnly cookie (jwt_ajax.js).
+// The main table (error groups) is a server-side jQuery DataTable reading
+// /api/v1/error_groups (pagination, sorting, search and the archived toggle are
+// handled server-side). The JWT is sent automatically via the HttpOnly cookie
+// (jwt_ajax.js).
 
 const egState = {
-    groups: [],
-    total: 0,
-    offset: 0,
-    limit: 20,
-    currentFingerprint: null,
+    archived: false,
     detail: null,
     nodes: [],
 };
@@ -40,6 +38,7 @@ function egStatusBadge(status) {
         open:     ['badge-warning', 'Open'],
         known:    ['badge-info', 'Known'],
         resolved: ['badge-success', 'Resolved'],
+        reopened: ['badge-danger', 'Reopened'],
     };
     const entry = map[status] || ['badge-secondary', status || '—'];
     return `<span class="badge ${entry[0]}">${egEsc(entry[1])}</span>`;
@@ -56,89 +55,127 @@ function egDetectionBadges(g) {
     return parts.join(' ');
 }
 
-function egBuildQuery() {
-    const q = [];
-    const status = $('#eg-filter-status').val();
-    const category = $('#eg-filter-category').val().trim();
-    const minNodes = $('#eg-filter-minnodes').val();
-    const since = $('#eg-filter-since').val();
-    if (status) q.push('status=' + encodeURIComponent(status));
-    if (category) q.push('category=' + encodeURIComponent(category));
-    if (minNodes && minNodes !== '0') q.push('min_nodes=' + encodeURIComponent(minNodes));
-    if (since) q.push('since=' + encodeURIComponent(since));
-    return q;
+// --- Error-groups server-side DataTable ---
+
+var egTable = null;
+
+function egReload() {
+    if (egTable) egTable.ajax.reload(null, false);
 }
 
-function egLoadGroups(offset) {
-    if (typeof offset === 'number') egState.offset = offset;
-    const params = egBuildQuery();
-    params.push('offset=' + egState.offset);
-    params.push('limit=' + egState.limit);
-    const url = '/api/v1/error_groups?' + params.join('&');
-    $('#eg-count').html('<span class="spinner-border spinner-border-sm"></span> Loading…');
+function egInitTable() {
+    egTable = $('#eg-table').DataTable({
+        processing: true,
+        serverSide: true,
+        ajax: {
+            url: '/api/v1/error_groups',
+            type: 'GET',
+            data: function(d) {
+                // Carry the page filters into the server-side request.
+                d.status = $('#eg-filter-status').val() || '';
+                d.category = $('#eg-filter-category').val().trim() || '';
+                d.min_nodes = $('#eg-filter-minnodes').val() || 0;
+                d.since = $('#eg-filter-since').val() || '';
+                d.archived = egState.archived ? 'true' : 'false';
+            }
+        },
+        order: [[8, 'desc']],
+        pageLength: 25,
+        lengthMenu: [10, 25, 50, 100],
+        columns: [
+            { data: 'fingerprint', render: function(data, type) { return '<code>' + egEsc((data || '').substring(0, 12)) + '…</code>'; } },
+            { data: 'category', render: function(data) { return egEsc(data || '—'); } },
+            {
+                data: 'sample_message',
+                render: function(data) {
+                    // sample_message is HTML-escaped server-side, so insert it
+                    // as pre-rendered HTML without double-escaping.
+                    const s = data || '';
+                    return s.length > 120 ? s.substring(0, 120) + '…' : (s || '');
+                }
+            },
+            { data: 'status', render: function(data) { return egStatusBadge(data); } },
+            { data: 'node_count', render: function(data) { return egEsc(data); } },
+            { data: 'node_count_last_hour', render: function(data, type, row) { return egEsc(data + ' / ' + row.node_count_prev_hour); } },
+            { data: null, render: function(data, type, row) { return egDetectionBadges(row); } },
+            { data: 'first_seen', render: function(data) { return egFmtDate(data); } },
+            { data: 'last_seen', render: function(data) { return egFmtDate(data); } },
+            {
+                data: null,
+                orderable: false,
+                searchable: false,
+                render: function(data, type, row) {
+                    if (!egIsAdmin()) return '—';
+                    const label = row.archived ? 'Unarchive' : 'Archive';
+                    const cls = row.archived ? 'btn-success' : 'btn-warning';
+                    return '<button class="btn ' + cls + ' btn-sm eg-archive" data-fp="' + egEsc(row.fingerprint) + '" data-archived="' + (row.archived ? '1' : '0') + '">' + label + '</button>';
+                }
+            }
+        ],
+        createdRow: function(row, data) {
+            $(row).attr('data-fp', egEsc(data.fingerprint));
+            $(row).css('cursor', 'pointer');
+        },
+        drawCallback: function() {
+            const info = this.api().page.info();
+            $('#eg-count').text(info.recordsTotal + ' error group(s).');
+        }
+    });
+
+    // Row click opens the detail modal (ignores the archive button, which stops
+    // propagation).
+    $('#eg-table tbody').off('click', 'tr').on('click', 'tr', function(e) {
+        const $btn = $(e.target).closest('.eg-archive');
+        if ($btn.length) return;
+        const fp = $(this).attr('data-fp');
+        if (fp) egOpenDetail(fp);
+    });
+
+    // Archive / unarchive from the row action button.
+    $('#eg-table tbody').off('click', '.eg-archive').on('click', '.eg-archive', function(e) {
+        e.stopPropagation();
+        const fp = $(this).attr('data-fp');
+        const toArchived = $(this).attr('data-archived') !== '1';
+        if (!fp) return;
+        if (!egIsAdmin()) { alert('Admin only.'); return; }
+        egSetArchived(fp, toArchived);
+    });
+}
+
+function egSetArchived(fp, archived) {
     $.ajax({
-        url: url,
-        method: 'GET',
-        dataType: 'json',
-        success: function(resp) {
-            egState.groups = resp.groups || [];
-            egState.total = resp.total || 0;
-            egState.offset = resp.offset || 0;
-            egRenderTable();
-            egRenderPagination();
+        url: '/api/v1/error_groups/' + encodeURIComponent(fp) + '/archive',
+        method: 'PUT',
+        contentType: 'application/json',
+        data: JSON.stringify({ archived: archived }),
+        success: function() {
+            egReload();
         },
         error: function(xhr) {
-            $('#eg-count').html('<span class="text-danger">Load error: ' + egEsc(xhr.responseText || xhr.status) + '</span>');
+            alert('Error: ' + (xhr.responseText || xhr.status));
         }
     });
 }
 
-function egRenderTable() {
-    const $tbody = $('#eg-tbody').empty();
-    if (!egState.groups.length) {
-        $tbody.html('<tr><td colspan="9" class="text-center text-muted">No error groups.</td></tr>');
-        $('#eg-count').text(egState.total + ' error group(s).');
-        return;
+function egToggleArchived() {
+    egState.archived = !egState.archived;
+    $('#eg-toggle-archived')
+        .text(egState.archived ? 'Active Errors' : 'Archived Errors')
+        .toggleClass('btn-outline-secondary', egState.archived)
+        .toggleClass('btn-secondary', !egState.archived);
+    if (egTable) {
+        egTable.page(0).draw(false);
+    } else {
+        egReload();
     }
-    egState.groups.forEach(function(g) {
-        // sample_message is HTML-escaped by the API (toErrorGroupResponse) to
-        // neutralize agent-supplied markup, so it must be inserted via .html()
-        // WITHOUT escaping again (egEsc would double-encode & -> &amp;).
-        const shortMsg = g.sample_message && g.sample_message.length > 120
-            ? g.sample_message.substring(0, 120) + '…' : (g.sample_message || '');
-        const tr = $('<tr>').css('cursor', 'pointer').attr('data-fp', egEsc(g.fingerprint));
-        tr.append($('<td>').html('<code>' + egEsc((g.fingerprint || '').substring(0, 12)) + '…</code>'));
-        tr.append($('<td>').text(g.category || '—'));
-        tr.append($('<td>').html(shortMsg));
-        tr.append($('<td>').html(egStatusBadge(g.status)));
-        tr.append($('<td>').text(g.node_count));
-        tr.append($('<td>').text(g.node_count_last_hour + ' / ' + g.node_count_prev_hour));
-        tr.append($('<td>').html(egDetectionBadges(g)));
-        tr.append($('<td>').text(egFmtDate(g.first_seen)));
-        tr.append($('<td>').text(egFmtDate(g.last_seen)));
-        $tbody.append(tr);
-    });
-    $('#eg-count').text(egState.total + ' error group(s).');
 }
 
-function egRenderPagination() {
-    const $p = $('#eg-pagination').empty();
-    if (egState.total <= egState.limit) return;
-    const prev = egState.offset > 0;
-    const next = (egState.offset + egState.limit) < egState.total;
-    let html = '<div class="d-flex justify-content-between align-items-center">';
-    html += '<span class="text-muted">' + (egState.offset + 1) + ' – ' + Math.min(egState.offset + egState.limit, egState.total) + ' / ' + egState.total + '</span>';
-    html += '<div>';
-    if (prev) html += '<button id="eg-prev" class="btn btn-outline-secondary btn-sm mr-1">Previous</button>';
-    if (next) html += '<button id="eg-next" class="btn btn-outline-secondary btn-sm">Next</button>';
-    html += '</div></div>';
-    $p.html(html);
-    $('#eg-prev').on('click', function() { egLoadGroups(Math.max(0, egState.offset - egState.limit)); });
-    $('#eg-next').on('click', function() { egLoadGroups(egState.offset + egState.limit); });
-}
+// --- Error-group detail modal ---
 
 function egOpenDetail(fingerprint) {
-    egState.currentFingerprint = fingerprint;
+    if (egIsAdmin()) {
+        $('#eg-archive').show();
+    }
     egState.detail = null;
     egState.nodes = [];
     $.ajax({
@@ -178,6 +215,7 @@ function egDetailHeaderHtml() {
         ['First seen', egFmtDate(g.first_seen)],
         ['Last seen', egFmtDate(g.last_seen)],
         ['First config version', egEsc(g.first_config_version || '—')],
+        ['Archived', g.archived ? 'Yes' : 'No'],
     ];
     if (g.status_changed_by) rows.push(['Modified on', egFmtDate(g.status_changed_at) + ' by ' + egEsc(g.status_changed_by)]);
     let html = '<table class="table table-bordered table-sm mb-3">';
@@ -212,6 +250,7 @@ function egRenderDetailModal() {
     egRenderDetailNodes();
     let footer = '<button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Close</button>';
     if (egIsAdmin()) {
+        footer += '<button id="eg-archive" class="btn btn-warning btn-sm ml-1">' + (g.archived ? 'Unarchive' : 'Archive') + '</button>';
         footer += '<button id="eg-status-known" class="btn btn-info btn-sm ml-1">Mark as known</button>';
         footer += '<button id="eg-status-resolved" class="btn btn-success btn-sm ml-1">Resolve</button>';
         footer += '<button id="eg-status-open" class="btn btn-warning btn-sm ml-1">Reopen</button>';
@@ -224,6 +263,9 @@ function egRenderDetailModal() {
         $('#eg-status-resolved').on('click', function() { egChangeStatus('resolved'); });
         $('#eg-status-open').on('click', function() { egChangeStatus('open'); });
         $('#eg-save').on('click', function() { egChangeStatus(null); });
+        $('#eg-archive').on('click', function() {
+            egSetArchived(g.fingerprint, !g.archived);
+        });
     }
 }
 
@@ -254,7 +296,7 @@ function egChangeStatus(status) {
         contentType: 'application/json',
         data: JSON.stringify(body),
         success: function() {
-            egLoadGroups(egState.offset);
+            egReload();
             egOpenDetail(g.fingerprint);
         },
         error: function(xhr) {
@@ -319,25 +361,22 @@ function dgLoadDrift() {
 }
 
 $(document).ready(function() {
-    // Click on a row: opens the detail.
-    $(document).on('click', '#eg-tbody tr[data-fp]', function() {
-        egOpenDetail($(this).attr('data-fp'));
-    });
-    $('#eg-filter-apply').on('click', function() { egState.offset = 0; egLoadGroups(0); });
+    egInitTable();
+    // Filter controls re-query the table (server side), resetting to page 1.
+    $('#eg-filter-apply').on('click', function() { if (egTable) egTable.page(0).draw(false); });
     $('#eg-filter-reset').on('click', function() {
         $('#eg-filter-status').val('');
         $('#eg-filter-category').val('');
         $('#eg-filter-minnodes').val('0');
         $('#eg-filter-since').val('');
-        egState.offset = 0;
-        egLoadGroups(0);
+        if (egTable) egTable.page(0).draw(false);
     });
-    $('#eg-refresh').on('click', function() { egLoadGroups(egState.offset); });
+    $('#eg-refresh').on('click', function() { egReload(); });
+    $('#eg-toggle-archived').on('click', function() { egToggleArchived(); });
     // Typing in a filter field also triggers filtering.
-    $('#eg-filter-category').on('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); egState.offset = 0; egLoadGroups(0); } });
-    $('#eg-filter-minnodes').on('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); egState.offset = 0; egLoadGroups(0); } });
+    $('#eg-filter-category').on('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); if (egTable) egTable.page(0).draw(false); } });
+    $('#eg-filter-minnodes').on('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); if (egTable) egTable.page(0).draw(false); } });
     $('#dg-refresh').on('click', function() { dgLoadDrift(); });
     $('#dg-filter-status').on('change', function() { dgLoadDrift(); });
-    egLoadGroups(0);
     dgLoadDrift();
 });

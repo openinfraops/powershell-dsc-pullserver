@@ -11,6 +11,10 @@ $(function() {
     const historyLimit = 20;
     let historyHasMore = false;
     let tasksRefreshTimer = null;
+    // Base of the full dsc_settings row fetched when the drift modal opens. The
+    // PUT to /api/v1/dsc/settings replaces the whole row, so on save we merge the
+    // drift fields into this snapshot instead of wiping unrelated settings.
+    let driftSettingsBase = null;
 
     // The Scheduler page is read-only for non-admin users: they see the task
     // list and history, while configuration and manual run actions are hidden.
@@ -151,6 +155,24 @@ $(function() {
         $('#modal_ephemeral_node_inactive_days').val(cfg.ephemeral_node_inactive_days);
         $('#modal_ephemeral_node_cleanup_interval_mins').val(cfg.ephemeral_node_cleanup_interval_mins);
         $('#ephemeralNodeCleanupConfigModal').modal('show');
+    }
+
+    function openDriftDetectionConfigModal() {
+        // Drift detection is configured in the database (dsc_settings, shared
+        // across nodes), not in config.json like the other scheduler tasks, so it
+        // is read from its own API.
+        $.get('/api/v1/dsc/settings')
+            .done(function(s) {
+                driftSettingsBase = s;
+                const enabled = (s.drift_enabled === undefined || s.drift_enabled === null) ? '' : (s.drift_enabled ? 'true' : 'false');
+                $('#modal_drift_enabled').val(enabled);
+                $('#modal_drift_detection_interval_mins').val(s.drift_detection_interval_mins || '');
+                $('#driftDetectionConfigModal').modal('show');
+            })
+            .fail(function(xhr) {
+                const msg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Failed to load drift detection settings.';
+                showStatus(msg, 'red');
+            });
     }
 
     function statusBadge(status) {
@@ -400,6 +422,10 @@ $(function() {
             openIndexMaintenanceConfigModal();
             return;
         }
+        if (task === 'drift_detection') {
+            openDriftDetectionConfigModal();
+            return;
+        }
     });
 
     $('#save-report-config').on('click', function() {
@@ -495,6 +521,45 @@ $(function() {
         saveConfig(payload, function() {
             $('#configurationRepoSyncModal').modal('hide');
         });
+    });
+
+    $('#save-drift-detection-config').on('click', function() {
+        if (!driftSettingsBase) {
+            showStatus('No drift detection settings loaded.', 'red');
+            return;
+        }
+        // PUT replaces the whole dsc_settings row, so merge the drift fields into
+        // the snapshot returned by the GET when the modal opened.
+        const payload = Object.assign({}, driftSettingsBase);
+        const sel = $('#modal_drift_enabled').val();
+        if (sel === 'true') {
+            payload.drift_enabled = true;
+        } else if (sel === 'false') {
+            payload.drift_enabled = false;
+        } else {
+            delete payload.drift_enabled;
+        }
+        const iv = $('#modal_drift_detection_interval_mins').val().trim();
+        if (iv !== '') {
+            payload.drift_detection_interval_mins = parseInt(iv, 10);
+        } else {
+            delete payload.drift_detection_interval_mins;
+        }
+        $.ajax({
+            url: '/api/v1/dsc/settings',
+            method: 'PUT',
+            contentType: 'application/json',
+            data: JSON.stringify(payload)
+        })
+            .done(function() {
+                showStatus('Drift detection settings saved.', 'green');
+                loadTasks();
+                $('#driftDetectionConfigModal').modal('hide');
+            })
+            .fail(function(xhr) {
+                const msg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Failed to save drift detection settings.';
+                showStatus(msg, 'red');
+            });
     });
 
     $(document).on('click', '.js-task-run', function() {

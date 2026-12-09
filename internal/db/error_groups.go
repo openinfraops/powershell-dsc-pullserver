@@ -16,6 +16,9 @@ const (
 	ErrorGroupStatusOpen     = "open"
 	ErrorGroupStatusKnown    = "known"
 	ErrorGroupStatusResolved = "resolved"
+	// ErrorGroupStatusReopened marks a group that was archived (or resolved) and
+	// has just reappeared on a report, so it is unarchived and flagged again.
+	ErrorGroupStatusReopened = "reopened"
 )
 
 // isMSSQL reports whether the configured database driver is Microsoft SQL
@@ -49,6 +52,7 @@ type ErrorGroup struct {
 	StatusChangedAt    time.Time
 	Note               string
 	NodeCount          int
+	Archived           bool
 }
 
 // ErrorOccurrence is one node's (fingerprint,node) counter, updated in place.
@@ -71,6 +75,10 @@ type ErrorGroupFilter struct {
 	Tags     map[string]string // tag_key -> tag_value
 	Offset   int
 	Limit    int
+	Search   string   // global LIKE across message/category/resource_type/status
+	Archived *bool    // nil = both; true = archived only; false = active only
+	OrderBy  string   // whitelisted SQL column ("" = default node_count desc)
+	OrderDir string   // "asc" | "desc"
 }
 
 // ErrorDetectionParams are the tuning knobs for the periodic detection task.
@@ -177,10 +185,18 @@ func ApplyErrorGroupsTx(tx *sql.Tx, in ErrorGroupWriteInput) error {
 }
 
 // upsertErrorGroup inserts or updates the group row. first_seen and
-// first_config_version are kept from the first occurrence.
+// first_config_version are kept from the first occurrence. When an archived
+// group reappears on a report it is unarchived and set back to "reopened", so
+// it surfaces again in the active view (instead of staying hidden under the
+// Archived Errors filter).
 func upsertErrorGroup(tx *sql.Tx, fingerprint, category, resourceType, sampleMessage string, configVersion string, seen interface{}) error {
-	res, err := tx.Exec(`UPDATE error_groups SET category=?, resource_type=?, sample_message=?, last_seen=?, first_config_version=COALESCE(NULLIF(first_config_version,''), ?) WHERE fingerprint=?`,
-		category, resourceType, sampleMessage, seen, configVersion, fingerprint)
+	res, err := tx.Exec(`UPDATE error_groups SET category=?, resource_type=?, sample_message=?, last_seen=?, first_config_version=COALESCE(NULLIF(first_config_version,''), ?),
+		archived = CASE WHEN archived = 1 THEN 0 ELSE archived END,
+		status = CASE WHEN archived = 1 THEN ? ELSE status END,
+		status_changed_at = CASE WHEN archived = 1 THEN ? ELSE status_changed_at END,
+		status_changed_by = CASE WHEN archived = 1 THEN 'auto (reappeared)' ELSE status_changed_by END
+		WHERE fingerprint=?`,
+		category, resourceType, sampleMessage, seen, configVersion, ErrorGroupStatusReopened, seen, fingerprint)
 	if err != nil {
 		return err
 	}
@@ -341,6 +357,14 @@ func RunErrorDetection(database *sql.DB, p ErrorDetectionParams) ([]DetectionRes
 // ComputeGroupDetection evaluates every error group and returns its detection
 // flags without mutating any state (used by both the periodic task and the API).
 func ComputeGroupDetection(database *sql.DB, p ErrorDetectionParams) ([]DetectionResult, error) {
+	return ComputeGroupDetectionScoped(database, p, nil)
+}
+
+// ComputeGroupDetectionScoped is ComputeGroupDetection restricted to the given
+// fingerprints (nil/empty = all groups). The DataTables page handler uses it to
+// compute detection flags only for the rows on the current page, avoiding a
+// full-table scan on every page change.
+func ComputeGroupDetectionScoped(database *sql.DB, p ErrorDetectionParams, fingerprints []string) ([]DetectionResult, error) {
 	if p.Now.IsZero() {
 		p.Now = time.Now().UTC()
 	}
@@ -360,19 +384,43 @@ func ComputeGroupDetection(database *sql.DB, p ErrorDetectionParams) ([]Detectio
 		return nil, err
 	}
 
-	lastHourCutoff := p.Now.Add(-time.Hour)
-	prevHourCutoff := lastHourCutoff.Add(-time.Hour)
-
-	rows, err := database.Query(`SELECT fingerprint, category, resource_type, first_seen, last_seen, first_config_version, status, last_alerted_at,
-		(SELECT COUNT(DISTINCT o.node_id) FROM error_occurrences o WHERE o.fingerprint = error_groups.fingerprint) AS node_count
-		FROM error_groups`)
+	groups, err := materializeGroupRows(database, fingerprints)
 	if err != nil {
 		return nil, err
 	}
 
-	// Materializes all rows and closes the cursor before evaluating each group,
-	// because the following queries (occurrenceCounts, grace) reuse the same
-	// *sql.DB (and the same connection for a ":memory:" database).
+	results := make([]DetectionResult, 0, len(groups))
+	for _, gr := range groups {
+		dr, err := evaluateGroupDetection(database, gr, p, latestVersion, latestPublish, hasLatest, spikeThreshold)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, dr)
+	}
+	return results, nil
+}
+
+// materializeGroupRows loads the group rows (optionally restricted to a set of
+// fingerprints) and closes the cursor before any per-group query runs, because
+// the per-group queries reuse the same *sql.DB (and the same connection for a
+// ":memory:" database).
+func materializeGroupRows(database *sql.DB, fingerprints []string) ([]groupRow, error) {
+	q := `SELECT fingerprint, category, resource_type, first_seen, last_seen, first_config_version, status, last_alerted_at,
+		(SELECT COUNT(DISTINCT o.node_id) FROM error_occurrences o WHERE o.fingerprint = error_groups.fingerprint) AS node_count
+		FROM error_groups`
+	args := []interface{}{}
+	if len(fingerprints) > 0 {
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(fingerprints)), ",")
+		q += " WHERE fingerprint IN (" + ph + ")"
+		for _, fp := range fingerprints {
+			args = append(args, fp)
+		}
+	}
+	rows, err := database.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+
 	groups := make([]groupRow, 0)
 	for rows.Next() {
 		var (
@@ -396,82 +444,82 @@ func ComputeGroupDetection(database *sql.DB, p ErrorDetectionParams) ([]Detectio
 		return nil, err
 	}
 	rows.Close()
+	return groups, nil
+}
 
-	results := make([]DetectionResult, 0, len(groups))
-	for _, gr := range groups {
-		fingerprint := gr.fingerprint
-		category := gr.category
-		resourceType := gr.resourceType
-		configVersion := gr.configVersion
-		status := gr.status
-		firstSeenT := gr.firstSeen
-		lastSeenT := gr.lastSeen
-		lastAlertedT := gr.lastAlerted
-		nodeCount := gr.nodeCount
+// evaluateGroupDetection computes the detection flags of a single group row.
+func evaluateGroupDetection(database *sql.DB, gr groupRow, p ErrorDetectionParams, latestVersion string, latestPublish time.Time, hasLatest bool, spikeThreshold int) (DetectionResult, error) {
+	fingerprint := gr.fingerprint
+	category := gr.category
+	resourceType := gr.resourceType
+	configVersion := gr.configVersion
+	status := gr.status
+	firstSeenT := gr.firstSeen
+	lastSeenT := gr.lastSeen
+	lastAlertedT := gr.lastAlerted
+	nodeCount := gr.nodeCount
 
-		lastHour, prevHour, err := occurrenceCounts(database, fingerprint, lastHourCutoff, prevHourCutoff)
-		if err != nil {
-			return nil, err
-		}
+	lastHourCutoff := p.Now.Add(-time.Hour)
+	prevHourCutoff := lastHourCutoff.Add(-time.Hour)
 
-		spike := lastHour >= spikeThreshold
-		newFlag := !firstSeenT.IsZero() && p.Now.Sub(firstSeenT) <= p.NewWindow
-		afterDeployment := false
-		if hasLatest {
-			if configVersion != "" && configVersion == latestVersion {
-				afterDeployment = true
-			} else if !firstSeenT.IsZero() && !firstSeenT.Before(latestPublish) && firstSeenT.Before(latestPublish.Add(p.DeploymentWindow)) {
-				afterDeployment = true
-			}
-		}
-		trend := "stable"
-		if lastHour > prevHour {
-			trend = "rising"
-		} else if lastHour < prevHour {
-			trend = "falling"
-		}
-
-		alertable := status != ErrorGroupStatusResolved && (spike || newFlag || afterDeployment)
-		suppressed := false
-		if alertable {
-			// Grace period: transient errors right after a node start should not
-			// raise a "new" alert.
-			if newFlag && inGracePeriod(database, fingerprint, firstSeenT, p.GracePeriod) {
-				suppressed = true
-			}
-			// Repeat delay: do not re-alert the same group too often.
-			if !suppressed && !lastAlertedT.IsZero() && p.Now.Sub(lastAlertedT) < p.RepeatDelay {
-				suppressed = true
-			}
-		}
-
-		dr := DetectionResult{
-			Fingerprint:        fingerprint,
-			Category:           category,
-			ResourceType:       resourceType,
-			Status:             status,
-			NodeCount:          nodeCount,
-			NodeCountLastHour:  lastHour,
-			NodeCountPrevHour:  prevHour,
-			Spike:              spike,
-			New:                newFlag,
-			AfterDeployment:    afterDeployment,
-			Trend:              trend,
-			Alerted:            alertable && !suppressed,
-			Suppressed:         alertable && suppressed,
-			FirstSeen:          firstSeenT,
-			LastSeen:           lastSeenT,
-			FirstConfigVersion: configVersion,
-		}
-		if dr.Alerted {
-			dr.Message = detectionMessage(dr, latestVersion)
-		}
-		results = append(results, dr)
+	lastHour, prevHour, err := occurrenceCounts(database, fingerprint, lastHourCutoff, prevHourCutoff)
+	if err != nil {
+		return DetectionResult{}, err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+
+	spike := lastHour >= spikeThreshold
+	newFlag := !firstSeenT.IsZero() && p.Now.Sub(firstSeenT) <= p.NewWindow
+	afterDeployment := false
+	if hasLatest {
+		if configVersion != "" && configVersion == latestVersion {
+			afterDeployment = true
+		} else if !firstSeenT.IsZero() && !firstSeenT.Before(latestPublish) && firstSeenT.Before(latestPublish.Add(p.DeploymentWindow)) {
+			afterDeployment = true
+		}
 	}
-	return results, nil
+	trend := "stable"
+	if lastHour > prevHour {
+		trend = "rising"
+	} else if lastHour < prevHour {
+		trend = "falling"
+	}
+
+	alertable := status != ErrorGroupStatusResolved && (spike || newFlag || afterDeployment)
+	suppressed := false
+	if alertable {
+		// Grace period: transient errors right after a node start should not
+		// raise a "new" alert.
+		if newFlag && inGracePeriod(database, fingerprint, firstSeenT, p.GracePeriod) {
+			suppressed = true
+		}
+		// Repeat delay: do not re-alert the same group too often.
+		if !suppressed && !lastAlertedT.IsZero() && p.Now.Sub(lastAlertedT) < p.RepeatDelay {
+			suppressed = true
+		}
+	}
+
+	dr := DetectionResult{
+		Fingerprint:        fingerprint,
+		Category:           category,
+		ResourceType:       resourceType,
+		Status:             status,
+		NodeCount:          nodeCount,
+		NodeCountLastHour:  lastHour,
+		NodeCountPrevHour:  prevHour,
+		Spike:              spike,
+		New:                newFlag,
+		AfterDeployment:    afterDeployment,
+		Trend:              trend,
+		Alerted:            alertable && !suppressed,
+		Suppressed:         alertable && suppressed,
+		FirstSeen:          firstSeenT,
+		LastSeen:           lastSeenT,
+		FirstConfigVersion: configVersion,
+	}
+	if dr.Alerted {
+		dr.Message = detectionMessage(dr, latestVersion)
+	}
+	return dr, nil
 }
 
 // occurrenceCounts returns the number of distinct nodes that touched a group in
@@ -533,15 +581,24 @@ func detectionMessage(dr DetectionResult, latestVersion string) string {
 	return fmt.Sprintf("Error group %s (%s): %s", dr.Fingerprint, dr.Category, strings.Join(parts, ", "))
 }
 
-// ListErrorGroups returns groups matching the filter, ordered by node count then
-// most recently seen.
+// ListErrorGroups returns groups matching the filter. Default ordering is by
+// node count then most recently seen; a whitelisted OrderBy column (and
+// direction) can override it for the DataTables page.
 func ListErrorGroups(database *sql.DB, f ErrorGroupFilter) ([]ErrorGroup, error) {
 	q := `SELECT g.fingerprint, g.category, g.resource_type, g.sample_message, g.first_seen, g.last_seen,
-		g.first_config_version, g.status, g.status_changed_by, g.status_changed_at, g.note,
+		g.first_config_version, g.status, g.status_changed_by, g.status_changed_at, g.note, g.archived,
 		(SELECT COUNT(DISTINCT o.node_id) FROM error_occurrences o WHERE o.fingerprint = g.fingerprint) AS node_count
 		FROM error_groups g WHERE 1=1`
 	args := []interface{}{}
 
+	if f.Archived != nil {
+		q += " AND g.archived = ?"
+		if *f.Archived {
+			args = append(args, 1)
+		} else {
+			args = append(args, 0)
+		}
+	}
 	if f.Status != "" {
 		q += " AND g.status = ?"
 		args = append(args, f.Status)
@@ -558,12 +615,17 @@ func ListErrorGroups(database *sql.DB, f ErrorGroupFilter) ([]ErrorGroup, error)
 		q += " AND (SELECT COUNT(DISTINCT o.node_id) FROM error_occurrences o WHERE o.fingerprint = g.fingerprint) >= ?"
 		args = append(args, f.MinNodes)
 	}
+	if f.Search != "" {
+		pattern := "%" + f.Search + "%"
+		q += " AND (g.sample_message LIKE ? OR g.category LIKE ? OR g.resource_type LIKE ? OR g.status LIKE ?)"
+		args = append(args, pattern, pattern, pattern, pattern)
+	}
 	for key, value := range f.Tags {
 		q += " AND EXISTS (SELECT 1 FROM agent_tags t JOIN error_occurrences o ON o.node_id = t.agent_id WHERE o.fingerprint = g.fingerprint AND t.tag_key = ? AND t.tag_value = ?)"
 		args = append(args, key, value)
 	}
 
-	q += " ORDER BY node_count DESC, g.last_seen DESC"
+	q += errorGroupOrderClause(f.OrderBy, f.OrderDir)
 
 	if f.Limit > 0 {
 		if isMSSQL() {
@@ -587,9 +649,10 @@ func ListErrorGroups(database *sql.DB, f ErrorGroupFilter) ([]ErrorGroup, error)
 			g                                      ErrorGroup
 			firstSeen, lastSeen, statusChangedAt   interface{}
 			statusChangedBy, note, firstCfgVersion interface{}
+			archived                               interface{}
 		)
 		if err := rows.Scan(&g.Fingerprint, &g.Category, &g.ResourceType, &g.SampleMessage, &firstSeen, &lastSeen,
-			&firstCfgVersion, &g.Status, &statusChangedBy, &statusChangedAt, &note, &g.NodeCount); err != nil {
+			&firstCfgVersion, &g.Status, &statusChangedBy, &statusChangedAt, &note, &archived, &g.NodeCount); err != nil {
 			return nil, err
 		}
 		g.FirstSeen, _ = parseDBTime(firstSeen)
@@ -598,15 +661,44 @@ func ListErrorGroups(database *sql.DB, f ErrorGroupFilter) ([]ErrorGroup, error)
 		g.StatusChangedBy, _ = dbString(statusChangedBy)
 		g.Note, _ = dbString(note)
 		g.FirstConfigVersion, _ = dbString(firstCfgVersion)
+		g.Archived, _ = dbBool(archived)
 		groups = append(groups, g)
 	}
 	return groups, rows.Err()
 }
 
+// errorGroupOrderClause returns a whitelisted ORDER BY clause for the error
+// groups list. The column name is never taken from user input directly: the
+// caller maps a DataTables column index to one of these tokens.
+func errorGroupOrderClause(orderBy, dir string) string {
+	dir = strings.ToLower(dir)
+	if dir != "asc" && dir != "desc" {
+		dir = "desc"
+	}
+	switch orderBy {
+	case "fingerprint":
+		return " ORDER BY g.fingerprint " + dir
+	case "category":
+		return " ORDER BY g.category " + dir
+	case "sample_message":
+		return " ORDER BY g.sample_message " + dir
+	case "status":
+		return " ORDER BY g.status " + dir
+	case "node_count":
+		return " ORDER BY (SELECT COUNT(DISTINCT o.node_id) FROM error_occurrences o WHERE o.fingerprint = g.fingerprint) " + dir
+	case "first_seen":
+		return " ORDER BY g.first_seen " + dir
+	case "last_seen":
+		return " ORDER BY g.last_seen " + dir
+	default:
+		return " ORDER BY (SELECT COUNT(DISTINCT o.node_id) FROM error_occurrences o WHERE o.fingerprint = g.fingerprint) DESC, g.last_seen DESC"
+	}
+}
+
 // GetErrorGroup returns a single group by fingerprint, or nil when absent.
 func GetErrorGroup(database *sql.DB, fingerprint string) (*ErrorGroup, error) {
 	q := `SELECT g.fingerprint, g.category, g.resource_type, g.sample_message, g.first_seen, g.last_seen,
-		g.first_config_version, g.status, g.status_changed_by, g.status_changed_at, g.note,
+		g.first_config_version, g.status, g.status_changed_by, g.status_changed_at, g.note, g.archived,
 		(SELECT COUNT(DISTINCT o.node_id) FROM error_occurrences o WHERE o.fingerprint = g.fingerprint) AS node_count
 		FROM error_groups g WHERE g.fingerprint = ?`
 	rows, err := database.Query(q, fingerprint)
@@ -621,9 +713,10 @@ func GetErrorGroup(database *sql.DB, fingerprint string) (*ErrorGroup, error) {
 		g                                      ErrorGroup
 		firstSeen, lastSeen, statusChangedAt   interface{}
 		statusChangedBy, note, firstCfgVersion interface{}
+		archived                               interface{}
 	)
 	if err := rows.Scan(&g.Fingerprint, &g.Category, &g.ResourceType, &g.SampleMessage, &firstSeen, &lastSeen,
-		&firstCfgVersion, &g.Status, &statusChangedBy, &statusChangedAt, &note, &g.NodeCount); err != nil {
+		&firstCfgVersion, &g.Status, &statusChangedBy, &statusChangedAt, &note, &archived, &g.NodeCount); err != nil {
 		return nil, err
 	}
 	g.FirstSeen, _ = parseDBTime(firstSeen)
@@ -632,6 +725,7 @@ func GetErrorGroup(database *sql.DB, fingerprint string) (*ErrorGroup, error) {
 	g.StatusChangedBy, _ = dbString(statusChangedBy)
 	g.Note, _ = dbString(note)
 	g.FirstConfigVersion, _ = dbString(firstCfgVersion)
+	g.Archived, _ = dbBool(archived)
 	return &g, rows.Err()
 }
 
@@ -677,7 +771,7 @@ func ListErrorGroupNodes(database *sql.DB, fingerprint string, offset, limit int
 func UpdateErrorGroupStatus(database *sql.DB, fingerprint, status, changedBy, note string, now time.Time) (int64, error) {
 	status = strings.TrimSpace(status)
 	switch status {
-	case ErrorGroupStatusOpen, ErrorGroupStatusKnown, ErrorGroupStatusResolved:
+	case ErrorGroupStatusOpen, ErrorGroupStatusKnown, ErrorGroupStatusResolved, ErrorGroupStatusReopened:
 	default:
 		return 0, fmt.Errorf("invalid status %q", status)
 	}
@@ -693,6 +787,14 @@ func UpdateErrorGroupStatus(database *sql.DB, fingerprint, status, changedBy, no
 func CountErrorGroups(database *sql.DB, f ErrorGroupFilter) (int, error) {
 	q := `SELECT COUNT(*) FROM error_groups g WHERE 1=1`
 	args := []interface{}{}
+	if f.Archived != nil {
+		q += " AND g.archived = ?"
+		if *f.Archived {
+			args = append(args, 1)
+		} else {
+			args = append(args, 0)
+		}
+	}
 	if f.Status != "" {
 		q += " AND g.status = ?"
 		args = append(args, f.Status)
@@ -709,6 +811,11 @@ func CountErrorGroups(database *sql.DB, f ErrorGroupFilter) (int, error) {
 		q += " AND (SELECT COUNT(DISTINCT o.node_id) FROM error_occurrences o WHERE o.fingerprint = g.fingerprint) >= ?"
 		args = append(args, f.MinNodes)
 	}
+	if f.Search != "" {
+		pattern := "%" + f.Search + "%"
+		q += " AND (g.sample_message LIKE ? OR g.category LIKE ? OR g.resource_type LIKE ? OR g.status LIKE ?)"
+		args = append(args, pattern, pattern, pattern, pattern)
+	}
 	for key, value := range f.Tags {
 		q += " AND EXISTS (SELECT 1 FROM agent_tags t JOIN error_occurrences o ON o.node_id = t.agent_id WHERE o.fingerprint = g.fingerprint AND t.tag_key = ? AND t.tag_value = ?)"
 		args = append(args, key, value)
@@ -716,6 +823,66 @@ func CountErrorGroups(database *sql.DB, f ErrorGroupFilter) (int, error) {
 	var n int
 	err := database.QueryRow(q, args...).Scan(&n)
 	return n, err
+}
+
+// UpdateErrorGroupArchived sets the archived flag on a group and records who
+// changed it and when. It returns the number of affected rows.
+func UpdateErrorGroupArchived(database *sql.DB, fingerprint string, archived bool, changedBy string, now time.Time) (int64, error) {
+	res, err := database.Exec(`UPDATE error_groups SET archived=?, status_changed_by=?, status_changed_at=? WHERE fingerprint=?`,
+		boolToDB(archived), nullIfEmpty(changedBy), formatDBTime(now.UTC()), fingerprint)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// ArchiveResolvedErrorGroups archives every resolved error group that has not
+// occurred for more than `days` days, so resolved groups age out of the active
+// view into the "Archived Errors" one. A group that later reappears is
+// unarchived and set back to "reopened" by upsertErrorGroup. Returns the number
+// of groups archived; days <= 0 disables the behaviour (returns 0).
+func ArchiveResolvedErrorGroups(database *sql.DB, driver string, days int, now time.Time) (int64, error) {
+	if days <= 0 {
+		return 0, nil
+	}
+	cutoff := formatDBTime(now.UTC().AddDate(0, 0, -days))
+	res, err := database.Exec(`UPDATE error_groups SET archived=1, status_changed_by='auto (archived)', status_changed_at=? WHERE status=? AND archived=0 AND last_seen < ?`,
+		formatDBTime(now.UTC()), ErrorGroupStatusResolved, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// dbBool converts a nullable DB value to a bool. Error groups store archived as
+// 0/1 (SQLite INTEGER) or bit (MSSQL); a NULL is treated as false.
+func dbBool(v interface{}) (bool, bool) {
+	switch t := v.(type) {
+	case nil:
+		return false, false
+	case bool:
+		return t, true
+	case int64:
+		return t != 0, true
+	case int:
+		return t != 0, true
+	case []byte:
+		s := string(t)
+		return s == "1" || strings.EqualFold(s, "true"), true
+	case string:
+		return t == "1" || strings.EqualFold(t, "true"), true
+	default:
+		return false, false
+	}
+}
+
+// boolToDB converts a bool to the integer form used by both SQLite and MSSQL
+// for the error_groups.archived column.
+func boolToDB(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 // dbString safely converts a nullable DB value to a string.

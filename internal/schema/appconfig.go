@@ -133,6 +133,11 @@ type HTTPConfig struct {
 	// ErrorDetectionGraceMinutes is the grace period after a node starts during
 	// which a new error is not alerted. 0 -> default 5.
 	ErrorDetectionGraceMinutes int `json:"error_detection_grace_minutes"`
+	// ErrorArchiveResolvedAfterDays is the number of days after which a group
+	// left in "resolved" (and never seen again) is automatically archived into
+	// the "Archived Errors" view by the error-detection task. 0/absent disables
+	// the auto-archive.
+	ErrorArchiveResolvedAfterDays int `json:"error_archive_resolved_after_days"`
 	// EnableDriftDetection enables drift detection: it flags resources whose
 	// state changes (flips out of / into desired) on successive reports while the
 	// node's configuration (MOF checksum) has not changed.
@@ -273,6 +278,12 @@ type SAMLAttributeMapping struct {
 	Email     string `json:"email"`
 	Sn        string `json:"sn"`
 	GivenName string `json:"givenname"`
+	// Subject, when set, names the SAML attribute whose value is used as the
+	// immutable federated identity (in place of the assertion Subject/NameID).
+	// It is required when the IdP issues a transient/entity NameID (an opaque
+	// value re-issued on every login), e.g. Azure AD, where a stable attribute
+	// such as objectidentifier must be used instead.
+	Subject string `json:"subject,omitempty"`
 }
 
 type SAMLGroupMapping struct {

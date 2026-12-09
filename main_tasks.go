@@ -262,7 +262,21 @@ func errorDetectionTask(cfg schema.HTTPConfig) service.ScheduledTask {
 					logs.WriteLogFile("ALERT [ERROR DETECTION] " + r.Message)
 				}
 			}
-			msg := fmt.Sprintf("Evaluated error groups: %d alert(s)", alerted)
+
+			// Auto-archive resolved error groups that have not occurred for
+			// more than the configured days (0 = disabled). A group that later
+			// reappears is unarchived and set back to "reopened".
+			archived := int64(0)
+			if archiveDays := cfg.ErrorArchiveResolvedAfterDays; archiveDays > 0 {
+				archived, err = db.ArchiveResolvedErrorGroups(dbConn, driver, archiveDays, time.Now())
+				if err != nil {
+					logs.WriteLogFile(fmt.Sprintf("ERROR [ERROR DETECTION] auto-archive: %v", err))
+				} else if archived > 0 {
+					logs.WriteLogFile(fmt.Sprintf("INFO [ERROR DETECTION] Archived %d resolved error group(s) idle > %d day(s)", archived, archiveDays))
+				}
+			}
+
+			msg := fmt.Sprintf("Evaluated error groups: %d alert(s), %d archived", alerted, archived)
 			logs.WriteLogFile(fmt.Sprintf("INFO [ERROR DETECTION] %s", msg))
 			return msg, nil
 		},
