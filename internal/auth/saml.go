@@ -210,13 +210,17 @@ func SamlIssuedSessionRevoked(claims jwt.MapClaims) bool {
 
 // StableSAMLNameIDFormats are the SAML NameID formats whose value identifies a
 // principal across logins. Assertion Subject values reused every login are the
-// only ones safe to use as the immutable federated identity.
+// only ones safe to use as the immutable federated identity. Keys are stored
+// lower-cased and the lookup normalises the incoming format to lower case, so
+// the standard URI casings ('emailAddress', 'persistent', 'unspecified') and
+// any case variation an IdP emits are all accepted, while 'transient' and
+// 'entity' (re-issued per login) never match.
 var StableSAMLNameIDFormats = map[string]bool{
-	"urn:oasis:names:tc:SAML:1.1:nameid-format:emailaddress": true,
-	"urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified":  true,
-	"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent":   true,
-	"urn:oasis:names:tc:SAML:2.0:nameid-format:emailaddress": true,
-	"urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified":  true,
+	"urn:oasis:names:tc:saml:1.1:nameid-format:emailaddress": true,
+	"urn:oasis:names:tc:saml:1.1:nameid-format:unspecified":  true,
+	"urn:oasis:names:tc:saml:2.0:nameid-format:persistent":   true,
+	"urn:oasis:names:tc:saml:2.0:nameid-format:emailaddress": true,
+	"urn:oasis:names:tc:saml:2.0:nameid-format:unspecified":  true,
 }
 
 // IsStableSAMLNameIDFormat reports whether a SAML NameID format yields a value
@@ -231,9 +235,11 @@ func IsStableSAMLNameIDFormat(format string) bool {
 		// principal's name as the IdP issued it and is not transient by contract.
 		return true
 	}
-	// SAML NameID format URIs are case-sensitive (the "SAML" token is uppercase),
-	// so a plain lookup is correct; lowercasing the whole URI would break it.
-	return StableSAMLNameIDFormats[strings.TrimSpace(format)]
+	// NameID format URIs are compared case-insensitively; the standard token is
+	// 'SAML' (uppercase) and the value token 'emailAddress' (capital A in the
+	// SAML 1.1 / 2.0 emailAddress form), but IdPs vary the casing, so normalise
+	// both sides to lower case. 'transient'/'entity' lower-case URLs never match.
+	return StableSAMLNameIDFormats[strings.ToLower(strings.TrimSpace(format))]
 }
 
 // newMetadataHTTPClient returns the dedicated HTTP client used to fetch the SAML
