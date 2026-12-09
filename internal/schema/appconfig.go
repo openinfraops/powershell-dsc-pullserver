@@ -31,8 +31,17 @@ type HTTPConfig struct {
 	// The compiler script uses it to decrypt the [Encrypted] values via
 	// Unprotect-CmsMessage. Optional: empty => no secret decryption.
 	SecretCertificateThumbprint string `json:"secret_certificate_thumbprint"`
-	RegistrationKey             string `json:"registrationKey"`
-	SharedAccessSecret          string `json:"shared_secret"`
+	// CredentialEncryptionKey is a secret used to encrypt at rest the
+	// configuration-repository Git credential (repository_password) so it is
+	// never stored in plaintext in the database. It is held outside the
+	// database (in config.json, gitignored and written 0600). Generate it with
+	// scripts/Generate-CredentialEncryptionKey.ps1, or set any strong passphrase
+	// (it is SHA-256 derived). When a repository credential is configured the
+	// application refuses to start if this key is missing or invalid. Rotate it
+	// with the --rotate-credential-key subcommand.
+	CredentialEncryptionKey string `json:"credential_encryption_key"`
+	RegistrationKey         string `json:"registrationKey"`
+	SharedAccessSecret      string `json:"shared_secret"`
 	EnableReportAutoCleanup     bool   `json:"enable_report_auto_cleanup"`
 	ReportRetentionDays         int    `json:"report_retention_days"`
 	ReportCleanupIntervalMins   int    `json:"report_cleanup_interval_mins"`

@@ -10,10 +10,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/cryptosecret"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
+
+// testCredKey returns the credential-encryption key used by these tests, so the
+// handler runs with the same fail-closed setup as production (the key is always
+// configured at startup).
+func testCredKey(t *testing.T) []byte {
+	t.Helper()
+	key, err := cryptosecret.DeriveKey("test-credential-encryption-key")
+	if err != nil {
+		t.Fatalf("derive test credential key: %v", err)
+	}
+	return key
+}
 
 // schedulerConfigDB creates an in-memory SQLite DB with the configuration_repo_settings
 // table (id=1) and injects the shared DB / AppConfig (driver=sqlite, cert validation
@@ -50,8 +63,10 @@ func schedulerConfigDB(t *testing.T) *sql.DB {
 	t.Cleanup(func() {
 		db.SetShared(oldShared)
 		global.AppConfig = oldCfg
+		db.SetCredentialEncryptionKey(nil)
 	})
 	db.SetShared(database)
+	db.SetCredentialEncryptionKey(testCredKey(t))
 	global.AppConfig = &schema.AppConfig{
 		Database:      schema.DBConfig{Driver: "sqlite"},
 		DSCPullServer: schema.HTTPConfig{},
@@ -160,11 +175,16 @@ func TestSchedulerConfigAPI_PUTPreservesExistingPassword(t *testing.T) {
 
 	stored := func() string {
 		t.Helper()
-		var pwd string
-		if err := database.QueryRow(`SELECT repository_password FROM configuration_repo_settings WHERE id = 1`).Scan(&pwd); err != nil {
+		var raw string
+		if err := database.QueryRow(`SELECT repository_password FROM configuration_repo_settings WHERE id = 1`).Scan(&raw); err != nil {
 			t.Fatalf("query stored password: %v", err)
 		}
-		return pwd
+		// The credential is encrypted at rest; decrypt it to assert the value.
+		plain, err := cryptosecret.Decrypt(testCredKey(t), raw)
+		if err != nil {
+			t.Fatalf("decrypt stored password: %v", err)
+		}
+		return plain
 	}
 
 	// Masked placeholder (form echoes it back) must keep "orig-secret".

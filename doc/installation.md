@@ -51,6 +51,11 @@ The server is a single self-contained **Go** executable (no Go runtime required 
      .\scripts\Generate-SecureKeys.ps1
      ```
      The script prints strong values and can emit them as JSON (`-AsJson`) or write them to a file (`-OutputFile .\secret-keys.txt`). Never use a short/guessable secret.
+   - **Generate the configuration-repository credential-encryption key.** If you use the Git-backed **configuration repository** (Scheduler), generate the `dsc_pullserver.credential_encryption_key` with the dedicated script, which adds it to `config.json` and **refuses to overwrite an existing key**:
+     ```sh
+     .\scripts\Generate-CredentialEncryptionKey.ps1
+     ```
+     The repository Git password/token stored in the database is **encrypted at rest** with this key (AES-256-GCM). **If a repository credential is configured but `credential_encryption_key` is missing, the server refuses to start.** (If you do not use the configuration repository, this step is not required.)
 
 3. **Database setup:**
    - **SQLite:** nothing to do. The server creates the `dsc.db` file and the tables automatically on first start (`db.InitDB`).
@@ -134,6 +139,7 @@ The server is a single self-contained **Go** executable (no Go runtime required 
 - **Enable log rotation** (`enable_log_rotation: true`) and monitor the size of the log files (`dsc-pull-server.log` and the per-category `dsc-pull-server-*.log`) and their rotated backups. To keep only the combined log, set `dsc_pullserver.disable_category_logs: true`.
 - **Graceful shutdown.** Stopping the Windows service lets in-flight requests finish and the scheduler tasks stop cleanly (the service uses a cancellable context): prefer `sc.exe stop DSC-Console` over killing the process. Avoid `taskkill /F`, which tears down requests mid-flight. On **non-Windows** (Docker, systemd), send **`SIGTERM`** or **`SIGINT`** so the process shuts down gracefully (it drains in-flight requests within the 10 s shutdown window) instead of `SIGKILL`.
 - **Upgrade procedure.** Back up the database and `config.json` first. Apply the relevant `db/migration_*.sql` script, replace the executable, then restart the service. Verify schema initialisation in `dsc-pull-server.log`.
+- **Upgrading an existing deployment with a configuration-repository credential.** The Git password/token previously stored in **plaintext** in the database is now **encrypted at rest**. On first start after this upgrade, the server **migrates the existing credential to ciphertext** automatically — **provided `dsc_pullserver.credential_encryption_key` is set**. If that key is missing while a repository credential exists, the server **refuses to start**: run `.\scripts\Generate-CredentialEncryptionKey.ps1` to add the key, then start. (If you do not use the configuration repository, no key is required.)
 - **Back up the database** (and the configuration-repository checkout if used) before any upgrade or maintenance.
 
 ## Security Notes

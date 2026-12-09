@@ -9,6 +9,7 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/cryptosecret"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
@@ -116,6 +117,14 @@ func main() {
 		os.Exit(runInitSecretKey())
 	}
 
+	// CLI mode: rotation of the credential-encryption key. Re-encrypts the
+	// configuration-repository credential stored in the database with a new key
+	// (the new key is read from config.json, the old key from
+	// -old-credential-key / the DSC_CREDENTIAL_KEY_OLD environment variable).
+	if hasSubcommand(os.Args, "rotate-credential-key") {
+		os.Exit(runRotateCredentialKey())
+	}
+
 	runApp := func(ctx context.Context) error {
 		logs.WriteLogFile(fmt.Sprintf("INFO [BUILD] %s", buildinfo.Short()))
 		// Dynamically resolves the cert/key paths if necessary
@@ -144,6 +153,16 @@ func main() {
 			os.Exit(1)
 		}
 		global.AppConfig = appCfg
+
+		// Credential-at-rest encryption: derive the key from config.json and hand
+		// it to the db layer so repository credentials are stored encrypted. The
+		// key lives outside the database (in config.json, gitignored and written
+		// 0600). A missing/invalid key does not fail here: it only becomes fatal
+		// when a repository credential actually needs protection.
+		credKey, credKeyErr := cryptosecret.DeriveKey(global.AppConfig.DSCPullServer.CredentialEncryptionKey)
+		if credKeyErr == nil {
+			db.SetCredentialEncryptionKey(credKey)
+		}
 
 		// Optional syslog output (RFC 5424). Invalid config -> refused startup;
 		// disabled by default. Shutdown (normal or via a listener error) drains
@@ -215,6 +234,13 @@ func main() {
 		// Register the process-wide pool so handlers reuse it instead of opening a
 		// new pool per request (Q2). Handlers must never Close() this handle.
 		db.SetShared(dbConn)
+		// Fail-closed: a legacy repository credential from config.json requires a
+		// key to be stored encrypted. Without one we refuse to start rather than
+		// write it in plaintext into the database.
+		if global.AppConfig.DSCPullServer.LegacyConfigurationRepoPassword != "" && credKeyErr != nil {
+			logs.WriteLogFile(fmt.Sprintf("ERROR [SECURITY] dsc_pullserver.credential_encryption_key is required because a configuration repository password is configured (legacy config). Generate a key with scripts/Generate-CredentialEncryptionKey.ps1 and set it in config.json: %v", credKeyErr))
+			os.Exit(1)
+		}
 		// One-time normalisation: nodes registered before the lowercase-thumbprint
 		// change store their certificate_thumbprint in uppercase. Lowercase them so
 		// the index-friendly, LOWER()-free lookup matches existing nodes (SQLite is
@@ -250,6 +276,17 @@ func main() {
 			if legacyErr := service.ValidateConfigurationRepoURL(legacyURL); legacyErr != nil {
 				logs.WriteLogFile(fmt.Sprintf("ERROR [CONFIGURATION REPO] Rejecting legacy repository URL: %v", legacyErr))
 			}
+		}
+
+		// One-time credential-at-rest migration / fail-closed check (S4). Any
+		// repository credential in the database must be encrypted and decryptable
+		// with the configured key. A plaintext credential is encrypted now; a
+		// credential that cannot be decrypted (missing or mismatched key, e.g. a
+		// rotation not yet applied) aborts startup instead of silently running
+		// with a credential we cannot manage.
+		if migErr := db.EncryptConfigurationRepoSecret(dbConn, global.AppConfig.Database.Driver, credKey); migErr != nil {
+			logs.WriteLogFile(fmt.Sprintf("ERROR [SECURITY] %v", migErr))
+			os.Exit(1)
 		}
 
 		// Registers then starts the scheduled tasks via the registry.

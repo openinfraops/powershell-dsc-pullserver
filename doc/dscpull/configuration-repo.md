@@ -39,6 +39,12 @@ Web UI: the Scheduler page lives on **`/web/scheduler`** (any authenticated user
 | `configuration_repo_sync_interval_mins` | int | `60` | Scheduled sync interval, in minutes. |
 | `compile_configuration_on_node_registration` | bool | `false` | Also compile and import when a **new node registers** (in addition to the scheduled sync). |
 
+> **Credential stored encrypted at rest.** `configuration_repo_password` is never
+> stored in plaintext in the database: it is encrypted (AES-256-GCM) with
+> `dsc_pullserver.credential_encryption_key` from `config.json`, and decrypted in
+> memory only when the repository is synchronized. Generate that key once with
+> [scripts/Generate-CredentialEncryptionKey.ps1](../../scripts/Generate-CredentialEncryptionKey.ps1) (it adds the key to `config.json` and refuses to overwrite an existing one). **If a repository credential is configured but no key is set, the server refuses to start.** To rotate the key — e.g. after a suspected compromise — put the new key in `config.json` and run `<exe> rotate-credential-key -old-credential-key <current-key>` to re-encrypt the stored credential, then start normally.
+
 ---
 
 ## Compiler contract

@@ -2,7 +2,13 @@
 
 Date: 2026-12-09
 
-This release fixes three stored cross-site scripting (XSS) vulnerabilities:
+This release:
+
+- fixes three stored cross-site scripting (XSS) vulnerabilities, and
+- **hardens the configuration-repository Git credential** so it is no longer
+  stored in plaintext in the database.
+
+The three stored-XSS fixes are:
 
 - In the administrator **Users page**: when SAML provisioning is enabled and the
   identity provider lets an ordinary user control a mapped name or email claim,
@@ -18,6 +24,31 @@ This release fixes three stored cross-site scripting (XSS) vulnerabilities:
   `$('#propertiesTable tbody').html(...)` without escaping, so the script executes
   when any authenticated user opens the properties page.
 
+## ⚠️ REQUIRED ACTION before upgrading
+
+> **If you use the Git-backed configuration repository (Scheduler) and have set a
+> repository password/token, generate the credential-encryption key and add it to
+> `config.json` before starting this version, otherwise the server refuses to
+> start.**
+>
+> ```sh
+> .\scripts\Generate-CredentialEncryptionKey.ps1
+> ```
+>
+> This sets `dsc_pullserver.credential_encryption_key` in `config.json` (the
+> script **refuses to overwrite** an existing key). On first start after this
+> upgrade the server **automatically converts** the existing plaintext credential
+> in the database to ciphertext. **If that key is missing while a repository
+> credential is configured, the server fails to start** (fail-closed).
+>
+> - If you **do not** use the configuration repository, no key is required.
+> - The Git password/token is now encrypted at rest with AES-256-GCM; the
+>   database, backups, exports and diagnostics only ever contain ciphertext.
+> - To **rotate** the key later (e.g. after a suspected compromise): put the new
+>   key in `config.json`, then run `<exe> rotate-credential-key
+>   -old-credential-key <current-key>` to re-encrypt the stored credential before
+>   starting the server.
+
 ## API changes
 
 **No API changes.** The Users list endpoint (`GET /api/v1/users`), the agent tag
@@ -27,6 +58,15 @@ All stored-XSS fixes are applied at rendering time: the Users-table profile cell
 the node tag key/value text (and their `data-*` attributes), and the properties
 name/description cells (and the `data-id` attributes) are now HTML-escaped. No
 endpoint, field or response shape changed.
+
+**Configuration change (operator-facing, not an API change).** A new
+`dsc_pullserver.credential_encryption_key` value is added and is **required when a
+configuration-repository credential is configured** (see the required action
+above). It is held in `config.json` (outside the database). The existing
+`GET`/`PUT /api/v1/scheduler/config` endpoints behave identically: `PUT` accepts a
+new password or preserves the existing one (`""` or the masked placeholder), and
+`GET` continues to return only the masked placeholder — the secret is never
+returned.
 
 ## Changes
 
@@ -90,4 +130,42 @@ columns are escaped too for defense in depth.
 - `web/node.js`
 - `web/users.js`
 - `web/properties.js`
-- `doc/release_v1.13.1.md`
+- `internal/cryptosecret/cryptosecret.go` (new: AES-256-GCM at-rest encryption)
+- `internal/db/configuration_repo_settings.go`
+- `internal/schema/appconfig.go`
+- `main.go`
+- `credential_key.go` (new: `rotate-credential-key` subcommand)
+- `scripts/Generate-CredentialEncryptionKey.ps1` (new)
+- `doc/Configuration.md`, `doc/dscpull/configuration-repo.md`,
+  `doc/installation.md`, `doc/release_v1.13.1.md`
+
+### Credential-at-rest: encrypt the configuration-repository Git credential
+
+The scheduler configuration stored the Git repository password/token
+(`repository_password`) in **plaintext** in the `configuration_repo_settings`
+table (SQLite `TEXT` / MSSQL `NVARCHAR`). Masking was applied only when
+serializing the API response and did not protect the database file, backups,
+exports or database readers. Anyone who obtained read access to the database
+could recover the external Git credential and reuse it (read access → private
+repo contents; write-scope credential → repository tampering).
+
+The credential is now **encrypted at rest** with AES-256-GCM
+(`internal/cryptosecret`):
+
+- A new `dsc_pullserver.credential_encryption_key` holds the key **outside the
+  database** (in `config.json`, gitignored and written `0600`). Generate it with
+  the new [`scripts/Generate-CredentialEncryptionKey.ps1`](../scripts/Generate-CredentialEncryptionKey.ps1).
+- `SaveConfigurationRepoSettings` encrypts the credential before binding it to the
+  database; `GetConfigurationRepoSettings` decrypts it only in memory. The Git
+  sync path (go-git HTTP BasicAuth) continues to use the decrypted value at the
+  point of use — no endpoint or response shape changed.
+- The stored value is versioned (`enc:v1:`), so **legacy plaintext rows are
+  detected and automatically migrated to ciphertext on first start**.
+- **Fail-closed**: if a repository credential is configured but the key is
+  missing, the server refuses to start (instead of silently running with or
+  writing a plaintext credential). A credential that cannot be decrypted with the
+  configured key (e.g. a rotation not yet applied) also aborts startup.
+- **Rotation**: the new `rotate-credential-key` subcommand re-encrypts the stored
+  credential with a new key (old key supplied via `-old-credential-key` or the
+  `DSC_CREDENTIAL_KEY_OLD` environment variable), so a leaked/weak key can be
+  replaced without a plaintext storage window.
