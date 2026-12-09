@@ -26,6 +26,7 @@ const (
 	schedulerTaskConfigurationVersionCleanup = "configuration_version_cleanup"
 	schedulerTaskEphemeralNodeCleanup        = "ephemeral_node_cleanup"
 	schedulerTaskIndexMaintenance            = "index_maintenance"
+	schedulerTaskDriftDetection              = "drift_detection"
 
 	// maskedRepoPassword is the placeholder returned by the GET scheduler config
 	// API in place of the real Git repository password. The secret is never
@@ -72,6 +73,8 @@ func schedulerDisplayName(taskName string) string {
 		return "Ephemeral node cleanup"
 	case schedulerTaskIndexMaintenance:
 		return "Index maintenance"
+	case schedulerTaskDriftDetection:
+		return "Drift detection"
 	default:
 		return taskName
 	}
@@ -158,6 +161,24 @@ func schedulerNextRunFromConfig(taskName string) *time.Time {
 		}
 		n := now.Add(time.Duration(mins) * time.Minute)
 		return &n
+	case schedulerTaskDriftDetection:
+		// Drift detection is configured in the database (dsc_settings, shared
+		// across nodes) with config.json as fallback, so resolve the effective
+		// config the same way the drift task does.
+		settings, err := db.GetDscSettings(db.Shared())
+		if err != nil {
+			return nil
+		}
+		driftCfg := db.ResolveDriftConfig(settings, global.AppConfig.DSCPullServer)
+		if !driftCfg.Enabled {
+			return nil
+		}
+		interval := driftCfg.Interval
+		if interval <= 0 {
+			interval = db.DefaultDriftDetectionInterval
+		}
+		n := now.Add(interval)
+		return &n
 	default:
 		return nil
 	}
@@ -224,6 +245,12 @@ func schedulerEnabledFromConfig(taskName string) bool {
 		return global.AppConfig.DSCPullServer.EnableEphemeralNodeCleanup
 	case schedulerTaskIndexMaintenance:
 		return global.AppConfig.DSCPullServer.EnableIndexMaintenance
+	case schedulerTaskDriftDetection:
+		settings, err := db.GetDscSettings(db.Shared())
+		if err != nil {
+			return false
+		}
+		return db.ResolveDriftConfig(settings, global.AppConfig.DSCPullServer).Enabled
 	default:
 		return true
 	}
@@ -892,6 +919,7 @@ func SchedulerTasksAPIHandler(w http.ResponseWriter, r *http.Request) {
 		schedulerTaskConfigurationVersionCleanup,
 		schedulerTaskEphemeralNodeCleanup,
 		schedulerTaskIndexMaintenance,
+		schedulerTaskDriftDetection,
 	} {
 		if err := db.UpsertSchedulerTask(database, driver, taskKey, schedulerDisplayName(taskKey), schedulerNextRunFromConfig(taskKey)); err != nil {
 			logs.WriteLogFile(fmt.Sprintf("WARN [SCHEDULER] Failed to register scheduler task %q: %v", taskKey, err))
