@@ -92,6 +92,48 @@ SAML settings are defined in `config.json` under the `saml` section:
 - Check server logs for SAML errors or misconfigurations.
 - User/group mapping must match the IdP's SAML attribute names and values.
 
+### `SAML federated identity missing` (login refused)
+
+The login handler resolves the account by an **immutable federated identity** —
+the validated IdP issuer plus a **stable** subject. When it cannot determine a
+stable subject it deliberately **fails closed** (no session is issued) rather
+than bind an identity that changes on the next login. The message is logged as
+`Missing immutable federated identity (issuer="…" subject="" reason="…")`.
+
+There are two causes:
+
+1. **The IdP issues a `transient` (or `entity`) NameID and `user_mapping.subject`
+   is not configured.** This is the common case for Azure AD
+   (`login.microsoftonline.com`), which re-issues an opaque NameID on every
+   login. No code change can make a transient NameID stable: **add
+   `user_mapping.subject`** pointing at a stable, immutable claim. For Azure AD
+   use the object identifier:
+
+   ```json
+   "user_mapping": {
+     "email": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+     "givenname": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname",
+     "sn": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
+     "subject": "http://schemas.microsoft.com/identity/claims/objectidentifier"
+   }
+   ```
+
+   Edit `config.json` (then restart the service) or persist it at runtime with
+   `PUT /api/v1/saml/config` (hot-reload, no restart).
+
+   > **Caution:** once users have been bound to a subject, the claim value must
+   > stay stable. Do not change the `subject` claim afterwards (for example,
+   > moving to a directory that re-issues object identifiers) without accounting
+   > for the already-bound accounts.
+
+2. **The IdP emits a stable *e-mail* NameID but it was rejected as unstable.**
+   This is a historical case-sensitivity bug in `IsStableSAMLNameIDFormat`: the
+   e-mail format URI is `...:nameid-format:emailAddress` (capital `A`), but the
+   stable-format set was keyed on the lower-cased value and the lookup was
+   case-sensitive, so a valid e-mail NameID was treated as unstable. Fixed in
+   **v1.14.1** (the format set is now lower-cased and the lookup normalises the
+   input to lower case). If you are on an older binary, upgrade to **v1.14.1**.
+
 ---
 
 ## Security Notes
