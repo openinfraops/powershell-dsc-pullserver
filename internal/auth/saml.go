@@ -61,6 +61,11 @@ func InitSamlMiddleware(appCfg *schema.AppConfig) (*samlsp.Middleware, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Error fetching IdP metadata: %v", err)
 	}
+	// Record the IdP entity ID (the validated issuer). It is the immutable half
+	// of a SAML account's federated identity, combined with the assertion
+	// Subject/NameID (see SAMLLoginHandler), so a local account can never be
+	// bound to a SAML principal via a mutable e-mail.
+	SetSamlIdPIssuer(idpMetadata.EntityID)
 	parsedSpURL, err := url.Parse(spURL)
 	if err != nil {
 		return nil, fmt.Errorf("Error parsing SP URL: %v", err)
@@ -104,6 +109,19 @@ func ValidateSAMLMetadataURL(idpURL string) error {
 	}
 	return nil
 }
+
+// samlIdPIssuer is the validated IdP entity ID recorded by InitSamlMiddleware.
+// SAMLLoginHandler combines it with the assertion Subject/NameID to resolve the
+// immutable federated identity of a SAML principal.
+var samlIdPIssuer string
+
+// SetSamlIdPIssuer records the IdP entity ID (issuer). It is called by
+// InitSamlMiddleware at startup and by tests.
+func SetSamlIdPIssuer(issuer string) { samlIdPIssuer = issuer }
+
+// SamlIdPIssuer returns the recorded IdP entity ID, or "" if SAML is not
+// configured / not yet initialized.
+func SamlIdPIssuer() string { return samlIdPIssuer }
 
 // newMetadataHTTPClient returns the dedicated HTTP client used to fetch the SAML
 // IdP metadata. It enforces HTTPS at every hop via a redirect policy that

@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"log"
+	"strings"
 	"time"
 	"database/sql"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
@@ -78,34 +79,68 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			http.Error(w, "Missing SAML email", http.StatusForbidden)
 			return
 		}
-		var userId int
-		var isActiveBool bool
-		// Only match SAML-origin accounts. A local (or any non-SAML) account
-		// that happens to share the same e-mail must NEVER be matched or have
-		// its role overwritten by a SAML login — otherwise a SAML user whose
-		// e-mail collides with a local account (e.g. the break-glass
-		// administrator) would get a session on that account and change its
-		// role to the SAML-derived one (identity confusion / role takeover).
-		// The local password login path already refuses source='saml'; here we
-		// mirror that by refusing to match non-SAML accounts.
-		source := "saml"
-		err := dbConn.QueryRow("SELECT id, is_active FROM users WHERE email = ? AND source = ?", email, source).Scan(&userId, &isActiveBool)
+		// Immutable federated identity: the validated IdP issuer (recorded at
+		// startup from the fetched metadata) plus the assertion Subject/NameID.
+		// This — never the mutable e-mail — identifies the SAML principal and
+		// the account it is bound to. Binding by e-mail would let a different
+		// principal reuse a former principal's account when the IdP reassigns an
+		// e-mail or lets a user control that claim (mutable-email binding).
+		issuer := auth.SamlIdPIssuer()
+		subject := ""
+		if sid, ok := attributesIface.(samlsp.SessionWithSAMLNameID); ok {
+			if nameID, ok := sid.GetSAMLNameID(); ok {
+				subject = strings.TrimSpace(nameID.Value)
+			}
+		}
+		if issuer == "" || subject == "" {
+			// Without a verifiable immutable federated identifier we refuse to
+			// bind the principal (fail-closed): falling back to the mutable
+			// e-mail would re-open the identity-rewriting vulnerability.
+			log.Printf("[SAML] Missing immutable federated identity (issuer=%q subject=%q); access denied", issuer, subject)
+			http.Error(w, "SAML federated identity missing", http.StatusForbidden)
+			return
+		}
+		driverName := appCfg.Database.Driver
+		userId, isActiveBool, err := db.GetSamlUserByFederation(dbConn, issuer, subject)
 		if err == sql.ErrNoRows {
-			// No SAML account for this e-mail. Create one. If another account
-			// (local, or any other source) already owns this e-mail, the
-			// UNIQUE constraint on users.email makes the INSERT fail — we must
-			// NOT fall back to that account, so we deny access instead.
-			log.Printf("[SAML] Creating new user: %s %s <%s> (role: %s)", firstName, lastName, email, role)
-			_, err := dbConn.Exec("INSERT INTO users (first_name, last_name, email, password_hash, is_active, last_logon_date, source, role) VALUES (?, ?, ?, '', 1, ?, 'saml', ?)", firstName, lastName, email, time.Now().Format("2006-01-02 15:04:05"), role)
-			if err != nil {
-				// The e-mail is already owned by a non-SAML account (UNIQUE
-				// constraint). Explicitly deny: never open a session on the
-				// colliding account nor touch its role.
-				log.Printf("[SAML] Denied: e-mail %s already belongs to a non-SAML account: %v", email, err)
-				http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+			// No SAML account bound to this federated identity. First try the
+			// one-time migration bridge: a legacy SAML account (created before
+			// the immutable binding existed) that holds this e-mail and has no
+			// binding yet is migrated by attaching the identity to it. The
+			// bridge is scoped to source='saml' AND unbound rows, so it can
+			// never match a local account nor an already-bound account.
+			legacyId, lerr := db.GetBindinglessSamlUserByEmail(dbConn, email)
+			if lerr == nil {
+				log.Printf("[SAML] Binding federated identity to legacy SAML account id=%d for %s", legacyId, email)
+				if err := db.BindSamlUserFederation(dbConn, driverName, legacyId, issuer, subject, email, firstName, lastName, role); err != nil {
+					log.Printf("[SAML] Error binding federated identity: %v", err)
+					http.Error(w, "DB error", http.StatusInternalServerError)
+					return
+				}
+				userId = legacyId
+				if err := db.UpdateLastLogon(dbConn, userId); err != nil {
+					log.Printf("[SAML] Error updating last_logon_date: %v", err)
+				}
+			} else if lerr == sql.ErrNoRows {
+				// No legacy account to migrate. Create a new one. If the e-mail
+				// is already owned by another account (local, or a differently
+				// bound SAML account) the UNIQUE constraint on users.email makes
+				// the INSERT fail — we must NOT fall back to that account, so we
+				// deny access instead.
+				log.Printf("[SAML] Creating new user: %s %s <%s> (role: %s)", firstName, lastName, email, role)
+				newId, cerr := db.CreateSamlUser(dbConn, driverName, issuer, subject, email, firstName, lastName, role)
+				if cerr != nil {
+					log.Printf("[SAML] Denied: e-mail %s already belongs to another account: %v", email, cerr)
+					http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+					return
+				}
+				userId = int(newId)
+			} else {
+				log.Printf("[SAML] DB error: %v", lerr)
+				http.Error(w, "DB error", http.StatusInternalServerError)
 				return
 			}
-		} else if err != nil && err != sql.ErrNoRows {
+		} else if err != nil {
 			log.Printf("[SAML] DB error: %v", err)
 			http.Error(w, "DB error", http.StatusInternalServerError)
 			return
@@ -115,14 +150,15 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			http.Redirect(w, r, "/web/login?error=blocked", http.StatusFound)
 			return
 		} else {
-			// SAML account already exists: update the last logon date and its
-			// role from the SAML-derived value. This is safe here because the
-			// account is guaranteed to be source='saml' (see the query above).
+			// Bound account exists: refresh the mutable profile (e-mail, names,
+			// role) from the current assertion. The immutable binding is
+			// unchanged. A profile failure (e.g. an e-mail UNIQUE collision) is
+			// logged but does not break the federated login.
+			if err := db.UpdateSamlUserProfile(dbConn, driverName, userId, email, firstName, lastName, role); err != nil {
+				log.Printf("[SAML] Error updating profile: %v", err)
+			}
 			if err := db.UpdateLastLogon(dbConn, userId); err != nil {
 				log.Printf("[SAML] Error updating last_logon_date: %v", err)
-			}
-			if err := db.UpdateRole(dbConn, userId, role); err != nil {
-				log.Printf("[SAML] Error updating role: %v", err)
 			}
 		}
 		

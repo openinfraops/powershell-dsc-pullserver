@@ -12,9 +12,12 @@ This release:
 - **protects the Windows installation tree** so the service binary and uninstall
   script cannot be replaced by a low-privilege principal,
 - **fails closed when the JWT shared secret is guessable** so an administrator
-  session cannot be forged, and
+  session cannot be forged,
 - **requires SAML IdP metadata over HTTPS** so the IdP signing key cannot be
-  substituted via an attacker-downgradable transport.
+  substituted via an attacker-downgradable transport, and
+- **binds SAML accounts to an immutable federated identity** (IdP issuer +
+  Subject/NameID) instead of the mutable e-mail, so a different principal cannot
+  reuse a former principal's account.
 
 The three stored-XSS fixes are:
 
@@ -91,6 +94,11 @@ above). It is held in `config.json` (outside the database). The existing
 new password or preserves the existing one (`""` or the masked placeholder), and
 `GET` continues to return only the masked placeholder — the secret is never
 returned.
+
+**Database migration (automatic, not an API change).** The SAML federation fix
+adds `saml_issuer` and `saml_subject` columns (and a unique index) to the `users`
+table. These are applied automatically at startup for existing SQLite and SQL
+Server databases; no operator action is required.
 
 ## Changes
 
@@ -250,6 +258,37 @@ The IdP metadata URL is now validated and fetched securely:
   restricts redirects to the configured IdP origin, so a redirect cannot point
   the trust decision at an attacker-controlled host.
 
+### SAML accounts: bind to an immutable federated identity (mutable e-mail binding)
+
+A valid SAML assertion was mapped to an existing SAML account using only its
+asserted e-mail (`users` row selected by `email AND source='saml'`). The users
+table persisted no SAML issuer, Subject, `NameID` or another immutable federated
+identifier. If the IdP permits e-mail reassignment or a user-controlled e-mail
+claim, a different principal receiving a formerly-used e-mail could take over the
+prior principal's application account and its account-scoped authority.
+
+A SAML account is now identified by its **immutable federated identity** — the
+validated IdP issuer (entity ID from the fetched metadata) combined with the
+assertion Subject/`NameID` — never by the mutable e-mail:
+
+- The `users` table gains `saml_issuer` and `saml_subject` columns plus a unique
+  index on `(saml_issuer, saml_subject)`. The columns are added automatically at
+  startup for existing databases (SQLite and SQL Server), so **no manual database
+  migration is required**.
+- `SAMLLoginHandler` resolves the account by `(issuer, subject)`. On login the
+  e-mail, names and role are refreshed as **mutable profile data**; the identity
+  binding is unchanged.
+- **One-time migration bridge**: an existing SAML account that has no federated
+  binding yet (created before this release) is bound to the incoming immutable
+  identity on its next login. The bridge matches only rows with
+  `source='saml'` and an unbound `saml_subject`, so it can never match a local
+  account nor an already-bound account — after the first login the e-mail is no
+  longer used for identity.
+- If a different principal presents an e-mail that belongs to an already-bound
+  account, the login is **denied** (fail-closed): the prior principal's account
+  and role are not reused, and the e-mail `UNIQUE` constraint prevents silently
+  creating a second account on the same e-mail.
+
 ## Impacted files
 
 - `web/node.js`
@@ -263,6 +302,11 @@ The IdP metadata URL is now validated and fetched securely:
 - `internal/auth/isadmin.go`
 - `internal/auth/saml.go`
 - `handlers/saml_config_api.go`
+- `handlers/saml_login.go`
+- `internal/db/saml_federation.go` (new: immutable federated lookup + migration bridge)
+- `db/schema_sqlite.sql`
+- `db/schema_mssql.sql`
+- `internal/db/initdb.go`
 - `internal/cryptosecret/cryptosecret.go` (new: AES-256-GCM at-rest encryption)
 - `internal/db/configuration_repo_settings.go`
 - `internal/schema/appconfig.go`

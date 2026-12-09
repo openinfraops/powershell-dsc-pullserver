@@ -21,8 +21,15 @@ CREATE TABLE users (
     created_at DATETIME DEFAULT GETUTCDATE(),
     last_logon_date DATETIME,
     role NVARCHAR(50) DEFAULT 'user',
-    source NVARCHAR(50) DEFAULT 'local'
+    source NVARCHAR(50) DEFAULT 'local',
+    saml_issuer NVARCHAR(512) NULL,
+    saml_subject NVARCHAR(512) NULL
 );
+-- A SAML account is bound to its immutable federated identity (IdP issuer +
+-- assertion Subject/NameID), never to the mutable e-mail. The filtered index
+-- only constrains rows that have a federated binding, so local users (both
+-- columns NULL) are unaffected.
+CREATE UNIQUE INDEX idx_users_saml_federation ON users(saml_issuer, saml_subject) WHERE saml_issuer IS NOT NULL AND saml_subject IS NOT NULL;
 
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='audit' AND xtype='U')
 CREATE TABLE audit (
