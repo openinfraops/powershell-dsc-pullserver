@@ -27,7 +27,8 @@ func setupErrorDB(t *testing.T) *sql.DB {
 		`CREATE TABLE agents (
 			agent_id TEXT PRIMARY KEY,
 			registered_at TIMESTAMP NULL,
-			deleted_at TIMESTAMP NULL
+			deleted_at TIMESTAMP NULL,
+			node_name TEXT NULL
 		)`,
 		`CREATE TABLE reports (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -395,6 +396,9 @@ func TestListErrorGroupNodes(t *testing.T) {
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	for _, node := range []string{"n1", "n2"} {
 		seedErrAgent(t, database, node, base.Add(-time.Hour))
+		if _, err := database.Exec(`UPDATE agents SET node_name = ? WHERE agent_id = ?`, "node-"+node, node); err != nil {
+			t.Fatalf("set node_name for %s: %v", node, err)
+		}
 		applyErrorGroups(t, database, ErrorGroupWriteInput{
 			AgentID: node, ReportID: 1,
 			Errors: []string{"shared error"}, StatusData: []string{},
@@ -409,6 +413,15 @@ func TestListErrorGroupNodes(t *testing.T) {
 	}
 	if len(occ) != 2 {
 		t.Fatalf("expected 2 occurrences, got %d", len(occ))
+	}
+	// Each occurrence should carry the resolved node name (falling back to the
+	// node id when no agents row matches).
+	names := map[string]string{}
+	for _, o := range occ {
+		names[o.NodeID] = o.NodeName
+	}
+	if names["n1"] != "node-n1" || names["n2"] != "node-n2" {
+		t.Fatalf("expected resolved node names, got %v", names)
 	}
 }
 

@@ -236,7 +236,8 @@ function egRenderDetailNodes() {
     }
     let html = '<table class="table table-bordered table-sm"><thead><tr><th>Node</th><th>Occurrences</th><th>First</th><th>Last</th></tr></thead><tbody>';
     egState.nodes.forEach(function(o) {
-        html += '<tr><td>' + egEsc(o.NodeID || o.node_id) + '</td><td>' + egEsc(String(o.Count || o.count)) + '</td><td>' + egFmtDate(o.FirstSeen || o.first_seen) + '</td><td>' + egFmtDate(o.LastSeen || o.last_seen) + '</td></tr>';
+        var nodeLabel = o.NodeName || o.node_name || o.NodeID || o.node_id;
+        html += '<tr><td>' + egEsc(nodeLabel) + '</td><td>' + egEsc(String(o.Count || o.count)) + '</td><td>' + egFmtDate(o.FirstSeen || o.first_seen) + '</td><td>' + egFmtDate(o.LastSeen || o.last_seen) + '</td></tr>';
     });
     html += '</tbody></table>';
     $nodes.html(html);

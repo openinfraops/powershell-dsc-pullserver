@@ -159,6 +159,9 @@ func TestErrorGroupNodesHandler(t *testing.T) {
 	seedErrorGroup(t, database, "cc", "timeout_network", "MSFT_y", "timed out", "2026-01-01 12:00:00", "2026-01-01 12:00:00", "open", "")
 	seedErrorOccurrence(t, database, "cc", "n1", 2)
 	seedErrorOccurrence(t, database, "cc", "n2", 1)
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name) VALUES (?, ?)`, "n1", "node-alpha"); err != nil {
+		t.Fatalf("seed agent n1: %v", err)
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/error_groups/cc/nodes", nil)
 	req.SetPathValue("fingerprint", "cc")
@@ -169,8 +172,9 @@ func TestErrorGroupNodesHandler(t *testing.T) {
 	}
 	var out struct {
 		Nodes []struct {
-			NodeID string `json:"node_id"`
-			Count  int    `json:"count"`
+			NodeID   string
+			NodeName string
+			Count    int
 		} `json:"nodes"`
 		Count int `json:"count"`
 	}
@@ -179,6 +183,16 @@ func TestErrorGroupNodesHandler(t *testing.T) {
 	}
 	if len(out.Nodes) != 2 {
 		t.Fatalf("expected 2 nodes, got %d", len(out.Nodes))
+	}
+	// The node with a matching agents row carries its node_name; the one without
+	// a row falls back to the node id (empty node_name).
+	for _, n := range out.Nodes {
+		if n.NodeID == "n1" && n.NodeName != "node-alpha" {
+			t.Fatalf("expected node_name %q for n1, got %q", "node-alpha", n.NodeName)
+		}
+		if n.NodeID == "n2" && n.NodeName != "" {
+			t.Fatalf("expected empty node_name for n2 (no agent row), got %q", n.NodeName)
+		}
 	}
 }
 

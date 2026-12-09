@@ -105,6 +105,13 @@ the node tag key/value text (and their `data-*` attributes), and the properties
 name/description cells (and the `data-id` attributes) are now HTML-escaped. No
 endpoint, field or response shape changed.
 
+**Additive response field (backward compatible).** The error-group affected-nodes
+response (`GET /api/v1/error_groups/{fingerprint}/nodes`) now includes an
+additive `NodeName` field on each node entry, populated from the `agents` table
+(falls back to the node id when no agent row matches). Existing fields are
+unchanged, so existing consumers keep working; the Errors page now displays the
+node name in the "affected nodes" table.
+
 **Configuration change (operator-facing, not an API change).** A new
 `dsc_pullserver.credential_encryption_key` value is added and is **required when a
 configuration-repository credential is configured** (see the required action
