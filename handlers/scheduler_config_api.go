@@ -230,12 +230,10 @@ func schedulerEnabledFromConfig(taskName string) bool {
 }
 
 func schedulerActorEmail(r *http.Request) string {
-	if r.Context().Value("userId") != nil {
-		if sub, ok := r.Context().Value("userId").(string); ok && sub != "" {
-			return sub
-		}
-	}
-	return "?"
+	// Resolve the actor from the request context, handling both the JWT subject
+	// (string) and the API-token user id (int64) so manual scheduler runs
+	// triggered by an API token are attributed to the token owner instead of "?".
+	return currentUserEmail(r, db.Shared())
 }
 
 func SchedulerConfigAPIHandler(w http.ResponseWriter, r *http.Request) {

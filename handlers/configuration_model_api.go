@@ -83,24 +83,26 @@ func CreateConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Attempt to create the configuration, and if needed indicate the ID of the previous configuration (the one modified earlier) in the field reserved for that
-	uploadedBy := "?"
-	if r.Context().Value("userId") != nil {
-		if sub, ok := r.Context().Value("userId").(string); ok {
-			uploadedBy = sub
-		}
-	} else if authHeader := r.Header.Get("Authorization"); len(authHeader) > 7 {
-		tokenStr := authHeader[7:]
-		secretValue := auth.ResolveJWTSecret(global.AppConfig)
-		if secretValue == "" {
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Missing shared_secret"))
-			return
-		}
-		secret := []byte(secretValue)
-		token, _ := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) { return secret, nil })
-		if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-			if sub, ok := claims["sub"].(string); ok {
-				uploadedBy = sub
+	// Actor identity: resolve from the request context (JWT subject or
+	// API-token user id). For uploads authenticated via a bearer JWT (API
+	// integration) the context is not populated, so fall back to the
+	// Authorization header.
+	uploadedBy := currentUserEmail(r, dbConn)
+	if uploadedBy == "" {
+		if authHeader := r.Header.Get("Authorization"); len(authHeader) > 7 {
+			tokenStr := authHeader[7:]
+			secretValue := auth.ResolveJWTSecret(global.AppConfig)
+			if secretValue == "" {
+				w.WriteHeader(http.StatusInternalServerError)
+				w.Write([]byte("Missing shared_secret"))
+				return
+			}
+			secret := []byte(secretValue)
+			token, _ := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) { return secret, nil })
+			if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
+				if sub, ok := claims["sub"].(string); ok {
+					uploadedBy = sub
+				}
 			}
 		}
 	}
@@ -335,12 +337,7 @@ func DeleteConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 	// Audit deletion
 	driverName := global.AppConfig.Database.Driver
 	// Get the user
-	user := "?"
-	if r.Context().Value("userId") != nil {
-		if sub, ok := r.Context().Value("userId").(string); ok {
-			user = sub
-		}
-	}
+	user := currentUserEmail(r, dbConn)
 	_ = db.InsertAudit(dbConn, driverName, user, "delete", "configuration_model", "Deleted configuration: "+configName, "")
 	w.WriteHeader(http.StatusOK)
 }

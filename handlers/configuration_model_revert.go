@@ -95,12 +95,7 @@ func ConfigurationModelRevertHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 4. Audit (gap #7 of #95): record the active version that was replaced
 	// (before) and the version promoted to active (after).
-	uploadedBy := "?"
-	if r.Context().Value("userId") != nil {
-		if sub, ok := r.Context().Value("userId").(string); ok && sub != "" {
-			uploadedBy = sub
-		}
-	}
+	uploadedBy := currentUserEmail(r, dbConn)
 	_ = db.InsertAuditBeforeAfter(dbConn, global.AppConfig.Database.Driver, uploadedBy, "revert", "configuration_model",
 		"Reverted configuration to version: "+base,
 		strconv.FormatInt(activeID, 10), strconv.FormatInt(id, 10),

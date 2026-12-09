@@ -100,13 +100,8 @@ func SAMLConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 
 		// Audit the SAML config modification (opens a temporary DB connection)
 		driverName := global.AppConfig.Database.Driver
-		user := "?"
-		if r.Context().Value("userId") != nil {
-			if sub, ok := r.Context().Value("userId").(string); ok {
-				user = sub
-			}
-		}
 		dbConn := internaldb.Shared()
+		user := currentUserEmail(r, dbConn)
 		_ = internaldb.InsertAudit(dbConn, driverName, user, "update", "saml_config", "Updated SAML configuration", "")
 
 		w.WriteHeader(http.StatusNoContent)

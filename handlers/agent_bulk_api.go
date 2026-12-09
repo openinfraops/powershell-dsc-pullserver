@@ -115,12 +115,7 @@ func BulkAgentsTrashHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deletedBy := "?"
-	if r.Context().Value("userId") != nil {
-		if sub, ok := r.Context().Value("userId").(string); ok && sub != "" {
-			deletedBy = sub
-		}
-	}
+	deletedBy := currentUserEmail(r, database)
 	driver := global.AppConfig.Database.Driver
 
 	processed, failed := 0, 0
@@ -156,12 +151,7 @@ func BulkAgentsRestoreHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deletedBy := "?"
-	if r.Context().Value("userId") != nil {
-		if sub, ok := r.Context().Value("userId").(string); ok && sub != "" {
-			deletedBy = sub
-		}
-	}
+	deletedBy := currentUserEmail(r, database)
 	driver := global.AppConfig.Database.Driver
 
 	processed, failed := 0, 0

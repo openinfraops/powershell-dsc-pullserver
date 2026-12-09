@@ -30,7 +30,9 @@ This release:
   longer submit reports or pull configuration, and raises a security notification
   when a soft-deleted agent still attempts to communicate,
 - **restricts the node CSV export to administrators** so an authenticated non-admin
-  can no longer download the active or soft-deleted node inventory, and
+  can no longer download the active or soft-deleted node inventory,
+- **fixes audit attribution for administrator actions made with an API token** so
+  the actor is resolved to the token owner's identity instead of `?`, and
 - **upgrades a transitive dependency** (`github.com/ProtonMail/go-crypto`) to
   fix an improper-input-validation denial of service.
 
@@ -471,6 +473,23 @@ backstop, so the handler is safe even if it is ever wired without the
 middleware. The "Export" control is also hidden for non-admins in the Nodes page
 as a UI consistency measure; the server-side check remains the source of truth.
 
+### Administrator API-token actions are attributed to the token owner
+
+API-token authentication stores the authenticated user id as an `int64` in the
+request context, while several admin handlers only accepted a string JWT subject
+when selecting the audit actor. For API-token requests the string assertion
+failed and the fallback actor `?` was written to `audit.user_email` and forwarded
+to syslog — losing accountability on SAML configuration updates, user deletion,
+activation/deactivation, password changes, node bulk operations, configuration
+uploads/reverts/deletions, module operations and scheduled-task runs.
+
+The handler-specific, string-only assertions were replaced with the shared
+`currentUserEmail` helper, which resolves the actor from the request context for
+both the JWT subject (string) and the API-token user id (`int64`, resolved to the
+token owner's email via the `users` table), falling back to the raw subject and
+handling a missing context gracefully. The affected audit rows and syslog events
+now record the token owner's identity instead of `?`.
+
 ## Impacted files
 
 - `web/node.js`
@@ -499,6 +518,10 @@ as a UI consistency measure; the server-side check remains the source of truth.
 - `handlers/export_agents_csv.go` (internal `auth.IsAdmin` backstop on node CSV export)
 - `web/nodes.js` (hide the CSV export control for non-admins)
 - `handlers/export_csv_injection_test.go` (seed admin context; new non-admin forbidden test)
+- `handlers/error_groups_api.go` (`currentUserEmail` now resolves the int64 API-token id and guards a nil DB)
+- `handlers/user_api.go`, `handlers/saml_config_api.go` (audit actor resolved via `currentUserEmail`)
+- `handlers/agent_api.go`, `handlers/agent_bulk_api.go`, `handlers/configuration_model_api.go`, `handlers/configuration_model_revert.go`, `handlers/module_delete.go`, `handlers/module_upload.go`, `handlers/scheduler_config_api.go` (API-token actor resolution for audit attribution)
+- `handlers/user_api_apitoken_actor_test.go` (new: API-token actor resolution tests)
 - `internal/db/mssql_integration_test.go` (comment: CI job location)
 - `internal/db/saml_federation.go` (new: immutable federated lookup + migration bridge)
 - `db/schema_sqlite.sql`

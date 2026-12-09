@@ -253,17 +253,26 @@ func currentUserEmail(r *http.Request, database *sql.DB) string {
 		if v == "" {
 			return ""
 		}
+		if database == nil {
+			return v
+		}
 		var email string
 		if err := database.QueryRow(`SELECT email FROM users WHERE email = ? OR first_name = ?`, v, v).Scan(&email); err == nil && email != "" {
 			return email
 		}
 		return v
 	case int64:
+		if database == nil {
+			return ""
+		}
 		var email string
 		if err := database.QueryRow(`SELECT email FROM users WHERE id = ?`, v).Scan(&email); err == nil {
 			return email
 		}
 	case int:
+		if database == nil {
+			return ""
+		}
 		var email string
 		if err := database.QueryRow(`SELECT email FROM users WHERE id = ?`, v).Scan(&email); err == nil {
 			return email
