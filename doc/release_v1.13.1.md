@@ -25,7 +25,10 @@ This release:
   a repository secret,
 - **closes a trusted-proxy login rate-limit bypass** (spoofed `X-Forwarded-For`
   prefix via an append-style proxy) by resolving the client from the proxy chain
-  right-to-left, and
+  right-to-left,
+- **revokes node interaction for soft-deleted agents** so a trashed node can no
+  longer submit reports or pull configuration, and raises a security notification
+  when a soft-deleted agent still attempts to communicate, and
 - **upgrades a transitive dependency** (`github.com/ProtonMail/go-crypto`) to
   fix an improper-input-validation denial of service.
 
@@ -421,6 +424,36 @@ the five-failure block.
 Deployments with a proxy that overwrites/sanitizes the headers, and deployments
 without a trusted proxy, are unaffected.
 
+### Soft-deleted agents can no longer submit reports or pull configuration
+
+`SoftDeleteAgent` moves a node to the trash by retaining the row and setting
+`deleted_at`, but the certificate-binding lookup in `verifyNodeCertBinding`
+selected the registered thumbprint by `agent_id` only, without requiring
+`deleted_at IS NULL`. A holder of a trashed node's private key could therefore
+continue submitting `SendReport` requests and update that node's reports,
+heartbeat, report-derived state, reboot-derived state and error groups — the
+lifecycle revocation that removes a node from the active lists did not revoke its
+authenticated writes.
+
+`verifyNodeCertBinding` now:
+
+- rejects a soft-deleted agent **before any report is processed**, regardless of
+  whether client-certificate validation is enabled (even a deployment that opted
+  out of mTLS identity refuses a trashed node), and
+- requires `deleted_at IS NULL` when looking up the registered certificate
+  thumbprint, so a deleted row's certificate can never authenticate.
+
+Because the binding is enforced consistently for every node-scoped endpoint, a
+trashed node is refused alike when it tries to submit a report or pull its
+configuration.
+
+When a soft-deleted agent still attempts to communicate (a zombie LCM, a
+certificate still present on the host, or a node trashed by mistake), the server
+**raises a security notification** (`agent.deleted.communication`, severity
+`medium`) so the operator is alerted that the trashed node is still trying to
+reach the server. Repeated attempts deduplicate into a single open notification
+whose `occurrence_count` is bumped.
+
 ## Impacted files
 
 - `web/node.js`
@@ -443,6 +476,8 @@ without a trusted proxy, are unaffected.
 - `.github/workflows/release.yml` (gate tag-triggered jobs on `guard`; ephemeral SQL-test password; pin third-party action)
 - `internal/auth/login_ratelimit.go` (trusted-proxy client resolution right-to-left)
 - `internal/auth/login_ratelimit_test.go` (regression tests: spoofed prefix / proxy chain / malformed)
+- `handlers/dsc_node_auth.go` (reject soft-deleted agents before processing; `deleted_at IS NULL` in the binding lookup; security notification on contact)
+- `handlers/dsc_node_auth_softdelete_test.go` (new: soft-delete rejection + notification tests)
 - `internal/db/mssql_integration_test.go` (comment: CI job location)
 - `internal/db/saml_federation.go` (new: immutable federated lookup + migration bridge)
 - `db/schema_sqlite.sql`
