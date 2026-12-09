@@ -143,8 +143,22 @@ drift-detection feature adds `enable_drift_detection`,
 `drift_period_hours` and `drift_alert_repeat_minutes` under `dsc_pullserver`.
 They are optional; the feature is off unless `enable_drift_detection` is set.
 
+**Additive `dsc_settings` fields (backward compatible) + database priority.** The
+drift-detection knobs can now also be managed through the existing
+`GET`/`PUT /api/v1/dsc/settings` admin endpoint (and the `/web/admin/dsc_settings`
+page), stored in the shared `dsc_settings` table so they are **consistent across
+every application node** instead of diverging per node's `config.json`. Five
+additive, **nullable** fields are added to the `DscSettings` DTO —
+`drift_enabled`, `drift_detection_interval_mins`, `drift_transition_threshold`,
+`drift_period_hours` and `drift_alert_repeat_minutes` (all optional; a `null`
+value means "not configured"). The resolved precedence is **database >
+`config.json` > built-in defaults**: an explicitly set DB value (even `false` /
+`0`) wins, otherwise the value falls back to `dsc_pullserver.*` in `config.json`,
+then to the defaults. No existing field or response shape changed.
+
 **Database migration (automatic, not an API change).** The drift-detection
-feature adds two new tables (`drift_state`, `drift_events`). They are created
+feature adds two new tables (`drift_state`, `drift_events`), and five nullable
+drift columns to the single-row `dsc_settings` table. They are created / added
 automatically at startup for existing SQLite and SQL Server databases; no
 operator action is required.
 
@@ -594,6 +608,14 @@ listed on the Errors page (new "Configuration drift" section) and via
 `GET /api/v1/drift_events`. No existing endpoint or response shape changed, and
 the feature is off unless explicitly enabled.
 
+The drift-detection knobs are resolved with **database (dsc_settings) priority**,
+falling back to `config.json` then to the built-in defaults. In a multi-node
+deployment, set them once through `GET`/`PUT /api/v1/dsc/settings` (or the
+`/web/admin/dsc_settings` page) so every application node sees the same values;
+a knob left as `null` (not configured) still inherits from `config.json`. The
+`drift_detection` periodic task and the report-ingestion path both use this
+resolved configuration.
+
 ## Impacted files
 
 - `web/node.js`
@@ -646,14 +668,20 @@ the feature is off unless explicitly enabled.
 - `scripts/Generate-CredentialEncryptionKey.ps1` (new)
 - `doc/Configuration.md`, `doc/dscpull/configuration-repo.md`,
   `doc/installation.md`, `doc/release_v1.13.1.md`
-- `internal/db/drift.go` (new: incremental drift detection, `ApplyDriftTx`, `ListDriftEvents`, `RunDriftDetection`, `EnsureDriftSchema`)
+- `internal/db/drift.go` (new: incremental drift detection, `ApplyDriftTx`, `ListDriftEvents`, `RunDriftDetection`, `EnsureDriftSchema`; `ResolveDriftConfig` + `DriftConfig` for the DB-first precedence)
 - `internal/db/drift_test.go` (new: regression / flip / resolve / no-checksum / alert dedup tests)
+- `internal/db/drift_config_test.go` (new: `ResolveDriftConfig` precedence / defaults tests)
+- `internal/db/dsc_settings.go` (drift columns in the `DscSettings` struct + Get/Save SQL)
+- `internal/db/dsc_settings_schema_ensure.go` (add the five nullable drift columns to existing `dsc_settings` tables)
+- `internal/db/dsc_settings_test.go` (test `dsc_settings` schema now includes the drift columns)
+- `db/schema_sqlite.sql`, `db/schema_mssql.sql` (drift columns on the `dsc_settings` table, alongside the new `drift_state` / `drift_events` tables)
+- `handlers/dsc_settings_api.go` (additive nullable drift DTO fields + validation)
+- `templates/dsc_settings.tmpl`, `web/dsc_settings.js` ("Drift detection" section on the DSC settings admin page)
+- `main_tasks.go` (`drift_detection` task resolves its knobs from `dsc_settings` with config.json fallback)
+- `handlers/sendreport.go` (resolve drift config from `dsc_settings` at report ingestion, with config.json fallback)
 - `handlers/drift_api.go` (new: `GET /api/v1/drift_events`)
 - `handlers/drift_api_test.go` (new: drift-events handler tests)
-- `handlers/sendreport.go` (call `ApplyDriftTx` in the report transaction, gated on `enable_drift_detection`)
-- `main_tasks.go` (new `drift_detection` periodic task)
 - `internal/db/initdb.go` (call `EnsureDriftSchema`)
-- `db/schema_sqlite.sql`, `db/schema_mssql.sql` (new `drift_state` / `drift_events` tables)
 - `internal/schema/appconfig.go`, `config_example.json` (drift-detection configuration keys)
 - `internal/routes/web_routes.go` (`GET /api/v1/drift_events`)
 - `templates/error_groups.tmpl`, `web/error_groups.js` (Drift UI: "Configuration drift" section)

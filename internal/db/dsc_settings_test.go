@@ -25,6 +25,11 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
+		drift_enabled INTEGER NULL,
+		drift_detection_interval_mins INTEGER NULL,
+		drift_transition_threshold INTEGER NULL,
+		drift_period_hours INTEGER NULL,
+		drift_alert_repeat_minutes INTEGER NULL,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +89,11 @@ func TestDscSettingsPersistentNameRegex(t *testing.T) {
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
+		drift_enabled INTEGER NULL,
+		drift_detection_interval_mins INTEGER NULL,
+		drift_transition_threshold INTEGER NULL,
+		drift_period_hours INTEGER NULL,
+		drift_alert_repeat_minutes INTEGER NULL,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +156,11 @@ func TestDscSettingsNonPersistentNameRegex(t *testing.T) {
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
+		drift_enabled INTEGER NULL,
+		drift_detection_interval_mins INTEGER NULL,
+		drift_transition_threshold INTEGER NULL,
+		drift_period_hours INTEGER NULL,
+		drift_alert_repeat_minutes INTEGER NULL,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}

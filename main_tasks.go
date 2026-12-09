@@ -72,7 +72,7 @@ func buildScheduledTasks(dbConn *sql.DB, repoSettings db.ConfigurationRepoSettin
 		configurationVersionCleanupTask(cfg),
 		ephemeralNodeCleanupTask(cfg),
 		errorDetectionTask(cfg),
-		driftDetectionTask(cfg),
+		driftDetectionTask(dbConn, cfg),
 		releaseCheckTask(cfg),
 		logCleanupTask(cfg),
 		indexMaintenanceTask(cfg),
@@ -273,23 +273,24 @@ func errorDetectionTask(cfg schema.HTTPConfig) service.ScheduledTask {
 // state flips / regresses while the node's configuration checksum is unchanged),
 // re-evaluating them on the configured interval and applying temporal
 // deduplication (drift_alert_repeat_minutes).
-func driftDetectionTask(cfg schema.HTTPConfig) service.ScheduledTask {
-	enabled := cfg.EnableDriftDetection
-	interval := intervalFromMins(cfg.DriftDetectionIntervalMins, 5)
+func driftDetectionTask(dbConn *sql.DB, cfg schema.HTTPConfig) service.ScheduledTask {
+	// The drift-detection knobs are resolved from the database (dsc_settings) as
+	// the authoritative source, falling back to config.json then to the built-in
+	// defaults when a knob is not configured (NULL). Centralizing them makes the
+	// setting consistent across multiple application nodes.
+	var dcfg db.DriftConfig
+	if settings, err := db.GetDscSettings(dbConn); err == nil {
+		dcfg = db.ResolveDriftConfig(settings, cfg)
+	} else {
+		dcfg = db.ResolveDriftConfig(db.DscSettings{}, cfg)
+	}
+	enabled := dcfg.Enabled
+	interval := intervalFromMins(int(dcfg.Interval/time.Minute), 5)
 	detParams := db.DriftDetectionParams{
 		Now:       time.Now().UTC(),
-		Repeat:    db.DefaultDriftAlertRepeat,
-		Period:    db.DefaultDriftPeriod,
-		Threshold: db.DefaultDriftTransitionThreshold,
-	}
-	if cfg.DriftAlertRepeatMinutes > 0 {
-		detParams.Repeat = time.Duration(cfg.DriftAlertRepeatMinutes) * time.Minute
-	}
-	if cfg.DriftPeriodHours > 0 {
-		detParams.Period = time.Duration(cfg.DriftPeriodHours) * time.Hour
-	}
-	if cfg.DriftTransitionThreshold > 0 {
-		detParams.Threshold = cfg.DriftTransitionThreshold
+		Repeat:    dcfg.Repeat,
+		Period:    dcfg.Period,
+		Threshold: dcfg.Threshold,
 	}
 	if enabled {
 		logs.WriteLogFile(fmt.Sprintf("INFO [DRIFT DETECTION] Enabled: interval=%d minute(s), threshold=%d, period=%dh, repeat=%dm", interval/time.Minute, detParams.Threshold, int(detParams.Period/time.Hour), int(detParams.Repeat/time.Minute)))

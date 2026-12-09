@@ -21,6 +21,11 @@ type DscSettingsDTO struct {
 	DefaultPersistent           bool    `json:"default_persistent"`
 	PersistentNameRegex         *string `json:"persistent_name_regex"`
 	NonPersistentNameRegex      *string `json:"non_persistent_name_regex"`
+	DriftEnabled                *bool   `json:"drift_enabled"`
+	DriftDetectionIntervalMins  *int    `json:"drift_detection_interval_mins"`
+	DriftTransitionThreshold    *int    `json:"drift_transition_threshold"`
+	DriftPeriodHours            *int    `json:"drift_period_hours"`
+	DriftAlertRepeatMinutes     *int    `json:"drift_alert_repeat_minutes"`
 }
 
 // normalizePersistentRegex validates the "persistent" name rule (#2). Returns the
@@ -85,6 +90,11 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			DefaultPersistent:           settings.DefaultPersistent,
 			PersistentNameRegex:         settings.PersistentNameRegex,
 			NonPersistentNameRegex:      settings.NonPersistentNameRegex,
+			DriftEnabled:                settings.DriftEnabled,
+			DriftDetectionIntervalMins:  settings.DriftDetectionIntervalMins,
+			DriftTransitionThreshold:    settings.DriftTransitionThreshold,
+			DriftPeriodHours:            settings.DriftPeriodHours,
+			DriftAlertRepeatMinutes:     settings.DriftAlertRepeatMinutes,
 		})
 
 	case http.MethodPut:
@@ -118,6 +128,24 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "non_persistent_name_regex: "+err.Error(), http.StatusBadRequest)
 			return
 		}
+		// Drift-detection knobs, when provided, must be positive (or, for the
+		// transition threshold, non-negative).
+		if req.DriftDetectionIntervalMins != nil && *req.DriftDetectionIntervalMins <= 0 {
+			http.Error(w, "drift_detection_interval_mins must be > 0", http.StatusBadRequest)
+			return
+		}
+		if req.DriftTransitionThreshold != nil && *req.DriftTransitionThreshold < 0 {
+			http.Error(w, "drift_transition_threshold must be >= 0", http.StatusBadRequest)
+			return
+		}
+		if req.DriftPeriodHours != nil && *req.DriftPeriodHours <= 0 {
+			http.Error(w, "drift_period_hours must be > 0", http.StatusBadRequest)
+			return
+		}
+		if req.DriftAlertRepeatMinutes != nil && *req.DriftAlertRepeatMinutes <= 0 {
+			http.Error(w, "drift_alert_repeat_minutes must be > 0", http.StatusBadRequest)
+			return
+		}
 		driver := global.AppConfig.Database.Driver
 		if err := db.SaveDscSettings(database, driver, db.DscSettings{
 			CertificateRotationEnabled:  req.CertificateRotationEnabled,
@@ -127,6 +155,11 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			DefaultPersistent:           req.DefaultPersistent,
 			PersistentNameRegex:         regexVal,
 			NonPersistentNameRegex:      nonPersistRegexVal,
+			DriftEnabled:                req.DriftEnabled,
+			DriftDetectionIntervalMins:  req.DriftDetectionIntervalMins,
+			DriftTransitionThreshold:    req.DriftTransitionThreshold,
+			DriftPeriodHours:            req.DriftPeriodHours,
+			DriftAlertRepeatMinutes:     req.DriftAlertRepeatMinutes,
 			LegacyImported:              true,
 		}); err != nil {
 			http.Error(w, "Failed to save DSC settings", http.StatusInternalServerError)

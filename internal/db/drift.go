@@ -5,15 +5,69 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
-// Default drift-detection tuning knobs, applied when the operator does not set
-// the corresponding dsc_pullserver.* configuration keys.
+// Default drift-detection tuning knobs, applied when neither the database
+// (dsc_settings) nor config.json sets a value.
 const (
 	DefaultDriftTransitionThreshold = 2
 	DefaultDriftPeriod              = 24 * time.Hour
 	DefaultDriftAlertRepeat         = 6 * time.Hour
+	DefaultDriftDetectionInterval   = 5 * time.Minute
 )
+
+// DriftConfig is the effective drift-detection configuration after applying the
+// precedence: database (dsc_settings) > config.json (dsc_pullserver.*) >
+// built-in defaults.
+type DriftConfig struct {
+	Enabled   bool
+	Interval  time.Duration
+	Threshold int
+	Period    time.Duration
+	Repeat    time.Duration
+}
+
+// ResolveDriftConfig computes the effective drift configuration. The database
+// (dsc_settings) is authoritative: when a drift knob is explicitly set
+// (non-NULL) there it wins. When it is not configured (NULL), the value falls
+// back to config.json, then to the built-in defaults. Keeping the source in a
+// shared database makes the setting consistent across application nodes.
+func ResolveDriftConfig(settings DscSettings, cfg schema.HTTPConfig) DriftConfig {
+	c := DriftConfig{
+		Interval:  DefaultDriftDetectionInterval,
+		Threshold: DefaultDriftTransitionThreshold,
+		Period:    DefaultDriftPeriod,
+		Repeat:    DefaultDriftAlertRepeat,
+	}
+	if settings.DriftEnabled != nil {
+		c.Enabled = *settings.DriftEnabled
+	} else {
+		c.Enabled = cfg.EnableDriftDetection
+	}
+	if settings.DriftDetectionIntervalMins != nil {
+		c.Interval = time.Duration(*settings.DriftDetectionIntervalMins) * time.Minute
+	} else if cfg.DriftDetectionIntervalMins > 0 {
+		c.Interval = time.Duration(cfg.DriftDetectionIntervalMins) * time.Minute
+	}
+	if settings.DriftTransitionThreshold != nil {
+		c.Threshold = *settings.DriftTransitionThreshold
+	} else if cfg.DriftTransitionThreshold > 0 {
+		c.Threshold = cfg.DriftTransitionThreshold
+	}
+	if settings.DriftPeriodHours != nil {
+		c.Period = time.Duration(*settings.DriftPeriodHours) * time.Hour
+	} else if cfg.DriftPeriodHours > 0 {
+		c.Period = time.Duration(cfg.DriftPeriodHours) * time.Hour
+	}
+	if settings.DriftAlertRepeatMinutes != nil {
+		c.Repeat = time.Duration(*settings.DriftAlertRepeatMinutes) * time.Minute
+	} else if cfg.DriftAlertRepeatMinutes > 0 {
+		c.Repeat = time.Duration(cfg.DriftAlertRepeatMinutes) * time.Minute
+	}
+	return c
+}
 
 // DriftEvent is a detected configuration drift for a single resource under a
 // specific, unchanged configuration (MOF checksum).

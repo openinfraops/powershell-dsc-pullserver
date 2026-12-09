@@ -27,6 +27,29 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 			return err
 		}
 		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'ephemeral_reregistration_mode') ALTER TABLE dsc_settings ADD ephemeral_reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'allow'`)
+		if err != nil {
+			return err
+		}
+		// Drift-detection settings. NULL means "not configured" (fall back to
+		// config.json / built-in defaults), so an explicit value (even false /
+		// 0) is authoritative. See ResolveDriftConfig.
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'drift_enabled') ALTER TABLE dsc_settings ADD drift_enabled BIT NULL`)
+		if err != nil {
+			return err
+		}
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'drift_detection_interval_mins') ALTER TABLE dsc_settings ADD drift_detection_interval_mins INT NULL`)
+		if err != nil {
+			return err
+		}
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'drift_transition_threshold') ALTER TABLE dsc_settings ADD drift_transition_threshold INT NULL`)
+		if err != nil {
+			return err
+		}
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'drift_period_hours') ALTER TABLE dsc_settings ADD drift_period_hours INT NULL`)
+		if err != nil {
+			return err
+		}
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'drift_alert_repeat_minutes') ALTER TABLE dsc_settings ADD drift_alert_repeat_minutes INT NULL`)
 		return err
 	}
 	_, err := database.Exec(`ALTER TABLE dsc_settings ADD COLUMN reregistration_mode TEXT NOT NULL DEFAULT 'deny'`)
@@ -54,6 +77,39 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 		return err
 	}
 	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN non_persistent_name_regex TEXT NULL`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
+	}
+	// Drift-detection settings. NULL means "not configured" (fall back to
+	// config.json / built-in defaults), so an explicit value (even false / 0) is
+	// authoritative. See ResolveDriftConfig.
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN drift_enabled INTEGER NULL`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
+	}
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN drift_detection_interval_mins INTEGER NULL`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
+	}
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN drift_transition_threshold INTEGER NULL`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
+	}
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN drift_period_hours INTEGER NULL`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
+	}
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN drift_alert_repeat_minutes INTEGER NULL`)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return nil
 	}

@@ -262,6 +262,11 @@ CREATE TABLE dsc_settings (
     default_persistent BIT NOT NULL DEFAULT 1,
     persistent_name_regex NVARCHAR(500) NULL,
     non_persistent_name_regex NVARCHAR(500) NULL,
+    drift_enabled BIT NULL,
+    drift_detection_interval_mins INT NULL,
+    drift_transition_threshold INT NULL,
+    drift_period_hours INT NULL,
+    drift_alert_repeat_minutes INT NULL,
     updated_at DATETIME NOT NULL DEFAULT GETUTCDATE()
 );
 IF NOT EXISTS (SELECT 1 FROM dsc_settings WHERE id = 1)
