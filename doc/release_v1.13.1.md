@@ -4,9 +4,11 @@ Date: 2026-12-09
 
 This release:
 
-- fixes three stored cross-site scripting (XSS) vulnerabilities, and
+- fixes three stored cross-site scripting (XSS) vulnerabilities,
 - **hardens the configuration-repository Git credential** so it is no longer
-  stored in plaintext in the database.
+  stored in plaintext in the database, and
+- **fixes a re-registration policy bypass** that let an empty `NodeName` replace
+  an existing node's certificate binding.
 
 The three stored-XSS fixes are:
 
@@ -125,11 +127,32 @@ longer be interpreted. The attacker-controllable columns are `first_name`,
 `last_name` and `email`; the server-derived `created_at` / `last_logon_date`
 columns are escaped too for defense in depth.
 
+### Re-registration: reject an empty NodeName on an existing node
+
+A caller possessing the DSC registration key could submit a registration body
+without `AgentInformation.NodeName` while naming an existing agent in the URL.
+Because the registration MAC (`ValidateDSCRegistrationKey`) covers only the body
+hash and `x-ms-date` — not the URL path/agent ID — and `applyReregistrationPolicy`
+treated an empty `NodeName` as "not applicable" and returned `allow` **before**
+evaluating the re-registration controls, the existing-agent `UPDATE` then replaced
+the target's stored `certificate_thumbprint` and retained its configuration
+associations. A later certificate-bound configuration/report request would accept
+the attacker's certificate for that agent.
+
+`applyReregistrationPolicy` now **rejects (fail-closed)** a re-registration that
+carries an empty or whitespace-only `NodeName` on an **existing** agent (the
+URL-selected row), regardless of the configured mode, and records an audit entry
+with the `empty_node_name` outcome. New enrollments (no agent row yet) and TEMP
+migrations are unaffected. The URL agent ID is still not covered by the MAC, but
+an empty `NodeName` can no longer slide past the re-registration policy to replace
+an existing node's certificate binding.
+
 ## Impacted files
 
 - `web/node.js`
 - `web/users.js`
 - `web/properties.js`
+- `handlers/reregistration_policy.go`
 - `internal/cryptosecret/cryptosecret.go` (new: AES-256-GCM at-rest encryption)
 - `internal/db/configuration_repo_settings.go`
 - `internal/schema/appconfig.go`
