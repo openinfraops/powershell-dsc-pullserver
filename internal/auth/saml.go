@@ -2,15 +2,18 @@ package auth
 
 import (
 	"context"
+	"crypto"
 	"crypto/tls"
 	"fmt"
-	"path/filepath"
-	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"net/http"
 	"net/url"
-	"crypto"
+	"path/filepath"
+	"strings"
+	"time"
+
 	samlsp "github.com/crewjam/saml/samlsp"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
 // InitSamlMiddleware initializes the SAML middleware if enabled, otherwise returns nil
@@ -42,11 +45,19 @@ func InitSamlMiddleware(appCfg *schema.AppConfig) (*samlsp.Middleware, error) {
 	// Use the config's entity_id for the SP URL
 	spURL := appCfg.SAML.EntityID
 	idpMetadataURL := appCfg.SAML.IdpMetadataURL
+	// Fail-closed: the IdP metadata is the source of the trusted signing
+	// certificate, so it must be fetched over an authenticated (HTTPS) transport
+	// from the configured IdP origin. A non-HTTPS or downgradeable URL would let
+	// an on-path attacker substitute the IdP signing key and forge an admin
+	// assertion.
+	if err := ValidateSAMLMetadataURL(idpMetadataURL); err != nil {
+		return nil, fmt.Errorf("Error validating IdP Metadata URL: %v", err)
+	}
 	parsedIdpURL, err := url.Parse(idpMetadataURL)
 	if err != nil {
 		return nil, fmt.Errorf("Error parsing IdP Metadata URL: %v", err)
 	}
-	idpMetadata, err := samlsp.FetchMetadata(context.Background(), http.DefaultClient, *parsedIdpURL)
+	idpMetadata, err := samlsp.FetchMetadata(context.Background(), newMetadataHTTPClient(parsedIdpURL), *parsedIdpURL)
 	if err != nil {
 		return nil, fmt.Errorf("Error fetching IdP metadata: %v", err)
 	}
@@ -71,6 +82,47 @@ func InitSamlMiddleware(appCfg *schema.AppConfig) (*samlsp.Middleware, error) {
 		samlMiddleware.ServiceProvider.EntityID = appCfg.SAML.EntityID
 	}
 	return samlMiddleware, nil
+}
+
+// ValidateSAMLMetadataURL returns an error unless idpURL is an absolute HTTPS URL
+// with a non-empty host. The IdP metadata is the source of the signing
+// certificate trusted by the SAML middleware, so fetching it over a non-HTTPS
+// (or HTTPS→HTTP downgradeable) transport lets an on-path attacker substitute
+// the IdP signing key and forge an assertion for the configured admin group.
+// An insecure URL is therefore rejected (fail-closed). It is applied to every
+// configuration source (config.json and the PUT /api/v1/saml/config endpoint).
+func ValidateSAMLMetadataURL(idpURL string) error {
+	parsed, err := url.Parse(idpURL)
+	if err != nil {
+		return fmt.Errorf("invalid IdP metadata URL: %w", err)
+	}
+	if !strings.EqualFold(parsed.Scheme, "https") {
+		return fmt.Errorf("IdP metadata URL must use HTTPS (got scheme %q)", parsed.Scheme)
+	}
+	if parsed.Hostname() == "" {
+		return fmt.Errorf("IdP metadata URL must be an absolute URL with a non-empty host")
+	}
+	return nil
+}
+
+// newMetadataHTTPClient returns the dedicated HTTP client used to fetch the SAML
+// IdP metadata. It enforces HTTPS at every hop via a redirect policy that
+// rejects any redirect that downgrades to plain HTTP, and that restricts
+// redirects to the configured IdP origin so a response/redirect cannot point the
+// trust decision at an attacker-controlled host.
+func newMetadataHTTPClient(idpOrigin *url.URL) *http.Client {
+	return &http.Client{
+		Timeout: 15 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if !strings.EqualFold(req.URL.Scheme, "https") {
+				return fmt.Errorf("refusing to follow a redirect to a non-HTTPS URL %q: SAML IdP metadata must be fetched over HTTPS", req.URL.String())
+			}
+			if len(via) > 0 && idpOrigin != nil && !strings.EqualFold(req.URL.Hostname(), idpOrigin.Hostname()) {
+				return fmt.Errorf("refusing to follow a redirect to host %q (expected %q): SAML IdP metadata must be fetched from the configured IdP origin", req.URL.Hostname(), idpOrigin.Hostname())
+			}
+			return nil
+		},
+	}
 }
 
 

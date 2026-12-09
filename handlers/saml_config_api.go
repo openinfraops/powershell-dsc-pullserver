@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
@@ -35,6 +36,18 @@ func SAMLConfigAPIHandler(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			json.NewEncoder(w).Encode(map[string]string{"error": "Invalid JSON"})
 			return
+		}
+		// Fail-closed: when SAML is (or is about to be) configured with a
+		// metadata URL, it must be an absolute HTTPS URL. An HTTP/downgradeable
+		// metadata URL lets an on-path attacker substitute the IdP signing key
+		// and forge an admin assertion. Rejecting it here prevents persisting an
+		// insecure value; the same validation runs at startup.
+		if newSAML.IdpMetadataURL != "" {
+			if err := auth.ValidateSAMLMetadataURL(newSAML.IdpMetadataURL); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				return
+			}
 		}
 		// Load the existing config file
 		fileData, err := ioutil.ReadFile(configPath)

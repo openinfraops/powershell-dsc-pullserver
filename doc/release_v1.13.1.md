@@ -10,9 +10,11 @@ This release:
 - **fixes a re-registration policy bypass** that let an empty `NodeName` replace
   an existing node's certificate binding,
 - **protects the Windows installation tree** so the service binary and uninstall
-  script cannot be replaced by a low-privilege principal, and
+  script cannot be replaced by a low-privilege principal,
 - **fails closed when the JWT shared secret is guessable** so an administrator
-  session cannot be forged.
+  session cannot be forged, and
+- **requires SAML IdP metadata over HTTPS** so the IdP signing key cannot be
+  substituted via an attacker-downgradable transport.
 
 The three stored-XSS fixes are:
 
@@ -225,6 +227,29 @@ The effective JWT signing key is now **validated at startup and fail-closed**:
 - Require an operator-generated random key of at least 32 characters
   (`scripts/Generate-SecureKeys.ps1`).
 
+### SAML IdP metadata: require HTTPS and forbid transport downgrade (key substitution)
+
+When SAML was enabled, the application accepted the configured IdP metadata URL
+without requiring HTTPS and fetched it with Go's redirect-following default HTTP
+client (`http.DefaultClient`). The fetched response was installed directly as the
+SAML middleware's `IDPMetadata`, which is the source of the trusted IdP signing
+certificate. An on-path attacker who could alter an HTTP response, or force an
+HTTPS→HTTP redirect, could replace the IdP signing certificate and forge an
+assertion for the configured administrator group, which the ACS route and
+`SAMLLoginHandler` would map to the local `admin` role and sign into a JWT.
+
+The IdP metadata URL is now validated and fetched securely:
+
+- `ValidateSAMLMetadataURL` requires an **absolute HTTPS** URL with a non-empty
+  host and fails closed otherwise (fail-closed). It is applied to every
+  configuration source: `config.json` at startup and the admin
+  `PUT /api/v1/saml/config` endpoint (which now rejects an insecure URL with a
+  `400`).
+- `InitSamlMiddleware` fetches the metadata with a **dedicated HTTP client**
+  whose redirect policy rejects every redirect that downgrades to plain HTTP and
+  restricts redirects to the configured IdP origin, so a redirect cannot point
+  the trust decision at an attacker-controlled host.
+
 ## Impacted files
 
 - `web/node.js`
@@ -236,6 +261,8 @@ The effective JWT signing key is now **validated at startup and fail-closed**:
 - `internal/auth/jwt_secret.go`
 - `internal/auth/security_check.go`
 - `internal/auth/isadmin.go`
+- `internal/auth/saml.go`
+- `handlers/saml_config_api.go`
 - `internal/cryptosecret/cryptosecret.go` (new: AES-256-GCM at-rest encryption)
 - `internal/db/configuration_repo_settings.go`
 - `internal/schema/appconfig.go`
