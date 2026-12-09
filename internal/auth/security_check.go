@@ -63,6 +63,16 @@ func FatalSecurityErrors(appCfg *schema.AppConfig) []string {
 
 	var errs []string
 
+	// Fail-closed: a weak or placeholder JWT signing key lets an attacker who
+	// guesses it forge a token for an active administrator and pass the JWT +
+	// admin authorization checks. Emitting only a warning (see SecurityWarnings)
+	// would let the operator believe the JWT protection is real when it is not,
+	// so we refuse to start. The same effective key (JWT_SECRET env override,
+	// then config) is used by every signing/verification path.
+	if w := jwtSecretFatalError(appCfg); w != "" {
+		errs = append(errs, w)
+	}
+
 	// Fail-closed: if client-certificate validation is enabled but the DSC
 	// endpoint is served over plain HTTP, no client certificate is negotiated
 	// on the pull endpoints, so they are NOT protected by mutual TLS. The
@@ -73,6 +83,30 @@ func FatalSecurityErrors(appCfg *schema.AppConfig) []string {
 	}
 
 	return errs
+}
+
+// jwtSecretFatalError returns a fatal startup error when the effective JWT
+// signing key is missing-strength (below the minimum length), a well-known
+// placeholder, or has low character diversity — all of which make the key
+// guessable and the administrator session forgeable. An empty value is not
+// reported here: it is handled at the point of use (the JWT middleware and the
+// login flow refuse to sign/verify without a secret), so it is not a forgery
+// vector.
+func jwtSecretFatalError(appCfg *schema.AppConfig) string {
+	v := strings.TrimSpace(ResolveJWTSecret(appCfg))
+	if v == "" {
+		return ""
+	}
+	if len(v) < minimumSecretLen {
+		return fmt.Sprintf("ERROR [SECURITY] the JWT shared secret is only %d characters long (recommended minimum: %d). It is guessable, which lets an attacker forge an administrator session. Refusing to start (fail-closed). Generate a strong random value (see scripts/Generate-SecureKeys.ps1).", len(v), minimumSecretLen)
+	}
+	if knownWeakSecrets[strings.ToLower(v)] {
+		return fmt.Sprintf("ERROR [SECURITY] the JWT shared secret is a well-known placeholder value. An attacker can guess the key and forge an administrator session. Refusing to start (fail-closed). Replace it with a strong random secret (see scripts/Generate-SecureKeys.ps1).")
+	}
+	if distinctChars(v) <= 10 {
+		return fmt.Sprintf("ERROR [SECURITY] the JWT shared secret has low character diversity (%d unique characters) and is guessable. Refusing to start (fail-closed). Use a strong random secret (see scripts/Generate-SecureKeys.ps1).", distinctChars(v))
+	}
+	return ""
 }
 
 // assessSecret returns a startup warning for a weak or placeholder secret, or

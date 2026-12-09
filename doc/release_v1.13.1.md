@@ -8,9 +8,11 @@ This release:
 - **hardens the configuration-repository Git credential** so it is no longer
   stored in plaintext in the database,
 - **fixes a re-registration policy bypass** that let an empty `NodeName` replace
-  an existing node's certificate binding, and
+  an existing node's certificate binding,
 - **protects the Windows installation tree** so the service binary and uninstall
-  script cannot be replaced by a low-privilege principal.
+  script cannot be replaced by a low-privilege principal, and
+- **fails closed when the JWT shared secret is guessable** so an administrator
+  session cannot be forged.
 
 The three stored-XSS fixes are:
 
@@ -29,6 +31,22 @@ The three stored-XSS fixes are:
   when any authenticated user opens the properties page.
 
 ## ⚠️ REQUIRED ACTION before upgrading
+
+> **Generate a strong JWT shared secret. If your current `web_ui.shared_secret`
+> (or `dsc_pullserver.shared_secret`) is a placeholder, shorter than 32
+> characters, or has low character diversity, this version refuses to start
+> (fail-closed).** An attacker who guesses the JWT signing key can forge a token
+> for an active administrator and pass the JWT + admin authorization checks, so a
+> weak key is no longer merely warned about.
+>
+> ```sh
+> .\scripts\Generate-SecureKeys.ps1
+> ```
+>
+> Put a strong random value in `web_ui.shared_secret` (or set the `JWT_SECRET`
+> environment variable — a strong override is validated too). A value of 32+ random
+> characters from the generator is sufficient. The same effective key is used by
+> every JWT signing/verification path.
 
 > **If you use the Git-backed configuration repository (Scheduler) and have set a
 > repository password/token, generate the credential-encryption key and add it to
@@ -179,6 +197,34 @@ default protected `Program Files` location is recommended. The installation
 documentation has been updated accordingly (see
 [Windows Deployment Best Practices](installation.md)).
 
+### JWT shared secret: fail closed on a guessable key (administrator session forgery)
+
+A deployment that configured a short, low-diversity, or placeholder JWT shared
+secret accepted that value as the HMAC signing key while emitting only a warning.
+`ResolveJWTSecret` supplied the configured secret directly to JWT signing and
+verification, and `assessSecret` (which detects weak values) reported results
+only as `WARN [SECURITY]` lines and let the server continue. The JWT parser
+accepts HMAC keys of any strength, so an attacker who guessed the key could forge
+an HS256 token with a future expiry and an active administrator's subject, then
+submit it as a bearer token or cookie. After signature verification, the admin
+authorization check trusted the signed subject and granted administrator access
+to the protected API/web routes.
+
+The effective JWT signing key is now **validated at startup and fail-closed**:
+
+- `FatalSecurityErrors` returns a fatal `ERROR [SECURITY]` (and the server
+  refuses to start) when the effective JWT shared secret is below the minimum
+  length, is a well-known placeholder, or has low character diversity — instead
+  of merely warning.
+- The same key resolution is now a **single source of truth**: `ResolveJWTSecret`
+  honors the `JWT_SECRET` environment-variable override first, then
+  `web_ui.shared_secret`, then `dsc_pullserver.shared_secret`. Every signing and
+  verification path (`login`, the JWT auth middleware, `IsAdmin`, SAML and
+  configuration-model endpoints) uses this one resolver, so a weak key cannot be
+  used inconsistently and a strong `JWT_SECRET` override is validated too.
+- Require an operator-generated random key of at least 32 characters
+  (`scripts/Generate-SecureKeys.ps1`).
+
 ## Impacted files
 
 - `web/node.js`
@@ -187,6 +233,9 @@ documentation has been updated accordingly (see
 - `handlers/reregistration_policy.go`
 - `scripts/install-windows.ps1`
 - `scripts/update-windows.ps1`
+- `internal/auth/jwt_secret.go`
+- `internal/auth/security_check.go`
+- `internal/auth/isadmin.go`
 - `internal/cryptosecret/cryptosecret.go` (new: AES-256-GCM at-rest encryption)
 - `internal/db/configuration_repo_settings.go`
 - `internal/schema/appconfig.go`
