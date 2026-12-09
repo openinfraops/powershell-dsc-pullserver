@@ -32,7 +32,9 @@ This release:
 - **restricts the node CSV export to administrators** so an authenticated non-admin
   can no longer download the active or soft-deleted node inventory,
 - **fixes audit attribution for administrator actions made with an API token** so
-  the actor is resolved to the token owner's identity instead of `?`, and
+  the actor is resolved to the token owner's identity instead of `?`,
+- **closes a login account-enumeration oracle** so the unauthenticated login
+  endpoint no longer reveals whether an account is active or SAML-backed, and
 - **upgrades a transitive dependency** (`github.com/ProtonMail/go-crypto`) to
   fix an improper-input-validation denial of service.
 
@@ -490,6 +492,21 @@ token owner's email via the `users` table), falling back to the raw subject and
 handling a missing context gracefully. The affected audit rows and syslog events
 now record the token owner's identity instead of `?`.
 
+### Login endpoint no longer reveals active SAML accounts
+
+`LoginHandler` queried the active users row with the attacker-controlled
+username and returned a distinct error for an active SAML-backed account
+(`Password authentication is not allowed for SAML users`) versus the generic
+failure for a missing or inactive account. Because the login route is
+unauthenticated, this created a response-based account / identity-provider
+membership oracle.
+
+`LoginHandler` now returns the same generic body (`Incorrect username or
+password`), status and headers for a missing account, an inactive account, a
+local account with a wrong password and an active SAML-backed account, so the
+endpoint cannot be used to enumerate whether candidate accounts exist or use
+SAML. The detailed reason is recorded only in the server-side audit log.
+
 ## Impacted files
 
 - `web/node.js`
@@ -522,6 +539,8 @@ now record the token owner's identity instead of `?`.
 - `handlers/user_api.go`, `handlers/saml_config_api.go` (audit actor resolved via `currentUserEmail`)
 - `handlers/agent_api.go`, `handlers/agent_bulk_api.go`, `handlers/configuration_model_api.go`, `handlers/configuration_model_revert.go`, `handlers/module_delete.go`, `handlers/module_upload.go`, `handlers/scheduler_config_api.go` (API-token actor resolution for audit attribution)
 - `handlers/user_api_apitoken_actor_test.go` (new: API-token actor resolution tests)
+- `handlers/user_api.go` (unify login failure responses; API-token actor resolution)
+- `handlers/login_oracle_test.go` (new: login oracle / unauthenticated enumeration tests)
 - `internal/db/mssql_integration_test.go` (comment: CI job location)
 - `internal/db/saml_federation.go` (new: immutable federated lookup + migration bridge)
 - `db/schema_sqlite.sql`

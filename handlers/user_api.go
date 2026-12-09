@@ -232,18 +232,21 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 				       http.Error(w, "Internal error", http.StatusInternalServerError)
 				       return
 			       }
-		       // If source = saml, we refuse password authentication
+		       // If source = saml, we refuse password authentication. The response
+		       // is intentionally identical to the generic failure below so the
+		       // endpoint does not act as an account / identity-provider oracle; the
+		       // detailed reason is recorded only in the server-side audit log.
 		       if strings.ToLower(source) == "saml" {
 			       limiter.LoginFailed(ip)
 			       _ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (password auth not allowed for SAML user)", ip)
-			       http.Error(w, "Password authentication is not allowed for SAML users", http.StatusUnauthorized)
+			       http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			       return
 		       }
 		       // Password verification
 		       if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
 			       limiter.LoginFailed(ip)
 			       _ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (invalid password)", ip)
-			       http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			       http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			       return
 		       }
 		       limiter.LoginSucceeded(ip)
