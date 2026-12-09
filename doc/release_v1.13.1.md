@@ -37,7 +37,10 @@ This release:
   endpoint no longer reveals whether an account is active or SAML-backed, and
 - **fixes the node Status badge** so a node whose last DSC report failed no
   longer turns back to OK in the Nodes page because of a later configuration
-  checksum check, and
+  checksum check,
+- **adds configuration drift detection** so a resource that deviates from its
+  last desired state (or oscillates repeatedly) while the node's configuration
+  checksum is unchanged is flagged and alerted, and
 - **upgrades a transitive dependency** (`github.com/ProtonMail/go-crypto`) to
   fix an improper-input-validation denial of service.
 
@@ -128,6 +131,22 @@ returned.
 adds `saml_issuer` and `saml_subject` columns (and a unique index) to the `users`
 table. These are applied automatically at startup for existing SQLite and SQL
 Server databases; no operator action is required.
+
+**Additive API endpoint (backward compatible).** A new read-only
+`GET /api/v1/drift_events` endpoint is added for the drift-detection feature
+(filters `status`, `agent_id`, `limit`, `offset`). No existing endpoint, field or
+response shape changed.
+
+**Additive configuration keys (operator-facing, not an API change).** The new
+drift-detection feature adds `enable_drift_detection`,
+`drift_detection_interval_mins`, `drift_transition_threshold`,
+`drift_period_hours` and `drift_alert_repeat_minutes` under `dsc_pullserver`.
+They are optional; the feature is off unless `enable_drift_detection` is set.
+
+**Database migration (automatic, not an API change).** The drift-detection
+feature adds two new tables (`drift_state`, `drift_events`). They are created
+automatically at startup for existing SQLite and SQL Server databases; no
+operator action is required.
 
 ## Changes
 
@@ -535,6 +554,46 @@ preserved (they answer "did the last apply succeed"), the heartbeat
 later successful report updates the state to `Success` as before, so the badge
 returns to OK when the node actually recovers.
 
+### Configuration drift detection
+
+The error-group machinery flags resources that **fail to apply** under a
+configuration. A separate, related problem is **configuration drift**: a resource
+that **was** applied to the desired state, then later observes a different state
+on a configuration that has **not changed** — or oscillates between states across
+successive reports. This is the "detect successive state change on period" rule:
+state changes are only meaningful when the node's configuration identity is
+stable, so changes caused by re-applying a **new** configuration are not drift.
+
+Drift detection runs **incrementally at report ingestion** (in the same
+transaction that records the report/error groups), so it costs O(resources) per
+report rather than rescanning history:
+
+- **Stable configuration identity.** The report's `StatusData[].CurrentChecksum`
+  (the MOF checksum) is used as the configuration identity. Every
+  `(agent_id, config_checksum, resource_id)` tuple is tracked independently, so a
+  resource is only ever compared against its **own** last state under the **same**
+  configuration — a config change starts a fresh comparison and never produces a
+  drift event.
+- **`drift_state`** (one row per agent/config/resource) records the last observed
+  state, a windowed transition counter and the last flip time. On each report the
+  current state is compared to the last; no change is a no-op.
+- **`drift_events`** (one row per agent/config/resource) records an open/resolved
+  drift event. A resource that was **in the desired state** and is now **not** is
+  flagged as a **`regression`**; a resource that oscillates more than the
+  configured threshold of state flips within the period is flagged as a **`flip`**
+  (preferred, as it signals instability). When the resource returns to the desired
+  state, the open event is resolved.
+- A resource that is simply **failing and never observed compliant** is an apply
+  error and is handled by the error groups (not drift), so the two signals do not
+  overlap.
+
+Alerting is handled by a new periodic **`drift_detection`** scheduled task (gated
+on `enable_drift_detection`, default interval 5 minutes) that re-emits open
+events subject to `drift_alert_repeat_minutes` deduplication. Open events are
+listed on the Errors page (new "Configuration drift" section) and via
+`GET /api/v1/drift_events`. No existing endpoint or response shape changed, and
+the feature is off unless explicitly enabled.
+
 ## Impacted files
 
 - `web/node.js`
@@ -587,6 +646,18 @@ returns to OK when the node actually recovers.
 - `scripts/Generate-CredentialEncryptionKey.ps1` (new)
 - `doc/Configuration.md`, `doc/dscpull/configuration-repo.md`,
   `doc/installation.md`, `doc/release_v1.13.1.md`
+- `internal/db/drift.go` (new: incremental drift detection, `ApplyDriftTx`, `ListDriftEvents`, `RunDriftDetection`, `EnsureDriftSchema`)
+- `internal/db/drift_test.go` (new: regression / flip / resolve / no-checksum / alert dedup tests)
+- `handlers/drift_api.go` (new: `GET /api/v1/drift_events`)
+- `handlers/drift_api_test.go` (new: drift-events handler tests)
+- `handlers/sendreport.go` (call `ApplyDriftTx` in the report transaction, gated on `enable_drift_detection`)
+- `main_tasks.go` (new `drift_detection` periodic task)
+- `internal/db/initdb.go` (call `EnsureDriftSchema`)
+- `db/schema_sqlite.sql`, `db/schema_mssql.sql` (new `drift_state` / `drift_events` tables)
+- `internal/schema/appconfig.go`, `config_example.json` (drift-detection configuration keys)
+- `internal/routes/web_routes.go` (`GET /api/v1/drift_events`)
+- `templates/error_groups.tmpl`, `web/error_groups.js` (Drift UI: "Configuration drift" section)
+- `web/node.js` (reorder "Resources Not In Desired State" above "Resources In Desired State", add "(After apply)" to both section titles)
 
 ### Credential-at-rest: encrypt the configuration-repository Git credential
 

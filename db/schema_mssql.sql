@@ -152,6 +152,43 @@ IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_error_occ_fp_lastseen
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_error_occ_node' AND object_id = OBJECT_ID('error_occurrences'))
     CREATE INDEX idx_error_occ_node ON error_occurrences(node_id);
 
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='drift_state' AND xtype='U')
+CREATE TABLE drift_state (
+    agent_id NVARCHAR(128) NOT NULL,
+    config_checksum NVARCHAR(128) NOT NULL,
+    resource_id NVARCHAR(255) NOT NULL,
+    resource_name NVARCHAR(255),
+    instance_name NVARCHAR(255),
+    module_name NVARCHAR(255),
+    config_version NVARCHAR(255),
+    last_state INT NOT NULL DEFAULT -1,
+    transition_count INT NOT NULL DEFAULT 0,
+    first_seen DATETIME,
+    last_seen DATETIME,
+    last_flip DATETIME,
+    PRIMARY KEY (agent_id, config_checksum, resource_id)
+);
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='drift_events' AND xtype='U')
+CREATE TABLE drift_events (
+    id INT IDENTITY(1,1) PRIMARY KEY,
+    agent_id NVARCHAR(128) NOT NULL,
+    config_checksum NVARCHAR(128) NOT NULL,
+    config_version NVARCHAR(255),
+    resource_id NVARCHAR(255) NOT NULL,
+    resource_name NVARCHAR(255),
+    instance_name NVARCHAR(255),
+    module_name NVARCHAR(255),
+    drift_type NVARCHAR(32),
+    transition_count INT NOT NULL DEFAULT 0,
+    status NVARCHAR(16) NOT NULL DEFAULT 'open',
+    first_seen DATETIME,
+    last_seen DATETIME,
+    last_alerted_at DATETIME,
+    CONSTRAINT ux_drift_events UNIQUE (agent_id, config_checksum, resource_id)
+);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_drift_events_status' AND object_id = OBJECT_ID('drift_events'))
+    CREATE INDEX idx_drift_events_status ON drift_events(status, last_seen);
+
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='dsc_infra_info' AND xtype='U')
 CREATE TABLE dsc_infra_info (
     id INT PRIMARY KEY CHECK (id = 1),

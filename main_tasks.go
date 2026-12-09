@@ -23,6 +23,7 @@ const (
 	taskConfigurationVersionCleanup = "configuration_version_cleanup"
 	taskEphemeralNodeCleanup        = "ephemeral_node_cleanup"
 	taskErrorDetection              = "error_detection"
+	taskDriftDetection              = "drift_detection"
 	taskIndexMaintenance            = "index_maintenance"
 )
 
@@ -71,6 +72,7 @@ func buildScheduledTasks(dbConn *sql.DB, repoSettings db.ConfigurationRepoSettin
 		configurationVersionCleanupTask(cfg),
 		ephemeralNodeCleanupTask(cfg),
 		errorDetectionTask(cfg),
+		driftDetectionTask(cfg),
 		releaseCheckTask(cfg),
 		logCleanupTask(cfg),
 		indexMaintenanceTask(cfg),
@@ -262,6 +264,53 @@ func errorDetectionTask(cfg schema.HTTPConfig) service.ScheduledTask {
 			}
 			msg := fmt.Sprintf("Evaluated error groups: %d alert(s)", alerted)
 			logs.WriteLogFile(fmt.Sprintf("INFO [ERROR DETECTION] %s", msg))
+			return msg, nil
+		},
+	}
+}
+
+// driftDetectionTask alerts on open configuration-drift events (resources whose
+// state flips / regresses while the node's configuration checksum is unchanged),
+// re-evaluating them on the configured interval and applying temporal
+// deduplication (drift_alert_repeat_minutes).
+func driftDetectionTask(cfg schema.HTTPConfig) service.ScheduledTask {
+	enabled := cfg.EnableDriftDetection
+	interval := intervalFromMins(cfg.DriftDetectionIntervalMins, 5)
+	detParams := db.DriftDetectionParams{
+		Now:       time.Now().UTC(),
+		Repeat:    db.DefaultDriftAlertRepeat,
+		Period:    db.DefaultDriftPeriod,
+		Threshold: db.DefaultDriftTransitionThreshold,
+	}
+	if cfg.DriftAlertRepeatMinutes > 0 {
+		detParams.Repeat = time.Duration(cfg.DriftAlertRepeatMinutes) * time.Minute
+	}
+	if cfg.DriftPeriodHours > 0 {
+		detParams.Period = time.Duration(cfg.DriftPeriodHours) * time.Hour
+	}
+	if cfg.DriftTransitionThreshold > 0 {
+		detParams.Threshold = cfg.DriftTransitionThreshold
+	}
+	if enabled {
+		logs.WriteLogFile(fmt.Sprintf("INFO [DRIFT DETECTION] Enabled: interval=%d minute(s), threshold=%d, period=%dh, repeat=%dm", interval/time.Minute, detParams.Threshold, int(detParams.Period/time.Hour), int(detParams.Repeat/time.Minute)))
+	}
+	return service.ScheduledTask{
+		Key:         taskDriftDetection,
+		DisplayName: "Drift detection",
+		Enabled:     enabled,
+		Interval:    interval,
+		Run: func(dbConn *sql.DB, driver string) (string, error) {
+			events, err := db.RunDriftDetection(dbConn, detParams)
+			if err != nil {
+				logs.WriteLogFile(fmt.Sprintf("ERROR [DRIFT DETECTION] %v", err))
+				return "", err
+			}
+			alerted := len(events)
+			for _, e := range events {
+				logs.WriteLogFile(fmt.Sprintf("ALERT [DRIFT DETECTION] node=%s resource=%s type=%s transitions=%d", e.NodeName, e.ResourceID, e.DriftType, e.TransitionCount))
+			}
+			msg := fmt.Sprintf("Evaluated drift events: %d open (alert repeat window)", alerted)
+			logs.WriteLogFile(fmt.Sprintf("INFO [DRIFT DETECTION] %s", msg))
 			return msg, nil
 		},
 	}

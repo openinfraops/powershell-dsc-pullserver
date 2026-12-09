@@ -143,6 +143,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("GET /api/v1/error_groups/{fingerprint}", jwtAuthMiddleware(http.HandlerFunc(handlers.ErrorGroupGetHandler)))
 	mux.Handle("GET /api/v1/error_groups/{fingerprint}/nodes", jwtAuthMiddleware(http.HandlerFunc(handlers.ErrorGroupNodesHandler)))
 	mux.Handle("PUT /api/v1/error_groups/{fingerprint}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.ErrorGroupUpdateHandler))))
+	mux.Handle("GET /api/v1/drift_events", jwtAuthMiddleware(http.HandlerFunc(handlers.DriftEventsListHandler)))
 	// Reviewable security notifications (tray + admin page).
 	mux.Handle("GET /api/v1/notifications/summary", jwtAuthMiddleware(http.HandlerFunc(handlers.SecurityNotificationSummaryHandler)))
 	mux.Handle("GET /api/v1/notifications", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.SecurityNotificationListHandler))))

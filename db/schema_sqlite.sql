@@ -81,6 +81,43 @@ CREATE TABLE IF NOT EXISTS error_occurrences (
 );
 CREATE INDEX IF NOT EXISTS idx_error_occ_fp_lastseen ON error_occurrences(fingerprint, last_seen);
 CREATE INDEX IF NOT EXISTS idx_error_occ_node ON error_occurrences(node_id);
+-- Table tracking the last observed state of each resource under a configuration,
+-- so state transitions (drift) can be detected incrementally per report.
+CREATE TABLE IF NOT EXISTS drift_state (
+    agent_id TEXT NOT NULL,
+    config_checksum TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    resource_name TEXT,
+    instance_name TEXT,
+    module_name TEXT,
+    config_version TEXT,
+    last_state INTEGER NOT NULL DEFAULT -1,
+    transition_count INTEGER NOT NULL DEFAULT 0,
+    first_seen TIMESTAMP,
+    last_seen TIMESTAMP,
+    last_flip TIMESTAMP,
+    PRIMARY KEY (agent_id, config_checksum, resource_id)
+);
+-- Detected configuration drift events (a resource drifting under an unchanged
+-- configuration). One row per (agent, config checksum, resource).
+CREATE TABLE IF NOT EXISTS drift_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    config_checksum TEXT NOT NULL,
+    config_version TEXT,
+    resource_id TEXT NOT NULL,
+    resource_name TEXT,
+    instance_name TEXT,
+    module_name TEXT,
+    drift_type TEXT,
+    transition_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'open',
+    first_seen TIMESTAMP,
+    last_seen TIMESTAMP,
+    last_alerted_at TIMESTAMP,
+    UNIQUE (agent_id, config_checksum, resource_id)
+);
+CREATE INDEX IF NOT EXISTS idx_drift_events_status ON drift_events(status, last_seen);
 -- Table to track DSC infrastructure information (web version, db version, update date)
 CREATE TABLE IF NOT EXISTS dsc_infra_info (
     id INTEGER PRIMARY KEY CHECK (id = 1),

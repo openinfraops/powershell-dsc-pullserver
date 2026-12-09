@@ -214,11 +214,17 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 func applyErrorGroups(tx *sql.Tx, agentId string, report schema.DscReport, now time.Time, reportId int64) error {
 	var rules []schema.CategoryRule
 	dailyLimit := 0
+	threshold := 0
+	period := time.Duration(0)
 	if global.AppConfig != nil {
 		rules = global.AppConfig.DSCPullServer.ErrorCategories
 		dailyLimit = global.AppConfig.DSCPullServer.ErrorFingerprintDailyLimit
+		threshold = global.AppConfig.DSCPullServer.DriftTransitionThreshold
+		if global.AppConfig.DSCPullServer.DriftPeriodHours > 0 {
+			period = time.Duration(global.AppConfig.DSCPullServer.DriftPeriodHours) * time.Hour
+		}
 	}
-	return db.ApplyErrorGroupsTx(tx, db.ErrorGroupWriteInput{
+	if err := db.ApplyErrorGroupsTx(tx, db.ErrorGroupWriteInput{
 		AgentID:    agentId,
 		ReportID:   reportId,
 		Errors:     report.Errors,
@@ -226,7 +232,28 @@ func applyErrorGroups(tx *sql.Tx, agentId string, report schema.DscReport, now t
 		Now:        now,
 		Rules:      rules,
 		DailyLimit: dailyLimit,
-	})
+	}); err != nil {
+		return err
+	}
+	// Drift detection shares the same report transaction. It is gated on the
+	// configuration flag so the drift tables are only consulted when the feature
+	// is enabled; it only runs when the report carries a MOF checksum (a stable
+	// configuration identity).
+	driftEnabled := false
+	if global.AppConfig != nil {
+		driftEnabled = global.AppConfig.DSCPullServer.EnableDriftDetection
+	}
+	if driftEnabled {
+		return db.ApplyDriftTx(tx, db.DriftInput{
+			AgentID:    agentId,
+			ReportID:   reportId,
+			StatusData: report.StatusData,
+			Now:        now,
+			Threshold:  threshold,
+			Period:     period,
+		})
+	}
+	return nil
 }
 
 // rebootRequestedString normalizes the reports.reboot_requested column (TEXT):
