@@ -7,18 +7,21 @@ function loadNodeProperties() {
     var node = getNodeName();
     $('#nodeName').text(node);
     $.getJSON('/api/v1/agents/' + node + '/properties', function(data) {
-        var tbody = '';
+        // Build the rows with jQuery DOM methods so untrusted values (a node
+        // property value) are rendered as text and never interpreted as HTML.
+        var $tbody = $('#nodePropertiesTable tbody').empty();
         data.forEach(function(np) {
-            tbody += '<tr>' +
-                '<td data-prop-id="' + np.property_id + '"></td>' +
-                '<td>' + (np.value || '') + '</td>' +
-                '<td>' +
-                    '<button class="btn btn-sm btn-info edit-btn" data-id="' + np.property_id + '"><i class="fas fa-edit"></i></button> ' +
-                    '<button class="btn btn-sm btn-danger delete-btn" data-id="' + np.property_id + '"><i class="fas fa-trash"></i></button>' +
-                '</td>' +
-            '</tr>';
+            var $tr = $('<tr>');
+            $tr.append($('<td>').attr('data-prop-id', np.property_id));
+            $tr.append($('<td>').text(np.value || ''));
+            $tr.append($('<td>')
+                .append($('<button>').addClass('btn btn-sm btn-info edit-btn').attr('data-id', np.property_id)
+                    .append($('<i>').addClass('fas fa-edit')))
+                .append(' ')
+                .append($('<button>').addClass('btn btn-sm btn-danger delete-btn').attr('data-id', np.property_id)
+                    .append($('<i>').addClass('fas fa-trash'))));
+            $tbody.append($tr);
         });
-        $('#nodePropertiesTable tbody').html(tbody);
         // Fill in the property names
         $.getJSON('/api/v1/properties', function(props) {
             $('#nodePropertiesTable tbody tr').each(function() {
@@ -31,11 +34,10 @@ function loadNodeProperties() {
 }
 function loadPropertyOptions() {
     $.getJSON('/api/v1/properties', function(props) {
-        var options = '';
+        var $select = $('#modalPropertySelect').empty();
         props.forEach(function(p) {
-            options += '<option value="' + p.id + '">' + p.name + '</option>';
+            $select.append($('<option>').val(p.id).text(p.name));
         });
-        $('#modalPropertySelect').html(options);
     });
 }
 $(function() {
