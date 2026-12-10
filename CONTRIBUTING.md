@@ -2,6 +2,8 @@
 
 Thanks for your interest in **go-dsc-pull**. Feedback, bug reports and contributions to the code or documentation are welcome.
 
+All participants are expected to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Reporting issues
 
 - Open an issue describing the problem: steps to reproduce, expected vs actual behaviour.

@@ -80,6 +80,8 @@ To build the binary yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Contributions to the code or documentation are welcome. Open an issue for bug reports and ideas; to build, test and open a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+All participants are expected to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Security
 
 - [Security model & hardening](doc/dscpull/security.md) — authentication, client-certificate validation, certificate lifecycle, rate limiting, and the [threat model](doc/dscpull/security.md#threat-model).
