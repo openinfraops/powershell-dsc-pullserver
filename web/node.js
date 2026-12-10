@@ -953,6 +953,10 @@ $(document).ready(function() {
                             renderAll();
                         }
                     });
+                    // Adding a tag marks the agent needs_recompile=1, which reveals
+                    // the "Recompute configuration" button. Re-fetch the agent so the
+                    // button appears immediately instead of after a manual reload.
+                    refreshAgent();
                 }
             });
         });
@@ -976,6 +980,10 @@ $(document).ready(function() {
                             renderAll();
                         }
                     });
+                    // Removing a tag marks the agent needs_recompile=1, which reveals
+                    // the "Recompute configuration" button. Re-fetch the agent so the
+                    // button appears immediately instead of after a manual reload.
+                    refreshAgent();
                 }
             });
         });
