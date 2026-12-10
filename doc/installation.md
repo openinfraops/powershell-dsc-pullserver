@@ -57,12 +57,6 @@ The server is a single self-contained **Go** executable (no Go runtime required 
      ```
      The repository Git password/token stored in the database is **encrypted at rest** with this key (AES-256-GCM). **If a repository credential is configured but `credential_encryption_key` is missing, the server refuses to start.** (If you do not use the configuration repository, this step is not required.)
 
-   - **Generate the secret-encryption certificate** (only if you store **sensitive configuration values** as `[Encrypted]<CMS blob>` in your PSD1 manifests). Generate a dedicated public certificate and its thumbprint with the `init-secret-key` subcommand, then add the two values printed to `dsc_pullserver` in `config.json`:
-     ```sh
-     .\DSC-Admin-Console.exe init-secret-key
-     ```
-     This creates a self-signed RSA certificate (`CN=dsc-secret-encryption`), installs the **private key** in `Cert:\LocalMachine\My`, exports the **public** `.cer`, and prints the `secret_certificate_file` and `secret_certificate_thumbprint` values to paste into `config.json`. The private key is never placed on the compiler command line. Regenerating the key invalidates existing `[Encrypted]` values (they must be re-encrypted). If you do not use `[Encrypted]` secrets, this step is not required.
-
 3. **Database setup:**
    - **SQLite:** nothing to do. The server creates the `dsc.db` file and the tables automatically on first start (`db.InitDB`).
    - **MSSQL:** the **database** must exist on your SQL Server instance (`CREATE DATABASE DSCPullServer`). The **tables** are created automatically by the server on start; the [db/schema_mssql.sql](../db/schema_mssql.sql) script is provided as a reference and for pre-provisioning if you prefer to create the schema before first run.

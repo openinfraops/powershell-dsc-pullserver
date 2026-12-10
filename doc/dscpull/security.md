@@ -304,7 +304,33 @@ For **multi-instance / high-availability** deployments use the **MSSQL** driver 
 - Treat the **registration key** (`registrationKey`) as a secret and rotate it carefully (re-registration is required on change).
 - Restrict admin access and review the logs (`logs/` directory) regularly.
 - Rotate the SAML SP key/cert and the JWT `shared_secret` periodically.
+- Protect and rotate the **secret-encryption certificate** used for `[Encrypted]` configuration values (rotation invalidates existing values, which must be re-encrypted). Keep the private key in `Cert:\LocalMachine\My`.
 - Keep the database connection and schema up to date (see the [Database Schema](../DatabaseSchema.md) reference).
+
+### Secret-encryption certificate (`[Encrypted]` configuration values)
+
+Sensitive values inside a configuration PSD1 manifest can be committed to git as `[Encrypted]<CMS blob>` instead of plaintext, protected by a dedicated public certificate. Only the pull server holds the private key, so only it can decrypt these values during compilation.
+
+**Generating the certificate.** Use the `init-secret-key` subcommand on the pull server:
+
+```sh
+.\DSC-Admin-Console.exe init-secret-key
+```
+
+It generates a self-signed **RSA** certificate (`CN=dsc-secret-encryption`, Document Encryption EKU `1.3.6.1.4.1.311.80.1`), installs the **private key** in `Cert:\LocalMachine\My`, exports the **public** `.cer`, and prints the two values to add under `dsc_pullserver` in `config.json`:
+
+- `secret_certificate_file` — path of the exported **public** `.cer`.
+- `secret_certificate_thumbprint` — SHA1 thumbprint of the installed certificate.
+
+The private key is **never** placed on the command line. The compiler (`Compile-Configurations.ps1`) resolves the certificate from the thumbprint (`DSC_SECRET_CERT_THUMBPRINT`) or from the public certificate passed via `-PublicKeyPath`, and decrypts `[Encrypted]` values with `Unprotect-CmsMessage`.
+
+**Encrypting a value.** Encrypt a secret with the public certificate and paste the resulting `[Encrypted]<...>` blob into the PSD1 (stored in git):
+
+```sh
+Convert-DSCPassword -Value 'Secret123' -PublicKeyPath '.\dsc-secret-encryption.cer'
+```
+
+**Rotation.** Regenerating the certificate **invalidates** every existing `[Encrypted]` value (they were encrypted with the previous public key); they must be re-encrypted with the new certificate before the next compilation. If an `[Encrypted]` value is found but no matching certificate is available, compilation fails with an error pointing at `init-secret-key`.
 
 ### Monitoring endpoints
 
