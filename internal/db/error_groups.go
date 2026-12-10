@@ -190,25 +190,31 @@ func ApplyErrorGroupsTx(tx *sql.Tx, in ErrorGroupWriteInput) error {
 // it surfaces again in the active view (instead of staying hidden under the
 // Archived Errors filter).
 func upsertErrorGroup(tx *sql.Tx, fingerprint, category, resourceType, sampleMessage string, configVersion string, seen interface{}) error {
-	res, err := tx.Exec(`UPDATE error_groups SET category=?, resource_type=?, sample_message=?, last_seen=?, first_config_version=COALESCE(NULLIF(first_config_version,''), ?),
-		archived = CASE WHEN archived = 1 THEN 0 ELSE archived END,
-		status = CASE WHEN archived = 1 THEN ? ELSE status END,
-		status_changed_at = CASE WHEN archived = 1 THEN ? ELSE status_changed_at END,
-		status_changed_by = CASE WHEN archived = 1 THEN 'auto (reappeared)' ELSE status_changed_by END
-		WHERE fingerprint=?`,
-		category, resourceType, sampleMessage, seen, configVersion, ErrorGroupStatusReopened, seen, fingerprint)
-	if err != nil {
+	// Base fields are refreshed on every report for an existing group (a no-op
+	// when the group does not exist yet).
+	if _, err := tx.Exec(`UPDATE error_groups SET category=?, resource_type=?, sample_message=?, last_seen=?, first_config_version=COALESCE(NULLIF(first_config_version,''), ?) WHERE fingerprint=?`,
+		category, resourceType, sampleMessage, seen, configVersion, fingerprint); err != nil {
 		return err
 	}
-	rows, err := res.RowsAffected()
-	if err != nil {
+	// A group that was archived and reappears on a report is unarchived and
+	// reopened so it surfaces again in the active view. This is kept in a
+	// separate UPDATE (rather than a "CASE WHEN archived = 1 THEN ... END" in the
+	// SET clause) because T-SQL rejects that expression when archived is a BIT
+	// column (error 4145) — which used to fail and roll the whole report back.
+	if _, err := tx.Exec(`UPDATE error_groups SET archived=0, status=?, status_changed_at=?, status_changed_by='auto (reappeared)' WHERE fingerprint=? AND archived=1`,
+		ErrorGroupStatusReopened, seen, fingerprint); err != nil {
 		return err
 	}
-	if rows == 0 {
-		_, err = tx.Exec(`INSERT INTO error_groups (fingerprint, category, resource_type, sample_message, first_seen, last_seen, first_config_version, status) VALUES (?,?,?,?,?,?,?,?)`,
+	var exists int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM error_groups WHERE fingerprint=?`, fingerprint).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		_, err := tx.Exec(`INSERT INTO error_groups (fingerprint, category, resource_type, sample_message, first_seen, last_seen, first_config_version, status) VALUES (?,?,?,?,?,?,?,?)`,
 			fingerprint, category, resourceType, sampleMessage, seen, seen, configVersion, ErrorGroupStatusOpen)
+		return err
 	}
-	return err
+	return nil
 }
 
 // upsertErrorOccurrence updates an existing occurrence or inserts a new one.
