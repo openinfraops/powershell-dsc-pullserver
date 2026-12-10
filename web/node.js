@@ -987,9 +987,13 @@ $(document).ready(function() {
                 }
             });
         });
-    // Load the list of reports
+    // Load the list of reports. We intentionally do NOT pass mofapplied=1 so the
+    // selector and status chart include every report the node sent back — in
+    // particular failures / errors, whose StatusData has no MetaData block and
+    // would otherwise be filtered out (mof_applied = 0) even though they are
+    // stored and counted. The status colours render success/failure/unknown.
     $.ajax({
-        url: `/api/v1/agents/${agentId}/reports?mofapplied=1`,
+        url: `/api/v1/agents/${agentId}/reports`,
         method: 'GET',
         dataType: 'json',
         success: function(reports) {
