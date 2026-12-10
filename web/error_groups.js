@@ -307,19 +307,21 @@ function egChangeStatus(status) {
 
 // --- Configuration drift events (GET /api/v1/drift_events) ---
 
+// The drift badge helpers return jQuery elements so the caller can append them
+// with .append() — no untrusted status/type value ever reaches an .html() sink.
 function dgStatusBadge(status) {
     const map = {
         open:     ['badge-warning', 'Open'],
         resolved: ['badge-success', 'Resolved'],
     };
     const entry = map[status] || ['badge-secondary', status || '—'];
-    return `<span class="badge ${entry[0]}">${egEsc(entry[1])}</span>`;
+    return $('<span>').addClass('badge ' + entry[0]).text(entry[1]);
 }
 
 function dgTypeBadge(t) {
-    if (t === 'regression') return '<span class="badge badge-danger">Regression</span>';
-    if (t === 'flip') return '<span class="badge badge-warning">Flip</span>';
-    return '<span class="badge badge-secondary">' + egEsc(t || '—') + '</span>';
+    if (t === 'regression') return $('<span>').addClass('badge badge-danger').text('Regression');
+    if (t === 'flip') return $('<span>').addClass('badge badge-warning').text('Flip');
+    return $('<span>').addClass('badge badge-secondary').text(t || '—');
 }
 
 function dgLoadDrift() {
@@ -342,12 +344,12 @@ function dgLoadDrift() {
                 const resource = e.resource_name || e.resource_id || '—';
                 const tr = $('<tr>');
                 tr.append($('<td>').text(e.node_name || '—'));
-                tr.append($('<td>').html('<code>' + egEsc(resource) + '</code>'));
+                tr.append($('<td>').append($('<code>').text(resource)));
                 tr.append($('<td>').text(e.instance_name || '—'));
                 tr.append($('<td>').text(e.module_name || '—'));
-                tr.append($('<td>').html(dgTypeBadge(e.drift_type)));
+                tr.append($('<td>').append(dgTypeBadge(e.drift_type)));
                 tr.append($('<td>').text(e.transition_count));
-                tr.append($('<td>').html(dgStatusBadge(e.status)));
+                tr.append($('<td>').append(dgStatusBadge(e.status)));
                 tr.append($('<td>').text(egFmtDate(e.first_seen)));
                 tr.append($('<td>').text(egFmtDate(e.last_seen)));
                 $tbody.append(tr);
