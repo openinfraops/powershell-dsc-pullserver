@@ -24,6 +24,11 @@ func AgentReportsListHandler(w http.ResponseWriter, r *http.Request) {
 	var rows *sql.Rows
 	var debugMsg string
 	query := `SELECT id, job_id, created_at, status, reboot_requested FROM reports WHERE agent_id = ?`
+	// Hide routine consistency checks (mof_applied = 0 AND no errors): they carry
+	// no status/outcome and flood the view every ~30s. Failures also have
+	// mof_applied = 0 but carry errors, so they remain visible; any report that
+	// applied a MOF (mof_applied = 1) or carries a status stays visible too.
+	query += ` AND NOT (mof_applied = 0 AND (errors IS NULL OR LTRIM(RTRIM(errors)) = '' OR LTRIM(RTRIM(errors)) = '[]'))`
 	params := []interface{}{agentId}
 	if opType != "" {
 		opTypeLower := strings.ToLower(opType)
