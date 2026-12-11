@@ -20,8 +20,10 @@ func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler
 
 			// 1. Try to read the JWT from the cookie
 			var tokenStr string
+			fromCookie := false
 			if cookie, err := r.Cookie("jwt_token"); err == nil {
 				tokenStr = cookie.Value
+				fromCookie = true
 			} else if strings.HasPrefix(auth, "Bearer ") {
 				// 2. Otherwise, fall back to the Authorization header (API, compatibility)
 				tokenStr = strings.TrimPrefix(auth, "Bearer ")
@@ -63,6 +65,17 @@ func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler
 							}
 							ctx := context.WithValue(r.Context(), "userId", sub)
 							r = r.WithContext(ctx)
+						}
+					}
+					// CSRF protection: a state-changing request authenticated via
+					// the browser cookie must originate from the same host as the
+					// server. This blocks cross-origin forgery from a same-site
+					// sibling origin, which SameSite=Lax does not prevent. When the
+					// token came from an Authorization header (bearer/API client) the
+					// request is not browser-driven and is exempt.
+					if fromCookie && isStateChangingMethod(r.Method) {
+						if !verifySameOriginRequest(w, r) {
+							return
 						}
 					}
 					next.ServeHTTP(w, r)
