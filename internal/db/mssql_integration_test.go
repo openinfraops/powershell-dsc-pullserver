@@ -89,8 +89,16 @@ func mssqlDSN(user, pass, host string, port int, dbName string) string {
 // connectWithRetry opens the pool and pings until the server answers, returning
 // the first successful ping. This absorbs the SQL Server container warm-up after
 // the port is exposed but before the engine accepts queries.
+//
+// It opens with the "mssql" driver name (not "sqlserver"). go-mssqldb registers
+// two drivers: "mssql" performs query-token pre-processing (translating "?") and
+// "sqlserver" is the preferred one that does NOT pre-process. The production app
+// is configured with `database.driver = "mssql"` (see config_example.json /
+// doc/Configuration.md) and every DB query in this codebase uses "?" placeholders,
+// so the driver used here MUST be "mssql" for the "?" to be translated to @pN on a
+// real engine; with "sqlserver" the queries fail with "Incorrect syntax near '?'".
 func connectWithRetry(dsn string, timeout time.Duration) (*sql.DB, error) {
-	database, err := sql.Open("sqlserver", dsn)
+	database, err := sql.Open("mssql", dsn)
 	if err != nil {
 		return nil, err
 	}
