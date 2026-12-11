@@ -3,11 +3,13 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 // AgentReportsListHandler returns the list of reports of an agent
@@ -51,20 +53,25 @@ func AgentReportsListHandler(w http.ResponseWriter, r *http.Request) {
 	count := 0
 	for rows.Next() {
 		var rep schema.ReportSummary
-		var rebootRequested string
+		var rebootRequested sql.NullString
 		var errorsRaw, statusDataRaw sql.NullString
-		if err := rows.Scan(&rep.ID, &rep.JobId, &rep.CreatedAt, &rep.Status, &rebootRequested, &errorsRaw, &statusDataRaw); err == nil {
-			rep.RebootRequested = schema.ParseBoolFlexible(rebootRequested)
-			// Hide only reports whose errors are pure generic placeholders (e.g.
-			// DSCEngine / "Unknown", ErrorCode 0): they carry no actionable detail.
-			// Reports WITHOUT any error (routine consistency checks) and reports
-			// carrying a real failure message both stay visible.
-			if isNoiseOnlyReport(errorsRaw, statusDataRaw) {
-				continue
-			}
-			reports = append(reports, rep)
-			count++
+		if err := rows.Scan(&rep.ID, &rep.JobId, &rep.CreatedAt, &rep.Status, &rebootRequested, &errorsRaw, &statusDataRaw); err != nil {
+			// A NULL in a nullable column must not silently drop the report.
+			log.Printf("[REPORTS-LIST] scan error (skipping report): %v", err)
+			continue
 		}
+		if rebootRequested.Valid {
+			rep.RebootRequested = schema.ParseBoolFlexible(rebootRequested.String)
+		}
+		// Hide only reports whose errors are pure generic placeholders (e.g.
+		// DSCEngine / "Unknown", ErrorCode 0): they carry no actionable detail.
+		// Reports WITHOUT any error (routine consistency checks) and reports
+		// carrying a real failure message both stay visible.
+		if isNoiseOnlyReport(errorsRaw, statusDataRaw) {
+			continue
+		}
+		reports = append(reports, rep)
+		count++
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Debug-OperationType", debugMsg+" | Results: "+strconv.Itoa(count))
