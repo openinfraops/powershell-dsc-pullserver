@@ -13,9 +13,23 @@ everything.
 | `dsc-pull-server-dsc.log` | DSC protocol & node-facing traffic. |
 | `dsc-pull-server-scheduler.log` | Scheduler & scheduled tasks. |
 | `dsc-pull-server-core.log` | Startup/shutdown, DB/schema, security, and any message without a recognized category. |
+| `dsc-pull-server-error.log` | **Every error-level message** (SQL/DB errors, failed operations, refusals, exceptions …). Always written. |
 
 > The service account needs **write** access to the installation directory to
 > create/rotate these files (see [Installation](installation.md)).
+
+## Error log
+
+The `dsc-pull-server-error.log` file is a **diagnostic** file that mirrors every
+error-level message, so you can inspect failures (SQL/DB errors and the like)
+without having to run the binary in a console. It is **always** written (it is
+not affected by `disable_category_logs`) and is rotated/cleaned like the other
+files.
+
+A message is considered an error when it contains an error-level keyword
+(`error`, `failed`/`failure`, `unable`, `could not`, `refused`, `denied`,
+`exception`, `panic`, `invalid`, `missing`, `cannot`). Informational and
+warning-only lines are not written there.
 
 ## What goes in each file
 
