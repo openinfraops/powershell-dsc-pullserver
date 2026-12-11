@@ -1,6 +1,6 @@
 module github.com/openinfraops/powershell-dsc-pullserver
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/crewjam/saml v0.6.3
@@ -41,7 +41,7 @@ require (
 	github.com/shopspring/decimal v1.4.0 // indirect
 	github.com/skeema/knownhosts v1.3.1 // indirect
 	github.com/xanzy/ssh-agent v0.3.3 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	modernc.org/libc v1.80.1 // indirect
