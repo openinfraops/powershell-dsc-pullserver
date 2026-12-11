@@ -8,9 +8,10 @@ import (
 )
 
 // TestAgentReportsList_KeepsSuccessReports reproduces the node report list
-// against the real reports schema to ensure a mof_applied=1 / status=Success
-// report is NOT hidden by the noise-only filter, while a report whose only
-// errors are generic placeholders IS hidden.
+// against the real reports schema. The list must contain ONLY reports with
+// mof_applied=1: routine consistency checks (mof=0) and noise reports whose
+// only errors are generic placeholders (DSCEngine/"Unknown", also mof=0) are
+// hidden, while mof_applied=1 reports (even with a NULL reboot_requested) stay.
 func TestAgentReportsList_KeepsSuccessReports(t *testing.T) {
 	database := setupAgentsDB(t)
 	injectShared(t, database, false)
@@ -63,13 +64,16 @@ func TestAgentReportsList_KeepsSuccessReports(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &reports); err != nil {
 		t.Fatalf("bad JSON: %v (%s)", err, rec.Body.String())
 	}
-	if len(reports) != 4 {
-		t.Fatalf("expected 4 visible reports (2 Success + 1 routine + 1 NULL reboot), got %d: %s", len(reports), rec.Body.String())
+	// Routine consistency (mof_applied=0) and the noise report (mof_applied=0)
+	// are now both hidden; only the 3 mof_applied=1 reports are visible.
+	if len(reports) != 3 {
+		t.Fatalf("expected 3 visible reports (2 Success + 1 NULL reboot, all mof_applied=1), got %d: %s", len(reports), rec.Body.String())
 	}
-	// The noise report (9de74ec9) must not be present.
+	// The noise report (9de74ec9) and the routine consistency report
+	// (7c94036b) must not be present.
 	for _, r := range reports {
-		if r["job_id"] == "9de74ec9-f55a-11f1-be13-005056b8fd3e" {
-			t.Fatalf("noise report should have been hidden: %s", rec.Body.String())
+		if r["job_id"] == "9de74ec9-f55a-11f1-be13-005056b8fd3e" || r["job_id"] == "7c94036b-f55a-11f1-be13-005056b8fd3e" {
+			t.Fatalf("mof_applied=0 report should have been hidden: %s", rec.Body.String())
 		}
 	}
 }
