@@ -117,6 +117,7 @@ type driftResource struct {
 	ModuleName   string
 	ConfigName   string
 	InDesired    bool
+	StateChanged bool
 }
 
 // EnsureDriftSchema creates the drift_state and drift_events tables for
@@ -251,8 +252,14 @@ func applyDriftResource(tx *sql.Tx, in DriftInput, checksum string, r driftResou
 		return nil
 	}
 
+	// deviated reports whether the resource drifted in this report. A resource
+	// that is still not in the desired state obviously drifted; so does one whose
+	// state had to change (StateChanged) to reach the desired state — it was out
+	// of the desired state during this cycle even though it ends compliant. Only
+	// resources that were in the desired state AND needed no change are non-drift.
+	deviated := !r.InDesired || r.StateChanged
 	curState := 0
-	if r.InDesired {
+	if !deviated {
 		curState = 1
 	}
 
@@ -296,13 +303,14 @@ func applyDriftResource(tx *sql.Tx, in DriftInput, checksum string, r driftResou
 		return err
 	}
 
-	// A resource that was in the desired state under the same configuration and
-	// is now out of it is "drift" (it was compliant after apply, then deviated).
-	// A resource that oscillates (>= threshold flips within the period) is
-	// flagged as a recurring flip (preferred, as it indicates instability). A
-	// resource that is simply failing and was never observed compliant is an
-	// apply error, handled by the error groups, not drift.
-	if !r.InDesired {
+	// A resource that deviated from the desired state under the same
+	// configuration is drift: either it was compliant after apply then deviated
+	// (regression), or its state had to change to stay compliant (StateChanged =
+	// auto-corrected drift) / it oscillates (>= threshold flips within the period,
+	// a flip, preferred as it indicates instability). A resource that is simply
+	// failing and was never observed compliant is an apply error, handled by the
+	// error groups, not drift.
+	if deviated {
 		driftType := ""
 		switch {
 		case newTrans >= in.Threshold:
@@ -315,7 +323,8 @@ func applyDriftResource(tx *sql.Tx, in DriftInput, checksum string, r driftResou
 		}
 		return nil
 	}
-	// The resource is back in the desired state: resolve any open drift.
+	// The resource is back in the desired state without any change: resolve any
+	// open drift.
 	return resolveDriftEvent(tx, in.AgentID, checksum, key, now)
 }
 
@@ -371,6 +380,7 @@ func extractDriftResources(statusData []string) (string, []driftResource) {
 				if v, ok := obj["InDesiredState"].(bool); ok {
 					desiredState = v
 				}
+				stateChanged := schema.ParseBoolFlexible(obj["StateChanged"])
 				resources = append(resources, driftResource{
 					ResourceID:   mapString(obj, "ResourceId"),
 					ResourceName: mapString(obj, "ResourceName"),
@@ -378,6 +388,7 @@ func extractDriftResources(statusData []string) (string, []driftResource) {
 					ModuleName:   mapString(obj, "ModuleName"),
 					ConfigName:   mapString(obj, "ConfigurationName"),
 					InDesired:    desiredState,
+					StateChanged: stateChanged,
 				})
 			}
 		}
