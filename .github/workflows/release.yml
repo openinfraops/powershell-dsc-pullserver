@@ -42,6 +42,36 @@ jobs:
             echo "::error::Tag name '${GITHUB_REF_NAME}' does not match the required version format v<major>.<minor>.<patch> (e.g. v1.13.0)."
             exit 1
           fi
+      - name: Guard - version markers match the tag
+        # The release tag, the app version and the stored database version must all
+        # agree. build/version.json is the single source of truth; the tagged
+        # release must not ship a binary whose version or schema stamp differs
+        # from the tag. This rejects, at release time, a drift that would let an
+        # operator deploy a binary whose db_version is not the release version.
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -oP '"version"\s*:\s*"\K[^"]+' build/version.json)
+          EXPECTED="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$EXPECTED" ]; then
+            echo "::error::build/version.json (${VERSION}) does not match the release tag (${GITHUB_REF_NAME}). Bump the version before tagging."
+            exit 1
+          fi
+          for f in db/schema_sqlite.sql db/schema_mssql.sql; do
+            if ! grep -qE "db_version[^']*'${VERSION}'" "$f"; then
+              echo "::error::$f does not stamp db_version to ${VERSION}"
+              exit 1
+            fi
+          done
+          if [ ! -f "db/migration_v${VERSION}.sql" ] || ! grep -qE "'${VERSION}'" "db/migration_v${VERSION}.sql"; then
+            echo "::error::db/migration_v${VERSION}.sql missing or does not stamp ${VERSION}"
+            exit 1
+          fi
+          if [ ! -f "doc/release_v${VERSION}.md" ]; then
+            echo "::error::doc/release_v${VERSION}.md not found"
+            exit 1
+          fi
+          echo "Release tag ${GITHUB_REF_NAME} matches version markers: ${VERSION}"
 
   build-windows:
     needs: guard

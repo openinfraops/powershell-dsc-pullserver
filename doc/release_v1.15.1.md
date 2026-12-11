@@ -42,6 +42,16 @@ and updates the Go and GitHub Actions dependencies.
 - `golang.org/x/sys` v0.50.0 → v0.51.0
 - `softprops/action-gh-release` v2 → v3.0.5 (pinned to the tag commit)
 
+## Version markers
+
+Version markers are raised to the `1.15.1` line (`build/version.json`, and
+`dsc_infra_info.db_version` in both schema files and the new migration). The CI
+now fails when the release version markers drift apart (app version, stored
+database version and release note), and the release workflow refuses a tag that
+does not match `build/version.json`. This lets an operator verify, after
+deploying the binary and its migration, that the schema upgrade landed
+(`db_version` == the release version).
+
 ## Impacted files
 
 - `handlers/reregistration_policy.go`
@@ -51,5 +61,8 @@ and updates the Go and GitHub Actions dependencies.
 - `internal/logs/logfile.go`
 - `internal/service/configuration_repo.go`
 - `web/notifications.js`
-- `.github/workflows/release.yml`
+- `build/version.json`
+- `db/schema_sqlite.sql`, `db/schema_mssql.sql`
+- `db/migration_v1.15.1.sql` (new)
+- `.github/workflows/ci.yml`, `.github/workflows/release.yml`
 - `go.mod`, `go.sum`
