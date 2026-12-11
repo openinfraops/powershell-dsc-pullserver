@@ -548,9 +548,12 @@ function renderSelectedReport() {
         html += '</tbody></table>';
         return html;
     }
-    // Status and generic info
+    // Status and generic info. A report without a status is not "unknown": the
+    // agent regularly sends consistency checks (mof_applied=0) that legitimately
+    // carry no status. Label them by their operation type rather than "Unknown".
+    let operationType = report.OperationType || report.operationType || '';
     let statusValue = report.Status || report.status || '';
-    let statusText = statusValue ? statusValue : 'Unknown';
+    let statusText = statusValue ? statusValue : (operationType || 'No status');
     let statusClass = '';
     if (statusValue.toLowerCase() === 'success') {
         statusClass = 'alert alert-success';
@@ -571,7 +574,6 @@ function renderSelectedReport() {
     if (!startTime && typeof state.selectedReportIdx === 'number' && state.reports[state.selectedReportIdx]) {
         startTime = state.reports[state.selectedReportIdx].created_at || '';
     }
-    let operationType = report.OperationType || report.operationType || '';
 
     // Restart flag requested by this report; the detail endpoint returns
     // "RebootRequested" (bool, DscReport), the summary returns "reboot_requested".
@@ -714,10 +716,19 @@ function renderStatusHistory() {
     var tooltips = [];
     reps.forEach(function(rep) {
         var ts = rep.created_at || '';
-        var status = (rep.Status || rep.status || '').toLowerCase();
+        var rawStatus = (rep.Status || rep.status || '');
+        var status = rawStatus.toLowerCase();
         labels.push(ts ? formatStatusDate(ts) : '');
-        colors.push(status === 'success' ? '#28a745' : '#dc3545');
-        tooltips.push((rep.Status || rep.status || '') + '  ' + ts);
+        if (status === 'success') {
+            colors.push('#28a745');
+        } else if (status) {
+            colors.push('#dc3545');
+        } else {
+            // Report without a status (e.g. a consistency check / mof_applied=0):
+            // render neutral instead of marking it as a failure.
+            colors.push('#adb5bd');
+        }
+        tooltips.push((rawStatus || 'No status') + '  ' + ts);
     });
 
     var ctx = canvas.getContext('2d');
