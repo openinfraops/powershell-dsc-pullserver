@@ -182,14 +182,13 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 		dec.outcome = "denied"
 	}
 
-	// Audit: every mode that effectively restricts the node is logged, as is the
-	// allow mode for a persistent node (legacy: the permissive mode remains
-	// observable). For an ephemeral node in allow mode (default), we log nothing:
-	// free re-registration is the historical behavior, preserved as-is (no audit
-	// entry added).
-	if persistent || mode != reregistrationModeAllow {
-		auditReregistration(database, driver, agentId, nodeName, oldThumb, newThumb, oldRegType, regType, ip, mode, dec.outcome)
-	}
+	// Audit every re-registration decision, regardless of mode and persistence,
+	// so an ephemeral node re-registering freely (mode=allow, the historical
+	// behavior) is still observable in the audit trail. No security notification
+	// is derived from a successful re-registration (see
+	// sensitiveSecurityNotification): only a refused attempt or a failed proof
+	// surfaces one.
+	auditReregistration(database, driver, agentId, nodeName, oldThumb, newThumb, oldRegType, regType, ip, mode, dec.outcome)
 	// Observability (#87): log the full comparison (stored vs incoming) for every
 	// gated decision, INCLUDING the ephemeral-allow case that the audit skips, so
 	// a real double registration can be correlated regardless of the mode/audit
