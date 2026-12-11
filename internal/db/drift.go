@@ -280,8 +280,18 @@ func applyDriftResource(tx *sql.Tx, in DriftInput, checksum string, r driftResou
 			newTrans = 1
 		}
 	}
-	_, err = tx.Exec(`UPDATE drift_state SET last_state=?, transition_count=?, last_seen=?, last_flip=CASE WHEN ? THEN ? ELSE last_flip END, config_version=?, resource_name=?, instance_name=?, module_name=? WHERE agent_id=? AND config_checksum=? AND resource_id=?`,
-		curState, newTrans, now, changed, now, r.ConfigName, r.ResourceName, r.InstanceName, r.ModuleName, in.AgentID, checksum, key)
+	// last_flip is only refreshed when the resource changed state. The new value
+	// is computed in Go rather than with "CASE WHEN ? THEN ? ELSE last_flip END"
+	// in the SET clause, because go-mssqldb does not accept a Go bool used as a
+	// T-SQL predicate in that position (SQL error 4145) — the same root cause as
+	// the error-groups fix. When nothing changed we keep the previously stored
+	// value (which may be NULL), so the flip timestamp is preserved exactly.
+	newLastFlip := lastFlipRaw
+	if changed {
+		newLastFlip = now
+	}
+	_, err = tx.Exec(`UPDATE drift_state SET last_state=?, transition_count=?, last_seen=?, last_flip=?, config_version=?, resource_name=?, instance_name=?, module_name=? WHERE agent_id=? AND config_checksum=? AND resource_id=?`,
+		curState, newTrans, now, newLastFlip, r.ConfigName, r.ResourceName, r.InstanceName, r.ModuleName, in.AgentID, checksum, key)
 	if err != nil {
 		return err
 	}
