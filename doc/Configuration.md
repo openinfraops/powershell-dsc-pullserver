@@ -240,6 +240,7 @@ The server writes application logs to files **next to the executable** (same dir
 | `dsc-pull-server-dsc.log` | DSC protocol & node-facing traffic: `[DSC]`, `[DSC Core Server]`, `[REGISTER]`, `[RECOMPILE]`, `[CERTROTATION]`, `[REREGISTRATION]`, `[IDENTITY]`. |
 | `dsc-pull-server-scheduler.log` | Scheduler & scheduled tasks: `[SCHEDULER]`, `[REPORT CLEANUP]`, `[AGENT PURGE]`, `[CONFIG VERSION CLEANUP]`, `[ERROR DETECTION]`, `[RELEASE CHECK]`, `[INDEX MAINTENANCE]`, `[LOG ROTATION]`, `[CONFIGURATION REPO]`. |
 | `dsc-pull-server-core.log` | Startup/shutdown, DB/schema, security and any message without a recognized category: `[INITDB]`, `[SERVER]`, `[SHUTDOWN]`, `[SERVICE]`, `[APP]`, `[BUILD]`, `[SYSLOG]`, `[SECURITY]`. |
+| `dsc-pull-server-error.log` | Every error-level message (SQL/DB errors, failed operations, refusals, exceptions …). Always written, independent of `disable_category_logs`. |
 
 > Classification is based on the message prefix and is **best-effort**: a message without a recognized marker is routed to the `core` file but always also appears in the combined log. Each file rotates independently (same `enable_log_rotation`/`log_rotate_*` settings) and cleanup runs on the combined log and every category file.
 

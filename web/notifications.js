@@ -69,11 +69,11 @@
         // review), each linking to its page.
         html += '<a class="notif-row" href="/web/errors">' +
             '<span><i class="fas fa-exclamation-triangle text-warning mr-2"></i>Open errors</span>' +
-            '<span class="badge badge-warning">' + openErrors + '</span></a>';
+            '<span class="badge badge-warning">' + esc(openErrors) + '</span></a>';
         if (data.security) {
             html += '<a class="notif-row" href="/web/admin/notifications">' +
                 '<span><i class="fas fa-shield-alt text-danger mr-2"></i>Security review</span>' +
-                '<span class="badge badge-danger">' + openSecurity + '</span></a>';
+                '<span class="badge badge-danger">' + esc(openSecurity) + '</span></a>';
         }
 
         // Items, grouped by type below the summary rows.
@@ -88,16 +88,16 @@
                 '<div class="notif-item-sub">' + esc(g.sample_message) + '</div>' +
                 '<div class="d-flex justify-content-between align-items-center mt-1">' +
                 '<span class="text-muted small">' + fmtDate(g.last_seen) + '</span>' +
-                '<span class="text-muted small">' + g.node_count + ' node(s)</span>' +
+                '<span class="text-muted small">' + esc(g.node_count) + ' node(s)</span>' +
                 '</div></div>';
         });
 
         security.forEach(function(n) {
             anyItems = true;
-            html += '<div class="notif-item" data-id="' + n.id + '">' +
+            html += '<div class="notif-item" data-id="' + esc(n.id) + '">' +
                 '<div class="notif-item-title">' + typeIcon('security') +
                 severityBadge(n.severity) + ' <span class="notif-action">' + esc(n.action) + '</span>' +
-                (n.occurrence_count > 1 ? ' <span class="text-muted">(x' + n.occurrence_count + ')</span>' : '') + '</div>' +
+                (n.occurrence_count > 1 ? ' <span class="text-muted">(x' + esc(n.occurrence_count) + ')</span>' : '') + '</div>' +
                 '<div class="notif-item-sub">' + esc(n.details) + '</div>' +
                 '<div class="d-flex justify-content-between align-items-center mt-1">' +
                 '<span class="text-muted small">' + fmtDate(n.last_seen) + '</span>' +

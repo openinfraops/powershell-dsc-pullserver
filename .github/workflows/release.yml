@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           # The guard only inspects commits; it never needs the workflow token.
@@ -42,13 +42,43 @@ jobs:
             echo "::error::Tag name '${GITHUB_REF_NAME}' does not match the required version format v<major>.<minor>.<patch> (e.g. v1.13.0)."
             exit 1
           fi
+      - name: Guard - version markers match the tag
+        # The release tag, the app version and the stored database version must all
+        # agree. build/version.json is the single source of truth; the tagged
+        # release must not ship a binary whose version or schema stamp differs
+        # from the tag. This rejects, at release time, a drift that would let an
+        # operator deploy a binary whose db_version is not the release version.
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -oP '"version"\s*:\s*"\K[^"]+' build/version.json)
+          EXPECTED="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$EXPECTED" ]; then
+            echo "::error::build/version.json (${VERSION}) does not match the release tag (${GITHUB_REF_NAME}). Bump the version before tagging."
+            exit 1
+          fi
+          for f in db/schema_sqlite.sql db/schema_mssql.sql; do
+            if ! grep -qE "db_version[^']*'${VERSION}'" "$f"; then
+              echo "::error::$f does not stamp db_version to ${VERSION}"
+              exit 1
+            fi
+          done
+          if [ ! -f "db/migration_v${VERSION}.sql" ] || ! grep -qE "'${VERSION}'" "db/migration_v${VERSION}.sql"; then
+            echo "::error::db/migration_v${VERSION}.sql missing or does not stamp ${VERSION}"
+            exit 1
+          fi
+          if [ ! -f "doc/release_v${VERSION}.md" ]; then
+            echo "::error::doc/release_v${VERSION}.md not found"
+            exit 1
+          fi
+          echo "Release tag ${GITHUB_REF_NAME} matches version markers: ${VERSION}"
 
   build-windows:
     needs: guard
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Build-only checkout: the job produces an artifact and never needs the
           # workflow token, so avoid persisting credentials that a compromised
@@ -56,9 +86,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
 
       - name: Sync version.json from tag
         # The tag name is untrusted input (any actor who can push a v* tag). It is
@@ -101,7 +131,7 @@ jobs:
         run: |
           Compress-Archive -Path release/* -DestinationPath DSC-Admin-Console.zip
       - name: Upload release folder artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: DSC-Admin-Console
           path: DSC-Admin-Console.zip
@@ -114,7 +144,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Build-only checkout; the workflow token is not needed here.
           persist-credentials: false
@@ -124,7 +154,7 @@ jobs:
           Compress-Archive -Path powershell\DSCPullServer\* -DestinationPath DSCPullServer.zip
 
       - name: Upload PowerShell artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: DSCPullServer
           path: DSCPullServer.zip
@@ -148,15 +178,15 @@ jobs:
     # attacker-influenced) tested code.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Test-only checkout; the workflow token is not needed here.
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
 
       - name: Generate ephemeral SQL password
         shell: bash
@@ -210,9 +240,9 @@ jobs:
       actions: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Download release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: 'DSC*'
           path: ${{ github.workspace }}
@@ -222,10 +252,10 @@ jobs:
         run: |
           Get-ChildItem -Path ${{ github.workspace }} -Recurse -File | Select-Object FullName, Length
       - name: Create GitHub Release and upload assets
-        # Pinned to the commit of the v2 tag to prevent a supply-chain attack if
+        # Pinned to the commit of the v3 tag to prevent a supply-chain attack if
         # the action's floating major tag were ever repointed at a compromised
-        # revision. See https://github.com/softprops/action-gh-release/releases/tag/v2
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        # revision. See https://github.com/softprops/action-gh-release/releases/tag/v3.0.5
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
         with:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}

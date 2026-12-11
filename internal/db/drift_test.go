@@ -75,6 +75,13 @@ func driftSD(checksum, resourceID, resourceName string, desired bool) string {
 	return `{"CurrentChecksum":"` + checksum + `","` + kind + `":[{"ResourceId":"` + resourceID + `","ResourceName":"` + resourceName + `","InstanceName":"inst","ModuleName":"MSFT_x","ConfigurationName":"cfg","InDesiredState":` + boolStr(desired) + `}]}`
 }
 
+// driftSDChanged is like driftSD but sets StateChanged on the resource, used to
+// simulate a resource that was out of the desired state and was auto-corrected
+// during the cycle yet still ends compliant (InDesiredState=true).
+func driftSDChanged(checksum, resourceID, resourceName string, stateChanged bool) string {
+	return `{"CurrentChecksum":"` + checksum + `","ResourcesInDesiredState":[{"ResourceId":"` + resourceID + `","ResourceName":"` + resourceName + `","InstanceName":"inst","ModuleName":"MSFT_x","ConfigurationName":"cfg","InDesiredState":true,"StateChanged":` + boolStr(stateChanged) + `}]}`
+}
+
 func boolStr(v bool) string {
 	if v {
 		return "true"
@@ -216,5 +223,89 @@ func TestRunDriftDetection_RepeatWindowDedup(t *testing.T) {
 	}
 	if len(third) != 1 {
 		t.Fatalf("expected 1 re-alert after repeat window, got %d", len(third))
+	}
+}
+
+// TestApplyDriftTx_StateChangedIsDrift reproduces the case where a consistency
+// check reports a resource as compliant (InDesiredState=true) but with
+// StateChanged=true (its state had to change to reach the desired state). Even
+// though it ends compliant, it drifted during the cycle and must be flagged.
+func TestApplyDriftTx_StateChangedIsDrift(t *testing.T) {
+	database := setupDriftDB(t)
+	seedDriftAgent(t, database, "a6", "NODE-F")
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	// First observation: compliant, no change -> no drift.
+	applyDrift(t, database, DriftInput{AgentID: "a6", ReportID: 1, StatusData: []string{driftSDChanged("c6", "R6", "Resource Six", false)}, Now: base, Threshold: 2, Period: 24 * time.Hour})
+	// Next cycle: still compliant but StateChanged=true -> it drifted (auto-corrected).
+	applyDrift(t, database, DriftInput{AgentID: "a6", ReportID: 2, StatusData: []string{driftSDChanged("c6", "R6", "Resource Six", true)}, Now: base.Add(1 * time.Minute), Threshold: 2, Period: 24 * time.Hour})
+
+	open, err := ListDriftEvents(database, DriftEventFilter{Status: "open"})
+	if err != nil {
+		t.Fatalf("ListDriftEvents(open): %v", err)
+	}
+	if len(open) != 1 {
+		t.Fatalf("expected 1 open drift event from a StateChanged resource, got %d", len(open))
+	}
+	if open[0].DriftType != "regression" {
+		t.Fatalf("expected regression, got %q", open[0].DriftType)
+	}
+	if open[0].ResourceID != "R6" || open[0].ConfigChecksum != "c6" {
+		t.Fatalf("unexpected event: %+v", open[0])
+	}
+}
+
+// TestApplyDriftTx_StateChangedResolves verifies that once a StateChanged
+// resource stops changing (StateChanged=false, InDesiredState=true), the open
+// drift event is resolved.
+func TestApplyDriftTx_StateChangedResolves(t *testing.T) {
+	database := setupDriftDB(t)
+	seedDriftAgent(t, database, "a7", "NODE-G")
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	applyDrift(t, database, DriftInput{AgentID: "a7", ReportID: 1, StatusData: []string{driftSDChanged("c7", "R7", "Resource Seven", false)}, Now: base, Threshold: 2, Period: 24 * time.Hour})
+	applyDrift(t, database, DriftInput{AgentID: "a7", ReportID: 2, StatusData: []string{driftSDChanged("c7", "R7", "Resource Seven", true)}, Now: base.Add(1 * time.Minute), Threshold: 2, Period: 24 * time.Hour})
+	// Back to stable: no change, in desired -> resolve.
+	applyDrift(t, database, DriftInput{AgentID: "a7", ReportID: 3, StatusData: []string{driftSDChanged("c7", "R7", "Resource Seven", false)}, Now: base.Add(2 * time.Minute), Threshold: 2, Period: 24 * time.Hour})
+
+	open, err := ListDriftEvents(database, DriftEventFilter{Status: "open"})
+	if err != nil {
+		t.Fatalf("ListDriftEvents(open): %v", err)
+	}
+	if len(open) != 0 {
+		t.Fatalf("expected no open events after stabilization, got %d", len(open))
+	}
+	resolved, err := ListDriftEvents(database, DriftEventFilter{Status: "resolved"})
+	if err != nil {
+		t.Fatalf("ListDriftEvents(resolved): %v", err)
+	}
+	if len(resolved) != 1 {
+		t.Fatalf("expected 1 resolved event, got %d", len(resolved))
+	}
+}
+
+// TestApplyDriftTx_StateChangedOscillationFlip verifies that a resource
+// oscillating between StateChanged=true and StateChanged=false (being
+// auto-corrected then drifting again) is flagged as a flip beyond the threshold.
+func TestApplyDriftTx_StateChangedOscillationFlip(t *testing.T) {
+	database := setupDriftDB(t)
+	seedDriftAgent(t, database, "a8", "NODE-H")
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	// compliant(no change) -> drifted(changed) -> compliant -> drifted(changed)
+	applyDrift(t, database, DriftInput{AgentID: "a8", ReportID: 1, StatusData: []string{driftSDChanged("c8", "R8", "Resource Eight", false)}, Now: base, Threshold: 2, Period: 24 * time.Hour})
+	applyDrift(t, database, DriftInput{AgentID: "a8", ReportID: 2, StatusData: []string{driftSDChanged("c8", "R8", "Resource Eight", true)}, Now: base.Add(1 * time.Minute), Threshold: 2, Period: 24 * time.Hour})
+	applyDrift(t, database, DriftInput{AgentID: "a8", ReportID: 3, StatusData: []string{driftSDChanged("c8", "R8", "Resource Eight", false)}, Now: base.Add(2 * time.Minute), Threshold: 2, Period: 24 * time.Hour})
+	applyDrift(t, database, DriftInput{AgentID: "a8", ReportID: 4, StatusData: []string{driftSDChanged("c8", "R8", "Resource Eight", true)}, Now: base.Add(3 * time.Minute), Threshold: 2, Period: 24 * time.Hour})
+
+	open, err := ListDriftEvents(database, DriftEventFilter{Status: "open"})
+	if err != nil {
+		t.Fatalf("ListDriftEvents(open): %v", err)
+	}
+	if len(open) != 1 {
+		t.Fatalf("expected 1 open flip event, got %d", len(open))
+	}
+	if open[0].DriftType != "flip" {
+		t.Fatalf("expected flip, got %q", open[0].DriftType)
 	}
 }

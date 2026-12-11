@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
+	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -30,6 +32,7 @@ const (
 	CategoryDSC       Category = "dsc"
 	CategoryScheduler Category = "scheduler"
 	CategoryCore      Category = "core"
+	CategoryError     Category = "error"
 )
 
 // categoryMarkers associates a prefix marker (compared case-insensitively,
@@ -100,9 +103,23 @@ func categoryLogPath(cat Category) (string, error) {
 		return filepath.Join(dir, "dsc-pull-server-scheduler.log"), nil
 	case CategoryCore:
 		return filepath.Join(dir, "dsc-pull-server-core.log"), nil
+	case CategoryError:
+		return filepath.Join(dir, "dsc-pull-server-error.log"), nil
 	default:
 		return filepath.Join(dir, "dsc-pull-server.log"), nil
 	}
+}
+
+// errorLogPath returns the path of the dedicated error log file, which mirrors
+// every error-level message (SQL / DB errors and the like). Unlike the
+// per-category files, it is written unconditionally (not gated by
+// disable_category_logs) so operators always have a place to look.
+func errorLogPath() (string, error) {
+	exePath, err := utils.ExePath()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(exePath), "dsc-pull-server-error.log"), nil
 }
 
 // categoryLogsEnabled reports whether the per-category log files are written in
@@ -154,7 +171,8 @@ func writeFileLineClassified(message string) error {
 // writeFileLine writes a line (formatted and sanitized) to the combined log and
 // to the file dedicated to the given category, without forwarding to syslog.
 // Used by WriteLogFile, WriteLogFileCategory and by the internal syslog warnings
-// (to avoid any re-injection loop).
+// (to avoid any re-injection loop). Error-level lines are additionally mirrored
+// to the dedicated error log (dsc-pull-server-error.log).
 func writeFileLine(message string, category Category) error {
 	logMu.Lock()
 	defer logMu.Unlock()
@@ -183,7 +201,30 @@ func writeFileLine(message string, category Category) error {
 			}
 		}
 	}
+
+	// Error-level lines are always mirrored to the dedicated error log, so
+	// operators have a single place to inspect SQL/DB and other failures without
+	// having to run the binary in the console.
+	if isErrorLevelMessage(message) {
+		errPath, err := errorLogPath()
+		if err == nil && errPath != combinedPath {
+			_ = appendLogLine(errPath, logLine)
+		}
+	}
 	return nil
+}
+
+// errorLevelRe matches error-level tokens (case-insensitively, at word
+// boundaries) used to decide whether a log line is an error. It deliberately
+// avoids generic words so informational ("INFO [HTTP] ... 200") or warning-only
+// lines do not pollute the error log.
+var errorLevelRe = regexp.MustCompile(`(?i)(\berror\b|\bfail\w*\b|\bunable\b|\bcould not\b|\brefused\b|\bdenied\b|\bexception\b|\bpanic\b|\binvalid\b|\bmissing\b|\bcannot\b)`)
+
+// isErrorLevelMessage reports whether a log message is an error (SQL/DB error,
+// failed operation, refusal, exception, ...). Used to route lines to the
+// dedicated error log.
+func isErrorLevelMessage(message string) bool {
+	return errorLevelRe.MatchString(message)
 }
 
 // appendLogLine writes a line (already formatted and sanitized) to a log file,
@@ -336,6 +377,12 @@ func RunLogBackupCleanupNow() (int, error) {
 		}
 	}
 
+	// The dedicated error log is always rotated/cleaned (it is written
+	// unconditionally, independent of disable_category_logs).
+	if errPath, err := errorLogPath(); err == nil {
+		paths = append(paths, errPath)
+	}
+
 	total := 0
 	for _, p := range paths {
 		deleted, err := rotateAndCleanupIfNeeded(p)
@@ -422,4 +469,55 @@ func firstLogEntryTimestamp(logPath string) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return time.Time{}, fmt.Errorf("no parsable log timestamp")
+}
+
+// stdLogPrefixRe matches the default Go log prefix added by log.SetFlags
+// (log.LstdFlags): "2006/01/02 15:04:05 ". It is stripped before a line is
+// written to the file log, which adds its own "[timestamp] " prefix.
+var stdLogPrefixRe = regexp.MustCompile(`^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} `)
+
+// stdLogWriter intercepts the output of the standard "log" package so that
+// error-level lines (SQL/DB errors and the like that previously only appeared
+// on the console) are captured in dsc-pull-server-error.log, while every line
+// is still written to stderr (console) unchanged.
+type stdLogWriter struct{}
+
+func (stdLogWriter) Write(p []byte) (int, error) {
+	// Preserve the original console behaviour (route to stderr as before).
+	_, _ = os.Stderr.Write(p)
+	for _, line := range strings.Split(string(p), "\n") {
+		msg := strings.TrimSpace(stdLogPrefixRe.ReplaceAllString(line, ""))
+		if msg == "" {
+			continue
+		}
+		if isErrorLevelMessage(msg) {
+			_ = writeErrorLine(msg)
+		}
+	}
+	return len(p), nil
+}
+
+// writeErrorLine writes a line to the dedicated error log
+// (dsc-pull-server-error.log), formatted and sanitized like the other logs.
+// Used by the standard-log router, which is not routed through writeFileLine.
+func writeErrorLine(message string) error {
+	logMu.Lock()
+	defer logMu.Unlock()
+
+	now := time.Now().Format("2006-01-02 15:04:05")
+	logLine := fmt.Sprintf("[%s] %s\n", now, SanitizeLogMessage(message))
+
+	errPath, err := errorLogPath()
+	if err != nil {
+		return err
+	}
+	return appendLogLine(errPath, logLine)
+}
+
+// RedirectStdLog routes the standard "log" package (log.Printf / log.Println /
+// log.Fatalf) so that error-level messages — which previously only appeared on
+// the console — are also captured in dsc-pull-server-error.log. Call once at
+// startup, before the server starts.
+func RedirectStdLog() {
+	log.SetOutput(stdLogWriter{})
 }

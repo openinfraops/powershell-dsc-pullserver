@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"log"
 	"os"
 	"strings"
 	"testing"
@@ -60,7 +61,7 @@ func TestClassifyMessage(t *testing.T) {
 
 func TestCategoryLogPathDistinct(t *testing.T) {
 	seen := map[string]bool{}
-	for _, cat := range []Category{CategoryUI, CategoryDSC, CategoryScheduler, CategoryCore} {
+	for _, cat := range []Category{CategoryUI, CategoryDSC, CategoryScheduler, CategoryCore, CategoryError} {
 		p, err := categoryLogPath(cat)
 		if err != nil {
 			t.Fatalf("categoryLogPath(%q): %v", cat, err)
@@ -78,7 +79,7 @@ func TestCategoryLogPathDistinct(t *testing.T) {
 	if err != nil {
 		t.Fatalf("currentLogPath: %v", err)
 	}
-	for _, cat := range []Category{CategoryUI, CategoryDSC, CategoryScheduler, CategoryCore} {
+	for _, cat := range []Category{CategoryUI, CategoryDSC, CategoryScheduler, CategoryCore, CategoryError} {
 		p, _ := categoryLogPath(cat)
 		if p == combined {
 			t.Fatalf("category %q shares the combined log path", cat)
@@ -159,5 +160,92 @@ func TestWriteLogFileCategoryRoutesDSC(t *testing.T) {
 	}
 	if strings.Contains(string(uiData), msg) {
 		t.Fatalf("DSC access log leaked into the UI log file")
+	}
+}
+
+func TestIsErrorLevelMessage(t *testing.T) {
+	cases := []struct {
+		msg  string
+		want bool
+	}{
+		// Real errors -> captured.
+		{"[API][DB] Agent skipped, scan error: boom", true},
+		{"[API][DB] Failed to trash agent: boom", true},
+		{"ERROR [INITDB] Failed to execute SQL schema: boom", true},
+		{"[SENDREPORT] Error parsing report JSON: boom", true},
+		{"[GETDSCACTION-NODE] Error opening database: boom", true},
+		{"[SAML] Denied: e-mail already belongs to another account", true},
+		{"[SCHEDULER] Failed to register scheduler task", true},
+		{"[NOTIFICATION] Failed to create security notification", true},
+		{"AgentTagsSetHandler: DB query error", true},
+		// Informational / non-errors -> NOT captured.
+		{"INFO [HTTP] GET /api/v1/agents 200", false},
+		{"INFO [DSC WebUI] UI/API (HTTPS) on :8443", false},
+		{"INFO [BUILD] v1.9.4", false},
+		{"INFO [INITDB] DB schema checked", false},
+		{"WARN [SECURITY] shared_secret is not set", false},
+		{"INFO [RECOMPILE] Compilation completed for n", false},
+		{"[DSC][TLS] Client certificate received", false},
+	}
+	for _, tc := range cases {
+		if got := isErrorLevelMessage(tc.msg); got != tc.want {
+			t.Fatalf("isErrorLevelMessage(%q) = %v, want %v", tc.msg, got, tc.want)
+		}
+	}
+}
+
+// TestWriteLogFileWritesErrorFile checks that an error-level message is mirrored
+// to dsc-pull-server-error.log.
+func TestWriteLogFileWritesErrorFile(t *testing.T) {
+	prev := global.AppConfig
+	global.AppConfig = &schema.AppConfig{}
+	t.Cleanup(func() { global.AppConfig = prev })
+
+	const msg = "[API][DB] Failed to trash agent 09B8DF8D: scan error"
+	if err := WriteLogFile(msg); err != nil {
+		t.Fatalf("WriteLogFile: %v", err)
+	}
+
+	errPath, err := errorLogPath()
+	if err != nil {
+		t.Fatalf("errorLogPath: %v", err)
+	}
+	data, err := os.ReadFile(errPath)
+	if err != nil {
+		t.Fatalf("read error log: %v", err)
+	}
+	if !strings.Contains(string(data), msg) {
+		t.Fatalf("error log does not contain the message. got:\n%s", string(data))
+	}
+}
+
+// TestStdLogRedirectRoutesErrors checks that the standard "log" package (used by
+// handlers for console-only messages) is routed into the error log via
+// RedirectStdLog.
+func TestStdLogRedirectRoutesErrors(t *testing.T) {
+	prev := global.AppConfig
+	global.AppConfig = &schema.AppConfig{}
+	t.Cleanup(func() { global.AppConfig = prev })
+
+	// Save the original output/flags so other tests are unaffected.
+	origOut := log.Writer()
+	origFlags := log.Flags()
+	t.Cleanup(func() { log.SetOutput(origOut); log.SetFlags(origFlags) })
+
+	RedirectStdLog()
+
+	const msg = "[DB] query error: boom"
+	log.Printf("%s", msg)
+
+	errPath, err := errorLogPath()
+	if err != nil {
+		t.Fatalf("errorLogPath: %v", err)
+	}
+	data, err := os.ReadFile(errPath)
+	if err != nil {
+		t.Fatalf("read error log: %v", err)
+	}
+	if !strings.Contains(string(data), msg) {
+		t.Fatalf("error log does not contain the std-log message. got:\n%s", string(data))
 	}
 }

@@ -96,6 +96,12 @@ func hasSubcommand(args []string, cmd string) bool {
 
 func main() {
 
+	// Route the standard "log" package through the file logging so that errors
+	// (SQL/DB and the like) that previously only appeared on the console are
+	// captured in dsc-pull-server-error.log. Done first so even configuration
+	// and database startup errors are recorded.
+	logs.RedirectStdLog()
+
 	// The configuration file location can be overridden by --config/-config
 	// (absolute or relative path) or by the DSC_CONFIG environment variable.
 	// Without an override, config.json is resolved next to the executable,

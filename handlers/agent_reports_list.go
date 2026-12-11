@@ -3,10 +3,13 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-	"net/http"
-	"strings"
 )
 
 // AgentReportsListHandler returns the list of reports of an agent
@@ -23,7 +26,7 @@ func AgentReportsListHandler(w http.ResponseWriter, r *http.Request) {
 	mofApplied := r.URL.Query().Get("mofapplied")
 	var rows *sql.Rows
 	var debugMsg string
-	query := `SELECT id, job_id, created_at, status, reboot_requested FROM reports WHERE agent_id = ?`
+	query := `SELECT id, job_id, created_at, status, reboot_requested FROM reports WHERE agent_id = ? AND mof_applied = 1`
 	params := []interface{}{agentId}
 	if opType != "" {
 		opTypeLower := strings.ToLower(opType)
@@ -50,14 +53,19 @@ func AgentReportsListHandler(w http.ResponseWriter, r *http.Request) {
 	count := 0
 	for rows.Next() {
 		var rep schema.ReportSummary
-		var rebootRequested string
-		if err := rows.Scan(&rep.ID, &rep.JobId, &rep.CreatedAt, &rep.Status, &rebootRequested); err == nil {
-			rep.RebootRequested = schema.ParseBoolFlexible(rebootRequested)
-			reports = append(reports, rep)
-			count++
+		var rebootRequested sql.NullString
+		if err := rows.Scan(&rep.ID, &rep.JobId, &rep.CreatedAt, &rep.Status, &rebootRequested); err != nil {
+			// A NULL in a nullable column must not silently drop the report.
+			log.Printf("[REPORTS-LIST] scan error (skipping report): %v", err)
+			continue
 		}
+		if rebootRequested.Valid {
+			rep.RebootRequested = schema.ParseBoolFlexible(rebootRequested.String)
+		}
+		reports = append(reports, rep)
+		count++
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Debug-OperationType", debugMsg+" | Results: "+string(rune(count)))
+	w.Header().Set("X-Debug-OperationType", debugMsg+" | Results: "+strconv.Itoa(count))
 	_ = json.NewEncoder(w).Encode(reports)
 }

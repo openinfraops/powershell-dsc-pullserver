@@ -258,8 +258,9 @@ func TestReregPolicy_DenySameThumbprintNoRegType(t *testing.T) {
 func TestReregPolicy_NonPersistent(t *testing.T) {
 	database := setupReregDB(t)
 	// Non-persistent node: subject to the ephemeral policy, whose DEFAULT is allow.
-	// Re-registration is therefore free, but no audit entry is added (historical
-	// behavior kept identical).
+	// Re-registration is therefore free. The decision is still audited (option B):
+	// the audit trail keeps ephemeral (allow) re-registrations observable, but no
+	// security notification is derived from a successful re-registration.
 	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", false, nil)
 
 	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "NEW", "10.0.0.1", false, "", "Initial")
@@ -269,8 +270,11 @@ func TestReregPolicy_NonPersistent(t *testing.T) {
 	if dec.mode != "allow" || dec.outcome != "allowed" {
 		t.Fatalf("expected mode=allow outcome=allowed, got %s/%s", dec.mode, dec.outcome)
 	}
-	if n := countAuditAction(t, database, "agent.reregistration"); n != 0 {
-		t.Fatalf("expected 0 reregistration audits for non-persistent node (allow default), got %d", n)
+	if n := countAuditAction(t, database, "agent.reregistration"); n != 1 {
+		t.Fatalf("expected 1 reregistration audit for non-persistent node (allow default), got %d", n)
+	}
+	if details := lastAuditDetails(t, database, "agent.reregistration"); !strings.Contains(details, "mode=allow") || !strings.Contains(details, "outcome=allowed") {
+		t.Fatalf("expected mode=allow outcome=allowed in audit, got %q", details)
 	}
 }
 

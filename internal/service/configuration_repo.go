@@ -199,14 +199,14 @@ func SyncAndCompileConfigurationsForNodeContext(config ConfigurationRepoConfig, 
 
 	ctx, cancel := context.WithTimeout(context.Background(), configurationCompileTimeout)
 	defer cancel()
+	// The compiler is invoked directly (exec.CommandContext with an argv slice),
+	// NOT through a shell (no cmd.exe / sh), so no shell-metacharacter injection
+	// is possible. User-controlled data (the requested configuration names) is
+	// never placed on the command line: it is carried inside the node-context
+	// JSON file (see writeNodeCompilationContext), which the compiler reads via
+	// -NodeContextPath. Every other argument is a static flag or a
+	// server-generated path (script, repoDir, outputDir, contextPath).
 	args := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-SourcePath", repoDir, "-OutputPath", outputDir}
-	if len(names) > 0 {
-		nameJSON, err := json.Marshal(names)
-		if err != nil {
-			return nil, err
-		}
-		args = append(args, "-ConfigurationNamesJson", string(nameJSON))
-	}
 	nodeContexts := append([]NodeCompilationContext(nil), config.NodeContexts...)
 	if config.ResolveNodeContexts != nil {
 		resolved, err := config.ResolveNodeContexts()
@@ -218,7 +218,13 @@ func SyncAndCompileConfigurationsForNodeContext(config ConfigurationRepoConfig, 
 	if nodeName != "" || len(tags) > 0 || certDER != "" {
 		nodeContexts = append(nodeContexts, NodeCompilationContext{NodeName: nodeName, Tags: tags, CertificateDER: certDER})
 	}
-	if len(nodeContexts) > 0 {
+	// The node-context file carries the requested configuration names (plus any
+	// node context). It is written whenever we have names or node contexts, so
+	// user input stays off the command line. If only names are given (no node
+	// context), the JSON still contains configuration_names and the compiler
+	// uses those (equivalent to the previous -ConfigurationNamesJson, but via a
+	// file instead of argv).
+	if len(nodeContexts) > 0 || len(names) > 0 {
 		contextPath, err := writeNodeCompilationContext(nodeContexts, names)
 		if err != nil {
 			return nil, err

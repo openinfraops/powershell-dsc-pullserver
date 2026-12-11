@@ -157,7 +157,9 @@ $(document).ready(function() {
         } else if (state) {
             badge = '<span class="badge bg-info" style="min-width:80px;">' + esc(row.state) + '</span>';
         } else {
-            badge = '<span class="badge bg-info" style="min-width:80px;">Unknown</span>';
+            // An agent that reports (alive) but has never applied a config has no
+            // state — render it as such instead of a misleading "Unknown".
+            badge = '<span class="badge bg-light text-dark" style="min-width:80px;">No state</span>';
         }
         if (isStale(row.last_communication)) {
             badge += ' <span class="badge bg-warning text-dark" style="min-width:60px;">Silent</span>';
