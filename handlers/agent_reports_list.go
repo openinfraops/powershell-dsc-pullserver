@@ -24,7 +24,7 @@ func AgentReportsListHandler(w http.ResponseWriter, r *http.Request) {
 	mofApplied := r.URL.Query().Get("mofapplied")
 	var rows *sql.Rows
 	var debugMsg string
-	query := `SELECT id, job_id, created_at, status, reboot_requested, mof_applied, errors, status_data FROM reports WHERE agent_id = ?`
+	query := `SELECT id, job_id, created_at, status, reboot_requested, errors, status_data FROM reports WHERE agent_id = ?`
 	params := []interface{}{agentId}
 	if opType != "" {
 		opTypeLower := strings.ToLower(opType)
@@ -52,15 +52,14 @@ func AgentReportsListHandler(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var rep schema.ReportSummary
 		var rebootRequested string
-		var mof int
 		var errorsRaw, statusDataRaw sql.NullString
-		if err := rows.Scan(&rep.ID, &rep.JobId, &rep.CreatedAt, &rep.Status, &rebootRequested, &mof, &errorsRaw, &statusDataRaw); err == nil {
+		if err := rows.Scan(&rep.ID, &rep.JobId, &rep.CreatedAt, &rep.Status, &rebootRequested, &errorsRaw, &statusDataRaw); err == nil {
 			rep.RebootRequested = schema.ParseBoolFlexible(rebootRequested)
-			// Hide routine reports (mof_applied = 0) that carry no meaningful error:
-			// e.g. clean consistency checks or reports whose only errors are generic
-			// placeholders ("Unknown" / "NULL" from DSCEngine). Failures carry a real
-			// error message and stay visible, as do any MOF-apply reports.
-			if mof == 0 && !hasMeaningfulReportErrors(errorsRaw, statusDataRaw) {
+			// Hide only reports whose errors are pure generic placeholders (e.g.
+			// DSCEngine / "Unknown", ErrorCode 0): they carry no actionable detail.
+			// Reports WITHOUT any error (routine consistency checks) and reports
+			// carrying a real failure message both stay visible.
+			if isNoiseOnlyReport(errorsRaw, statusDataRaw) {
 				continue
 			}
 			reports = append(reports, rep)
@@ -72,19 +71,23 @@ func AgentReportsListHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(reports)
 }
 
-// hasMeaningfulReportErrors reports whether the stored report carries at least one
-// actionable error. It reuses the error-classification noise detection so generic
-// placeholder messages (e.g. "Unknown", "NULL", "Error") are not counted. The
-// report-level Errors array and the per-resource failed StatusData entries are
-// both inspected, mirroring how error groups are derived.
-func hasMeaningfulReportErrors(errorsRaw, statusDataRaw sql.NullString) bool {
+// isNoiseOnlyReport reports whether a stored report declares errors but none of
+// them is actionable — i.e. the Errors array is non-empty yet every message is a
+// generic placeholder ("Unknown", "NULL", "Error", ...). Clean reports with no
+// errors, and reports with a real failure, are not noise and are kept visible.
+func isNoiseOnlyReport(errorsRaw, statusDataRaw sql.NullString) bool {
 	var errs []string
 	if errorsRaw.Valid && errorsRaw.String != "" {
 		_ = json.Unmarshal([]byte(errorsRaw.String), &errs)
+	}
+	// No report-level error: not a noise report (e.g. a routine consistency check).
+	if len(errs) == 0 {
+		return false
 	}
 	var sds []string
 	if statusDataRaw.Valid && statusDataRaw.String != "" {
 		_ = json.Unmarshal([]byte(statusDataRaw.String), &sds)
 	}
-	return len(schema.ExtractReportErrorParts(errs, sds)) > 0
+	// Errors are present but none is meaningful => noise-only.
+	return len(schema.ExtractReportErrorParts(errs, sds)) == 0
 }
