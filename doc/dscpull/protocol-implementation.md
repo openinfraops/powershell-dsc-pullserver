@@ -35,6 +35,8 @@ Every implemented operation returns the **`ProtocolVersion: 2.0`** response head
 | `ProtocolVersion` (response) | §2.2.2.5 | ✅ emitted on DSC responses |
 | `AgentId` (request) | §2.2.2.6 | ✅ parsed from the request path (and, where present, used for cert binding) |
 | `Authorization` (request, `Shared`) | §2.2.2.7 | ✅ validated for registration (HMAC-SHA256 of the body with the registration key) |
+
+> **Soft validation of `AgentId` / `NodeName` (v1.16, log-only).** Per §2.2.2.6 the `AgentId` is a GUID; the `RegisterDscAgent` schema declares `AgentInformation.NodeName` as `["string","null"]`. The server **does not reject** a registration carrying a malformed `AgentId` (not a GUID) or an empty `NodeName` — the MS-DSCPM schema permits it. Instead, `RegisterHandler` writes a **log-only audit entry** (action `agent.register_validation`, no security notification) and a log line, so the volume can be observed for one release before a strict mode (reject `400`) is considered. See [registration.md](registration.md#re-registration-policy) and [security.md](security.md#re-registration-policy).
 | `Content-Type` | §2.2.2.1.2 | ✅ `application/json` |
 | `DSC-certificateRotation` (response) | §2.2.2.8 | ✅ emitted to nodes inside the renewal window (see below) |
 

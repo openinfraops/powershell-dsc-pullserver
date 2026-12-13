@@ -154,6 +154,12 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
 	detectAndAuditIdentityChange(database, driver, agentId, nodeName, thumbprint, registrationType, ip, isNewNode, tempAgentId)
 
+	// Soft, observational validation (roadmap item 1): log a warning in the
+	// audit when the AgentId is not a well-formed GUID or the NodeName is empty,
+	// but still ACCEPT the registration. No security notification is raised.
+	// Revisit for a strict mode (reject 400) in a future release.
+	auditRegistrationValidationWarning(database, driver, agentId, nodeName, ip)
+
 	// Observability for the re-registration policy (#87): capture, for EVERY
 	// registration (new enrollment, re-registration, rejected) the incoming
 	// envelope — source IP, RegistrationMessageType, thumbprint — so we can
@@ -448,6 +454,43 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 
 func generateAgentId() string {
 	return randomHex(8) + "-" + randomHex(4) + "-" + randomHex(4) + "-" + randomHex(4) + "-" + randomHex(12)
+}
+
+// guidPattern matches a well-formed GUID in either the canonical dashed form
+// (8-4-4-4-12) or the 32-hex no-dash form — the same shapes errorclassify.go
+// masks. Used by the soft registration validation (agent.register_validation).
+var guidPattern = regexp.MustCompile(`(?i)^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32})$`)
+
+// isValidGUID reports whether s is a well-formed GUID (dashed or 32-hex).
+func isValidGUID(s string) bool {
+	return guidPattern.MatchString(strings.TrimSpace(s))
+}
+
+// auditRegistrationValidationWarning emits a SOFT, observational audit entry
+// (and a server log line) when an authenticated registration carries a
+// malformed AgentId or an empty NodeName. The registration is still accepted:
+// per the MS-DSCPM schema, AgentId is a GUID (free-form if absent → generated)
+// and AgentInformation.NodeName is nullable. The goal is to observe the volume
+// in a release before possibly enforcing a strict mode (v1.17.0).
+//
+// No security notification is generated: the action is deliberately NOT in the
+// sensitive set that maybeGenerateSecurityNotification materializes (audited
+// only, never escalated to the notification tray).
+func auditRegistrationValidationWarning(database *sql.DB, driver, agentId, nodeName, ip string) {
+	if database == nil {
+		return
+	}
+	actor := nodeActor(agentId)
+	if agentId != "" && !isValidGUID(agentId) {
+		details := fmt.Sprintf("AgentId is not a valid GUID (accepted for now, soft validation): agent_id=%s node_name=%s", agentId, nodeName)
+		_ = db.InsertAudit(database, driver, actor, "agent.register_validation", "agent", details, ip)
+		logs.WriteLogFile(fmt.Sprintf("[REGISTER][VALIDATION] WARNING %s", details))
+	}
+	if strings.TrimSpace(nodeName) == "" {
+		details := fmt.Sprintf("NodeName is empty/whitespace (accepted for now, soft validation): agent_id=%s", agentId)
+		_ = db.InsertAudit(database, driver, actor, "agent.register_validation", "agent", details, ip)
+		logs.WriteLogFile(fmt.Sprintf("[REGISTER][VALIDATION] WARNING %s", details))
+	}
 }
 
 // randomHex generates n hexadecimal characters via crypto/rand (a

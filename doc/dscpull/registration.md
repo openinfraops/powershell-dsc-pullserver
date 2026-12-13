@@ -11,6 +11,8 @@ This page explains how to register nodes (agents) with the DSC Pull Server.
 
    > **Nodes cannot tag themselves.** The DSC registration/re-registration endpoint (`PUT`/`POST /PSDSCPullServer.svc/{node}`) never parses or stores tag fields from the node payload. Tags can only be set by an admin, via pre-enrollment, or by token/policy rules — never by a node during registration. A node therefore cannot assign itself e.g. `environment=prod`.
 
+   > **Log-only validation of `AgentId` / `NodeName` (v1.16).** The server **does not reject** a registration whose `AgentId` (from the URL `Nodes(AgentId='…')`) is not a well-formed GUID, or whose `AgentInformation.NodeName` is empty/whitespace — the MS-DSCPM schema permits both (`NodeName` is `["string","null"]`, `AgentId` is a GUID per §2.2.2.6). Instead `RegisterHandler` records a **log-only audit entry** (action `agent.register_validation`, **no** security notification) plus a log line, so the volume can be measured for one release before a strict mode (reject `400`) is considered. See [security](security.md#re-registration-policy) and [protocol implementation](protocol-implementation.md#message-headers).
+
 2. **Agent configuration:**
    - Configure your DSC agent to use the server URL and provide the registration key during registration.
       - Example agent configuration (LCM) for DSC Pull:
