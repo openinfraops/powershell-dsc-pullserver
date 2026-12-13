@@ -48,9 +48,9 @@ The server is a single self-contained **Go** executable (no Go runtime required 
    - Place your SSL certificate and key files in the specified paths.
    - **Generate the secrets** (`dsc_pullserver.registrationKey` and `web_ui.shared_secret`) with the provided script, then copy them into `config.json`:
      ```sh
-     .\scripts\Generate-SecureKeys.ps1
+     .\scripts\Generate-SecureKeys.ps1 -PrintSecrets
      ```
-     The script prints strong values and can emit them as JSON (`-AsJson`) or write them to a file (`-OutputFile .\secret-keys.txt`). Never use a short/guessable secret.
+     The script prints strong values and can emit them as JSON (`-AsJson`) or write them to a file (`-OutputFile .\secret-keys.txt`). Prefer `-OutputFile` (a file restricted to the current user) and avoid `-PrintSecrets` where host output may be captured by a transcript or CI log. Never use a short/guessable secret.
    - **Generate the configuration-repository credential-encryption key.** If you use the Git-backed **configuration repository** (Scheduler), generate the `dsc_pullserver.credential_encryption_key` with the dedicated script, which adds it to `config.json` and **refuses to overwrite an existing key**:
      ```sh
      .\scripts\Generate-CredentialEncryptionKey.ps1
