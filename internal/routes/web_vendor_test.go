@@ -156,9 +156,10 @@ func TestHeadTemplateAntiFlashBackground(t *testing.T) {
 // TestCacheControlForAsset asserts vendored third-party libraries are served
 // with a long-lived Cache-Control (so the browser does not re-validate them on
 // every page navigation), while the app's own assets keep re-validating on
-// each load so a new release never serves stale JS/CSS.
+// each load so a new release never serves stale JS/CSS. A versioned request
+// (a template rendered the URL through {{asset}}) is immutable.
 func TestCacheControlForAsset(t *testing.T) {
-	vendor := cacheControlForAsset("vendor/adminlte/adminlte.min.css")
+	vendor := cacheControlForAsset("vendor/adminlte/adminlte.min.css", false)
 	if !strings.Contains(vendor, "max-age=") {
 		t.Errorf("vendor asset cache-control = %q, want a max-age value", vendor)
 	}
@@ -166,8 +167,15 @@ func TestCacheControlForAsset(t *testing.T) {
 		t.Errorf("vendor asset cache-control = %q, must not force revalidation", vendor)
 	}
 	for _, app := range []string{"nodes.js", "style.css", "favicon.svg", "fr-FR.json", "jwt_ajax.js"} {
-		if got := cacheControlForAsset(app); got != "no-cache, must-revalidate" {
+		if got := cacheControlForAsset(app, false); got != "no-cache, must-revalidate" {
 			t.Errorf("app asset %q cache-control = %q, want no-cache, must-revalidate", app, got)
 		}
+	}
+	versioned := cacheControlForAsset("nodes.js", true)
+	if !strings.Contains(versioned, "immutable") {
+		t.Errorf("versioned asset cache-control = %q, want immutable", versioned)
+	}
+	if strings.Contains(versioned, "no-cache") {
+		t.Errorf("versioned asset cache-control = %q, must not force revalidation", versioned)
 	}
 }

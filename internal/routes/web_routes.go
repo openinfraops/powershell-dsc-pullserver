@@ -5,6 +5,7 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/handlers"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/middleware"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"html/template"
 	"mime"
@@ -34,11 +35,21 @@ func init() {
 
 // cacheControlForAsset returns the Cache-Control header for a static asset
 // served under /web/, given the cleaned relative path (e.g. "vendor/adminlte/
-// adminlte.min.css" or "style.css"). Vendored third-party libraries are pinned
-// by version and rarely change, so they are cached for a long period (max-age)
-// instead of re-validated on every page navigation. The app's own assets are
-// re-validated on each load so a new release never serves stale JS/CSS.
-func cacheControlForAsset(relativePath string) string {
+// adminlte.min.css" or "style.css") and whether the request carried a
+// cache-busting version.
+//
+//   - Versioned assets (a template rendered them through {{asset}}, so the URL
+//     changes whenever the content changes) are immutable: the browser caches
+//     them forever and a new release simply references new URLs, so there is no
+//     re-validation on every page navigation and no risk of serving a stale file.
+//   - Vendored third-party libraries are pinned by version and rarely change, so
+//     they get a long max-age instead of re-validating on every navigation.
+//   - The app's own assets are re-validated on each load so a new release never
+//     serves stale JS/CSS when they are requested without a cache-buster.
+func cacheControlForAsset(relativePath string, versioned bool) string {
+	if versioned {
+		return "public, max-age=31536000, immutable"
+	}
 	if strings.HasPrefix(relativePath, "vendor/") {
 		return "public, max-age=2592000, must-revalidate"
 	}
@@ -238,7 +249,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 		// offline vendoring the CDN served these with long-lived caching; after
 		// vendoring the browser re-checked ~1.4MB of AdminLTE CSS on each visit,
 		// which made page transitions feel slow.
-		w.Header().Set("Cache-Control", cacheControlForAsset(relativePath))
+		w.Header().Set("Cache-Control", cacheControlForAsset(relativePath, staticassets.IsVersioned(r)))
 
 		r.URL.Path = "/" + relativePath
 		webStatic.ServeHTTP(w, r)

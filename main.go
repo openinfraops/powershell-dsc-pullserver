@@ -18,6 +18,7 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/routes"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"net/http"
 	"os"
@@ -318,6 +319,17 @@ func main() {
 					exeName = filepath.Base(p)
 				}
 				logs.WriteLogFile(fmt.Sprintf("WARN [INITDB] No user in the database: create the initial admin account via \"%s init-bootstrap-admin\" (random password). The server no longer creates a default admin account.", exeName))
+			}
+		}
+
+		// Pre-compute the content hash of every file under web/ so the {{asset}}
+		// template function can append a cache-busting version to asset URLs and
+		// the static handler can serve them immutable. A failure to index the web
+		// dir is not fatal: {{asset}} degrades to the plain path and pages still
+		// render (non-versioned assets just keep re-validating).
+		if exePath, pathErr := utils.ExePath(); pathErr == nil {
+			if initErr := staticassets.Init(filepath.Join(filepath.Dir(exePath), "web")); initErr != nil {
+				logs.WriteLogFile(fmt.Sprintf("WARN [WEB] static assets cache-busting disabled: %v", initErr))
 			}
 		}
 
