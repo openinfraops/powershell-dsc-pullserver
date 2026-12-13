@@ -2,6 +2,12 @@
 
 This page records which operations of the **Microsoft Desired State Configuration Pull Model Protocol ([MS-DSCPM])** are implemented by `go-dsc-pull`, and how. The reference specification in the repository is `doc/[MS-DSCPM].pdf` (v20240423).
 
+> **Reference per-operation.** A line-by-line mapping of the protocol is maintained
+> in [`../dsc-protocole-spec/`](../dsc-protocole-spec/README.md) — one file per
+> operation (e.g. `registerdscagent.md`, `getdscaction.md`, …) plus a common
+> reference for HTTP headers / URI parameters (`_common.md`) and the full JSON
+> schema (`json-schema.md`). Use those files to verify wire-format alignment.
+
 The **DSC Pull Server Protocol** lets a DSC node (LCM) register with a pull server, pull configurations and modules, report its status, and (since this release) query its own reports and rotate its client certificate. All DSC operations are versioned; this server implements the **Version 2.0** wire format for the operations it supports.
 
 > **Reading the matrix:** ✅ = fully implemented; ⚠️ = partially implemented (only the 2.0 path, or a documented deviation); ❌ = not implemented.
@@ -15,9 +21,9 @@ The **DSC Pull Server Protocol** lets a DSC node (LCM) register with a pull serv
 | **RegisterDscAgent** | 2.0 | `PUT` / `POST` `/PSDSCPullServer.svc/{node}` (§3.9) | §3.9 | ✅ |
 | **GetDscAction** | 2.0 | `POST` `/PSDSCPullServer.svc/{id}/GetDscAction` (§3.8) | §3.8 | ✅ |
 | **GetConfiguration** | 2.0 | `GET` `/PSDSCPullServer.svc/{node}/{config}/ConfigurationContent` (§3.6) | §3.6 | ✅ |
-| **GetConfiguration** | 1.0 / 1.1 | `GET` `/PSDSCPullServer.svc/{node}/{config}/ConfigurationContent` (§3.2) | §3.2 | ⚠️ Served the same as 2.0 (the 2.0 request/response is produced regardless of the client's declared version) |
+| **GetConfiguration** | 1.0 / 1.1 | `GET` `/PSDSCPullServer.svc/{node}/{config}/ConfigurationContent` (§3.1) | §3.1 | ⚠️ Served the same as 2.0 (the 2.0 request/response is produced regardless of the client's declared version) |
 | **GetModule** | 2.0 | `GET` `/PSDSCPullServer.svc/{module}/ModuleContent` (§3.7) | §3.7 | ✅ |
-| **GetModule** | 1.0 / 1.1 | `GET` `/PSDSCPullServer.svc/{module}/ModuleContent` | §3.? (legacy) | ❌ |
+| **GetModule** | 1.0 / 1.1 | `GET` `/PSDSCPullServer.svc/{module}/ModuleContent` | §3.2 (legacy) | ❌ |
 | **SendReport** | 2.0 | `POST` `/PSDSCPullServer.svc/{node}/SendReport` (§3.10) | §3.10 | ✅ |
 | **GetReports** | 2.0 | `GET` `/PSDSCPullServer.svc/{node}/Reports(JobId=…)` (§3.11) | §3.11 | ✅ *(added in this release)* |
 | **CertificateRotation** | 2.0 | `POST` `/PSDSCPullServer.svc/{node}/CertificateRotation` (§3.12) | §3.12 | ✅ *(added in this release)* |
@@ -36,7 +42,7 @@ Every implemented operation returns the **`ProtocolVersion: 2.0`** response head
 | `AgentId` (request) | §2.2.2.6 | ✅ parsed from the request path (and, where present, used for cert binding) |
 | `Authorization` (request, `Shared`) | §2.2.2.7 | ✅ validated for registration (HMAC-SHA256 of the body with the registration key) |
 
-> **Soft validation of `AgentId` / `NodeName` (v1.16, log-only).** Per §2.2.2.6 the `AgentId` is a GUID; the `RegisterDscAgent` schema declares `AgentInformation.NodeName` as `["string","null"]`. The server **does not reject** a registration carrying a malformed `AgentId` (not a GUID) or an empty `NodeName` — the MS-DSCPM schema permits it. Instead, `RegisterHandler` writes a **log-only audit entry** (action `agent.register_validation`, no security notification) and a log line, so the volume can be observed for one release before a strict mode (reject `400`) is considered. See [registration.md](registration.md#re-registration-policy) and [security.md](security.md#re-registration-policy).
+> **Soft validation of `AgentId` / `NodeName` (v1.16, log-only).** Per §3.9 (`RegisterDscAgent`) the registration URI is `Nodes(AgentId='<AgentID>')` with `AgentID = UUID` (RFC 4122), and §2.2.2.6 describes the `AgentId` as a unique GUID (the §2.2.3.4 URI example renders it braced `{…}`, the §2.2.2.6 header example unbraced). By contrast `RegisterDscAgent.AgentInformation.NodeName` is `["string","null"]`: the schema does **not** require a node name. The server therefore **does not reject** a registration carrying a malformed `AgentId` (not a well-formed UUID) or an empty `NodeName`; instead `RegisterHandler` writes a **log-only audit entry** (action `agent.register_validation`, no security notification) and a log line, so the volume can be observed for one release before a strict mode (reject `400`) is considered. See [registration.md](registration.md#re-registration-policy) and [security.md](security.md#re-registration-policy).
 | `Content-Type` | §2.2.2.1.2 | ✅ `application/json` |
 | `DSC-certificateRotation` (response) | §2.2.2.8 | ✅ emitted to nodes inside the renewal window (see below) |
 
