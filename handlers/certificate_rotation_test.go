@@ -274,3 +274,111 @@ func TestMaybeSetCertificateRotationHeader_OutsideWindow(t *testing.T) {
 		t.Fatalf("expected no DSC-certificateRotation header, got %q", got)
 	}
 }
+
+// TestCertificateRotationHandler_MtlsDisabledRejects verifies that a node-initiated
+// certificate rotation is refused (403) when client-certificate validation is
+// disabled: with enable_client_cert_validation=false the node identity cannot be
+// established, so the rotation would be an unauthenticated replacement of a node's
+// certificate (#4).
+func TestCertificateRotationHandler_MtlsDisabledRejects(t *testing.T) {
+	database := setupAgentsDB(t)
+	if err := setupDscSettingsDB(database, true); err != nil {
+		t.Fatal(err)
+	}
+	// enable_client_cert_validation = false: the deployment opted out of mTLS.
+	injectShared(t, database, false)
+
+	cert := genDSCClientCert(t)
+	sum := sha1.Sum(cert.Raw)
+	thumb := strings.ToLower(hex.EncodeToString(sum[:]))
+	const agentID = "09B8DF8D-2A1E-11EE-84B4-005056B8D6BE"
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state) VALUES (?, ?, ?, ?)`,
+		agentID, "NODE", thumb, "compliant"); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/PSDSCPullServer.svc/Nodes(AgentId='"+agentID+"')/CertificateRotation",
+		strings.NewReader(`{"CertificateInformation":{"Thumbprint":"aabbccddeeff00112233445566778899aabbccdd"}}`))
+	req.SetPathValue("node", "Nodes(AgentId='"+agentID+"')")
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+
+	rec := httptest.NewRecorder()
+	CertificateRotationHandler(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when client-certificate validation is disabled, got %d", rec.Code)
+	}
+	// The certificate must NOT have been replaced.
+	var stored string
+	if err := database.QueryRow(`SELECT certificate_thumbprint FROM agents WHERE agent_id = ?`, agentID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != thumb {
+		t.Fatalf("expected thumbprint unchanged %q, got %q", thumb, stored)
+	}
+}
+
+// TestCertificateRotationHandler_AuditsRotation verifies that a successful
+// node-initiated certificate rotation writes an audit entry (actor node:<agent_id>,
+// action agent.certificate_rotation) recording the before/after thumbprint (#4).
+func TestCertificateRotationHandler_AuditsRotation(t *testing.T) {
+	database := setupAgentsDB(t)
+	if err := setupDscSettingsDB(database, true); err != nil {
+		t.Fatal(err)
+	}
+	// The audit table must exist so the written entry is observable.
+	if _, err := database.Exec(`CREATE TABLE audit (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_email TEXT,
+		action TEXT,
+		target TEXT,
+		details TEXT,
+		before_value TEXT,
+		after_value TEXT,
+		ip_address TEXT,
+		created_at TIMESTAMP
+	)`); err != nil {
+		t.Fatalf("create audit table: %v", err)
+	}
+	injectShared(t, database, true)
+
+	cert := genDSCClientCert(t)
+	sum := sha1.Sum(cert.Raw)
+	oldThumb := strings.ToLower(hex.EncodeToString(sum[:]))
+	const agentID = "09B8DF8D-2A1E-11EE-84B4-005056B8D6BE"
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state) VALUES (?, ?, ?, ?)`,
+		agentID, "NODE", oldThumb, "compliant"); err != nil {
+		t.Fatal(err)
+	}
+
+	const newThumb = "aabbccddeeff00112233445566778899aabbccdd"
+	body := fmt.Sprintf(`{"RotationInformation":{"CertificateInformation":{"Thumbprint":"%s","Subject":"NewSubj","Issuer":"NewIssuer","NotBefore":"2026-01-01T00:00:00Z","NotAfter":"2031-01-01T00:00:00Z"}}}`, newThumb)
+	req := httptest.NewRequest(http.MethodPost, "/PSDSCPullServer.svc/Nodes(AgentId='"+agentID+"')/CertificateRotation", strings.NewReader(body))
+	req.SetPathValue("node", "Nodes(AgentId='"+agentID+"')")
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+
+	rec := httptest.NewRecorder()
+	CertificateRotationHandler(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var actor, action, target, before, after string
+	if err := database.QueryRow(`SELECT user_email, action, target, before_value, after_value FROM audit WHERE action = 'agent.certificate_rotation'`).Scan(&actor, &action, &target, &before, &after); err != nil {
+		t.Fatalf("audit entry not found: %v", err)
+	}
+	if actor != "node:"+agentID {
+		t.Fatalf("expected actor node:%s, got %q", agentID, actor)
+	}
+	if action != "agent.certificate_rotation" {
+		t.Fatalf("expected action agent.certificate_rotation, got %q", action)
+	}
+	if target != "agent" {
+		t.Fatalf("expected target agent, got %q", target)
+	}
+	if before != oldThumb {
+		t.Fatalf("expected before_value %q, got %q", oldThumb, before)
+	}
+	if after != newThumb {
+		t.Fatalf("expected after_value %q, got %q", newThumb, after)
+	}
+}

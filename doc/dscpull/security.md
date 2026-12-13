@@ -78,7 +78,11 @@ The renewal is therefore **"when the node's certificate expires within N days"**
 
 The rotation endpoint authenticates with the node's **current (old) certificate** at the TLS layer: `verifyNodeCertBinding` requires the presented thumbprint to equal the one stored for the `agentId` in the path. The **new** `CertificateInformation` only travels in the request body. Consequently, an attacker cannot rotate a node's certificate unless they already hold the node's **current** private key — there is no hijack vector (you must already be the legitimate node to replace its certificate).
 
+> **Refused when client-certificate validation is disabled.** The proof of possession above depends on mTLS node identity. When `enable_client_cert_validation` is `false`, `verifyNodeCertBinding` is skipped and the node identity cannot be established, so an unsolicited rotation would be an unauthenticated replacement of a node's certificate. The server therefore **refuses** (`403`) a node-initiated `CertificateRotation` when `enable_client_cert_validation` is `false` (fail-closed). The admin-initiated forced rotation (`agent.cert_rotation` / `force_cert_rotation`) is not affected — it only asks the node to renew, it does not itself replace the certificate.
+
 > **Note on the middleware:** the DSC client-certificate middleware (main.go) exempts only the registration route (`PUT`) from the "known thumbprint" check. `CertificateRotation` is **not** exempt: the presented certificate must be a thumbprint already registered in the `agents` table. Since the client presents its current (registered) certificate, the request passes both the middleware and the per-node binding.
+
+> **Audit.** Every accepted node-initiated rotation writes an `agent.certificate_rotation` audit entry (actor `node:<agent_id>`) with the before/after certificate thumbprint and the source IP. See [Audit](../Audit.md).
 
 ### When does the header NOT appear?
 
