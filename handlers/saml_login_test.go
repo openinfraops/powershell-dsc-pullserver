@@ -70,6 +70,19 @@ func newSAMLLoginTestDB(t *testing.T) *sql.DB {
 	)`); err != nil {
 		t.Fatalf("create users: %v", err)
 	}
+	if _, err := database.Exec(`CREATE TABLE audit (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_email TEXT,
+		action TEXT,
+		target TEXT,
+		details TEXT,
+		before_value TEXT,
+		after_value TEXT,
+		ip_address TEXT,
+		created_at TIMESTAMP
+	)`); err != nil {
+		t.Fatalf("create audit: %v", err)
+	}
 	return database
 }
 
@@ -348,6 +361,37 @@ func TestSAMLLogin_CreatesSAMLAccountAndUpdatesItsRole(t *testing.T) {
 	}
 	if source != "saml" {
 		t.Errorf("source = %q, want %q", source, "saml")
+	}
+}
+
+// TestSAMLLogin_AutoProvisionWritesAuditEvent verifies that a SAML
+// auto-provisioned account writes a documented "create/user" audit event
+// attributed to the federated user's own e-mail, and that no password/hash
+// leaks into the audit details.
+func TestSAMLLogin_AutoProvisionWritesAuditEvent(t *testing.T) {
+	samlTestConfig(t)
+	database := newSAMLLoginTestDB(t)
+
+	rr := runSAMLLogin(t, database, "audit-provision@example.test", "dsc-user")
+	if rr.Code != http.StatusFound {
+		t.Fatalf("expected 302 for auto-provisioned SAML user, got %d", rr.Code)
+	}
+
+	var action, target, details, actor, ip string
+	if err := database.QueryRow(`SELECT action, target, details, user_email, ip_address FROM audit ORDER BY id DESC LIMIT 1`).Scan(&action, &target, &details, &actor, &ip); err != nil {
+		t.Fatalf("query audit: %v", err)
+	}
+	if action != "create" || target != "user" {
+		t.Fatalf("expected action=create target=user, got %q/%q", action, target)
+	}
+	if actor != "audit-provision@example.test" {
+		t.Fatalf("expected actor %q, got %q", "audit-provision@example.test", actor)
+	}
+	if !strings.Contains(details, "audit-provision@example.test") {
+		t.Fatalf("expected details to mention the created e-mail, got %q", details)
+	}
+	if strings.Contains(details, "$2") || strings.Contains(details, "password") {
+		t.Fatalf("audit details must not contain a password/hash: %q", details)
 	}
 }
 

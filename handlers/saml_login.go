@@ -203,6 +203,11 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 						return
 					}
 					userId = int(newId)
+					// Audit: a SAML auto-provisioned account is a documented
+					// "create user" event. Attribute it to the federated user's
+					// own e-mail (self-service creation) and record non-secret
+					// details — there is no password/hash in this flow.
+					_ = db.InsertAudit(dbConn, driverName, email, "create", "user", "Created SAML user: "+email+" (role: "+role+", issuer: "+issuer+")", r.RemoteAddr)
 				default:
 					log.Printf("[SAML] DB error: %v", rerr)
 					http.Error(w, "DB error", http.StatusInternalServerError)
