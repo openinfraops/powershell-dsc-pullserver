@@ -42,16 +42,4 @@
     </div>
 </section>
 <script src="/web/user_edit.js"></script>
-<script>
-$(function() {
-    // Dynamically fills the role list
-    $.get('/api/v1/user_roles', function(roles) {
-        var $role = $('#role');
-        $role.empty();
-        $.each(roles, function(i, r) {
-            $role.append($('<option>', { value: r, text: r }));
-        });
-    });
-});
-</script>
 {{end}}

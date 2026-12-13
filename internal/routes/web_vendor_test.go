@@ -18,6 +18,43 @@ var cdnHostRe = regexp.MustCompile(`(?i)(cdn\.jsdelivr\.net|cdn\.datatables\.net
 // /web/vendor/datatables/jquery.dataTables.min.css.
 var vendorPathRe = regexp.MustCompile(`/web/vendor/[^"' >]+`)
 
+// scriptTagRe matches any <script ...> opening tag. RE2 has no lookahead, so
+// an inline block is detected by matching the tag and then checking for a src
+// attribute instead.
+var scriptTagRe = regexp.MustCompile(`(?i)<script[^>]*>`)
+
+// srcAttrRe matches a src attribute inside a <script> tag.
+var srcAttrRe = regexp.MustCompile(`(?i)\bsrc\s*=`)
+
+// TestTemplatesNoInlineScript asserts no template carries an inline <script>
+// block, so the console keeps working with a script-src of 'self' only.
+func TestTemplatesNoInlineScript(t *testing.T) {
+	dir := filepath.Join("..", "..", "templates")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read templates dir: %v", err)
+	}
+	checked := 0
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".tmpl" {
+			continue
+		}
+		checked++
+		content, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatalf("read %s: %v", e.Name(), err)
+		}
+		for _, m := range scriptTagRe.FindAll(content, -1) {
+			if !srcAttrRe.Match(m) {
+				t.Errorf("%s contains an inline <script> block (%s); script-src is 'self' only", e.Name(), m)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no templates checked")
+	}
+}
+
 // TestVendoredFontMIME verifies the webfont MIME types are registered so the
 // locally vendored Font Awesome fonts are served with a font content type
 // instead of application/octet-stream.

@@ -256,11 +256,11 @@ The web/API server (`webHandler`) and the DSC server (`dscHandler`) both append 
 
 ### Content-Security-Policy
 
-The policy is deliberately **minimal** so the admin console keeps working as-is. The console loads its client-side libraries locally under `/web/vendor/` (same origin), so no external origin is whitelisted; the policy allows the inline `<script>`/`style` the templates and JavaScript rely on, while restricting external script origins, `object-src`, `base-uri`, `form-action`, `connect-src` and `frame-ancestors`:
+The policy is deliberately **minimal** so the admin console keeps working as-is. The console loads its client-side libraries locally under `/web/vendor/` (same origin) and every page script is an external file, so no external origin is whitelisted and `script-src` is `'self'` only. The policy restricts external script origins, `object-src`, `base-uri`, `form-action`, `connect-src` and `frame-ancestors`:
 
 ```
 default-src 'self';
-script-src 'self' 'unsafe-inline';
+script-src 'self';
 style-src 'self' 'unsafe-inline';
 font-src 'self' data:;
 img-src 'self' data:;
@@ -271,7 +271,7 @@ form-action 'self';
 object-src 'none'
 ```
 
-> **`'unsafe-inline'` caveat.** The console currently relies on inline `<script>` blocks and inline `onclick`/`style` handlers, so the CSP must keep `script-src`/`style-src` `'unsafe-inline'`. This weakens those two directives (they no longer block inline script injection). The policy is still valuable for the other directives (`object-src`, `base-uri`, `form-action`, `connect-src`, `frame-ancestors`), and for enforcing `'self'` as the default. Fully removing `'unsafe-inline'` would require refactoring the front-end to remove inline scripts/handlers — a follow-up, not part of a "minimal" CSP.
+> **`style-src 'unsafe-inline'` caveat.** `script-src` is `'self'` only: the front-end has no inline `<script>` blocks or inline `onclick`/`javascript:` handlers (a few templates used to carry them; they were moved to external `web/*.js` files). `style-src` keeps `'unsafe-inline'` because the templates and JavaScript set inline `style` attributes — removing it would require refactoring those inline styles, a separate follow-up. The policy still restricts `object-src`, `base-uri`, `form-action`, `connect-src`, `frame-ancestors`, and enforces `'self'` as the default.
 
 ### HSTS and load balancers
 

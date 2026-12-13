@@ -70,8 +70,14 @@ version (jQuery 3.6.0, DataTables 1.13.7, Bootstrap 4.6.2, AdminLTE 3.2, Font
 Awesome 5.15.4, Chart.js 4.6.3). Because everything is now served from the same
 origin, the Content-Security-Policy was tightened to drop the previously
 whitelisted CDN origins (`cdn.jsdelivr.net`, `cdn.datatables.net`,
-`cdnjs.cloudflare.com`, `code.jquery.com`) and rely on `'self'` only. The webfont
-MIME types (`woff`/`woff2`/`ttf`/`eot`) are registered so the locally served
+`cdnjs.cloudflare.com`, `code.jquery.com`) and rely on `'self'` only. The small
+inline `<script>` blocks that remained in a few templates (`login.tmpl`,
+`saml_jwt.tmpl`, `configuration_model.tmpl`, `users.tmpl`, `user_edit.tmpl`) were
+moved to external `web/*.js` files, which lets `script-src` drop `'unsafe-inline'`
+and stay `'self'` only — inline script injection is now blocked outright.
+`style-src` keeps `'unsafe-inline'` while the templates and JavaScript use inline
+`style` attributes. The webfont MIME types (`woff`/`woff2`/`ttf`/`eot`) are
+registered so the locally served
 Font Awesome icons load with the correct content type, and the vendored font
 files are marked binary (`-text`) in `.gitattributes` so `autocrlf` never
 corrupts them. A `web/vendor/README.md` records each dependency, its version and
@@ -223,8 +229,12 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
 - `internal/schema/appconfig.go`, `internal/service/configuration_repo.go`
 - `db/schema_sqlite.sql`, `db/schema_mssql.sql`, `db/migration_v1.16.0.sql` (new)
 - `web/configuration_model.js`, `web/modules.js`, `web/profile.js`, `web/node.js`,
-  `web/nodes.js`, `web/dsc_settings.js`, `web/app.js` (removed), `web/admin.js` (removed),
-  `templates/head.tmpl`, `templates/login.tmpl`, `templates/dsc_settings.tmpl`
+  `web/nodes.js`, `web/dsc_settings.js`, `web/users.js`, `web/user_edit.js`,
+  `web/login.js` (new), `web/saml_jwt.js` (new),
+  `web/app.js` (removed), `web/admin.js` (removed),
+  `templates/head.tmpl`, `templates/login.tmpl`, `templates/saml_jwt.tmpl`,
+  `templates/configuration_model.tmpl`, `templates/users.tmpl`, `templates/user_edit.tmpl`,
+  `templates/dsc_settings.tmpl`
 - `web/vendor/*` (new), `web/vendor/README.md` (new), `.gitattributes` (new)
 - Tests: `handlers/*_test.go` (certificate_rotation, dsc_integration, getreports,
   register_validation, reregistration_policy, sendreport_jobid, user_api_apitoken_actor,

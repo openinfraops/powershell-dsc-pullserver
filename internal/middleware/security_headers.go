@@ -8,12 +8,13 @@ import (
 
 // securityHeadersCSP is a minimal Content-Security-Policy that keeps the admin
 // console working as-is. The console loads its client-side libraries locally
-// under /web/vendor/ (same origin) and uses inline scripts/styles in a few
-// places, so the policy whitelists 'self' and 'unsafe-inline' but no external
-// origin. It also restricts object-src, base-uri, form-action, connect-src and
-// frame-ancestors.
+// under /web/vendor/ (same origin) and every page script is external, so
+// script-src is 'self' only (no 'unsafe-inline'). style-src still keeps
+// 'unsafe-inline' because the templates and JavaScript set inline style
+// attributes. No external origin is whitelisted, and object-src, base-uri,
+// form-action, connect-src and frame-ancestors are restricted.
 const securityHeadersCSP = "default-src 'self'; " +
-	"script-src 'self' 'unsafe-inline'; " +
+	"script-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
 	"font-src 'self' data:; " +
 	"img-src 'self' data:; " +

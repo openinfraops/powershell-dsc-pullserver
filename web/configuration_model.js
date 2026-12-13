@@ -113,4 +113,10 @@ $(function() {
             });
         }
     });
+
+    // Details: navigate to the configuration model detail page.
+    $(document).on('click', '.btn-detail-config-model', function() {
+        var id = $(this).data('id');
+        window.location.href = '/web/configuration_model/' + id;
+    });
 });
