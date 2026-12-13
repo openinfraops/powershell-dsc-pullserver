@@ -131,6 +131,22 @@ there is no re-validation on navigation and no stale asset. The standalone
 `login.tmpl` and `saml_jwt.tmpl` pages are served as plain files (not through the
 template engine), so they keep un-versioned URLs.
 
+### Web console: sidebar menu highlights the right item on first paint
+
+The AdminLTE sidebar previously hard-coded `class="nav-link active"` on the
+Dashboard link in `templates/menu.tmpl`, and a client script
+(`web/user_session.js`) re-derived the correct item from the URL after
+`DOMContentLoaded`. Because the page was painted with the hard-coded class
+before the script ran, navigating between menu pages briefly highlighted
+Dashboard (a ~half-second flash) before the script corrected it.
+
+The active item is now rendered server-side: every layout handler passes an
+`ActiveMenu` key to the template, and `menu.tmpl` turns it into the `active`
+class (and `menu-open` on the Administration parent when a child is active).
+The correct item is highlighted before the first paint, and the client-side
+re-derivation was removed so there is nothing to correct after load. Profile,
+404 and access-denied pages have no menu item highlighted, as expected.
+
 ### Security: log-line injection in the DSC handlers
 
 The request-derived identifiers were written to the standard logger with `%s`,
@@ -291,6 +307,10 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
   `internal/middleware/security_headers_test.go`, `internal/db/*_test.go`
   (agent_trash, api_token, drift, drift_config, dsc_settings),
   `internal/service/configuration_repo_test.go`
+- `handlers/web_*.go` (audit, configuration_model, configuration_model_detail,
+  dsc_settings, error_groups, index, modules, node, nodes, notifications,
+  properties, saml_config, scheduler_config), `internal/routes/web_handlers.go`
+- `web/user_session.js`, `templates/menu.tmpl`
 - Docs: `ROADMAP.md`, `doc/APIv1.md`, `doc/Audit.md`, `doc/Configuration.md`,
   `doc/DatabaseSchema.md`, `doc/Integrations.md`, `doc/installation.md`,
   `doc/dscpull/*` (configuration, drift, protocol-implementation, registration,

@@ -29,6 +29,6 @@ func WebSAMLConfigHandler(w http.ResponseWriter, r *http.Request) {
 		   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		   return
 	   }
-	   data := map[string]interface{}{ "Title": "SAML Configuration" }
+	   data := map[string]interface{}{ "Title": "SAML Configuration", "ActiveMenu": "saml_config" }
 	   tmpl.ExecuteTemplate(w, "layout", data)
 }

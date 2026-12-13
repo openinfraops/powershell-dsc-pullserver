@@ -33,6 +33,7 @@ func WebSecurityNotificationsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]interface{}{
 		"Title": "Security notifications",
+		"ActiveMenu": "notifications",
 	}
 	if err := tmpl.ExecuteTemplate(w, "layout", data); err != nil {
 		http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)

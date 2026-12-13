@@ -33,7 +33,7 @@ func WebSchedulerConfigHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	data := map[string]interface{}{"Title": "Scheduler"}
+	data := map[string]interface{}{"Title": "Scheduler", "ActiveMenu": "scheduler"}
 	err = tmpl.ExecuteTemplate(w, "layout", data)
 	if err != nil {
 		http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)

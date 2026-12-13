@@ -179,3 +179,36 @@ func TestCacheControlForAsset(t *testing.T) {
 		t.Errorf("versioned asset cache-control = %q, must not force revalidation", versioned)
 	}
 }
+
+// TestMenuActiveRenderedServerSide asserts the sidebar no longer hard-codes the
+// "active" class on any menu item. Previously menu.tmpl set
+// class="nav-link active" on the Dashboard link and a client-side script
+// re-derived the correct item after DOMContentLoaded, so navigating between
+// pages briefly highlighted Dashboard (a ~half-second flash) before the script
+// corrected it. The active state must now be driven by the server-rendered
+// {{if eq .ActiveMenu "..."}} conditionals, so the correct item is highlighted
+// before the first paint and the client side has nothing to fix.
+func TestMenuActiveRenderedServerSide(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "templates", "menu.tmpl"))
+	if err != nil {
+		t.Fatalf("read menu.tmpl: %v", err)
+	}
+	if strings.Contains(string(content), `class="nav-link active"`) {
+		t.Errorf("menu.tmpl hard-codes class=\"nav-link active\" (the Dashboard flash); the active class must come from the {{if eq .ActiveMenu ...}} conditional")
+	}
+	if strings.Contains(string(content), `class="nav-link menu-open"`) {
+		t.Errorf("menu.tmpl hard-codes the menu-open class; the open Admin tree must be server-driven via the {{if $admin}} conditional")
+	}
+	for _, key := range []string{"dashboard", "nodes", "modules", "configuration_model", "errors", "scheduler", "users", "saml_config", "audit", "notifications", "dsc_settings"} {
+		if !strings.Contains(string(content), `{{if eq .ActiveMenu "`+key+`"}} active{{end}}`) {
+			t.Errorf("menu.tmpl is missing the server-driven active conditional for %q", key)
+		}
+	}
+	// The Admin tree parent must open when one of its children is active.
+	if !strings.Contains(string(content), `{{$admin := or (eq .ActiveMenu "users")`) {
+		t.Errorf("menu.tmpl is missing the $admin tree-open conditional for the Administration menu")
+	}
+	if !strings.Contains(string(content), `{{if $admin}} menu-open{{end}}`) {
+		t.Errorf("menu.tmpl is missing the {{if $admin}} menu-open class on the Administration parent")
+	}
+}

@@ -30,6 +30,7 @@ func WebNodeHandler(w http.ResponseWriter, r *http.Request) {
 	   }
 	   data := map[string]interface{}{
 		   "Title": "Node details",
+		   "ActiveMenu": "nodes",
 	   }
 	   err = tmpl.ExecuteTemplate(w, "layout", data)
 	   if err != nil {

@@ -31,7 +31,7 @@ func WebDscSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	data := map[string]interface{}{"Title": "DSC Settings"}
+	data := map[string]interface{}{"Title": "DSC Settings", "ActiveMenu": "dsc_settings"}
 	err = tmpl.ExecuteTemplate(w, "layout", data)
 	if err != nil {
 		http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)

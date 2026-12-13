@@ -30,6 +30,7 @@ func WebConfigurationModelDetailHandler(w http.ResponseWriter, r *http.Request) 
 	}
 	data := map[string]interface{}{
 		"Title": "Configuration Detail",
+		"ActiveMenu": "configuration_model",
 	}
 	err = tmpl.ExecuteTemplate(w, "layout", data)
 	if err != nil {
