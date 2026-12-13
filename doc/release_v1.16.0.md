@@ -1,0 +1,217 @@
+# Release v1.16.0
+
+Date: 2026-12-13
+
+A hardening and audit release over `v1.15.1`. It closes the remaining SAST
+findings (log-line injection in the DSC handlers, environment leakage to the
+PowerShell compiler subprocess, secret leakage from the key-generation script,
+last unescaped DOM sinks in the admin console), hardens the HTTP surface with
+security headers, completes the audit trail for user, SAML and certificate
+rotation operations, retires the legacy API-token verification path, hardens
+drift detection (per-report resource cap + retention), defaults ephemeral
+re-registration to approval for new installs, and maps the full MS-DSCPM
+protocol into the repository documentation. It also removes dead code and
+enables report auto-cleanup in the shipped example configuration.
+
+## API changes
+
+**Additive:**
+
+- `GET/PUT /api/v1/dsc/settings` — the settings payload now includes the new
+  `drift_max_resources_per_report` integer field (cap on the number of resources
+  per report before a drift event is truncated; default `1000`, `0`/`null` to
+  keep it). `PUT` rejects a non-positive value with `400`.
+
+**Behavior change on an existing setting (affects new installs only):**
+
+- `GET /api/v1/dsc/settings` — the default value of `ephemeral_reregistration_mode`
+  is now `approval` (was `allow`) for a **fresh database**. A non-persistent
+  (ephemeral) node's re-registration is therefore held in
+  `pending_reregistration` until an admin approves it, instead of being silently
+  allowed. An **existing** database that already stores a valid value (for
+  example `allow`) is unchanged: the default is applied only when the stored
+  value is invalid.
+
+**Breaking (legacy API tokens):**
+
+- API tokens are now verified **only** by the indexed SHA-256 digest lookup
+  (`token_sha256`). The legacy bcrypt fallback (a per-request scan against
+  `token_hash` for rows with a NULL digest) is removed. On startup the server
+  **revokes** any active token that still lacks a digest (created before v1.12
+  and never re-verified); those tokens are rejected and the user must re-create
+  them. The `Authorization: Token <token>` contract is unchanged — only tokens
+  without a digest are affected.
+
+No other endpoint, field or response shape changed. The remaining changes below
+are internal (DB), DSC-protocol-facing, frontend-only, or additive.
+
+## Changes
+
+### Security: HTTP security headers on every response
+
+`X-Content-Type-Options` (`nosniff`), `X-Frame-Options` (`DENY`) and a minimal
+`Content-Security-Policy` are now emitted on every response, plus
+`Strict-Transport-Security` when the client-facing scheme is HTTPS. A new
+`request_secure` helper decides whether the request is secure: a direct TLS
+connection (`r.TLS != nil`), or a trusted proxy from `web_ui.trusted_proxies`
+that forwarded `X-Forwarded-Proto: https` (TLS terminated at a load balancer /
+reverse proxy). `X-Forwarded-Proto` is only trusted from a trusted peer, so an
+untrusted client cannot spoof it.
+
+### Security: log-line injection in the DSC handlers
+
+The request-derived identifiers were written to the standard logger with `%s`,
+so an attacker-controlled CR/LF became a real physical line break (log-line
+injection). Both are now sanitized with `logs.SanitizeLogMessage` before
+formatting:
+
+- `GetReportsHandler` — the URL-derived `AgentId`/`JobId` (the initial line and
+  the not-found line).
+- `GetDscActionNodeHandlerWithId` — the request-body `ConfigurationName` and
+  `Checksum` (lookup, not-found, hash-reporting and last-usage lines).
+
+### Security: the PowerShell compiler subprocess no longer inherits the server env
+
+The configuration compiler is launched with an explicit allowlist of the runtime
+variables the PowerShell host needs (`SystemRoot`, `windir`, `PATH`, `TEMP`,
+`PSModulePath`, locale, …) plus the DSC secret thumbprint. Application secrets
+such as `JWT_SECRET`, the database connection string and repository credentials
+are no longer passed to the subprocess, which previously inherited the parent
+environment.
+
+### Security: the key-generation script no longer leaks secrets to host output
+
+`Generate-SecureKeys.ps1` used to write the JWT shared secret and DSC
+registration key to host output unconditionally, so they landed in transcripts,
+CI logs and session recorders even when `-OutputFile` requested a restricted
+file. Secret-bearing host output now requires an explicit `-PrintSecrets`
+opt-in, and `-OutputFile` never prints the secret-bearing report to the host.
+
+### Security: escape the last unescaped stored text in the admin console
+
+The DOM sinks that print stored text in the web console are now escaped
+(`configuration_model.js`, `modules.js`, `profile.js`, `node.js`, `nodes.js`),
+closing the remaining DOM-based cross-site scripting in the admin tables. The
+orphaned `web/app.js` and `web/admin.js` are removed: they built an agents
+table with unescaped columns and inline `onclick('...')` string injection but no
+template loads them, so they were dead code that would reintroduce the same XSS
+class if ever wired up. The Go templates already use `html/template`
+(contextual auto-escaping).
+
+### Audit: user create/update now write audit events
+
+`POST /api/v1/users` and `PUT /api/v1/users/{id}` committed account changes
+without an audit event. After a successful INSERT/UPDATE, an `internaldb.InsertAudit`
+row is written (`action` `create`/`update`, `target` `user`) with the
+authenticated actor, non-secret details and the source IP. The plaintext
+password and its bcrypt hash are never logged.
+
+### Audit: SAML auto-provisioned users and role changes
+
+- A user auto-provisioned through the SAML login handler (`CreateSamlUser`) now
+  writes a `create`/`user` audit event attributed to the federated user's own
+  e-mail.
+- The every-login SAML profile refresh is audited **only when the role actually
+  changes** (`update`/`user`), so a role change is recorded without flooding the
+  audit table on every login.
+
+### Audit + security: node-initiated certificate rotation
+
+A node-initiated `CertificateRotation` is now audited
+(`agent.certificate_rotation`, with before/after thumbprint and source IP) and
+is **refused** (`403`) when client-certificate validation is disabled. The
+security of the rotation rests on the node proving it holds the current
+certificate; with mTLS off that proof is skipped, so an unsolicited rotation
+would be an unauthenticated replacement of a node's certificate.
+
+### Security: retire the legacy API-token verification path
+
+API tokens are verified only by the indexed SHA-256 digest lookup; the legacy
+bcrypt scan and the on-use lazy backfill are gone (no per-request O(N) bcrypt
+work). Active tokens without a digest are revoked at startup so the cutover is
+visible in the Web UI and the user re-creates the token.
+
+### Database: purge error occurrences with the agent in one transaction
+
+The manual agent-purge path deleted the agent and its dependent rows but left
+`error_occurrences` orphaned. `error_occurrences` is now deleted inside the same
+transaction as the agent purge (`purgeAgentTx`), so both the manual and the
+scheduled path remove them atomically: if the occurrence cleanup fails the whole
+purge rolls back and the endpoint reports failure instead of success. This stops
+an authenticated non-admin from reading a deleted node's occurrence metadata via
+the error-group node endpoints.
+
+### Re-registration policy
+
+- **Log-only validation** of a registration's `AgentId`/`NodeName`: a malformed
+  `AgentId` (not a well-formed GUID) or an empty/whitespace `NodeName` now emits
+  an observational audit entry (`agent.register_validation`) and a log line, but
+  the registration is still **accepted**. Strict enforcement is deferred to a
+  future release.
+- **New installs default ephemeral re-registration to `approval`** (see *API
+  changes*); existing databases keep their stored value.
+- **Braced GUID forms** (`{...}`) are accepted by the registration validation,
+  matching MS-DSCPM §2.2.3.4, alongside the canonical dashed and 32-hex no-dash
+  forms.
+
+### Drift detection hardening
+
+- **Per-report resource cap:** a report that exceeds
+  `drift_max_resources_per_report` (default `1000`) is truncated with a
+  `WARN [DRIFT]`, and the cap is exposed via `GET/PUT /api/v1/dsc/settings` and
+  the settings UI.
+- **Drift event retention:** `PurgeOldDriftEvents` deletes resolved drift events
+  older than the retention window (open/active drift is kept), driven by
+  `enable_drift_retention_cleanup` / `drift_retention_days` /
+  `drift_retention_interval_mins` and a scheduled task.
+- **Upgrade migration:** on an upgrade (`stored db_version` < app version), the
+  drift knobs are copied from `config.json` into `dsc_settings` only where the
+  DB value is `NULL` (never overriding an existing value; idempotent).
+
+### Configuration
+
+`enable_report_auto_cleanup` is now `true` in the shipped example configuration
+(`config_example.json`) so periodic report cleanup is enabled out of the box; the
+documented default and local `config.json` are unchanged.
+
+### Documentation
+
+The full Microsoft Desired State Configuration Pull Model Protocol (MS-DSCPM)
+is mapped into the repository, one file per operation, with an index, the
+transport/headers/URI sections, the v2 operations implemented by the server, the
+v1.0/v1.1 legacy operations (not implemented), the JSON schema, product-behavior
+notes and per-operation sequence examples — so future checks can rely on a single
+accurate source instead of re-reading the spec.
+
+### Cleanup
+
+Remove the unused `LoadDBConfig` function from `internal/db` (dead code) and its
+now-unused imports, eliminating the SAST "file read" finding at its source.
+
+## Impacted files
+
+- `main.go`, `main_tasks.go`, `config_example.json`, `scripts/Generate-SecureKeys.ps1`
+- `handlers/certificate_rotation.go`, `handlers/sendreport.go`, `handlers/register.go`,
+  `handlers/reregistration_policy.go`, `handlers/getreports.go`,
+  `handlers/getdscaction_node.go`, `handlers/user_api.go`, `handlers/saml_login.go`,
+  `handlers/dsc_settings_api.go`
+- `internal/auth/request_secure.go`, `internal/middleware/security_headers.go`
+- `internal/db/db.go`, `internal/db/agent_trash.go`, `internal/db/drift.go`,
+  `internal/db/api_token.go`, `internal/db/dsc_settings.go`,
+  `internal/db/dsc_settings_schema_ensure.go`, `internal/db/initdb.go`
+- `internal/schema/appconfig.go`, `internal/service/configuration_repo.go`
+- `db/schema_sqlite.sql`, `db/schema_mssql.sql`, `db/migration_v1.16.0.sql` (new)
+- `web/configuration_model.js`, `web/modules.js`, `web/profile.js`, `web/node.js`,
+  `web/nodes.js`, `web/dsc_settings.js`, `web/app.js` (removed), `web/admin.js` (removed),
+  `templates/dsc_settings.tmpl`
+- Tests: `handlers/*_test.go` (certificate_rotation, dsc_integration, getreports,
+  register_validation, reregistration_policy, sendreport_jobid, user_api_apitoken_actor,
+  saml_login), `internal/auth/request_secure_test.go`,
+  `internal/middleware/security_headers_test.go`, `internal/db/*_test.go`
+  (agent_trash, api_token, drift, drift_config, dsc_settings),
+  `internal/service/configuration_repo_test.go`
+- Docs: `ROADMAP.md`, `doc/APIv1.md`, `doc/Audit.md`, `doc/Configuration.md`,
+  `doc/DatabaseSchema.md`, `doc/Integrations.md`, `doc/installation.md`,
+  `doc/dscpull/*` (configuration, drift, protocol-implementation, registration,
+  security, README), `doc/dsc-protocole-spec/*` (new set),
+  `doc/release_v1.16.0.md`
