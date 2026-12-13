@@ -7,14 +7,15 @@ import (
 )
 
 // securityHeadersCSP is a minimal Content-Security-Policy that keeps the admin
-// console working as-is. It allows the CDN origins loaded by head.tmpl (and the
-// console pages) plus the inline scripts/styles the templates and JavaScript
-// rely on, while restricting external script origins, object-src, base-uri,
-// form-action, connect-src and frame-ancestors.
+// console working as-is. The console loads its client-side libraries locally
+// under /web/vendor/ (same origin) and uses inline scripts/styles in a few
+// places, so the policy whitelists 'self' and 'unsafe-inline' but no external
+// origin. It also restricts object-src, base-uri, form-action, connect-src and
+// frame-ancestors.
 const securityHeadersCSP = "default-src 'self'; " +
-	"script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.datatables.net https://code.jquery.com; " +
-	"style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.datatables.net https://cdnjs.cloudflare.com; " +
-	"font-src 'self' data: https://cdnjs.cloudflare.com; " +
+	"script-src 'self' 'unsafe-inline'; " +
+	"style-src 'self' 'unsafe-inline'; " +
+	"font-src 'self' data:; " +
 	"img-src 'self' data:; " +
 	"connect-src 'self'; " +
 	"frame-ancestors 'none'; " +

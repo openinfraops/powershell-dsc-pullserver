@@ -256,13 +256,13 @@ The web/API server (`webHandler`) and the DSC server (`dscHandler`) both append 
 
 ### Content-Security-Policy
 
-The policy is deliberately **minimal** so the admin console keeps working as-is: it lists the CDN origins loaded by `templates/head.tmpl` and allows the inline `<script>`/`style` the templates and JavaScript rely on, while restricting external script origins, `object-src`, `base-uri`, `form-action`, `connect-src` and `frame-ancestors`:
+The policy is deliberately **minimal** so the admin console keeps working as-is. The console loads its client-side libraries locally under `/web/vendor/` (same origin), so no external origin is whitelisted; the policy allows the inline `<script>`/`style` the templates and JavaScript rely on, while restricting external script origins, `object-src`, `base-uri`, `form-action`, `connect-src` and `frame-ancestors`:
 
 ```
 default-src 'self';
-script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.datatables.net https://code.jquery.com;
-style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.datatables.net https://cdnjs.cloudflare.com;
-font-src 'self' data: https://cdnjs.cloudflare.com;
+script-src 'self' 'unsafe-inline';
+style-src 'self' 'unsafe-inline';
+font-src 'self' data:;
 img-src 'self' data:;
 connect-src 'self';
 frame-ancestors 'none';
@@ -271,7 +271,7 @@ form-action 'self';
 object-src 'none'
 ```
 
-> **`'unsafe-inline'` caveat.** The console currently relies on inline `<script>` blocks and inline `onclick`/`style` handlers, so the CSP must keep `script-src`/`style-src` `'unsafe-inline'`. This weakens those two directives (they no longer block inline script injection). The policy is still valuable for the other directives (`object-src`, `base-uri`, `form-action`, `connect-src`, `frame-ancestors` and the external-origin allowlist), and for enforcing `'self'` as the default. Fully removing `'unsafe-inline'` would require refactoring the front-end to remove inline scripts/handlers — a follow-up, not part of a "minimal" CSP.
+> **`'unsafe-inline'` caveat.** The console currently relies on inline `<script>` blocks and inline `onclick`/`style` handlers, so the CSP must keep `script-src`/`style-src` `'unsafe-inline'`. This weakens those two directives (they no longer block inline script injection). The policy is still valuable for the other directives (`object-src`, `base-uri`, `form-action`, `connect-src`, `frame-ancestors`), and for enforcing `'self'` as the default. Fully removing `'unsafe-inline'` would require refactoring the front-end to remove inline scripts/handlers — a follow-up, not part of a "minimal" CSP.
 
 ### HSTS and load balancers
 

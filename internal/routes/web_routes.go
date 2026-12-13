@@ -7,11 +7,30 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/middleware"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"html/template"
+	"mime"
 	"net/http"
 	"path"
 	"path/filepath"
 	"strings"
 )
+
+// init registers the MIME types for the webfont file extensions that Go does
+// not know by default. The web console vendors Font Awesome locally under
+// /web/vendor/, and the CSS loads the .woff/.woff2/.ttf/.eot files through
+// url(). Without a registered type, http.FileServer would serve them as
+// application/octet-stream, which some browsers refuse to load as a font.
+func init() {
+	fontTypes := map[string]string{
+		".woff":  "font/woff",
+		".woff2": "font/woff2",
+		".ttf":   "font/ttf",
+		".otf":   "font/otf",
+		".eot":   "application/vnd.ms-fontobject",
+	}
+	for ext, typ := range fontTypes {
+		mime.AddExtensionType(ext, typ)
+	}
+}
 
 // RegisterWebRoutes sets up all web/API endpoints on the provided mux
 func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware func(http.Handler) http.Handler, samlMiddleware http.Handler) {

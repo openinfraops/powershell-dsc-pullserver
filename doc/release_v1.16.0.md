@@ -58,6 +58,26 @@ that forwarded `X-Forwarded-Proto: https` (TLS terminated at a load balancer /
 reverse proxy). `X-Forwarded-Proto` is only trusted from a trusted peer, so an
 untrusted client cannot spoof it.
 
+### Web console: vendor the client-side libraries offline
+
+The admin console and the login page used to load their JavaScript and CSS
+(jQuery, DataTables, Bootstrap, AdminLTE, Font Awesome, Chart.js) from public
+CDNs, so the UI was unusable in an air-gapped or restricted environment and
+every page load depended on an external network request. These libraries are
+now vendored locally under `web/vendor/` and referenced through `/web/vendor/...`
+in `templates/head.tmpl` and `templates/login.tmpl`, each pinned to an exact
+version (jQuery 3.6.0, DataTables 1.13.7, Bootstrap 4.6.2, AdminLTE 3.2, Font
+Awesome 5.15.4, Chart.js 4.6.3). Because everything is now served from the same
+origin, the Content-Security-Policy was tightened to drop the previously
+whitelisted CDN origins (`cdn.jsdelivr.net`, `cdn.datatables.net`,
+`cdnjs.cloudflare.com`, `code.jquery.com`) and rely on `'self'` only. The webfont
+MIME types (`woff`/`woff2`/`ttf`/`eot`) are registered so the locally served
+Font Awesome icons load with the correct content type, and the vendored font
+files are marked binary (`-text`) in `.gitattributes` so `autocrlf` never
+corrupts them. A `web/vendor/README.md` records each dependency, its version and
+licence. The `web/vendor/` tree is packaged into the release zip through the
+existing `xcopy web release\web /E /I` step.
+
 ### Security: log-line injection in the DSC handlers
 
 The request-derived identifiers were written to the standard logger with `%s`,
@@ -196,14 +216,16 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
   `handlers/getdscaction_node.go`, `handlers/user_api.go`, `handlers/saml_login.go`,
   `handlers/dsc_settings_api.go`
 - `internal/auth/request_secure.go`, `internal/middleware/security_headers.go`
-- `internal/db/db.go`, `internal/db/agent_trash.go`, `internal/db/drift.go`,
+- `internal/routes/web_routes.go`, `internal/routes/web_vendor_test.go` (new),
+  `internal/db/db.go`, `internal/db/agent_trash.go`, `internal/db/drift.go`,
   `internal/db/api_token.go`, `internal/db/dsc_settings.go`,
   `internal/db/dsc_settings_schema_ensure.go`, `internal/db/initdb.go`
 - `internal/schema/appconfig.go`, `internal/service/configuration_repo.go`
 - `db/schema_sqlite.sql`, `db/schema_mssql.sql`, `db/migration_v1.16.0.sql` (new)
 - `web/configuration_model.js`, `web/modules.js`, `web/profile.js`, `web/node.js`,
   `web/nodes.js`, `web/dsc_settings.js`, `web/app.js` (removed), `web/admin.js` (removed),
-  `templates/dsc_settings.tmpl`
+  `templates/head.tmpl`, `templates/login.tmpl`, `templates/dsc_settings.tmpl`
+- `web/vendor/*` (new), `web/vendor/README.md` (new), `.gitattributes` (new)
 - Tests: `handlers/*_test.go` (certificate_rotation, dsc_integration, getreports,
   register_validation, reregistration_policy, sendreport_jobid, user_api_apitoken_actor,
   saml_login), `internal/auth/request_secure_test.go`,

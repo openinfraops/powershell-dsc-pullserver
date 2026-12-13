@@ -1,0 +1,99 @@
+package routes
+
+import (
+	"mime"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// cdnHostRe matches the public CDN hosts the web console used to load its
+// client-side libraries from. The vendoring work must keep them out of the
+// templates so the console can run fully offline.
+var cdnHostRe = regexp.MustCompile(`(?i)(cdn\.jsdelivr\.net|cdn\.datatables\.net|cdnjs\.cloudflare\.com|cdnjs\.com|code\.jquery\.com|unpkg\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)`)
+
+// vendorPathRe matches a local vendored asset reference in a template, e.g.
+// /web/vendor/datatables/jquery.dataTables.min.css.
+var vendorPathRe = regexp.MustCompile(`/web/vendor/[^"' >]+`)
+
+// TestVendoredFontMIME verifies the webfont MIME types are registered so the
+// locally vendored Font Awesome fonts are served with a font content type
+// instead of application/octet-stream.
+func TestVendoredFontMIME(t *testing.T) {
+	want := map[string]string{
+		".woff":  "font/woff",
+		".woff2": "font/woff2",
+		".ttf":   "font/ttf",
+		".otf":   "font/otf",
+		".eot":   "application/vnd.ms-fontobject",
+	}
+	for ext, typ := range want {
+		if got := mime.TypeByExtension(ext); got != typ {
+			t.Errorf("mime.TypeByExtension(%q) = %q, want %q (init() must register it)", ext, got, typ)
+		}
+	}
+}
+
+// TestTemplatesNoExternalCDN asserts no template references a public CDN host
+// anymore, so the console does not depend on an external network at runtime.
+func TestTemplatesNoExternalCDN(t *testing.T) {
+	dir := filepath.Join("..", "..", "templates")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read templates dir: %v", err)
+	}
+	checked := 0
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".tmpl" {
+			continue
+		}
+		checked++
+		content, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatalf("read %s: %v", e.Name(), err)
+		}
+		if m := cdnHostRe.Find(content); m != nil {
+			t.Errorf("%s still references a CDN host: %q", e.Name(), m)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no templates checked")
+	}
+}
+
+// TestTemplatesReferenceExistingVendorAssets asserts every /web/vendor/...
+// path referenced by the templates resolves to a real file under web/vendor/.
+func TestTemplatesReferenceExistingVendorAssets(t *testing.T) {
+	webDir := filepath.Join("..", "..", "web")
+	templates := []string{
+		filepath.Join("..", "..", "templates", "head.tmpl"),
+		filepath.Join("..", "..", "templates", "login.tmpl"),
+	}
+	seen := map[string]bool{}
+	for _, tmpl := range templates {
+		content, err := os.ReadFile(tmpl)
+		if err != nil {
+			t.Fatalf("read %s: %v", tmpl, err)
+		}
+		for _, m := range vendorPathRe.FindAll(content, -1) {
+			path := strings.TrimPrefix(string(m), "/web/") // vendor/...
+			clean := filepath.FromSlash(path)
+			if seen[clean] {
+				continue
+			}
+			seen[clean] = true
+			if _, err := os.Stat(filepath.Join(webDir, clean)); err != nil {
+				if os.IsNotExist(err) {
+					t.Errorf("template references missing vendor asset: %s", m)
+				} else {
+					t.Errorf("stat vendor asset %s: %v", m, err)
+				}
+			}
+		}
+	}
+	if len(seen) == 0 {
+		t.Fatal("no /web/vendor/ references found in templates")
+	}
+}
