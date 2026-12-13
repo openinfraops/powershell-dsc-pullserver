@@ -366,6 +366,11 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		id, _ := res.LastInsertId()
+		// Audit: user creation is a documented audited event. Record the actor,
+		// the created account and non-secret details — never the password/hash.
+		actorEmail := currentUserEmail(r, db)
+		driverName := global.AppConfig.Database.Driver
+		_ = internaldb.InsertAudit(db, driverName, actorEmail, "create", "user", "Created user: "+req.Email+" (role: "+req.Role+")", r.RemoteAddr)
 		u := schema.User{
 			ID:        id,
 			FirstName: req.FirstName,
@@ -393,6 +398,11 @@ func UpdateUserHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		// Audit: user update is a documented audited event. Record the actor,
+		// the target account and non-secret details — never the password/hash.
+		actorEmail := currentUserEmail(r, db)
+		driverName := global.AppConfig.Database.Driver
+		_ = internaldb.InsertAudit(db, driverName, actorEmail, "update", "user", "Updated user: "+id+" ("+u.Email+") (role: "+u.Role+")", r.RemoteAddr)
 		json.NewEncoder(w).Encode(u)
 	}
 }
