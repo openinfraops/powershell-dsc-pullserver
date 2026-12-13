@@ -149,6 +149,16 @@ before the first paint, and the client-side re-derivation was removed so there
 is nothing to correct after load. Profile, 404 and access-denied pages have no
 menu item highlighted, as expected.
 
+The layout rendering itself is also collapsed into a single
+`handlers.RenderPage(w, r, pageTmpl, title)` helper, which parses the shared
+layout (layout + head + menu + footer) plus the page template, injects
+`ActiveMenu` from the request path and executes it. Every page handler is now a
+one-line call instead of ~20 lines of `template.New(...).ParseFiles(...)`
+boilerplate, the error handling is centralised, and a page can no longer forget
+to pass the active menu. The 404 page writes its status then renders through the
+same helper; the access-denied page (which the admin-only middleware renders
+after writing 403) uses it too.
+
 ### Security: log-line injection in the DSC handlers
 
 The request-derived identifiers were written to the standard logger with `%s`,
@@ -310,9 +320,11 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
   (agent_trash, api_token, drift, drift_config, dsc_settings),
   `internal/service/configuration_repo_test.go`
 - `handlers/activemenu.go`, `handlers/activemenu_test.go` (new),
-  `handlers/web_*.go` (audit, configuration_model, configuration_model_detail,
-  dsc_settings, error_groups, index, modules, node, nodes, notifications,
-  properties, saml_config, scheduler_config), `internal/routes/web_handlers.go`
+  `handlers/render.go` (new), `handlers/web_*.go` (audit, configuration_model,
+  configuration_model_detail, dsc_settings, error_groups, index, modules, node,
+  nodes, notifications, properties, saml_config, scheduler_config),
+  `handlers/profile.go`, `internal/routes/web_handlers.go`,
+  `internal/routes/web_routes.go`, `internal/middleware/web_admin_only.go`
 - `web/user_session.js`, `templates/menu.tmpl`
 - Docs: `ROADMAP.md`, `doc/APIv1.md`, `doc/Audit.md`, `doc/Configuration.md`,
   `doc/DatabaseSchema.md`, `doc/Integrations.md`, `doc/installation.md`,

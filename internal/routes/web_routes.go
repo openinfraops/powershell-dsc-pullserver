@@ -7,7 +7,6 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/middleware"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
-	"html/template"
 	"mime"
 	"net/http"
 	"path"
@@ -76,32 +75,8 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	}
 
 	// Render access denied page (must be defined before use)
-	renderDenied := func(w http.ResponseWriter) {
-		// Load and render access_denied.tmpl with layout, head, menu, footer
-		exeDir, err := utils.ExePath()
-		if err != nil {
-			http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		baseDir := filepath.Dir(exeDir)
-		tmpl, err := template.New("layout.tmpl").
-			Funcs(staticassets.FuncMap()).
-			ParseFiles(
-				filepath.Join(baseDir, "templates/layout.tmpl"),
-				filepath.Join(baseDir, "templates/head.tmpl"),
-				filepath.Join(baseDir, "templates/menu.tmpl"),
-				filepath.Join(baseDir, "templates/footer.tmpl"),
-				filepath.Join(baseDir, "templates/access_denied.tmpl"),
-			)
-		if err != nil {
-			http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		data := map[string]interface{}{"Title": "Access Denied"}
-		err = tmpl.ExecuteTemplate(w, "layout", data)
-		if err != nil {
-			http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)
-		}
+	renderDenied := func(w http.ResponseWriter, r *http.Request) {
+		handlers.RenderPage(w, r, "access_denied.tmpl", "Access Denied")
 	}
 	// Endpoint for the list of available user role profiles
 	mux.Handle("GET /api/v1/user_roles", jwtAuthMiddleware(http.HandlerFunc(handlers.UserRolesHandler())))
