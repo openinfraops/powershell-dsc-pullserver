@@ -30,7 +30,7 @@ func WebModulesHandler(w http.ResponseWriter, r *http.Request) {
 	   }
 	   data := map[string]interface{}{
 		   "Title": "DSC Modules",
-		   "ActiveMenu": "modules",
+		   "ActiveMenu": ActiveMenuForPath(r.URL.Path),
 	   }
 	   err = tmpl.ExecuteTemplate(w, "layout", data)
 	   if err != nil {

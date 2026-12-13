@@ -140,12 +140,14 @@ Dashboard link in `templates/menu.tmpl`, and a client script
 before the script ran, navigating between menu pages briefly highlighted
 Dashboard (a ~half-second flash) before the script corrected it.
 
-The active item is now rendered server-side: every layout handler passes an
-`ActiveMenu` key to the template, and `menu.tmpl` turns it into the `active`
-class (and `menu-open` on the Administration parent when a child is active).
-The correct item is highlighted before the first paint, and the client-side
-re-derivation was removed so there is nothing to correct after load. Profile,
-404 and access-denied pages have no menu item highlighted, as expected.
+The active item is now rendered server-side: a single
+`handlers.ActiveMenuForPath` function maps a request path to the sidebar menu
+key, every layout handler derives its `ActiveMenu` from `r.URL.Path` through it,
+and `menu.tmpl` turns it into the `active` class (and `menu-open` on the
+Administration parent when a child is active). The correct item is highlighted
+before the first paint, and the client-side re-derivation was removed so there
+is nothing to correct after load. Profile, 404 and access-denied pages have no
+menu item highlighted, as expected.
 
 ### Security: log-line injection in the DSC handlers
 
@@ -307,7 +309,8 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
   `internal/middleware/security_headers_test.go`, `internal/db/*_test.go`
   (agent_trash, api_token, drift, drift_config, dsc_settings),
   `internal/service/configuration_repo_test.go`
-- `handlers/web_*.go` (audit, configuration_model, configuration_model_detail,
+- `handlers/activemenu.go`, `handlers/activemenu_test.go` (new),
+  `handlers/web_*.go` (audit, configuration_model, configuration_model_detail,
   dsc_settings, error_groups, index, modules, node, nodes, notifications,
   properties, saml_config, scheduler_config), `internal/routes/web_handlers.go`
 - `web/user_session.js`, `templates/menu.tmpl`

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"html/template"
 	"path/filepath"
+	"github.com/openinfraops/powershell-dsc-pullserver/handlers"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 )
@@ -41,7 +42,7 @@ func WebUsersHandler(w http.ResponseWriter, r *http.Request) {
 		   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		   return
 	   }
-	   data := map[string]interface{}{ "Title": "Users", "ActiveMenu": "users" }
+	   data := map[string]interface{}{ "Title": "Users", "ActiveMenu": handlers.ActiveMenuForPath(r.URL.Path) }
 	   tmpl.ExecuteTemplate(w, "layout", data)
 }
 
@@ -66,7 +67,7 @@ func WebUserEditHandler(w http.ResponseWriter, r *http.Request) {
 		   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		   return
 	   }
-	   data := map[string]interface{}{ "Title": "Edit User", "ActiveMenu": "users" }
+	   data := map[string]interface{}{ "Title": "Edit User", "ActiveMenu": handlers.ActiveMenuForPath(r.URL.Path) }
 	   tmpl.ExecuteTemplate(w, "layout", data)
 }
 
@@ -91,6 +92,6 @@ func WebUserPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		   return
 	   }
-	   data := map[string]interface{}{ "Title": "User Password", "ActiveMenu": "users" }
+	   data := map[string]interface{}{ "Title": "User Password", "ActiveMenu": handlers.ActiveMenuForPath(r.URL.Path) }
 	   tmpl.ExecuteTemplate(w, "layout", data)
 }

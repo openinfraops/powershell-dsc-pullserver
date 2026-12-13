@@ -30,7 +30,7 @@ func WebAuditHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]interface{}{
 		"Title": "User Audit",
-		"ActiveMenu": "audit",
+		"ActiveMenu": ActiveMenuForPath(r.URL.Path),
 	}
 	err = tmpl.ExecuteTemplate(w, "layout", data)
 	if err != nil {

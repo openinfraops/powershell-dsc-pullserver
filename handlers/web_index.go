@@ -30,7 +30,7 @@ func WebIndexHandler(w http.ResponseWriter, r *http.Request) {
 	   }
 	   data := map[string]interface{}{
 		   "Title": "DSC Admin Panel",
-		   "ActiveMenu": "dashboard",
+		   "ActiveMenu": ActiveMenuForPath(r.URL.Path),
 	   }
 	   err = tmpl.ExecuteTemplate(w, "layout", data)
 	   if err != nil {
