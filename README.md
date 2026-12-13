@@ -29,6 +29,10 @@ The REST API under `/api/v1/` is consumed by third-party tools for automation an
 
 > **API stability.** The API is versioned by its URL prefix (`/api/v1/`). Breaking changes must be recorded in the release note's `API changes` section — see the [release-notes template](doc/release-notes-template.md) — and coordinated with the Terraform provider.
 
+## Roadmap
+
+The planned direction of the project — delivered releases, upcoming hardening items in v1.16 and the progressive-rollout roadmap — is documented in [ROADMAP.md](ROADMAP.md).
+
 ## Quick Navigation
 
 - [Installation](doc/installation.md)
