@@ -32,6 +32,19 @@ func init() {
 	}
 }
 
+// cacheControlForAsset returns the Cache-Control header for a static asset
+// served under /web/, given the cleaned relative path (e.g. "vendor/adminlte/
+// adminlte.min.css" or "style.css"). Vendored third-party libraries are pinned
+// by version and rarely change, so they are cached for a long period (max-age)
+// instead of re-validated on every page navigation. The app's own assets are
+// re-validated on each load so a new release never serves stale JS/CSS.
+func cacheControlForAsset(relativePath string) string {
+	if strings.HasPrefix(relativePath, "vendor/") {
+		return "public, max-age=2592000, must-revalidate"
+	}
+	return "no-cache, must-revalidate"
+}
+
 // RegisterWebRoutes sets up all web/API endpoints on the provided mux
 func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware func(http.Handler) http.Handler, samlMiddleware http.Handler) {
 	// Handler for the admin audit page
@@ -214,11 +227,18 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 			return
 		}
 
-		// Prevents the browser from serving a stale version of the assets (JS/CSS)
-		// from cache after a deployment: it revalidates on every load (304 if
-		// unchanged, otherwise the new file). Avoids phantom bugs like "NaN j"
-		// caused by an old nodes.js left in cache.
-		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		// App-owned assets (web/*.js, style.css, favicon.svg, fr-FR.json, ...)
+		// change with every release, so they re-validate on each load (304 if
+		// unchanged, otherwise the new file). This avoids phantom bugs like
+		// "NaN j" caused by an old nodes.js left in cache.
+		//
+		// Vendored third-party libraries under /web/vendor/ are pinned to a
+		// fixed version and only change between releases, so they get a long
+		// max-age instead of re-validating on every page navigation. Before the
+		// offline vendoring the CDN served these with long-lived caching; after
+		// vendoring the browser re-checked ~1.4MB of AdminLTE CSS on each visit,
+		// which made page transitions feel slow.
+		w.Header().Set("Cache-Control", cacheControlForAsset(relativePath))
 
 		r.URL.Path = "/" + relativePath
 		webStatic.ServeHTTP(w, r)

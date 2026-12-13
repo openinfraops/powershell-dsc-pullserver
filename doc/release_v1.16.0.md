@@ -84,6 +84,16 @@ corrupts them. A `web/vendor/README.md` records each dependency, its version and
 licence. The `web/vendor/` tree is packaged into the release zip through the
 existing `xcopy web release\web /E /I` step.
 
+The vendored libraries are now served from the app's own origin instead of a CDN
+(which sent long-lived `Cache-Control` headers). The `/web/` static handler used
+to re-validate every asset on each page navigation, forcing the browser to
+re-check ~1.4 MB of AdminLTE CSS on every visit. It now sends
+`public, max-age=2592000, must-revalidate` for assets under `/web/vendor/`
+(pinned to a fixed version, they change only between releases) while keeping
+`no-cache, must-revalidate` for the app's own release-derived assets
+(`web/*.js`, `style.css`, `favicon.svg`, `fr-FR.json`), so page transitions stay
+fast without risking stale app code after a deployment.
+
 ### Security: log-line injection in the DSC handlers
 
 The request-derived identifiers were written to the standard logger with `%s`,
