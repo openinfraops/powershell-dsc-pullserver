@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"path/filepath"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 )
 
 func WebNodePropertiesHandler(w http.ResponseWriter, r *http.Request) {
@@ -15,6 +16,7 @@ func WebNodePropertiesHandler(w http.ResponseWriter, r *http.Request) {
 		   }
 		   baseDir := filepath.Dir(exeDir)
 		   tmpl, err := template.New("layout.tmpl").
+		   Funcs(staticassets.FuncMap()).
 		   ParseFiles(
 			   filepath.Join(baseDir, "templates/layout.tmpl"),
 			   filepath.Join(baseDir, "templates/head.tmpl"),
@@ -43,6 +45,7 @@ func WebPropertiesHandler(w http.ResponseWriter, r *http.Request) {
 		   }
 		   baseDir := filepath.Dir(exeDir)
 		   tmpl, err := template.New("layout.tmpl").
+		   Funcs(staticassets.FuncMap()).
 		   ParseFiles(
 			   filepath.Join(baseDir, "templates/layout.tmpl"),
 			   filepath.Join(baseDir, "templates/head.tmpl"),

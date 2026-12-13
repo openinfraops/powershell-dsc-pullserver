@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 )
 
 // WebDscSettingsHandler serves the DSC settings admin page. Read-only page: the
@@ -18,6 +19,7 @@ func WebDscSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	baseDir := filepath.Dir(exeDir)
 	tmpl, err := template.New("layout.tmpl").
+		Funcs(staticassets.FuncMap()).
 		ParseFiles(
 			filepath.Join(baseDir, "templates/layout.tmpl"),
 			filepath.Join(baseDir, "templates/head.tmpl"),

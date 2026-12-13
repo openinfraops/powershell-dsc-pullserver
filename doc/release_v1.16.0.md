@@ -115,6 +115,22 @@ background in the `<head>` (after the `<link>` styles, so it is not overridden
 by the Bootstrap reset's `body { background: #fff }`) removes the flash, matching
 what `login.tmpl` already did for the login page.
 
+### Web console: content-hash static assets for immutable caching
+
+The `/web/` static handler re-validated the app's own JS/CSS on every page
+navigation (`no-cache, must-revalidate`) to avoid serving a stale asset after a
+deployment. That guarantees correctness but adds a re-validation round trip per
+asset on each navigation. A new `internal/staticassets` package computes a
+content hash (SHA-256) per file under `web/` at startup and exposes an `{{asset}}`
+template function that appends `?v=<hash>` to asset URLs; all asset references in
+the templates (`head.tmpl`, `menu.tmpl`, `layout.tmpl` and the page templates)
+now go through it. Because the URL changes whenever the content changes, a
+content-hashed asset is served immutable (`public, max-age=31536000, immutable`):
+the browser caches it forever and a new release simply references new URLs, so
+there is no re-validation on navigation and no stale asset. The standalone
+`login.tmpl` and `saml_jwt.tmpl` pages are served as plain files (not through the
+template engine), so they keep un-versioned URLs.
+
 ### Security: log-line injection in the DSC handlers
 
 The request-derived identifiers were written to the standard logger with `%s`,
@@ -253,7 +269,8 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
   `handlers/getdscaction_node.go`, `handlers/user_api.go`, `handlers/saml_login.go`,
   `handlers/dsc_settings_api.go`
 - `internal/auth/request_secure.go`, `internal/middleware/security_headers.go`,
-  `internal/middleware/gzip.go`, `internal/middleware/gzip_test.go` (new)
+  `internal/middleware/gzip.go`, `internal/middleware/gzip_test.go` (new),
+  `internal/staticassets/staticassets.go`, `internal/staticassets/staticassets_test.go` (new)
 - `internal/routes/web_routes.go`, `internal/routes/web_vendor_test.go` (new),
   `internal/db/db.go`, `internal/db/agent_trash.go`, `internal/db/drift.go`,
   `internal/db/api_token.go`, `internal/db/dsc_settings.go`,

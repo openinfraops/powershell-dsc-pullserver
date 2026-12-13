@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"path/filepath"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 )
 
 // WebLoginHandler serves the login page
@@ -28,6 +29,7 @@ func WebUsersHandler(w http.ResponseWriter, r *http.Request) {
 	   }
 	   baseDir := filepath.Dir(exeDir)
 	   tmpl, err := template.New("layout.tmpl").
+		   Funcs(staticassets.FuncMap()).
 		   ParseFiles(
 			   filepath.Join(baseDir, "templates/layout.tmpl"),
 			   filepath.Join(baseDir, "templates/head.tmpl"),
@@ -52,6 +54,7 @@ func WebUserEditHandler(w http.ResponseWriter, r *http.Request) {
 	   }
 	   baseDir := filepath.Dir(exeDir)
 	   tmpl, err := template.New("layout.tmpl").
+		   Funcs(staticassets.FuncMap()).
 		   ParseFiles(
 			   filepath.Join(baseDir, "templates/layout.tmpl"),
 			   filepath.Join(baseDir, "templates/head.tmpl"),
@@ -76,6 +79,7 @@ func WebUserPasswordHandler(w http.ResponseWriter, r *http.Request) {
 	   }
 	   baseDir := filepath.Dir(exeDir)
 	   tmpl, err := template.New("layout.tmpl").
+		   Funcs(staticassets.FuncMap()).
 		   ParseFiles(
 			   filepath.Join(baseDir, "templates/layout.tmpl"),
 			   filepath.Join(baseDir, "templates/head.tmpl"),

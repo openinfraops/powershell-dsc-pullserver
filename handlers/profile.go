@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"path/filepath"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 )
 
 // ProfileHandler serves the user profile page
@@ -15,7 +16,7 @@ func ProfileHandler(w http.ResponseWriter, r *http.Request) {
 		   return
 	   }
 	   baseDir := filepath.Dir(exeDir)
-	   tmpl, err := template.ParseFiles(
+	   tmpl, err := template.New("layout.tmpl").Funcs(staticassets.FuncMap()).ParseFiles(
 		   filepath.Join(baseDir, "templates/layout.tmpl"),
 		   filepath.Join(baseDir, "templates/head.tmpl"),
 		   filepath.Join(baseDir, "templates/menu.tmpl"),

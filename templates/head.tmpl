@@ -2,11 +2,11 @@
 <head>
     <meta charset="UTF-8">
     <title>{{.Title}}</title>
-    <link rel="icon" type="image/svg+xml" href="/web/favicon.svg">
-    <link rel="stylesheet" href="/web/vendor/adminlte/adminlte.min.css">
-    <link rel="stylesheet" href="/web/vendor/datatables/jquery.dataTables.min.css">
-    <link rel="stylesheet" href="/web/style.css">
-    <link rel="stylesheet" href="/web/vendor/fontawesome/css/all.min.css" />
+    <link rel="icon" type="image/svg+xml" href="{{asset "/web/favicon.svg"}}">
+    <link rel="stylesheet" href="{{asset "/web/vendor/adminlte/adminlte.min.css"}}">
+    <link rel="stylesheet" href="{{asset "/web/vendor/datatables/jquery.dataTables.min.css"}}">
+    <link rel="stylesheet" href="{{asset "/web/style.css"}}">
+    <link rel="stylesheet" href="{{asset "/web/vendor/fontawesome/css/all.min.css"}}" />
     <style>
         /* Anti-flash: paint the AdminLTE content background immediately so a
            full page navigation does not flash the white <body> default (the
@@ -16,12 +16,12 @@
            Matches login.tmpl, which already sets the same inline background. */
         html, body { background-color: #f4f6f9; }
     </style>
-    <script src="/web/vendor/jquery/jquery-3.6.0.min.js"></script>
-    <script src="/web/vendor/datatables/jquery.dataTables.min.js"></script>
-    <script src="/web/vendor/bootstrap/bootstrap.bundle.min.js"></script>
-    <script src="/web/vendor/adminlte/adminlte.min.js"></script>
-    <script src="/web/vendor/chartjs/chart.umd.js"></script>
-<script src="/web/jwt_session.js"></script>
+    <script src="{{asset "/web/vendor/jquery/jquery-3.6.0.min.js"}}"></script>
+    <script src="{{asset "/web/vendor/datatables/jquery.dataTables.min.js"}}"></script>
+    <script src="{{asset "/web/vendor/bootstrap/bootstrap.bundle.min.js"}}"></script>
+    <script src="{{asset "/web/vendor/adminlte/adminlte.min.js"}}"></script>
+    <script src="{{asset "/web/vendor/chartjs/chart.umd.js"}}"></script>
+<script src="{{asset "/web/jwt_session.js"}}"></script>
 </head>
-<script src="/web/jwt_ajax.js"></script>
+<script src="{{asset "/web/jwt_ajax.js"}}"></script>
 {{end}}

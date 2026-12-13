@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 )
 
 // WebNodesHandler displays the node view page (agent list, trash,
@@ -18,6 +19,7 @@ func WebNodesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	baseDir := filepath.Dir(exeDir)
 	tmpl, err := template.New("layout.tmpl").
+		Funcs(staticassets.FuncMap()).
 		ParseFiles(
 			filepath.Join(baseDir, "templates/layout.tmpl"),
 			filepath.Join(baseDir, "templates/head.tmpl"),

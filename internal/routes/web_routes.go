@@ -85,6 +85,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 		}
 		baseDir := filepath.Dir(exeDir)
 		tmpl, err := template.New("layout.tmpl").
+			Funcs(staticassets.FuncMap()).
 			ParseFiles(
 				filepath.Join(baseDir, "templates/layout.tmpl"),
 				filepath.Join(baseDir, "templates/head.tmpl"),
