@@ -7,6 +7,7 @@ import (
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
@@ -49,7 +50,7 @@ func GetReportsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad request: missing AgentId or JobId", http.StatusBadRequest)
 		return
 	}
-	log.Printf("[GETREPORTS] AgentId=%s JobId=%s (raw node=%q reports=%q)", agentId, jobId, nodeRaw, reportsRaw)
+	log.Printf("[GETREPORTS] AgentId=%s JobId=%s (raw node=%q reports=%q)", logs.SanitizeLogMessage(agentId), logs.SanitizeLogMessage(jobId), nodeRaw, reportsRaw)
 
 	database := db.Shared()
 	if database == nil {
@@ -76,7 +77,7 @@ func GetReportsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var raw string
 	if err := database.QueryRow(query, agentId, jobId).Scan(&raw); err != nil {
-		log.Printf("[GETREPORTS] Report not found for agentId=%s jobId=%s: %v", agentId, jobId, err)
+		log.Printf("[GETREPORTS] Report not found for agentId=%s jobId=%s: %v", logs.SanitizeLogMessage(agentId), logs.SanitizeLogMessage(jobId), err)
 		http.Error(w, "Not found", http.StatusNotFound)
 		return
 	}
