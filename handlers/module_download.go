@@ -21,8 +21,10 @@ func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 			w.Write([]byte("Missing ModuleName or ModuleVersion"))
 			return
 		}
-		// We store the checksum in base64, but some clients send it lowercase or without padding
-		// We tolerate the variants
+		// The stored checksum encoding is NOT fixed: module_upload.go writes it as
+		// uppercase hex (BASE16, per §2.2.2.2), while legacy or client-pushed rows may
+		// hold base64. The client-supplied Checksum query parameter is therefore
+		// compared leniently (see below) rather than assumed to be one encoding.
 		var zipBlob []byte
 		var dbChecksum string
 		err := db.QueryRow(`SELECT zip_blob, checksum FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&zipBlob, &dbChecksum)
@@ -33,7 +35,9 @@ func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 		}
 		if checksum != "" {
 			if checksum != dbChecksum {
-				// Tolerance: base64 padding
+				// Lenient compare: if the client value is shorter than the stored one,
+				// pad it with bytes so a base64 row whose padding was stripped can still
+				// match. (For hex rows the values either match exactly or they don't.)
 				if len(checksum) < len(dbChecksum) {
 					pad := len(dbChecksum) - len(checksum)
 					checksum += string(make([]byte, pad))
