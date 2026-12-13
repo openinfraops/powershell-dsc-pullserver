@@ -21,9 +21,10 @@ import (
 //   - ReregistrationMode: re-registration policy for persistent nodes (#87).
 //     Values: deny (default), approval, proof, window, allow.
 //   - EphemeralReregistrationMode: re-registration policy for ephemeral nodes
-//     (agents.persistent=0). Same values, but default allow: unlike persistent
-//     nodes, an ephemeral node re-registers freely while no hardening is
-//     configured.
+//     (agents.persistent=0). Same values, but default approval: an ephemeral
+//     node re-registration is accepted but the node is moved to
+//     'pending_reregistration' until an admin approves it. This is the default
+//     for NEW installations; existing databases keep their stored value.
 //   - DefaultPersistent: default applied to NEW nodes (persistent or not).
 //   - PersistentNameRegex: optional rule (RE2 regex, applied on
 //     agents.node_name) that MARKS any node whose name matches as persistent.
@@ -188,10 +189,12 @@ func ApplyNonPersistentNameRule(database *sql.DB, re *regexp.Regexp, dryRun bool
 const defaultReregistrationMode = "deny"
 
 // ephemeralReregistrationModeDefault is the default mode for ephemeral
-// (non-persistent) nodes. allow: unlike a persistent node, an ephemeral node
-// re-registers freely while no hardening is configured. The operator can harden
-// it (deny/approval/proof/window).
-const ephemeralReregistrationModeDefault = "allow"
+// (non-persistent) nodes. approval: an ephemeral node re-registration is
+// accepted but the node is moved to 'pending_reregistration' until an admin
+// approves it. This is the default for NEW installations (the CREATE TABLE /
+// ALTER TABLE column default). Existing databases keep their stored value; the
+// operator can set deny/proof/window/allow explicitly.
+const ephemeralReregistrationModeDefault = "approval"
 
 // validReregistrationModeDB restricts the accepted values for the
 // re-registration policy of persistent and ephemeral nodes (#87).
@@ -285,7 +288,8 @@ func InitializeDscSettings(database *sql.DB, driver string) (DscSettings, error)
 		changed = true
 	}
 	if !validReregistrationModeDB(settings.EphemeralReregistrationMode) {
-		// Default for ephemeral nodes: allow (free re-registration).
+		// Default for ephemeral nodes on a new install: approval (moves a
+		// re-registering node to pending_reregistration until an admin approves).
 		settings.EphemeralReregistrationMode = ephemeralReregistrationModeDefault
 		changed = true
 	}

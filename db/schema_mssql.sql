@@ -262,7 +262,7 @@ CREATE TABLE dsc_settings (
     certificate_renewal_days INT NOT NULL DEFAULT 30,
     legacy_imported BIT NOT NULL DEFAULT 0,
     reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'deny',
-    ephemeral_reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'allow',
+    ephemeral_reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'approval',
     default_persistent BIT NOT NULL DEFAULT 1,
     persistent_name_regex NVARCHAR(500) NULL,
     non_persistent_name_regex NVARCHAR(500) NULL,

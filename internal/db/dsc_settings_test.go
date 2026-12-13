@@ -22,7 +22,7 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
 		legacy_imported INTEGER NOT NULL DEFAULT 0,
 		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
-		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
@@ -87,7 +87,7 @@ func TestDscSettingsPersistentNameRegex(t *testing.T) {
 		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
 		legacy_imported INTEGER NOT NULL DEFAULT 0,
 		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
-		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
@@ -155,7 +155,7 @@ func TestDscSettingsNonPersistentNameRegex(t *testing.T) {
 		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
 		legacy_imported INTEGER NOT NULL DEFAULT 0,
 		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
-		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
@@ -375,7 +375,7 @@ func importDriftTestDB(t *testing.T) *sql.DB {
 		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
 		legacy_imported INTEGER NOT NULL DEFAULT 0,
 		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
-		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
@@ -526,5 +526,79 @@ func TestVersionIsOlder(t *testing.T) {
 		if got := versionIsOlder(c.db, c.app); got != c.want {
 			t.Errorf("versionIsOlder(%q, %q) = %v, want %v", c.db, c.app, got, c.want)
 		}
+	}
+}
+
+// TestDscSettingsEphemeralReregistrationDefault locks in the roadmap item 7
+// change: a NEW database (fresh install) defaults ephemeral_reregistration_mode
+// to 'approval' (held for admin approval), while an existing database that
+// already stored a valid value (e.g. 'allow') keeps it — the change must not
+// retroactively touch existing rows. InitializeDscSettings only applies the
+// 'approval' default when the stored value is invalid (degenerate case).
+func TestDscSettingsEphemeralReregistrationDefault(t *testing.T) {
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	database.SetMaxOpenConns(1)
+	if _, err := database.Exec(`CREATE TABLE dsc_settings (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		certificate_rotation_enabled INTEGER NOT NULL DEFAULT 0,
+		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
+		legacy_imported INTEGER NOT NULL DEFAULT 0,
+		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
+		default_persistent INTEGER NOT NULL DEFAULT 1,
+		persistent_name_regex TEXT NULL,
+		non_persistent_name_regex TEXT NULL,
+		drift_enabled INTEGER NULL,
+		drift_detection_interval_mins INTEGER NULL,
+		drift_transition_threshold INTEGER NULL,
+		drift_period_hours INTEGER NULL,
+		drift_alert_repeat_minutes INTEGER NULL,
+		drift_max_resources_per_report INTEGER NULL,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fresh install: the row is created without the ephemeral column, so the
+	// table default ('approval') applies.
+	if _, err := database.Exec(`INSERT INTO dsc_settings (id) VALUES (1)`); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := GetDscSettings(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.EphemeralReregistrationMode != "approval" {
+		t.Fatalf("fresh-install default = %q, want %q", settings.EphemeralReregistrationMode, "approval")
+	}
+	// InitializeDscSettings must not alter a valid 'approval' value.
+	if settings, err = InitializeDscSettings(database, "sqlite"); err != nil {
+		t.Fatal(err)
+	} else if settings.EphemeralReregistrationMode != "approval" {
+		t.Fatalf("InitializeDscSettings changed the fresh default to %q, want %q", settings.EphemeralReregistrationMode, "approval")
+	}
+
+	// Existing database that stored 'allow': a valid value is kept (the change
+	// must not retroactively touch existing rows).
+	if _, err := database.Exec(`UPDATE dsc_settings SET ephemeral_reregistration_mode = 'allow' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if settings, err = InitializeDscSettings(database, "sqlite"); err != nil {
+		t.Fatal(err)
+	} else if settings.EphemeralReregistrationMode != "allow" {
+		t.Fatalf("existing 'allow' value was changed to %q, want it preserved", settings.EphemeralReregistrationMode)
+	}
+
+	// Degenerate case: an invalid stored value is reset to the 'approval' default.
+	if _, err := database.Exec(`UPDATE dsc_settings SET ephemeral_reregistration_mode = 'bogus' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if settings, err = InitializeDscSettings(database, "sqlite"); err != nil {
+		t.Fatal(err)
+	} else if settings.EphemeralReregistrationMode != "approval" {
+		t.Fatalf("invalid ephemeral value was not reset to %q, got %q", "approval", settings.EphemeralReregistrationMode)
 	}
 }

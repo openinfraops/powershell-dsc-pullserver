@@ -28,7 +28,7 @@ See the `doc/release_v*.md` notes for the details of each version.
 - [x] Audit node-initiated certificate rotation, and refuse it when client-certificate validation is disabled
 - [x] Complete the API token migration (retire the legacy verification path)
 - [ ] Cap the number of resources recorded per report for drift detection, and add a retention task for drift events
-- [ ] Default new installations to approval for ephemeral node re-registration
+- [x] Default new installations to approval for ephemeral node re-registration
 - [ ] Enable report cleanup in the example configuration
 
 **Release conditions:** run the full build and test suite, exercise enrollment, report upload and rotation on **both SQLite and SQL Server**, and announce every behaviour change in the release note.

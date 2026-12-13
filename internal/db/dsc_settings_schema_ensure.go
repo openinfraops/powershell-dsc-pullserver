@@ -26,7 +26,7 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 		if err != nil {
 			return err
 		}
-		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'ephemeral_reregistration_mode') ALTER TABLE dsc_settings ADD ephemeral_reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'allow'`)
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'ephemeral_reregistration_mode') ALTER TABLE dsc_settings ADD ephemeral_reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'approval'`)
 		if err != nil {
 			return err
 		}
@@ -62,7 +62,7 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 	} else if err != nil {
 		return err
 	}
-	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow'`)
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval'`)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		// Column already present: move on to the next one.
 	} else if err != nil {

@@ -13,7 +13,7 @@ $(function() {
             certificate_rotation_enabled: !!c.certificate_rotation_enabled,
             certificate_renewal_days: c.certificate_renewal_days || 30,
             reregistration_mode: c.reregistration_mode || 'deny',
-            ephemeral_reregistration_mode: c.ephemeral_reregistration_mode || 'allow',
+            ephemeral_reregistration_mode: c.ephemeral_reregistration_mode || 'approval',
             default_persistent: !!c.default_persistent,
             persistent_name_regex: c.persistent_name_regex || '',
             non_persistent_name_regex: c.non_persistent_name_regex || '',
