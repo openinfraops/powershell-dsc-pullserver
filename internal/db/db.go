@@ -2,7 +2,6 @@ package db
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	_ "github.com/microsoft/go-mssqldb"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal"
@@ -13,7 +12,6 @@ import (
 	_ "modernc.org/sqlite"
 	"net"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -105,59 +103,6 @@ func getUserEmail(db *sql.DB, userId interface{}) string {
 func UpdateRole(db *sql.DB, userId interface{}, role string) error {
 	_, err := db.Exec("UPDATE users SET role=? WHERE id=?", role, userId)
 	return err
-}
-
-func LoadDBConfig(path string) (*schema.DBConfig, error) {
-	var absPath string
-	if filepath.IsAbs(path) {
-		absPath = path
-	} else {
-		exeDir, err := utils.ExePath()
-		if err != nil {
-			return nil, err
-		}
-		absPath = filepath.Join(filepath.Dir(exeDir), path)
-	}
-	f, err := os.Open(absPath)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var raw map[string]interface{}
-	if err := json.NewDecoder(f).Decode(&raw); err != nil {
-		return nil, err
-	}
-	dbRaw, ok := raw["database"].(map[string]interface{})
-	if !ok {
-		return nil, fmt.Errorf("database config not found or invalid format")
-	}
-	cfg := &schema.DBConfig{}
-	if v, ok := dbRaw["driver"].(string); ok {
-		cfg.Driver = v
-	}
-	if v, ok := dbRaw["server"].(string); ok {
-		cfg.Server = v
-	}
-	if v, ok := dbRaw["port"].(float64); ok {
-		cfg.Port = int(v)
-	}
-	if v, ok := dbRaw["user"].(string); ok {
-		cfg.User = v
-	}
-	if v, ok := dbRaw["password"].(string); ok {
-		cfg.Password = v
-	}
-	if v, ok := dbRaw["name"].(string); ok {
-		cfg.Database = v
-	}
-	if v, ok := dbRaw["use_encryption"].(bool); ok {
-		b := v
-		cfg.UseEncryption = &b
-	}
-	if v, ok := dbRaw["trust_server_certificate"].(bool); ok {
-		cfg.TrustServerCertificate = v
-	}
-	return cfg, nil
 }
 
 func OpenDB(cfg *schema.DBConfig) (*sql.DB, error) {
