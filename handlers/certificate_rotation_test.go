@@ -230,8 +230,8 @@ func TestCertificateRotationHandler_DisabledRejects(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	CertificateRotationHandler(rec, req)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("expected 409 when rotation disabled, got %d", rec.Code)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when rotation disabled, got %d", rec.Code)
 	}
 }
 

@@ -206,8 +206,13 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 	settings, err := db.GetDscSettings(database)
 	rotationAllowed := (err == nil && settings.CertificateRotationEnabled) || force == 1
 	if !rotationAllowed {
+		// Un-solicited rotation: the server only accepts a CertificateRotation it
+		// explicitly solicited (DSC-certificateRotation header, §2.2.2.8). §3.12
+		// allows the server to reject such a request; 403 Forbidden is the
+		// spec-appropriate code (409 Conflict is reserved for "rotation already in
+		// progress", see §3.12).
 		_ = logs.WriteLogFile(fmt.Sprintf("[CERTROTATION] Certificate rotation not enabled for agentId=%q: rejecting", agentId))
-		http.Error(w, "Conflict: certificate rotation is not enabled", http.StatusConflict)
+		http.Error(w, "Forbidden: certificate rotation is not enabled", http.StatusForbidden)
 		return
 	}
 
@@ -285,9 +290,8 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 		fmt.Sprintf("Node-initiated certificate rotation for agent_id=%s: certificate thumbprint changed %s -> %s", agentId, oldThumb, thumbprint),
 		oldThumb, thumbprint, ip)
 
-	// Response: no data (§3.12.5.1.1.2), status 201 Created.
+	// Response: no data (§3.12.5.1.1.2 "Response Body: None"), status 201 Created.
 	w.Header().Set("ProtocolVersion", "2.0")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	w.Write([]byte("{}"))
 }

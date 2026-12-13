@@ -129,9 +129,10 @@ d'en-tête `DSC-certificateRotation` dans une réponse précédente.
 - **Réponse :** pas de corps (§3.12.5.1.1.2). Statut **`201 Created`** en cas de
   succès.
 - **Statuts :** `201` created · `400` malformé/manquant `CertificateInformation`/
-  `Thumbprint` · `401` certificat non autorisé · `403` liaison cert-nœud échouée ·
-  `404` nœud/job inconnu · `409` rotation non activée (le spec autorise le serveur à
-  rejeter une rotation qu'il n'a pas sollicitée).
+  `Thumbprint` · `403` liaison cert-nœud échouée, mTLS désactivé (fail-closed) ·
+  `404` nœud inconnu · `403` rotation non activée / non sollicitée (le spec §3.12
+  autorise le serveur à rejeter une rotation qu'il n'a pas sollicitée via
+  `DSC-certificateRotation`) · `409` réservé à « rotation déjà en cours », non utilisé.
 - **État préservé :** seuls `certificate_thumbprint`, `certificate_subject`,
   `certificate_issuer`, `certificate_notbefore`, `certificate_notafter`,
   `certificate_public_key`, `certificate_key_algorithm` et `force_cert_rotation`
