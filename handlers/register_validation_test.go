@@ -29,21 +29,26 @@ func TestAuditRegistrationValidationWarning(t *testing.T) {
 	}
 }
 
-// TestIsValidGUID covers the GUID shapes accepted by the soft registration
-// validation (canonical dashed and 32-hex no-dash).
+// TestIsValidGUID covers the GUID (RFC 4122 UUID) shapes accepted by the soft
+// registration validation: canonical dashed, braced dashed (§2.2.3.4 URI
+// example), and compact 32-hex no-dash.
 func TestIsValidGUID(t *testing.T) {
 	cases := []struct {
 		in   string
 		want bool
 	}{
-		{"9B8DF8D2-2A1E-11EE-84B4-005056B8D6BE", true},  // canonical dashed
-		{"9b8df8d2-2a1e-11ee-84b4-005056b8d6be", true},  // lowercase dashed
-		{"9b8df8d22a1e11ee84b4005056b8d6be", true},      // 32-hex, no dashes
-		{"agent-1", false},                              // not a GUID
-		{"", false},                                     // empty
-		{"not-a-guid", false},                           // not a GUID
-		{"9B8DF8D2-2A1E-11EE-84B4-005056B8D6B", false},  // too short
-		{"zzzzzzzz-2a1e-11ee-84b4-005056b8d6be", false}, // non-hex
+		{"9B8DF8D2-2A1E-11EE-84B4-005056B8D6BE", true},              // canonical dashed
+		{"{9B8DF8D2-2A1E-11EE-84B4-005056B8D6BE}", true},            // braced dashed (§2.2.3.4 example)
+		{"9b8df8d2-2a1e-11ee-84b4-005056b8d6be", true},              // lowercase dashed
+		{"9b8df8d22a1e11ee84b4005056b8d6be", true},                  // 32-hex, no dashes
+		{"agent-1", false},                                          // not a GUID
+		{"", false},                                                 // empty
+		{"not-a-guid", false},                                       // not a GUID
+		{"9B8DF8D2-2A1E-11EE-84B4-005056B8D6B", false},              // too short
+		{"{9B8DF8D2-2A1E-11EE-84B4-005056B8D6B}", false},            // braced, too short
+		{"zzzzzzzz-2a1e-11ee-84b4-005056b8d6be", false},             // non-hex
+		{"34C8104D-F7BA-4672-8226-0809B0A3BEC3", true},              // spec §2.2.2.6 example
+		{"{34C8104D-F7BA-4672-8226-0809B0A3BEC3}", true},            // spec §2.2.3.4 example
 	}
 	for _, c := range cases {
 		if got := isValidGUID(c.in); got != c.want {
