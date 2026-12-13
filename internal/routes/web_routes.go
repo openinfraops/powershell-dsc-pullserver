@@ -74,9 +74,11 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 		})
 	}
 
-	// Render access denied page (must be defined before use)
+	// Render access denied page (must be defined before use). It is rendered
+	// with an explicit empty active menu so the sidebar highlights no item: the
+	// page should not reveal which admin route the user attempted to reach.
 	renderDenied := func(w http.ResponseWriter, r *http.Request) {
-		handlers.RenderPage(w, r, "access_denied.tmpl", "Access Denied")
+		handlers.RenderPageWithMenu(w, r, "access_denied.tmpl", "Access Denied", "")
 	}
 	// Endpoint for the list of available user role profiles
 	mux.Handle("GET /api/v1/user_roles", jwtAuthMiddleware(http.HandlerFunc(handlers.UserRolesHandler())))

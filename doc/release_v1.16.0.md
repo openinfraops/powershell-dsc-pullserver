@@ -157,7 +157,9 @@ one-line call instead of ~20 lines of `template.New(...).ParseFiles(...)`
 boilerplate, the error handling is centralised, and a page can no longer forget
 to pass the active menu. The 404 page writes its status then renders through the
 same helper; the access-denied page (which the admin-only middleware renders
-after writing 403) uses it too.
+after writing 403) uses `RenderPageWithMenu` with an explicit empty active menu,
+so the sidebar highlights no item and does not reveal which admin route the user
+attempted to reach.
 
 The parsed templates are cached per page (`handlers/templateCache`) so the
 shared layout and each page template are parsed once and re-used on every

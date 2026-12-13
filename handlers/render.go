@@ -18,11 +18,11 @@ import (
 // execution).
 var templateCache sync.Map // pageTmpl -> *template.Template
 
-// RenderPage serves a page rendered through the shared layout (layout + head +
-// menu + footer) with the given page template and title. It is the single place
-// that parses and caches the layout and computes the sidebar active menu from
-// the request path, so each page handler reduces to a one-line call and can
-// never forget (or get wrong) the ActiveMenu key.
+// RenderPage serves a page rendered through the shared layout, with the active
+// sidebar menu derived from the request path. It is the single place that
+// parses and caches the layout and computes the sidebar active menu from the
+// request path, so each page handler reduces to a one-line call and can never
+// forget (or get wrong) the ActiveMenu key.
 //
 // Because the parsed templates are cached, edits to a .tmpl file require a
 // server restart to take effect (the server is restarted on each release
@@ -34,6 +34,14 @@ var templateCache sync.Map // pageTmpl -> *template.Template
 // status before calling (e.g. the 404 handler writes 404 first). See
 // ActiveMenuForPath for the path -> menu mapping.
 func RenderPage(w http.ResponseWriter, r *http.Request, pageTmpl, title string) {
+	RenderPageWithMenu(w, r, pageTmpl, title, ActiveMenuForPath(r.URL.Path))
+}
+
+// RenderPageWithMenu serves a page rendered through the shared layout with an
+// explicit sidebar active menu key. Pass "" to highlight no menu item: used by
+// the access-denied page, which should not reveal which admin route the user
+// attempted to reach (the menu is rendered without any active item).
+func RenderPageWithMenu(w http.ResponseWriter, r *http.Request, pageTmpl, title, activeMenu string) {
 	tmpl, err := loadTemplate(pageTmpl)
 	if err != nil {
 		http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
@@ -41,7 +49,7 @@ func RenderPage(w http.ResponseWriter, r *http.Request, pageTmpl, title string) 
 	}
 	data := map[string]interface{}{
 		"Title":      title,
-		"ActiveMenu": ActiveMenuForPath(r.URL.Path),
+		"ActiveMenu": activeMenu,
 	}
 	if err := tmpl.ExecuteTemplate(w, "layout", data); err != nil {
 		http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)
