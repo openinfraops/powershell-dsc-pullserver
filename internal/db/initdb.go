@@ -144,6 +144,17 @@ func InitDB(cfg *schema.DBConfig) {
 		os.Exit(1)
 	}
 
+	// Complete the API-token migration: revoke any token that still lacks a
+	// token_sha256 digest. The legacy bcrypt verification path is retired, so
+	// such tokens can never be validated; deactivating them makes the cutover
+	// visible and forces the user to create a new token.
+	if n, err := RevokeLegacyAPITokens(database, cfg.Driver); err != nil {
+		logs.WriteLogFile("ERROR [INITDB] Failed to revoke legacy API tokens: " + err.Error())
+		os.Exit(1)
+	} else if n > 0 {
+		logs.WriteLogFile("INFO [INITDB] Revoked " + strconv.Itoa(n) + " legacy API token(s) without a SHA-256 digest (the bcrypt verification path was retired); users must create new tokens.")
+	}
+
 	if err := EnsureSAMLUsersSchema(database, cfg.Driver); err != nil {
 		logs.WriteLogFile("ERROR [INITDB] Failed to ensure users SAML federation schema columns: " + err.Error())
 		os.Exit(1)

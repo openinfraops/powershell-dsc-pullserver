@@ -15,9 +15,9 @@ import (
 
 // maxActiveAPITokensPerUser bounds the number of active API tokens a single
 // user can create. The self-service (web/profile.js) lets a user create tokens
-// for themselves; without a cap, a user could multiply the tokens and slow down
-// verification (which compares each active token with bcrypt) up to a denial of
-// service.
+// for themselves; without a cap, a user could multiply the tokens (and the
+// state a caller must scan). Verification is now a single indexed SHA-256
+// lookup, so the cap is a resource guard rather than an anti-DoS measure.
 const maxActiveAPITokensPerUser = 10
 
 // Generates a random API token (48 bytes, base64).
@@ -47,11 +47,10 @@ func StoreAPIToken(db *sql.DB, userId int64, plainToken, label string) error {
 	if global.AppConfig != nil && global.AppConfig.Database.Driver != "" {
 		driver = global.AppConfig.Database.Driver
 	}
-	// Store both the (hardened) bcrypt hash for backward compatibility with any
-	// legacy reader and the fast SHA-256 digest used for the O(1) indexed lookup
-	// in CheckAPIToken. The bcrypt generation is retained only so older code
-	// paths/readers keep working; the verification path never needs it for
-	// newly-created tokens.
+	// Store the fast SHA-256 digest used for the O(1) indexed lookup in
+	// CheckAPIToken. The token_hash column (bcrypt) is retained for historical
+	// rows only; the legacy bcrypt verification path has been retired, so it is
+	// still populated here solely because the column is NOT NULL in the schema.
 	sha := sha256Hex(plainToken)
 	if driver == "mssql" || driver == "sqlserver" {
 		// Use GETUTCDATE() for SQL Server (CURRENT_TIMESTAMP is server-local time).
@@ -80,14 +79,13 @@ func sha256Hex(token string) string {
 // Security: a request carrying a token is validated here WITHOUT iterating over
 // every active token with a bcrypt comparison. bcrypt is deliberately expensive,
 // so an unauthenticated client sending random tokens could otherwise exhaust CPU
-// in proportion to the number of active tokens (DoS). Instead we do a single,
-// indexed O(1) lookup on the token's SHA-256 digest.
+// in proportion to the number of active tokens (DoS). We do a single, indexed
+// O(1) lookup on the token's SHA-256 digest.
 //
-// Legacy tokens created before the token_sha256 column existed only carry a
-// bcrypt hash. For those, we fall back to a scoped scan restricted to rows with
-// no token_sha256 (so the scan size is bounded and shrinks as each legacy token
-// is used once), and on a successful match we immediately backfill token_sha256
-// so the next verification uses the fast path.
+// The legacy bcrypt fallback (tokens created before token_sha256 existed) was
+// retired as part of the API-token migration. A token without a token_sha256
+// digest never matches the indexed lookup, so it is rejected here; leftover
+// such tokens are revoked by RevokeLegacyAPITokens during InitDB.
 func CheckAPIToken(db *sql.DB, token string) (int64, error) {
 	if token == "" {
 		return 0, errors.New("invalid token")
@@ -98,44 +96,34 @@ func CheckAPIToken(db *sql.DB, token string) (int64, error) {
 	// row matches.
 	var userId int64
 	err := db.QueryRow(`SELECT user_id FROM user_api_tokens WHERE token_sha256 = ? AND is_active = 1 AND revoked_at IS NULL`, sha).Scan(&userId)
-	if err == nil {
-		return userId, nil
+	if err == sql.ErrNoRows {
+		return 0, errors.New("invalid token")
 	}
-	if err != sql.ErrNoRows {
-		return 0, err
-	}
-
-	// Legacy fallback: only tokens that predate token_sha256 have a NULL
-	// token_sha256. The scan is bounded by that set and each valid token is
-	// migrated to the fast path below on first successful use. We read the
-	// matched row first and close the cursor before writing, so the UPDATE does
-	// not run against a still-open read snapshot (which can block on SQLite).
-	rows, err := db.Query(`SELECT id, user_id, token_hash FROM user_api_tokens WHERE token_sha256 IS NULL AND is_active = 1 AND revoked_at IS NULL`)
 	if err != nil {
 		return 0, err
 	}
-	var matchedID, legacyUserID int64
-	var matched bool
-	for rows.Next() {
-		var id int64
-		var hash string
-		if err := rows.Scan(&id, &legacyUserID, &hash); err != nil {
-			continue
-		}
-		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(token)) == nil {
-			matchedID = id
-			matched = true
-			break
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	return userId, nil
+}
+
+// RevokeLegacyAPITokens completes the API-token migration by deactivating every
+// token that still lacks a token_sha256 digest. Such tokens were created before
+// the indexed SHA-256 lookup existed and carry only a bcrypt hash; since the
+// legacy bcrypt verification path is retired (see CheckAPIToken) they can no
+// longer be validated. Deactivating them makes the cutover visible (they show as
+// revoked in the Web UI) and forces the user to create a new token.
+//
+// The statement is idempotent: it only touches rows that are still active and
+// not already revoked, so re-running it on every startup revokes nothing. It
+// returns the number of tokens revoked.
+func RevokeLegacyAPITokens(db *sql.DB, driver string) (int, error) {
+	res, err := db.Exec(`UPDATE user_api_tokens SET is_active = 0, revoked_at = ` + NowExpr(driver) +
+		` WHERE token_sha256 IS NULL AND is_active = 1 AND revoked_at IS NULL`)
+	if err != nil {
 		return 0, err
 	}
-	if matched {
-		// Migrate this legacy token to the fast path (best-effort).
-		_, _ = db.Exec(`UPDATE user_api_tokens SET token_sha256 = ? WHERE id = ?`, sha, matchedID)
-		return legacyUserID, nil
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
 	}
-	return 0, errors.New("invalid token")
+	return int(n), nil
 }
