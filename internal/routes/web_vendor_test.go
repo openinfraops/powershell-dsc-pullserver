@@ -135,6 +135,24 @@ func TestTemplatesReferenceExistingVendorAssets(t *testing.T) {
 	}
 }
 
+// TestHeadTemplateAntiFlashBackground asserts the shared <head> template paints
+// the AdminLTE content background (#f4f6f9) immediately, so a full page
+// navigation does not flash the white <body> default before the large AdminLTE
+// stylesheet is applied. login.tmpl already sets the same inline background.
+func TestHeadTemplateAntiFlashBackground(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "templates", "head.tmpl"))
+	if err != nil {
+		t.Fatalf("read head.tmpl: %v", err)
+	}
+	want := "background-color: #f4f6f9"
+	if !strings.Contains(string(content), want) {
+		t.Errorf("head.tmpl does not set the AdminLTE background %q inline (white flash on navigation)", want)
+	}
+	if !strings.Contains(string(content), "html, body") {
+		t.Errorf("head.tmpl anti-flash style must target html, body so the canvas is not white before the stylesheet applies")
+	}
+}
+
 // TestCacheControlForAsset asserts vendored third-party libraries are served
 // with a long-lived Cache-Control (so the browser does not re-validate them on
 // every page navigation), while the app's own assets keep re-validating on

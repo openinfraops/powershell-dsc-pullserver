@@ -107,6 +107,14 @@ added so caches key on the negotiated encoding. The DSC protocol handler is
 deliberately left uncompressed: it serves binary module downloads to a
 machine-to-machine client.
 
+The AdminLTE content background (`#f4f6f9`) is now set inline through
+`html, body` in the shared `templates/head.tmpl`: the `<body>` default is white,
+and the light grey only came from `.content-wrapper` once the large AdminLTE
+stylesheet was applied, so navigating between pages flashed white. Painting the
+background in the `<head>` (after the `<link>` styles, so it is not overridden
+by the Bootstrap reset's `body { background: #fff }`) removes the flash, matching
+what `login.tmpl` already did for the login page.
+
 ### Security: log-line injection in the DSC handlers
 
 The request-derived identifiers were written to the standard logger with `%s`,

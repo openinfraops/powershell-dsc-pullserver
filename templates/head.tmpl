@@ -7,6 +7,15 @@
     <link rel="stylesheet" href="/web/vendor/datatables/jquery.dataTables.min.css">
     <link rel="stylesheet" href="/web/style.css">
     <link rel="stylesheet" href="/web/vendor/fontawesome/css/all.min.css" />
+    <style>
+        /* Anti-flash: paint the AdminLTE content background immediately so a
+           full page navigation does not flash the white <body> default (the
+           light #f4f6f9 only comes from .content-wrapper once the big
+           AdminLTE stylesheet is applied). Placed after the <link> styles so
+           it is not overridden by the bootstrap reset's body{background:#fff}.
+           Matches login.tmpl, which already sets the same inline background. */
+        html, body { background-color: #f4f6f9; }
+    </style>
     <script src="/web/vendor/jquery/jquery-3.6.0.min.js"></script>
     <script src="/web/vendor/datatables/jquery.dataTables.min.js"></script>
     <script src="/web/vendor/bootstrap/bootstrap.bundle.min.js"></script>
