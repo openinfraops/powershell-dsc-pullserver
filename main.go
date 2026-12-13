@@ -13,6 +13,7 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/middleware"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/monitor"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/routes"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
@@ -367,8 +368,12 @@ func main() {
 		// to the dedicated file: the core DSC server (endpoints
 		// /PSDSCPullServer.svc/...) to dsc-pull-server-dsc.log, the Web UI/API
 		// to dsc-pull-server-ui.log.
-		dscHandler := logs.LoggingMiddleware(monitor.StatusCodeMiddleware(dscCertLogMiddleware(dscMux)), logs.CategoryDSC)
-		webHandler := logs.LoggingMiddleware(monitor.StatusCodeMiddleware(webMux), logs.CategoryUI)
+		// Security headers (nosniff, X-Frame-Options, minimal CSP, HSTS when
+		// the client-facing scheme is HTTPS). See internal/middleware.
+		securityHeaders := middleware.SecurityHeaders(global.AppConfig.WebUI.TrustedProxies)
+
+		dscHandler := securityHeaders(logs.LoggingMiddleware(monitor.StatusCodeMiddleware(dscCertLogMiddleware(dscMux)), logs.CategoryDSC))
+		webHandler := securityHeaders(logs.LoggingMiddleware(monitor.StatusCodeMiddleware(webMux), logs.CategoryUI))
 
 		// The listener goroutines report their errors here instead of calling
 		// os.Exit, so they can be propagated and a clean shutdown (servers, DB

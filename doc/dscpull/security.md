@@ -239,6 +239,49 @@ The `/api/v1/login` endpoint is protected by an **in-memory, per-client-IP rate 
 
 ---
 
+## HTTP Security Headers
+
+The web/API server (`webHandler`) and the DSC server (`dscHandler`) both append the following headers on **every** response, via the `internal/middleware` package:
+
+| Header | Value | Notes |
+|---|---|---|
+| `X-Content-Type-Options` | `nosniff` | Prevents the browser from MIME-sniffing a response into a different type (reduces some drive-by / upload-based attacks). |
+| `X-Frame-Options` | `DENY` | Blocks the console from being framed inside another page (clickjacking). Also enforced by the CSP `frame-ancestors 'none'`. |
+| `Content-Security-Policy` | (see below) | Restricts the origins/behaviours the console may use. |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | **Only emitted when the client-facing scheme is HTTPS.** |
+
+### Content-Security-Policy
+
+The policy is deliberately **minimal** so the admin console keeps working as-is: it lists the CDN origins loaded by `templates/head.tmpl` and allows the inline `<script>`/`style` the templates and JavaScript rely on, while restricting external script origins, `object-src`, `base-uri`, `form-action`, `connect-src` and `frame-ancestors`:
+
+```
+default-src 'self';
+script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.datatables.net https://code.jquery.com;
+style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.datatables.net https://cdnjs.cloudflare.com;
+font-src 'self' data: https://cdnjs.cloudflare.com;
+img-src 'self' data:;
+connect-src 'self';
+frame-ancestors 'none';
+base-uri 'self';
+form-action 'self';
+object-src 'none'
+```
+
+> **`'unsafe-inline'` caveat.** The console currently relies on inline `<script>` blocks and inline `onclick`/`style` handlers, so the CSP must keep `script-src`/`style-src` `'unsafe-inline'`. This weakens those two directives (they no longer block inline script injection). The policy is still valuable for the other directives (`object-src`, `base-uri`, `form-action`, `connect-src`, `frame-ancestors` and the external-origin allowlist), and for enforcing `'self'` as the default. Fully removing `'unsafe-inline'` would require refactoring the front-end to remove inline scripts/handlers — a follow-up, not part of a "minimal" CSP.
+
+### HSTS and load balancers
+
+HSTS is only honoured by browsers when the response was received over **HTTPS**, so it is emitted **only when the client-facing scheme is HTTPS**. Two cases count:
+
+1. **Direct TLS**: the connection to the server is TLS (`r.TLS != nil`).
+2. **TLS terminated at a trusted proxy / load balancer**: the direct peer (`RemoteAddr`) is listed in `web_ui.trusted_proxies` and forwarded `X-Forwarded-Proto: https`.
+
+`X-Forwarded-Proto` is **only** trusted when the direct peer is a trusted proxy; otherwise the header is ignored (anti-spoofing), so an external client cannot force HSTS over plain HTTP.
+
+> **If you deploy behind a load balancer that terminates TLS, add its IP/CIDR to `web_ui.trusted_proxies`** (in `config.json`). Otherwise the server receives plain HTTP from the LB, `r.TLS` is nil, and HSTS is **not** emitted. Alternatively, set the HSTS header at the load balancer / proxy itself.
+
+---
+
 ## Threat Model
 
 This section records the **trust assumptions** the server makes and the scenarios that matter, so an operator can reason about the residual risk. It complements the hardening guidance above.
