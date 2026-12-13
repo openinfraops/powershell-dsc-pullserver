@@ -232,8 +232,14 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			// role) from the current assertion. The immutable binding is
 			// unchanged. A profile failure (e.g. an e-mail UNIQUE collision) is
 			// logged but does not break the federated login.
+			// Audit the role (rights) change ONLY when it is actually detected,
+			// so the every-login profile refresh does not flood the audit table.
+			var prevRole string
+			prevRoleErr := dbConn.QueryRow(`SELECT role FROM users WHERE id = ?`, userId).Scan(&prevRole)
 			if err := db.UpdateSamlUserProfile(dbConn, driverName, userId, email, firstName, lastName, role); err != nil {
 				log.Printf("[SAML] Error updating profile: %v", err)
+			} else if prevRoleErr == nil && prevRole != role {
+				_ = db.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role: "+prevRole+" -> "+role, r.RemoteAddr)
 			}
 			if err := db.UpdateLastLogon(dbConn, userId); err != nil {
 				log.Printf("[SAML] Error updating last_logon_date: %v", err)

@@ -395,6 +395,74 @@ func TestSAMLLogin_AutoProvisionWritesAuditEvent(t *testing.T) {
 	}
 }
 
+// TestSAMLLogin_AuditsRoleChangeOnlyWhenDetected verifies that the every-login
+// profile refresh writes a "update/user" audit event ONLY when the role actually
+// changes (no flood when it is unchanged), attributed to the federated user's own
+// e-mail, and records non-secret before/after details.
+func TestSAMLLogin_AuditsRoleChangeOnlyWhenDetected(t *testing.T) {
+	samlTestConfig(t)
+	database := newSAMLLoginTestDB(t)
+
+	// First login auto-provisions the account as role "user".
+	if rr := runSAMLLoginNameID(t, database, "role@example.test", "subject-role", "dsc-user"); rr.Code != http.StatusFound {
+		t.Fatalf("first login should succeed, got %d", rr.Code)
+	}
+	var createCount int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'create'`).Scan(&createCount); err != nil {
+		t.Fatalf("count create audits: %v", err)
+	}
+	if createCount != 1 {
+		t.Fatalf("expected exactly 1 create audit row after provisioning, got %d", createCount)
+	}
+
+	var updateCount int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'update'`).Scan(&updateCount); err != nil {
+		t.Fatalf("count update audits: %v", err)
+	}
+	if updateCount != 0 {
+		t.Fatalf("expected 0 update audit rows before any role change, got %d", updateCount)
+	}
+
+	// Same role on a second login -> no role change -> no update audit (no flood).
+	if rr := runSAMLLoginNameID(t, database, "role@example.test", "subject-role", "dsc-user"); rr.Code != http.StatusFound {
+		t.Fatalf("second login should succeed, got %d", rr.Code)
+	}
+	if err := database.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'update'`).Scan(&updateCount); err != nil {
+		t.Fatalf("count update audits: %v", err)
+	}
+	if updateCount != 0 {
+		t.Fatalf("expected no update audit when the role is unchanged, got %d", updateCount)
+	}
+
+	// Role changes (user -> admin) -> exactly one update audit row.
+	if rr := runSAMLLoginNameID(t, database, "role@example.test", "subject-role", "dsc-admin"); rr.Code != http.StatusFound {
+		t.Fatalf("third login should succeed, got %d", rr.Code)
+	}
+	if err := database.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'update'`).Scan(&updateCount); err != nil {
+		t.Fatalf("count update audits: %v", err)
+	}
+	if updateCount != 1 {
+		t.Fatalf("expected exactly 1 update audit row after a role change, got %d", updateCount)
+	}
+
+	var action, target, details, actor string
+	if err := database.QueryRow(`SELECT action, target, details, user_email FROM audit WHERE action = 'update' ORDER BY id DESC LIMIT 1`).Scan(&action, &target, &details, &actor); err != nil {
+		t.Fatalf("query audit: %v", err)
+	}
+	if action != "update" || target != "user" {
+		t.Fatalf("expected action=update target=user, got %q/%q", action, target)
+	}
+	if actor != "role@example.test" {
+		t.Fatalf("expected actor %q, got %q", "role@example.test", actor)
+	}
+	if !strings.Contains(details, "user -> admin") {
+		t.Fatalf("expected details to record the role change, got %q", details)
+	}
+	if strings.Contains(details, "$2") || strings.Contains(details, "password") {
+		t.Fatalf("audit details must not contain a password/hash: %q", details)
+	}
+}
+
 // TestSAMLLogin_InitializesSyslogGuard is a safety net: the handler must not
 // panic when syslog is not configured. It just exercises the happy path.
 func TestSAMLLogin_HappyPathNoPanic(t *testing.T) {
