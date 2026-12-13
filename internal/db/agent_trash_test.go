@@ -16,6 +16,15 @@ func agentTrashTestSchema(t *testing.T, db *sql.DB) {
 		`CREATE TABLE agent_configurations (agent_id TEXT, configuration_name TEXT)`,
 		`CREATE TABLE agent_ips (agent_id TEXT, ip TEXT)`,
 		`CREATE TABLE node_properties (node_id TEXT, property_id INTEGER, value TEXT)`,
+		`CREATE TABLE error_occurrences (
+			fingerprint TEXT,
+			node_id TEXT,
+			first_seen TIMESTAMP,
+			last_seen TIMESTAMP,
+			count INTEGER DEFAULT 1,
+			last_report_id INTEGER,
+			PRIMARY KEY (fingerprint, node_id)
+		)`,
 		`INSERT INTO agents (agent_id, node_name) VALUES ('old-1', 'old-node')`,
 		`INSERT INTO agents (agent_id, node_name) VALUES ('fresh-1', 'fresh-node')`,
 		`INSERT INTO agent_tags (agent_id, tag_key, tag_value) VALUES ('old-1', 'env', 'prod')`,
@@ -23,6 +32,7 @@ func agentTrashTestSchema(t *testing.T, db *sql.DB) {
 		`INSERT INTO agent_configurations (agent_id, configuration_name) VALUES ('old-1', 'cfg')`,
 		`INSERT INTO agent_ips (agent_id, ip) VALUES ('old-1', '1.2.3.4')`,
 		`INSERT INTO node_properties (node_id, property_id, value) VALUES ('old-1', 1, 'v')`,
+		`INSERT INTO error_occurrences (fingerprint, node_id, first_seen, last_seen, count, last_report_id) VALUES ('fp-1', 'old-1', '2026-01-01T00:00:00Z', '2026-01-10T00:00:00Z', 3, 42)`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatalf("schema setup: %v", err)
@@ -103,6 +113,10 @@ func TestPurgeDeletedAgentsCascadesAndKeepsFresh(t *testing.T) {
 	_ = db.QueryRow(`SELECT COUNT(*) FROM agent_configurations WHERE agent_id = 'old-1'`).Scan(&count)
 	if count != 0 {
 		t.Fatalf("old-1 configurations should be purged")
+	}
+	_ = db.QueryRow(`SELECT COUNT(*) FROM error_occurrences WHERE node_id = 'old-1'`).Scan(&count)
+	if count != 0 {
+		t.Fatalf("old-1 error_occurrences should be purged (orphaned occurrence metadata must not survive the agent purge)")
 	}
 
 	// The active node is kept.
