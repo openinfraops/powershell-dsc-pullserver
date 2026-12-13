@@ -94,6 +94,19 @@ re-check ~1.4 MB of AdminLTE CSS on every visit. It now sends
 (`web/*.js`, `style.css`, `favicon.svg`, `fr-FR.json`), so page transitions stay
 fast without risking stale app code after a deployment.
 
+Because the vendored libraries are large (the AdminLTE CSS is ~1.4 MB), the Web
+UI/API handler is now wrapped in a gzip middleware: when the client advertises
+`Accept-Encoding: gzip`, compressible responses (`text/*`, `application/json`,
+`application/javascript`, `image/svg+xml`, …) are transferred compressed, which
+cuts the first page load dramatically. The middleware respects the edge cases —
+it never double-compresses an already-encoded response, never rewrites a
+bodyless status (`204`/`304`), a `HEAD` request or a `Range` request (so
+byte-range semantics stay intact), and it leaves non-compressible media types
+(images, fonts, zips, rich media) untouched. A `Vary: Accept-Encoding` header is
+added so caches key on the negotiated encoding. The DSC protocol handler is
+deliberately left uncompressed: it serves binary module downloads to a
+machine-to-machine client.
+
 ### Security: log-line injection in the DSC handlers
 
 The request-derived identifiers were written to the standard logger with `%s`,
@@ -231,7 +244,8 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
   `handlers/reregistration_policy.go`, `handlers/getreports.go`,
   `handlers/getdscaction_node.go`, `handlers/user_api.go`, `handlers/saml_login.go`,
   `handlers/dsc_settings_api.go`
-- `internal/auth/request_secure.go`, `internal/middleware/security_headers.go`
+- `internal/auth/request_secure.go`, `internal/middleware/security_headers.go`,
+  `internal/middleware/gzip.go`, `internal/middleware/gzip_test.go` (new)
 - `internal/routes/web_routes.go`, `internal/routes/web_vendor_test.go` (new),
   `internal/db/db.go`, `internal/db/agent_trash.go`, `internal/db/drift.go`,
   `internal/db/api_token.go`, `internal/db/dsc_settings.go`,

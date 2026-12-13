@@ -373,7 +373,13 @@ func main() {
 		securityHeaders := middleware.SecurityHeaders(global.AppConfig.WebUI.TrustedProxies)
 
 		dscHandler := securityHeaders(logs.LoggingMiddleware(monitor.StatusCodeMiddleware(dscCertLogMiddleware(dscMux)), logs.CategoryDSC))
-		webHandler := securityHeaders(logs.LoggingMiddleware(monitor.StatusCodeMiddleware(webMux), logs.CategoryUI))
+
+		// Gzip is the outermost middleware so it wraps the writer that reaches the
+		// network: the vendored CSS/JS and the API JSON are transferred compressed
+		// instead of in full, which matters most on the first page load. The DSC
+		// protocol handler is left uncompressed (binary module downloads and a
+		// machine-to-machine client that need not advertise gzip).
+		webHandler := middleware.Gzip()(securityHeaders(logs.LoggingMiddleware(monitor.StatusCodeMiddleware(webMux), logs.CategoryUI)))
 
 		// The listener goroutines report their errors here instead of calling
 		// os.Exit, so they can be propagated and a clean shutdown (servers, DB
