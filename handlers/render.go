@@ -4,26 +4,61 @@ import (
 	"html/template"
 	"net/http"
 	"path/filepath"
+	"sync"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
 
+// templateCache holds the parsed layout templates per page so the shared layout
+// (layout + head + menu + footer) plus the page template are parsed once and
+// re-used on every request, instead of re-reading and re-parsing the files from
+// disk on each page load. It is populated lazily on first use and is safe for
+// concurrent requests (a parsed *template.Template is safe for concurrent
+// execution).
+var templateCache sync.Map // pageTmpl -> *template.Template
+
 // RenderPage serves a page rendered through the shared layout (layout + head +
 // menu + footer) with the given page template and title. It is the single place
-// that parses the layout and computes the sidebar active menu from the request
-// path, so each page handler reduces to a one-line call and can never forget
-// (or get wrong) the ActiveMenu key.
+// that parses and caches the layout and computes the sidebar active menu from
+// the request path, so each page handler reduces to a one-line call and can
+// never forget (or get wrong) the ActiveMenu key.
+//
+// Because the parsed templates are cached, edits to a .tmpl file require a
+// server restart to take effect (the server is restarted on each release
+// anyway), matching the content-hash behaviour of the static assets which are
+// also indexed once at startup.
 //
 // The page template is looked up under templates/ relative to the executable.
 // The response is written with the default 200 status unless the caller set a
 // status before calling (e.g. the 404 handler writes 404 first). See
 // ActiveMenuForPath for the path -> menu mapping.
 func RenderPage(w http.ResponseWriter, r *http.Request, pageTmpl, title string) {
-	exeDir, err := utils.ExePath()
+	tmpl, err := loadTemplate(pageTmpl)
 	if err != nil {
 		http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
 		return
+	}
+	data := map[string]interface{}{
+		"Title":      title,
+		"ActiveMenu": ActiveMenuForPath(r.URL.Path),
+	}
+	if err := tmpl.ExecuteTemplate(w, "layout", data); err != nil {
+		http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// loadTemplate returns the parsed template set for a page, parsing and caching
+// it on first use. The key is the page template file name; each page gets its
+// own set built from the shared layout plus its own page template. A failed
+// parse is not cached, so a transient error leaves the page retryable.
+func loadTemplate(pageTmpl string) (*template.Template, error) {
+	if cached, ok := templateCache.Load(pageTmpl); ok {
+		return cached.(*template.Template), nil
+	}
+	exeDir, err := utils.ExePath()
+	if err != nil {
+		return nil, err
 	}
 	baseDir := filepath.Dir(exeDir)
 	tmpl, err := template.New("layout.tmpl").
@@ -36,14 +71,8 @@ func RenderPage(w http.ResponseWriter, r *http.Request, pageTmpl, title string) 
 			filepath.Join(baseDir, "templates/"+pageTmpl),
 		)
 	if err != nil {
-		http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-		return
+		return nil, err
 	}
-	data := map[string]interface{}{
-		"Title":      title,
-		"ActiveMenu": ActiveMenuForPath(r.URL.Path),
-	}
-	if err := tmpl.ExecuteTemplate(w, "layout", data); err != nil {
-		http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)
-	}
+	actual, _ := templateCache.LoadOrStore(pageTmpl, tmpl)
+	return actual.(*template.Template), nil
 }

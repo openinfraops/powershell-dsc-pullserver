@@ -159,6 +159,14 @@ to pass the active menu. The 404 page writes its status then renders through the
 same helper; the access-denied page (which the admin-only middleware renders
 after writing 403) uses it too.
 
+The parsed templates are cached per page (`handlers/templateCache`) so the
+shared layout and each page template are parsed once and re-used on every
+request, instead of re-reading and re-parsing the files from disk on each page
+load. This is safe for concurrent requests (a parsed template is safe for
+concurrent execution) and is consistent with the content-hash of the static
+assets, which are also indexed once at startup: editing a `.tmpl` (or an asset)
+now requires a server restart, which is the normal deployment flow.
+
 ### Security: log-line injection in the DSC handlers
 
 The request-derived identifiers were written to the standard logger with `%s`,
