@@ -26,6 +26,7 @@ type DscSettingsDTO struct {
 	DriftTransitionThreshold    *int    `json:"drift_transition_threshold"`
 	DriftPeriodHours            *int    `json:"drift_period_hours"`
 	DriftAlertRepeatMinutes     *int    `json:"drift_alert_repeat_minutes"`
+	DriftMaxResourcesPerReport  *int    `json:"drift_max_resources_per_report"`
 }
 
 // normalizePersistentRegex validates the "persistent" name rule (#2). Returns the
@@ -95,6 +96,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			DriftTransitionThreshold:    settings.DriftTransitionThreshold,
 			DriftPeriodHours:            settings.DriftPeriodHours,
 			DriftAlertRepeatMinutes:     settings.DriftAlertRepeatMinutes,
+			DriftMaxResourcesPerReport:  settings.DriftMaxResourcesPerReport,
 		})
 
 	case http.MethodPut:
@@ -146,6 +148,10 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "drift_alert_repeat_minutes must be > 0", http.StatusBadRequest)
 			return
 		}
+		if req.DriftMaxResourcesPerReport != nil && *req.DriftMaxResourcesPerReport <= 0 {
+			http.Error(w, "drift_max_resources_per_report must be > 0", http.StatusBadRequest)
+			return
+		}
 		driver := global.AppConfig.Database.Driver
 		if err := db.SaveDscSettings(database, driver, db.DscSettings{
 			CertificateRotationEnabled:  req.CertificateRotationEnabled,
@@ -160,6 +166,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			DriftTransitionThreshold:    req.DriftTransitionThreshold,
 			DriftPeriodHours:            req.DriftPeriodHours,
 			DriftAlertRepeatMinutes:     req.DriftAlertRepeatMinutes,
+			DriftMaxResourcesPerReport:  req.DriftMaxResourcesPerReport,
 			LegacyImported:              true,
 		}); err != nil {
 			http.Error(w, "Failed to save DSC settings", http.StatusInternalServerError)

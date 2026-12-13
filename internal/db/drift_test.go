@@ -2,6 +2,8 @@ package db
 
 import (
 	"database/sql"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -307,5 +309,89 @@ func TestApplyDriftTx_StateChangedOscillationFlip(t *testing.T) {
 	}
 	if open[0].DriftType != "flip" {
 		t.Fatalf("expected flip, got %q", open[0].DriftType)
+	}
+}
+
+// driftSDMany builds a StatusData entry carrying a MOF checksum and `n` resources
+// that are all NOT in the desired state, under distinct ResourceIds.
+func driftSDMany(checksum string, n int) string {
+	var b strings.Builder
+	b.WriteString(`{"CurrentChecksum":"` + checksum + `","ResourcesNotInDesiredState":[`)
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(`{"ResourceId":"r` + string(rune('a'+i)) + `","ResourceName":"res` + intStr(i) + `","InstanceName":"inst","ModuleName":"MSFT_x","ConfigurationName":"cfg","InDesiredState":false}`)
+	}
+	b.WriteString(`]}`)
+	return b.String()
+}
+
+func intStr(v int) string {
+	return strconv.Itoa(v)
+}
+
+// TestApplyDriftTx_ResourceCapTruncates verifies that a report carrying more
+// resources than the configured cap records only the first cap resources, so
+// one report cannot create an unbounded number of drift_state rows.
+func TestApplyDriftTx_ResourceCapTruncates(t *testing.T) {
+	database := setupDriftDB(t)
+	seedDriftAgent(t, database, "cap1", "NODE-CAP")
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	// 10 resources, cap 3: only 3 drift_state rows may be created.
+	applyDrift(t, database, DriftInput{
+		AgentID:      "cap1",
+		ReportID:     1,
+		StatusData:   []string{driftSDMany("ccap", 10)},
+		Now:          base,
+		MaxResources: 3,
+	})
+
+	var count int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM drift_state`).Scan(&count); err != nil {
+		t.Fatalf("count drift_state: %v", err)
+	}
+	if count != 3 {
+		t.Fatalf("expected 3 drift_state rows after cap, got %d", count)
+	}
+}
+
+// TestPurgeOldDriftEvents verifies that resolved drift events older than the
+// retention window are deleted while open events (active drift) are kept.
+func TestPurgeOldDriftEvents(t *testing.T) {
+	database := setupDriftDB(t)
+	seedDriftAgent(t, database, "ret1", "NODE-RET")
+
+	// Timestamps are set with SQL datetime expressions so the stored value is
+	// exactly what the purge query compares against.
+	mkEvent := func(resourceID, status, lastSeenExpr string) {
+		t.Helper()
+		_, err := database.Exec(`INSERT INTO drift_events (agent_id, config_checksum, config_version, resource_id, drift_type, transition_count, status, first_seen, last_seen) VALUES (?,?,?,?,?,?,?, ` + lastSeenExpr + `, ` + lastSeenExpr + `)`,
+			"ret1", "ccfg", "v1", resourceID, "regression", 1, status)
+		if err != nil {
+			t.Fatalf("insert event %s: %v", resourceID, err)
+		}
+	}
+	// Two old resolved (should be purged), one old open, one recent resolved.
+	mkEvent("res-old-1", "resolved", "datetime('now','-40 days')")
+	mkEvent("res-old-2", "resolved", "datetime('now','-40 days')")
+	mkEvent("open-old", "open", "datetime('now','-40 days')")
+	mkEvent("res-recent", "resolved", "datetime('now','-1 hour')")
+
+	deleted, err := PurgeOldDriftEvents(database, "sqlite", 30)
+	if err != nil {
+		t.Fatalf("PurgeOldDriftEvents: %v", err)
+	}
+	if deleted != 2 {
+		t.Fatalf("expected 2 deleted, got %d", deleted)
+	}
+
+	var remaining int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM drift_events`).Scan(&remaining); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if remaining != 2 {
+		t.Fatalf("expected 2 remaining events (open + recent), got %d", remaining)
 	}
 }

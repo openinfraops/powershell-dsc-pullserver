@@ -93,6 +93,7 @@ func setupDscSettingsDB(database *sql.DB, enabled bool) error {
 		drift_transition_threshold INTEGER NULL,
 		drift_period_hours INTEGER NULL,
 		drift_alert_repeat_minutes INTEGER NULL,
+		drift_max_resources_per_report INTEGER NULL,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		return err
 	}

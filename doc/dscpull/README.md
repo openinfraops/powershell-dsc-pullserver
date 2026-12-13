@@ -8,6 +8,7 @@ This section details the operation, installation, and security of the DSC Pull S
 - [Forwarding logs to a syslog server](../syslog.md) — optional RFC 5424 syslog output (UDP/TCP/TCP+TLS) with rsyslog and Zabbix examples.
 - [Configuration repository (Git) & Scheduler](configuration-repo.md)
 - [Node Registration](registration.md)
+- [Configuration drift detection & event retention](drift.md)
 - [Security](security.md)
 - [Registration protocol & double registration](protocol-registration.md)
 - [MS-DSCPM protocol implementation state](protocol-implementation.md)

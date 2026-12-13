@@ -21,7 +21,8 @@ $(function() {
             drift_detection_interval_mins: c.drift_detection_interval_mins,
             drift_transition_threshold: c.drift_transition_threshold,
             drift_period_hours: c.drift_period_hours,
-            drift_alert_repeat_minutes: c.drift_alert_repeat_minutes
+            drift_alert_repeat_minutes: c.drift_alert_repeat_minutes,
+            drift_max_resources_per_report: c.drift_max_resources_per_report
         };
     }
 
@@ -41,6 +42,7 @@ $(function() {
                 $('#drift_transition_threshold').val(cfg.drift_transition_threshold || '');
                 $('#drift_period_hours').val(cfg.drift_period_hours || '');
                 $('#drift_alert_repeat_minutes').val(cfg.drift_alert_repeat_minutes || '');
+                $('#drift_max_resources_per_report').val(cfg.drift_max_resources_per_report || '');
             })
             .fail(function() {
                 showStatus('Unable to load settings.', 'red');
@@ -102,7 +104,7 @@ $(function() {
         const sel = $('#drift_enabled').val();
         if (sel === 'true') payload.drift_enabled = true;
         else if (sel === 'false') payload.drift_enabled = false;
-        ['drift_detection_interval_mins', 'drift_transition_threshold', 'drift_period_hours', 'drift_alert_repeat_minutes'].forEach(function(id) {
+        ['drift_detection_interval_mins', 'drift_transition_threshold', 'drift_period_hours', 'drift_alert_repeat_minutes', 'drift_max_resources_per_report'].forEach(function(id) {
             const v = $('#' + id).val().trim();
             if (v !== '') payload[id] = parseInt(v, 10);
         });

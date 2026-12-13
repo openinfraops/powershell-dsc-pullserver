@@ -50,6 +50,10 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 			return err
 		}
 		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'drift_alert_repeat_minutes') ALTER TABLE dsc_settings ADD drift_alert_repeat_minutes INT NULL`)
+		if err != nil {
+			return err
+		}
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'drift_max_resources_per_report') ALTER TABLE dsc_settings ADD drift_max_resources_per_report INT NULL`)
 		return err
 	}
 	_, err := database.Exec(`ALTER TABLE dsc_settings ADD COLUMN reregistration_mode TEXT NOT NULL DEFAULT 'deny'`)
@@ -110,6 +114,12 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 		return err
 	}
 	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN drift_alert_repeat_minutes INTEGER NULL`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
+	}
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN drift_max_resources_per_report INTEGER NULL`)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return nil
 	}

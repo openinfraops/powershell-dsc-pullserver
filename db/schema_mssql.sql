@@ -271,6 +271,7 @@ CREATE TABLE dsc_settings (
     drift_transition_threshold INT NULL,
     drift_period_hours INT NULL,
     drift_alert_repeat_minutes INT NULL,
+    drift_max_resources_per_report INT NULL,
     updated_at DATETIME NOT NULL DEFAULT GETUTCDATE()
 );
 IF NOT EXISTS (SELECT 1 FROM dsc_settings WHERE id = 1)

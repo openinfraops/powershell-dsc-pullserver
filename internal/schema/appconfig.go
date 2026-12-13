@@ -155,6 +155,21 @@ type HTTPConfig struct {
 	// DriftAlertRepeatMinutes is the minimum delay between two alerts for the
 	// same drift event. 0 -> no temporal deduplication.
 	DriftAlertRepeatMinutes int `json:"drift_alert_repeat_minutes"`
+	// DriftMaxResourcesPerReport is the cap on the number of resources recorded
+	// for drift detection from a single report. A report that carries more
+	// resource entries than this limit is truncated, so one report cannot create
+	// an unbounded number of drift rows. 0/absent -> default 1000. This is a
+	// safety bound; normal configurations are well below it.
+	DriftMaxResourcesPerReport int `json:"drift_max_resources_per_report"`
+	// EnableDriftRetentionCleanup enables the periodic deletion of drift events
+	// that have been resolved for longer than DriftRetentionDays.
+	EnableDriftRetentionCleanup bool `json:"enable_drift_retention_cleanup"`
+	// DriftRetentionDays is the age (in days) after which a resolved drift event
+	// is deleted by the retention task. 0/absent disables the task.
+	DriftRetentionDays int `json:"drift_retention_days"`
+	// DriftRetentionIntervalMins is the frequency (in minutes) of the drift-event
+	// retention task. 0/absent -> default 1440 (1x/day).
+	DriftRetentionIntervalMins int `json:"drift_retention_interval_mins"`
 	// EnableIndexMaintenance enables the scheduled index-optimization task (and,
 	// if IndexMaintenanceVacuum is true, the SQLite file compaction). Opt-in:
 	// disabled by default. 0/absent -> disabled.
