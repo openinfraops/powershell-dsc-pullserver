@@ -14,7 +14,7 @@
     "enable_https": true,
     "enable_client_cert_validation": true,
     "bypass_ca_validation": true,
-    "enable_report_auto_cleanup": false,
+    "enable_report_auto_cleanup": true,
     "enable_release_check": false,
     "key_file": "dsc-dev.local.key",
     "port": 8484,
