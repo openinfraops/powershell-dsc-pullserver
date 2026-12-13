@@ -1,33 +1,33 @@
 # GetModule — §3.7 (Version 2.0) & §3.2 (Versions 1.0/1.1)
 
-> **Objet.** Le client récupère un **module** (DSC resource) auprès du serveur.
-> Deux variantes existent :
-> - **v2.0 (§3.7)** — indexé par `ModuleName` + `ModuleVersion` ;
-> - **v1.0/1.1 (§3.2)** — indexé par `ConfigurationId` + `ModuleName` +
+> **Purpose.** The client retrieves a **module** (DSC resource) from the server.
+> Two variants exist:
+> - **v2.0 (§3.7)** — indexed by `ModuleName` + `ModuleVersion`;
+> - **v1.0/1.1 (§3.2)** — indexed by `ConfigurationId` + `ModuleName` +
 >   `ModuleVersion`.
 
 ---
 
-## Variante v2.0 — §3.7
+## Variant v2.0 — §3.7
 
-### 1. Résumé
+### 1. Summary
 
-- **Verbe HTTP :** `GET`.
-- **Ressource :** `Modules(ModuleName={moduleName},ModuleVersion={moduleVersion})/ModuleContent`.
-- **Content-Type :** `application/octet-stream`.
-- **Corps de requête :** aucun. **Corps de réponse :** BLOB (`ModuleData`).
+- **HTTP verb:** `GET`.
+- **Resource:** `Modules(ModuleName={moduleName},ModuleVersion={moduleVersion})/ModuleContent`.
+- **Content-Type:** `application/octet-stream`.
+- **Request body:** none. **Response body:** BLOB (`ModuleData`).
 
-### 2. Ressource (URI)
+### 2. Resource (URI)
 
 ```
 Modules(ModuleName={moduleName},ModuleVersion={moduleVersion})/ModuleContent
 ```
 
-- Description : « Get the module from the server. »
-- Verbe autorisé : `GET` — « Gets the module from the server. »
-- `ModuleName` défini en §2.2.3.2 ; `MODULEVERSION` = `*(DIGIT) [ "." *(DIGIT)]`.
+- Description: « Get the module from the server. »
+- Allowed verb: `GET` — « Gets the module from the server. »
+- `ModuleName` defined in §2.2.3.2; `MODULEVERSION = *(DIGIT) [ "." *(DIGIT)]`.
 
-#### Codes de statut (ressource)
+#### Resource status codes
 
 | Status code | Reason phrase | Description |
 |---|---|---|
@@ -36,16 +36,16 @@ Modules(ModuleName={moduleName},ModuleVersion={moduleVersion})/ModuleContent
 | 401 | NOT AUTHORIZED | The client is not authorized. |
 | 404 | NOT FOUND | Used in cases where the resource is not found. |
 
-#### En-têtes de réponse
+#### Response headers
 
-| En-tête | Usage | Value |
+| Header | Usage | Value |
 |---|---|---|
 | `AgentId` | Required | §2.2.2.6 |
 | `checksum` | Required | §2.2.2.2 |
 | `checksumalgorithm` | Required | §2.2.2.3 |
 | `protocolversion` | Required | §2.2.2.5 |
 
-### 3. Syntaxe (ABNF)
+### 3. Syntax (ABNF)
 
 ```
 DSC-GetModule-Request    =  DSC-GetModule-Req-Line DSC-GetModuleSetReq-Headers
@@ -61,7 +61,7 @@ DSC-GetModuleSetReq-Header-REQ    = Host
 DSC-GetModuleSetReq-Header-OPT    = Connection
 ```
 
-Réponse :
+Response:
 
 ```
 DSC-GetModule-Response  = Status-Line DSC-GetModuleResp-Headers DSC-GetModuleResp-Body
@@ -70,7 +70,7 @@ DSC-GetModuleResp-Header-OPT  = Server
 DSC-GetModuleResp-Body = ModuleData ; §3.7.5.1.1.2
 ```
 
-#### Codes de statut (réponse)
+#### Response status codes
 
 | Status code | Description |
 |---|---|
@@ -79,63 +79,74 @@ DSC-GetModuleResp-Body = ModuleData ; §3.7.5.1.1.2
 | 401 | Not authorized. |
 | 404 | The resource is not found. |
 
-### 5. Modèle de données & règles de traitement (§3.7.5.1.1.3)
+### 5. Data model & processing rules (§3.7.5.1.1.3)
 
-- **ModuleTable** (abstrait) :
-  - `ServerAgentId` : l'`AgentId` (§2.2.2.6).
-  - `ServerModuleName` : le `ModuleName` (§2.2.3.2). **MUST NOT** être vide.
-  - `ServerModuleVersion` : le `ModuleVersion` (§2.2.3.3).
-  - `ServerModuleData` : BLOB.
-- Le serveur **MUST** faire correspondre `ModuleName` avec `ServerModuleName`, et
-  `ModuleVersion` avec `ServerModuleVersion`. Comparaison insensible à la casse
-  (ordinal). Pour un `ServerAgentId`, la combinaison `ServerModuleName`/
-  `ServerModuleVersion` est **unique**. Correspondance → `200` + `ModuleData` ; sinon
-  → `404`.
-- **Checksum :** envoyer `checksum`, `ChecksumAlgorithm`, `ProtocolVersion` ;
-  génération identique (hachage + base16).
+- **ModuleTable** (abstract):
+  - `ServerAgentId`: the `AgentId` (§2.2.2.6).
+  - `ServerModuleName`: the `ModuleName` (§2.2.3.2). **MUST NOT** be empty.
+  - `ServerModuleVersion`: the `ModuleVersion` (§2.2.3.3).
+  - `ServerModuleData`: BLOB.
+- The server **MUST** match `ModuleName` with `ServerModuleName`, and
+  `ModuleVersion` with `ServerModuleVersion`. Case-insensitive comparison (ordinal).
+  For a `ServerAgentId`, the `ServerModuleName`/`ServerModuleVersion` combination is
+  **unique**. A match → `200` + `ModuleData`; otherwise → `404`.
+- **Checksum:** send `checksum`, `ChecksumAlgorithm`, `ProtocolVersion`; generation
+  identical (hash + base16).
 - **Timers / Initialization / Higher-Layer Triggered Events / Timer Events / Other
-  Local Events : `None.`**
+  Local Events: `None.`**
 
 ---
 
-## Variante v1.0/1.1 — §3.2
+## Variant v1.0/1.1 — §3.2
 
-### 1. Résumé
+### 1. Summary
 
-- **Verbe HTTP :** `GET`.
-- **Ressource :** `Module(ConfigurationId={ConfigurationId},ModuleName={moduleName},ModuleVersion={moduleVersion})/ModuleContent`.
-- **Content-Type :** `application/octet-stream`.
-- Variante **legacy** (remplacée par §3.7 en v2.0).
+- **HTTP verb:** `GET`.
+- **Resource:** `Module(ConfigurationId={ConfigurationId},ModuleName={moduleName},ModuleVersion={moduleVersion})/ModuleContent`.
+- **Content-Type:** `application/octet-stream`.
+- **Legacy** variant (replaced by §3.7 in v2.0).
 
-### 2. Ressource (URI)
+### 2. Resource (URI)
 
 ```
 Module(ConfigurationId={ConfigurationId},ModuleName={moduleName},ModuleVersion={moduleVersion})/ModuleContent
 ```
 
-- Verbe autorisé : `GET`.
+- Allowed verb: `GET`.
 
-### 3. Syntaxe (ABNF)
+### 3. Syntax (ABNF)
 
 ```
 DSC-GetModuleRequest-URI-End = "Module(ConfigurationId=" SQUOTE CONFIGURATIONID SQUOTE
     ",ModuleName=" SQUOTE MODULENAME SQUOTE ",ModuleVersion=" SQUOTE MODULEVERSION SQUOTE RBRACKET FSLASH "ModuleContent"
 ```
 
-- `CONFIGURATIONID = UUID` ; `ModuleName` (§2.2.3.2) ; `ModuleVersion` (§2.2.3.3).
+- `CONFIGURATIONID = UUID`; `ModuleName` (§2.2.3.2); `ModuleVersion` (§2.2.3.3).
 
 ---
 
-## Notes de mise en œuvre (`go-dsc-pull`)
+## Implementation notes (`go-dsc-pull`)
 
-| Variante | Statut | Détail |
+| Variant | Status | Detail |
 |---|---|---|
 | GetModule v2.0 | ✅ | `GET /PSDSCPullServer.svc/{module}/ModuleContent` |
-| GetModule v1.0/1.1 | ❌ | Seul le format v2.0 est servi. |
+| GetModule v1.0/1.1 | ❌ | Only the v2.0 format is served. |
 
-- L'en-tête `Content-Type` de la réponse est `application/octet-stream`, avec
-  `Checksum` + `ChecksumAlgorithm` + `ProtocolVersion: 2.0` (et `AgentId`).
-- La correspondance `ModuleName`/`ModuleVersion` est insensible à la casse
-  (ordinal), conformément au spec.
-- Écart : le serveur ne sert pas la route legacy v1.x (module indexé par
+- The response `Content-Type` is `application/octet-stream`, with `Checksum` +
+  `ChecksumAlgorithm` + `ProtocolVersion: 2.0`.
+- The `ModuleName`/`ModuleVersion` matching is case-insensitive (ordinal), per the
+  spec.
+- **Checksum encoding:** the module upload path (`module_upload.go`) writes the
+  checksum as **uppercase hex** (BASE16, per §2.2.2.2), so modules uploaded through
+  the standard path produce a spec-compliant `Checksum` response header. Only
+  legacy or client-pushed rows may hold a base64 value; the handler compares the
+  optional client-supplied `Checksum` query parameter leniently against whatever is
+  stored.
+- **Deviation — `AgentId` response header:** §3.7 marks `AgentId` as a Required
+  response header. This server does **not** emit it: modules are served globally
+  (`GET /PSDSCPullServer.svc/{module}/ModuleContent`) and the module resource carries
+  no `agentId` in the path or request, so the server cannot produce a meaningful
+  `AgentId`. The Windows LCM already knows its own AgentId (it sends it in the
+  request), so this has no functional impact; it is a strict-conformance gap.
+- **Deviation:** the server does not serve the legacy v1.x route (module indexed by
   `ConfigurationId`).

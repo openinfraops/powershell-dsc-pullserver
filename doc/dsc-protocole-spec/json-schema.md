@@ -1,12 +1,11 @@
 # Appendix A — Full JSON Schema (§6)
 
-Schémas JSON complets du protocole MS-DSCPM (révision 2024-04-23). Ce sont les
-**structures de corps** de requête/réponse pour chaque opération. Les titres
-(`"title"`) sont ceux du spec.
+Full JSON schemas of the MS-DSCPM protocol (2024-04-23 revision). These are the
+**body structures** for request/response of each operation. The titles (`"title"`)
+are those of the spec.
 
-> **Rappels :** les champs `["string","null"]` sont **nullable** (pas obligatoires).
-> Les `"required": "true"` (sous forme de chaîne, comme dans le spec) marquent les
-> champs obligatoires.
+> **Reminders:** `["string","null"]` fields are **nullable** (not required).
+> `"required": "true"` (as a string, as in the spec) marks the mandatory fields.
 
 ---
 
@@ -194,17 +193,17 @@ Schémas JSON complets du protocole MS-DSCPM (révision 2024-04-23). Ce sont les
 
 ---
 
-## Synthèse des schémas par opération
+## Schema summary by operation
 
-| Opération | Schéma requête | Schéma réponse |
+| Operation | Request schema | Response schema |
 |---|---|---|
-| GetAction (v1) | §1 ci-dessus | §2 ci-dessus |
+| GetAction (v1) | §1 above | §2 above |
 | GetDscAction (v2) | §3 | §4 |
-| SendReport (v2) | §5 | (vide — `ReportContent`) |
+| SendReport (v2) | §5 | (empty — `ReportContent`) |
 | RegisterDscAgent (v2) | §6 | (BLOB — `RegisterDscAgentContent`) |
-| RotateCertificate (v2) | §7 | (vide) |
+| RotateCertificate (v2) | §7 | (empty) |
 
-> **Remarque.** `GetConfiguration`, `GetModule` et `GetReports` **n'ont pas** de
-> schéma JSON dans l'Appendix A : leur corps de réponse est un **BLOB**
-> (`Configuration` / `ModuleData` / `ReportContent`), et leurs en-têtes portent le
-> `Checksum`/`ChecksumAlgorithm`. Voir les fichiers d'opération correspondants.
+> **Note.** `GetConfiguration`, `GetModule` and `GetReports` have **no** JSON schema
+> in Appendix A: their response body is a **BLOB** (`Configuration` / `ModuleData` /
+> `ReportContent`), and their headers carry the `Checksum`/`ChecksumAlgorithm`. See
+> the corresponding operation files.

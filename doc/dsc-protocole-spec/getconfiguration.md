@@ -1,39 +1,39 @@
 # GetConfiguration — §3.6 (Version 2.0) & §3.1 (Versions 1.0/1.1)
 
-> **Objet.** Le client récupère la **configuration MOF** du serveur. Il s'agit d'un
-> téléchargement binaire (BLOB). Deux variantes existent :
-> - **v2.0 (§3.6)** — indexé par `AgentId` + `ConfigurationName` ;
-> - **v1.0/1.1 (§3.1)** — indexé par `ConfigurationId` + `ConfigurationName`.
+> **Purpose.** The client retrieves the **configuration MOF** from the server. It is
+> a binary download (BLOB). Two variants exist:
+> - **v2.0 (§3.6)** — indexed by `AgentId` + `ConfigurationName`;
+> - **v1.0/1.1 (§3.1)** — indexed by `ConfigurationId` + `ConfigurationName`.
 
 ---
 
-## Variante v2.0 — §3.6
+## Variant v2.0 — §3.6
 
-### 1. Résumé
+### 1. Summary
 
-- **Verbe HTTP :** `GET`.
-- **Ressource :** `Nodes(AgentId={AgentId})/Configurations(ConfigurationName={ConfigurationName})/ConfigurationContent`.
-- **Content-Type :** `application/octet-stream`.
-- **Corps de requête :** aucun.
-- **Corps de réponse :** BLOB (`Configuration`).
+- **HTTP verb:** `GET`.
+- **Resource:** `Nodes(AgentId={AgentId})/Configurations(ConfigurationName={ConfigurationName})/ConfigurationContent`.
+- **Content-Type:** `application/octet-stream`.
+- **Request body:** none.
+- **Response body:** BLOB (`Configuration`).
 
-### 2. Ressource (URI)
+### 2. Resource (URI)
 
 ```
 Nodes(AgentId={AgentId})/ Configurations(ConfigurationName={ConfigurationName})/ConfigurationContent
 ```
 
-- Description : « Gets the configuration from the server. »
-- Verbe autorisé : `GET` — « Gets the configuration from the server. »
-- `AGENTID = UUID ; [RFC4122]` ; `CONFIGURATIONNAME` défini en §2.2.2.4.
+- Description: « Gets the configuration from the server. »
+- Allowed verb: `GET` — « Gets the configuration from the server. »
+- `AGENTID = UUID ; [RFC4122]`; `CONFIGURATIONNAME` defined in §2.2.2.4.
 
-#### En-tête de requête
+#### Request header
 
-| En-tête | Usage | Value |
+| Header | Usage | Value |
 |---|---|---|
 | `ProtocolVersion` | Required | §2.2.2.5 |
 
-#### Codes de statut (ressource)
+#### Resource status codes
 
 | Status code | Reason phrase | Description |
 |---|---|---|
@@ -42,16 +42,16 @@ Nodes(AgentId={AgentId})/ Configurations(ConfigurationName={ConfigurationName})/
 | 401 | UNAUTHORIZED | The client is not authorized. |
 | 404 | NOT FOUND | Returned when the resource is not found. |
 
-#### En-têtes de réponse
+#### Response headers
 
-| En-tête | Usage | Value |
+| Header | Usage | Value |
 |---|---|---|
 | `checksum` | Required | §2.2.2.2 |
 | `checksumalgorithm` | Required | §2.2.2.3 |
 | `configurationname` | Optional | §2.2.2.4 |
 | `protocolversion` | Required | §2.2.2.5 |
 
-### 3. Syntaxe (ABNF)
+### 3. Syntax (ABNF)
 
 ```
 DSC-GetConfiguration-Request    =  DSC-GetConfiguration-Req-Line DSC-GetConfigurationSetReq-Headers
@@ -67,7 +67,7 @@ DSC-GetConfigurationSetReq-Header-REQ    = Host
 DSC-GetConfigurationSetReq-Header-OPT    = Connection / ConfigurationName
 ```
 
-Réponse :
+Response:
 
 ```
 DSC-GetConfiguration-Response  = Status-Line DSC-GetConfigurationResp-Headers DSC-GetConfigurationResp-Body
@@ -76,7 +76,7 @@ DSC-GetConfigurationResp-Header-OPT  = Server
 DSC-GetConfigurationResp-Body = Configuration ; §3.6.5.2.2
 ```
 
-#### Codes de statut (réponse)
+#### Response status codes
 
 | Status code | Description |
 |---|---|
@@ -85,50 +85,49 @@ DSC-GetConfigurationResp-Body = Configuration ; §3.6.5.2.2
 | 401 | Not authorized. |
 | 404 | The resource is not found. |
 
-### 5. Modèle de données & règles de traitement (§3.6.5.2.3)
+### 5. Data model & processing rules (§3.6.5.2.3)
 
-- **ConfigurationTable** (abstrait) — chaque entrée contient :
-  - `ServerAgentId` : combinaison unique de l'`AgentId` (§2.2.3.4) et du
-    `ConfigurationName` (§2.2.2.4). L'`AgentId` **MUST NOT** être vide.
-  - `ServerConfigurationData` : un BLOB passé tel quel aux couches supérieures.
-- Le serveur **MUST** faire correspondre l'`AgentId` de l'URL et, si présent, le
-  `ConfigurationName` des en-têtes avec `ServerAgentId`. Comparaison **insensible à
-  la casse** (ordinal). Correspondance trouvée → `200` + `ServerConfigurationData` ;
-  pas de correspondance → `404`.
-- **Checksum :** le serveur **MUST** envoyer `checksum` et `ChecksumAlgorithm`, et
-  **MUST** envoyer `ProtocolVersion`. Génération : hasher le corps de réponse avec
-  `ChecksumAlgorithm` ([RFC4634] §4.1) puis encoder en **base16** ([RFC4648] §8).
+- **ConfigurationTable** (abstract) — each entry contains:
+  - `ServerAgentId`: unique combination of the `AgentId` (§2.2.3.4) and the
+    `ConfigurationName` (§2.2.2.4). The `AgentId` **MUST NOT** be empty.
+  - `ServerConfigurationData`: a BLOB passed as-is to the higher layers.
+- The server **MUST** match the `AgentId` from the URL and, if present, the
+  `ConfigurationName` header with `ServerAgentId`. Comparison is **case-insensitive**
+  (ordinal). A match → `200` + `ServerConfigurationData`; no match → `404`.
+- **Checksum:** the server **MUST** send `checksum` and `ChecksumAlgorithm`, and
+  **MUST** send `ProtocolVersion`. Generation: hash the response body with
+  `ChecksumAlgorithm` ([RFC4634] §4.1) then base16-encode ([RFC4648] §8).
 - **Timers / Initialization / Higher-Layer Triggered Events / Timer Events / Other
-  Local Events : `None.`**
+  Local Events: `None.`**
 
 ---
 
-## Variante v1.0/1.1 — §3.1
+## Variant v1.0/1.1 — §3.1
 
-### 1. Résumé
+### 1. Summary
 
-- **Verbe HTTP :** `GET`.
-- **Ressource :** `Action(ConfigurationId={ConfigurationId})/ConfigurationContent`.
-- **Content-Type :** `application/octet-stream`.
-- **Corps de requête :** aucun. **Corps de réponse :** BLOB (`Configuration`).
-- C'est la variante **legacy** (remplacée par §3.6 en v2.0).
+- **HTTP verb:** `GET`.
+- **Resource:** `Action(ConfigurationId={ConfigurationId})/ConfigurationContent`.
+- **Content-Type:** `application/octet-stream`.
+- **Request body:** none. **Response body:** BLOB (`Configuration`).
+- This is the **legacy** variant (replaced by §3.6 in v2.0).
 
-### 2. Ressource (URI)
+### 2. Resource (URI)
 
 ```
 Action(ConfigurationId={ConfigurationId})/ConfigurationContent
 ```
 
-- Verbe autorisé : `GET` — « Gets the configuration from the server. »
+- Allowed verb: `GET` — « Gets the configuration from the server. »
 - `CONFIGURATIONID = UUID ; [RFC4122]`.
 
-#### En-tête de requête
+#### Request header
 
-| En-tête | Usage | Value |
+| Header | Usage | Value |
 |---|---|---|
 | `ConfigurationName` | Optional | §2.2.2.4 |
 
-#### Codes de statut (ressource)
+#### Resource status codes
 
 | Status code | Reason phrase | Description |
 |---|---|---|
@@ -136,7 +135,7 @@ Action(ConfigurationId={ConfigurationId})/ConfigurationContent
 | 400 | BAD REQUEST | The request could not be understood by the server due to malformed syntax. |
 | 404 | NOT FOUND | Returned when the resource is not found. |
 
-### 3. Syntaxe (ABNF)
+### 3. Syntax (ABNF)
 
 ```
 DSC-GetConfiguration-Request    =  DSC-GetConfiguration-Req-Line DSC-GetConfigurationSetReq-Headers
@@ -151,7 +150,7 @@ DSC-GetConfigurationSetReq-Header-REQ    = Host
 DSC-GetConfigurationSetReq-Header-OPT    = Connection / ConfigurationName
 ```
 
-Réponse :
+Response:
 
 ```
 DSC-GetConfiguration-Response  = Status-Line DSC-GetConfigurationResp-Headers DSC-GetConfigurationResp-Body
@@ -160,7 +159,7 @@ DSC-GetConfigurationResp-Header-OPT  = Server
 DSC-GetConfigurationResp-Body = Configuration ; §3.1.5.1.1.2
 ```
 
-#### Codes de statut (réponse)
+#### Response status codes
 
 | Status code | Description |
 |---|---|
@@ -168,30 +167,30 @@ DSC-GetConfigurationResp-Body = Configuration ; §3.1.5.1.1.2
 | 400 | Bad request. |
 | 404 | The resource is not found. |
 
-### 5. Modèle de données & règles de traitement (§3.1.5.1.1.3)
+### 5. Data model & processing rules (§3.1.5.1.1.3)
 
-- **ConfigurationTable** (abstrait) :
-  - `ServerConfigurationId` : combinaison unique `ConfigurationId` (§2.2.3.1) +
-    `ConfigurationName` (§2.2.2.4). L'`ConfigurationId` **MUST NOT** être vide.
-  - `ServerConfigurationData` : BLOB.
-- Le serveur **MUST** faire correspondre `ConfigurationId` de l'URL et, si présent,
-  `ConfigurationName` des en-têtes. Comparaison insensible à la casse. → `200`/`404`.
-- **Checksum :** envoyer `checksum` et `ChecksumAlgorithm` ; génération identique à
-  la v2.0.
+- **ConfigurationTable** (abstract):
+  - `ServerConfigurationId`: unique combination `ConfigurationId` (§2.2.3.1) +
+    `ConfigurationName` (§2.2.2.4). The `ConfigurationId` **MUST NOT** be empty.
+  - `ServerConfigurationData`: BLOB.
+- The server **MUST** match the `ConfigurationId` from the URL and, if present, the
+  `ConfigurationName` header. Case-insensitive comparison. → `200`/`404`.
+- **Checksum:** send `checksum` and `ChecksumAlgorithm`; generation identical to
+  v2.0.
 - **Timers / Initialization / Higher-Layer Triggered Events / Timer Events / Other
-  Local Events : `None.`**
+  Local Events: `None.`**
 
 ---
 
-## Notes de mise en œuvre (`go-dsc-pull`)
+## Implementation notes (`go-dsc-pull`)
 
-| Variante | Statut | Détail |
+| Variant | Status | Detail |
 |---|---|---|
 | GetConfiguration v2.0 | ✅ | `GET /PSDSCPullServer.svc/{node}/{config}/ConfigurationContent` |
-| GetConfiguration v1.0/1.1 | ⚠️ | Sert la réponse **v2.0** quel que soit le versionnage déclaré du client. |
+| GetConfiguration v1.0/1.1 | ⚠️ | Serves the **v2.0** response regardless of the client's declared versioning. |
 
-- L'en-tête `Content-Type` de la réponse est `application/octet-stream`, avec
-  `Checksum`, `ChecksumAlgorithm` (`SHA-256`) et `ProtocolVersion: 2.0`.
-- La correspondance `AgentId`/`ConfigurationName` est insensible à la casse
-  (ordinal), conformément au spec.
-- Écart v1.x : le serveur ne distingue pas v1.0/1.1 de v2.0 pour cette route.
+- The response `Content-Type` is `application/octet-stream`, with `Checksum`,
+  `ChecksumAlgorithm` (`SHA-256`) and `ProtocolVersion: 2.0`.
+- The `AgentId`/`ConfigurationName` matching is case-insensitive (ordinal), per the
+  spec.
+- v1.x deviation: the server does not distinguish v1.0/1.1 from v2.0 for this route.

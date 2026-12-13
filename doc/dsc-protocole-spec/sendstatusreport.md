@@ -1,27 +1,27 @@
 # SendStatusReport — §3.4 (Versions 1.0/1.1)
 
-> **Objet.** Le client envoie un **rapport de statut** au serveur. C'est l'équivalent
-> **legacy** de `SendReport` (v2.0, §3.10). **Non implémenté par `go-dsc-pull`.**
+> **Purpose.** The client sends the server a **status report**. It is the **legacy**
+> equivalent of `SendReport` (v2.0, §3.10). **Not implemented by `go-dsc-pull`.**
 
-## 1. Résumé
+## 1. Summary
 
-- **Verbe HTTP :** `POST`.
-- **Ressource :** `Node(ConfigurationID={ConfigurationId})/SendStatusReport` (le
-  tableau « Resource » ; l'ABNF écrit `Nodes(ConfigurationId=...)`).
-- **Content-Type :** `application/json`.
-- **Schéma :** `StatusReportRequest` → réponse vide (`StatusReportContent`).
+- **HTTP verb:** `POST`.
+- **Resource:** `Node(ConfigurationID={ConfigurationId})/SendStatusReport` (the
+  « Resource » table; the ABNF writes `Nodes(ConfigurationId=...)`).
+- **Content-Type:** `application/json`.
+- **Schema:** `StatusReportRequest` → empty response (`StatusReportContent`).
 - `ConfigurationID = UUID ; [RFC4122]`.
 
-## 2. Ressource (URI)
+## 2. Resource (URI)
 
 ```
 Node(ConfigurationID={ConfigurationId})/SendStatusReport
 ```
 
-- Verbe autorisé : `POST` — « Posts the data to the server and gets status from the
+- Allowed verb: `POST` — « Posts the data to the server and gets status from the
   server. »
 
-### Codes de statut (ressource)
+### Resource status codes
 
 | Status code | Reason phrase | Description |
 |---|---|---|
@@ -29,7 +29,7 @@ Node(ConfigurationID={ConfigurationId})/SendStatusReport
 | 400 | BAD REQUEST | The server could not read the request due to malformed syntax. |
 | 404 | NOT FOUND | The resource is not found. |
 
-## 3. Syntaxe (ABNF)
+## 3. Syntax (ABNF)
 
 ```
 DSC-SendStatusReport-Request  =  DSC-SendStatusReport-Req-Line DSC-SendStatusReportSetReq-Headers DSC-SendStatusReportReq-Body
@@ -45,7 +45,7 @@ DSC-SendStatusReportSetReq-Header-OPT    = Connection / Expect
 DSC-SendStatusReportReq-Body = StatusReportRequest ; §3.4.5.1.1.1
 ```
 
-Réponse :
+Response:
 
 ```
 DSC-SendStatusReport-Response  = Status-Line DSC-SendStatusReportResp-Headers DSC-SendStatusReportResp-Body
@@ -54,7 +54,7 @@ DSC-SendStatusReportResp-Header-OPT  = Server
 DSC-SendStatusReportResp-Body = StatusReportContent ; §3.4.5.1.1.2
 ```
 
-### Codes de statut (réponse)
+### Response status codes
 
 | Status code | Description |
 |---|---|
@@ -62,27 +62,27 @@ DSC-SendStatusReportResp-Body = StatusReportContent ; §3.4.5.1.1.2
 | 400 | Bad request. |
 | 404 | The resource is not found. |
 
-## 4. Corps de requête — `StatusReportRequest`
+## 4. Request body — `StatusReportRequest`
 
-| Champ | Description |
+| Field | Description |
 |---|---|
-| **JobId** | UUID [RFC4122] §3. **MUST** être inclus. |
-| **NodeName** | Nom du client. |
-| **OperationType** | Type d'opération. |
-| **LCMVersion** | Générateur de rapport (2 à 4 groupes de chiffres séparés par `.`). |
-| **ReportFormatVersion** | Identifiant du rapport (2 à 4 groupes de chiffres séparés par `.`). |
-| **ConfigurationVersion** | 2 à 4 groupes de chiffres séparés par `.`. |
-| **IpAddress** | Adresses IP du client séparées par `;`. |
-| **StartTime** | Début de l'opération. |
-| **EndTime** | Fin de l'opération. |
-| **Errors** | Erreurs de l'opération. |
-| **StatusData** | Statut de l'opération. |
+| **JobId** | UUID [RFC4122] §3. **MUST** be included. |
+| **NodeName** | Client name. |
+| **OperationType** | Type of operation. |
+| **LCMVersion** | Report generator (2 to 4 groups of digits separated by `.`). |
+| **ReportFormatVersion** | Report identifier (2 to 4 groups of digits separated by `.`). |
+| **ConfigurationVersion** | 2 to 4 groups of digits separated by `.`. |
+| **IpAddress** | Client IP addresses separated by `;`. |
+| **StartTime** | Start of the operation. |
+| **EndTime** | End of the operation. |
+| **Errors** | Errors of the operation. |
+| **StatusData** | Status of the operation. |
 
-## 5. Corps de réponse — `StatusReportContent`
+## 5. Response body — `StatusReportContent`
 
-**Ne contient aucune donnée** (paquet vide).
+**Contains no data** (empty packet).
 
-## 6. Notes de mise en œuvre (`go-dsc-pull`)
+## 6. Implementation notes (`go-dsc-pull`)
 
-**❌ Non implémenté.** Le LCM doit utiliser `SendReport` (v2.0, §3.10). Voir
+**❌ Not implemented.** The LCM must use `SendReport` (v2.0, §3.10). See
 [`../dscpull/protocol-implementation.md`](../dscpull/protocol-implementation.md).

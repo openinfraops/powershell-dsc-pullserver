@@ -1,32 +1,33 @@
 # CertificateRotation — §3.12 (Version 2)
 
-> **Objet.** Le client **pivote** (remplace) son certificat en publiant son
-> **nouveau** certificat auprès du serveur. Le serveur **MUST** faire tourner le
-> certificat avec le nouveau certificat.
-> Le serveur **PEUT** (MAY) rejeter la rotation s'il n'a pas envoyé d'en-tête
-> `DSC-certificateRotation` (`True`) dans une des réponses précédentes (§2.2.2.8).
+> **Purpose.** The client **rotates** (replaces) its certificate by publishing its
+> **new** certificate to the server. The server **MUST** rotate the certificate to
+> the new certificate.
+> The server **MAY** reject the rotation if it has not sent a
+> `DSC-certificateRotation` header (`True`) in one of the previous responses
+> (§2.2.2.8).
 
-## 1. Résumé
+## 1. Summary
 
-- **Verbe HTTP :** `POST`.
-- **Ressource :** `Nodes(AgentId={AgentId})/CertificateRotation`.
-- **Content-Type :** `application/json`.
-- **Schéma :** `RotateCertificateRequest` (requête) → pas de corps de réponse.
-- **Statuts :** `201 Created`, `409 Conflict`, `404 NOT FOUND`.
+- **HTTP verb:** `POST`.
+- **Resource:** `Nodes(AgentId={AgentId})/CertificateRotation`.
+- **Content-Type:** `application/json`.
+- **Schema:** `RotateCertificateRequest` (request) → no response body.
+- **Status:** `201 Created`, `409 Conflict`, `404 NOT FOUND`.
 - `AgentID = UUID ; [RFC4122]`.
 
-## 2. Ressource (URI)
+## 2. Resource (URI)
 
 ```
 Nodes(AgentId={AgentId})/CertificateRotation
 ```
 
-- Description : « Rotate the client certificate to a new certificate as specified in
+- Description: « Rotate the client certificate to a new certificate as specified in
   the request. »
-- Verbe autorisé : `POST` — « Rotate the client certificate to a new certificate as
+- Allowed verb: `POST` — « Rotate the client certificate to a new certificate as
   specified in the request. »
 
-### Codes de statut (ressource)
+### Resource status codes
 
 | Status Code | Reason Phrase | Description |
 |---|---|---|
@@ -34,7 +35,7 @@ Nodes(AgentId={AgentId})/CertificateRotation
 | 409 | Conflict | Certificate rotation is already in progress. |
 | 404 | NOT FOUND | The resource is not found. |
 
-## 3. Syntaxe (ABNF)
+## 3. Syntax (ABNF)
 
 ```
 DSC-CertificateRotation-Request  =  DSC-CertificateRotation-Req-Line DSC-CertificateRotationSetReq-Headers
@@ -50,7 +51,7 @@ DSC-CertificateRotationSetReq-Header-OPT    = Connection / Expect
 DSC-CertificateRotation-Body = CertificateRotationRequest ; §3.12.5.1.1.1
 ```
 
-### Codes de statut (réponse)
+### Response status codes
 
 | Status code | Description |
 |---|---|
@@ -59,21 +60,21 @@ DSC-CertificateRotation-Body = CertificateRotationRequest ; §3.12.5.1.1.1
 | 404 | The resource is not found. |
 | 409 | A conflict occurred. |
 
-## 4. En-têtes
+## 4. Headers
 
-- **Requête** : `Host`, `Accept`, `Content-Type`, `Content-Length` (REQ) ;
+- **Request:** `Host`, `Accept`, `Content-Type`, `Content-Length` (REQ);
   `Connection`, `Expect` (OPT).
-- **Réponse** : (pas de corps ; l'en-tête `DSC-certificateRotation` n'est **pas**
-  émis sur cette réponse, cf. §2.2.2.8).
+- **Response:** no body (the `DSC-certificateRotation` header is **not** emitted on
+  this response, see §2.2.2.8).
 
-## 5. Corps de requête — `CertificateRotationRequest`
+## 5. Request body — `CertificateRotationRequest`
 
-| Champ | Description |
+| Field | Description |
 |---|---|
-| **CertificateInformation** | Valeurs du **nouveau** certificat : `FriendlyName`, `Issuer`, `NotAfter`, `NotBefore`, `Subject`, `PublicKey`, `Thumbprint`, `Version`. |
-| **PublicKey** | Clé publique au format `base64` des octets bruts de la clé publique, suivi de `;` + OID de l'algorithme de hachage. |
+| **CertificateInformation** | Values of the **new** certificate: `FriendlyName`, `Issuer`, `NotAfter`, `NotBefore`, `Subject`, `PublicKey`, `Thumbprint`, `Version`. |
+| **PublicKey** | Public key as `base64` of the raw public-key bytes, followed by `;` + the hash algorithm OID. |
 
-### Schéma JSON (Appendix A) — `RotateCertificateRequest`
+### JSON schema (Appendix A) — `RotateCertificateRequest`
 
 ```json
 {
@@ -102,49 +103,49 @@ DSC-CertificateRotation-Body = CertificateRotationRequest ; §3.12.5.1.1.1
 }
 ```
 
-> **Note spec.** Le schéma de l'Appendix A enveloppe le certificat sous
+> **Spec note.** The Appendix A schema wraps the certificate under
 > `RotationInformation.CertificateInformation`.
 
-## 6. Corps de réponse
+## 6. Response body
 
-**None.** (aucun corps dans la réponse).
+**None.** (no body in the response).
 
-## 7. Règles de traitement (§3.12.5.1.1.3)
+## 7. Processing rules (§3.12.5.1.1.3)
 
-Le serveur **MUST** faire tourner le certificat client avec le nouveau certificat
-(§3.12.5.1.1.1). Il **PEUT** rejeter (`MAY`) la requête s'il n'a pas envoyé
-d'en-tête `DSC-certificateRotation` dans une réponse précédente.
+The server **MUST** rotate the client certificate to the new certificate
+(§3.12.5.1.1.1). It **MAY** reject the request if it has not sent a
+`DSC-certificateRotation` header in a previous response.
 
 - **Abstract Data Model / Timers / Initialization / Higher-Layer Triggered Events /
-  Timer Events / Other Local Events : `None.`**
+  Timer Events / Other Local Events: `None.`**
 
-## 8. Notes de mise en œuvre (`go-dsc-pull`)
+## 8. Implementation notes (`go-dsc-pull`)
 
-- **Ajouté dans cette release.** Le serveur implémente
+- **Added in this release.** The server implements
   `POST /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')/CertificateRotation`.
-- **Compatibilité :** le handler lit `RotationInformation.CertificateInformation`
-  d'abord (l'enveloppe spec-correcte), puis retombe sur un `CertificateInformation`
-  plat top-level pour la rétrocompatibilité avec d'anciens clients. Un
-  `CertificateInformation` manquant (aux deux emplacements) → `400 Bad Request`.
-- **Réponse :** pas de corps (§3.12.5.1.1.2). Statut **`201 Created`** en cas de
-  succès.
-- **Statuts :** `201` created · `400` malformé/manquant `CertificateInformation`/
-  `Thumbprint` · `403` liaison cert-nœud échouée, mTLS désactivé (fail-closed) ·
-  `404` nœud inconnu · `403` rotation non activée / non sollicitée (le spec §3.12
-  autorise le serveur à rejeter une rotation qu'il n'a pas sollicitée via
-  `DSC-certificateRotation`) · `409` réservé à « rotation déjà en cours », non utilisé.
-- **État préservé :** seuls `certificate_thumbprint`, `certificate_subject`,
+- **Compatibility:** the handler reads `RotationInformation.CertificateInformation`
+  first (the spec-correct wrapper), then falls back to a flat top-level
+  `CertificateInformation` for backward compatibility with older clients. A
+  missing `CertificateInformation` (at both locations) → `400 Bad Request`.
+- **Response:** no body (§3.12.5.1.1.2 « Response Body: None »). Status **`201
+  Created`** on success.
+- **Status codes:** `201` created (no body) · `400` malformed/missing
+  `CertificateInformation`/`Thumbprint` · `403` cert-to-node binding failed, mTLS
+  disabled (fail-closed), or rotation not enabled/unsolicited (the spec §3.12
+  allows the server to reject a rotation it did not solicit via
+  `DSC-certificateRotation`) · `404` unknown node · `409` reserved for « rotation
+  already in progress » — not currently produced.
+- **State preserved:** only `certificate_thumbprint`, `certificate_subject`,
   `certificate_issuer`, `certificate_notbefore`, `certificate_notafter`,
-  `certificate_public_key`, `certificate_key_algorithm` et `force_cert_rotation`
-  (remis à `0`) sont mis à jour ; `state`, `registered_at`, `last_communication`,
-  `has_error_last_report`, `needs_recompile` et `deleted_at` restent intacts.
-- **Clé publique :** le champ `PublicKey` est lu et normalisé en PEM `PUBLIC KEY` +
-  libellé d'algorithme (`RSA`/`ECDSA`/`Ed25519`). **Format observé (LCM Windows) :**
-  `<base64>;<OID-algorithme>` — le parseur essaie `x509.ParsePKIXPublicKey`
-  (EC/Ed25519) puis `x509.ParsePKCS1PublicKey` (RSA), en ignorant le `;OID`
-  final.
-- **Émission de `DSC-certificateRotation` :** le serveur émet l'en-tête quand le
-  certificat du nœud est dans la fenêtre de renouvellement (réglage DB
-  `certificate_rotation_enabled`, `certificate_renewal_days`), ou quand l'admin
-  force la rotation (`force_cert_rotation`). Voir
+  `certificate_public_key`, `certificate_key_algorithm` and `force_cert_rotation`
+  (reset to `0`) are updated; `state`, `registered_at`, `last_communication`,
+  `has_error_last_report`, `needs_recompile` and `deleted_at` stay intact.
+- **Public key:** the `PublicKey` field is read and normalized to a PEM `PUBLIC KEY`
+  + algorithm label (`RSA`/`ECDSA`/`Ed25519`). **Observed format (Windows LCM):**
+  `<base64>;<algorithm-OID>` — the parser tries `x509.ParsePKIXPublicKey`
+  (EC/Ed25519) then `x509.ParsePKCS1PublicKey` (RSA), ignoring the trailing `;OID`.
+- **Emitting `DSC-certificateRotation`:** the server emits the header when the
+  node's certificate is within the renewal window (DB settings
+  `certificate_rotation_enabled`, `certificate_renewal_days`), or when the admin
+  forces the rotation (`force_cert_rotation`). See
   [`../dscpull/protocol-implementation.md`](../dscpull/protocol-implementation.md#certificaterotation-post--§312).

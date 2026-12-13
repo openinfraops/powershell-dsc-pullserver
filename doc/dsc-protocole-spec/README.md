@@ -1,23 +1,23 @@
-# Spécification MS-DSCPM — référence par opération
+# MS-DSCPM Specification — per-operation reference
 
-Ce répertoire contient une **cartographie de référence** du protocole
+This directory contains a **reference mapping** of the
 **Microsoft Desired State Configuration Pull Model Protocol ([MS-DSCPM])**
-(rev. 10.0, 2024-04-23), découpée **un fichier par opération**. L'objectif est de
-disposer d'une source fiable, alignée sur le spec officiel, pour :
-- vérifier que le serveur (`go-dsc-pull`) est **aligné** avec ce que le LCM v2
-  (Windows DSC) attend réellement ;
-- servir de base pour les contrôles de conformité et les futurs tests d'interop.
+(rev. 10.0, 2024-04-23), split **one file per operation**. The goal is to have a
+single authoritative source, aligned with the official spec, for:
+- verifying that the server (`go-dsc-pull`) is **aligned** with what a real LCM v2
+  (Windows DSC) expects;
+- serving as the basis for conformance checks and future interoperability tests.
 
-> **Source.** Le spec de référence est le DOCX officiel MS-DSCPM
-> (`[MS-DSCPM]-240423.docx`). Les références de sections (`§x.y`) ci-dessous se
-> rapportent à cette révision. L'extraction texte brute de travail est conservée
-> dans `C:\Users\cgerardl\AppData\Local\Temp\opencode\msdscpm_clean.txt`.
+> **Source.** The reference spec is the official MS-DSCPM DOCX
+> (`[MS-DSCPM]-240423.docx`). The section references (`§x.y`) below refer to that
+> revision. The working text extraction is kept at
+> `C:\Users\cgerardl\AppData\Local\Temp\opencode\msdscpm_clean.txt`.
 
 ---
 
-## Sommaire
+## Contents
 
-| Document | Opération | Section MS-DSCPM | Version | Statut serveur |
+| Document | Operation | MS-DSCPM section | Version | Server status |
 |---|---|---|---|---|
 | [registerdscagent.md](registerdscagent.md) | **RegisterDscAgent** | §3.9 | 2 | ✅ |
 | [getdscaction.md](getdscaction.md) | **GetDscAction** | §3.8 | 2.0 | ✅ |
@@ -31,64 +31,62 @@ disposer d'une source fiable, alignée sur le spec officiel, pour :
 | [getstatusreport.md](getstatusreport.md) | **GetStatusReport** | §3.5 | 1.0/1.1 | ❌ |
 | [json-schema.md](json-schema.md) | **Appendix A — Full JSON Schema** | §6 | — | — |
 | [product-behavior.md](product-behavior.md) | **Appendix B — Product Behavior** | §7 | — | — |
-| [_common.md](_common.md) | **Transport, en-têtes HTTP, paramètres d'URI** | §2.1–§2.2 | — | — |
-| [sequences.md](sequences.md) | **Séquences / exemples** | §3/§4 | — | — |
+| [_common.md](_common.md) | **Transport, HTTP headers, URI parameters** | §2.1–§2.2 | — | — |
+| [sequences.md](sequences.md) | **Sequences / examples** | §3/§4 | — | — |
 
-> La matrice de support (✅/⚠️/❌) est reprise de
+> The support matrix (✅/⚠️/❌) is taken from
 > [`../dscpull/protocol-implementation.md`](../dscpull/protocol-implementation.md).
-> Légende : ✅ implémenté · ⚠️ partiellement implémenté (ou déviation documentée) ·
-> ❌ non implémenté.
+> Legend: ✅ implemented · ⚠️ partially implemented (or documented deviation) ·
+> ❌ not implemented.
 
 ---
 
-## Vue d'ensemble du protocole
+## Protocol overview
 
-Le protocole **MS-DSCPM** transporte, sur **HTTP 1.1** ([RFC2616]), les échanges
-entre un **nœud DSC (LCM)** et un **serveur pull**. Il sert à :
-- faire **enregistrer** un client (`RegisterDscAgent`) ;
-- **récupérer** la configuration du nœud (`GetConfiguration`) et les **modules**
-  (`GetModule`) ;
-- demander au serveur l'**action** à effectuer (`GetDscAction`) ;
-- **remonter** le statut (`SendReport`) et **relire** ses propres rapports
-  (`GetReports`) ;
-- **pivoter** le certificat client (`CertificateRotation`).
+The **MS-DSCPM** protocol transports, over **HTTP 1.1** ([RFC2616]), the exchanges
+between a **DSC node (LCM)** and a **pull server**. It is used to:
+- **register** a client (`RegisterDscAgent`);
+- **retrieve** the node's configuration (`GetConfiguration`) and **modules**
+  (`GetModule`);
+- ask the server for the **action** to take (`GetDscAction`);
+- **report** status (`SendReport`) and **re-read** its own reports (`GetReports`);
+- **rotate** the client certificate (`CertificateRotation`).
 
-Toutes les opérations sont **versionnées**. Ce serveur implémente le format
-**Version 2.0** pour les opérations qu'il supporte (voir la matrice ci-dessus).
+All operations are **versioned**. This server implements the **Version 2.0** wire
+format for the operations it supports (see the matrix above).
 
-### Principes transverses
+### Cross-cutting principles
 
-- **Version / négociation de capacité :** **aucune** (spec §1.7 « Versioning and
-  Capability Negotiation » = `None`). Le versionnage se fait uniquement par
-  l'en-tête `ProtocolVersion`, dont la valeur est « codée en dur » à `2.0`
-  (§2.2.2.5). Le serveur répond donc toujours au format v2.0.
-- **Transport :** HTTP 1.1. Aucun port TCP n'est réservé ; le port **80** est
-  communément utilisé. Le protocole utilise l'**authentification d'accès HTTP**
-  ([RFC2616] §11).
-- **Content-Type (deux familles) :**
-  - `application/octet-stream` — GET configuration / module (réponse corps BLOB) ;
-  - `application/json` (`;charset=UTF-8` optionnel) — POST et réponses POST, GET
+- **Version / capability negotiation:** **none** (spec §1.7 « Versioning and
+  Capability Negotiation » = `None`). Versioning is carried solely by the
+  `ProtocolVersion` header, whose value is hardcoded to `2.0` (§2.2.2.5). The
+  server therefore always answers in the v2.0 format.
+- **Transport:** HTTP 1.1. No TCP port is reserved; port **80** is commonly used.
+  The protocol uses HTTP access authentication ([RFC2616] §11).
+- **Content-Type (two families):**
+  - `application/octet-stream` — GET configuration / module (BLOB response body);
+  - `application/json` (`;charset=UTF-8` optional) — POST and POST responses, GET
     reports.
-- **Identité du nœud :** l'`AgentId` (ou `ConfigurationId` en v1.x) est un **UUID**
-  [RFC4122]. Il apparaît dans le **chemin d'URL** et/ou l'**en-tête** `AgentId`.
+- **Node identity:** the `AgentId` (or `ConfigurationId` in v1.x) is a **UUID**
+  [RFC4122]. It appears in the **URL path** and/or the `AgentId` **header**.
 
 ---
 
-## Format d'un fichier d'opération
+## Operation file format
 
-Chaque fichier d'opération suit le même squelette :
+Each operation file follows the same skeleton:
 
-1. **Résumé** — ce que fait l'opération, et ce qui la déclenche.
-2. **Ressource (URI)** — le « point » (`Action`, `Node(s)`, `Modules`…) et le
-   verbe HTTP autorisé.
-3. **Structure de la requête (ABNF)** — la grammaire exacte du spec.
-4. **En-têtes de requête / de réponse** — requis (REQ) et optionnels (OPT).
-5. **Codes de statut** — `200`, `400`, `401`, `404`, `409`…
-6. **Corps de requête / de réponse** — champs du paquet (packet) + schéma JSON
-   (renvoi vers [json-schema.md](json-schema.md)).
-7. **Règles de traitement** — règles MUST/SHOULD côté serveur et côté client.
-8. **Notes de mise en œuvre** — alignement avec `go-dsc-pull` et écarts éventuels.
+1. **Summary** — what the operation does, and what triggers it.
+2. **Resource (URI)** — the « point » (`Action`, `Node(s)`, `Modules`…) and the
+   allowed HTTP verb.
+3. **Request structure (ABNF)** — the exact grammar from the spec.
+4. **Request / response headers** — required (REQ) and optional (OPT).
+5. **Status codes** — `200`, `400`, `401`, `404`, `409`…
+6. **Request / response body** — packet fields + JSON schema (see
+   [json-schema.md](json-schema.md)).
+7. **Processing rules** — server- and client-side MUST/SHOULD rules.
+8. **Implementation notes** — alignment with `go-dsc-pull` and any deviations.
 
 ---
-*Généré à partir de la révision 2024-04-23 du spec. Les fautes d'alignement
-doivent être signalées et corrigées ici plutôt que dans les constantes du code.*
+*Generated from the 2024-04-23 revision of the spec. Alignment errors should be
+reported and fixed here rather than in code constants.*

@@ -1,27 +1,27 @@
 # GetAction — §3.3 (Versions 1.0/1.1)
 
-> **Objet.** Le client demande au serveur l'**action** à effectuer (récupérer la
-> configuration, réessayer, ou OK). C'est l'équivalent **legacy** de `GetDscAction`
-> (v2.0, §3.8). **Non implémenté par `go-dsc-pull`.**
+> **Purpose.** The client asks the server for the **action** to perform (get the
+> configuration, retry, or OK). It is the **legacy** equivalent of `GetDscAction`
+> (v2.0, §3.8). **Not implemented by `go-dsc-pull`.**
 
-## 1. Résumé
+## 1. Summary
 
-- **Verbe HTTP :** `POST`.
-- **Ressource :** `Action(ConfigurationId={ConfigurationId})/GetAction`.
-- **Content-Type :** `application/json`.
-- **Schéma :** `ActionRequest` (requête) → `ActionContent` (réponse).
+- **HTTP verb:** `POST`.
+- **Resource:** `Action(ConfigurationId={ConfigurationId})/GetAction`.
+- **Content-Type:** `application/json`.
+- **Schema:** `ActionRequest` (request) → `ActionContent` (response).
 - `CONFIGURATIONID = UUID ; [RFC4122]`.
 
-## 2. Ressource (URI)
+## 2. Resource (URI)
 
 ```
 Action(ConfigurationId={ConfigurationId})/GetAction
 ```
 
-- Verbe autorisé : `POST` — « POSTs the data to the server and gets action from the
+- Allowed verb: `POST` — « POSTs the data to the server and gets action from the
   server. »
 
-### Codes de statut (ressource)
+### Resource status codes
 
 | Status code | Reason phrase | Description |
 |---|---|---|
@@ -29,7 +29,7 @@ Action(ConfigurationId={ConfigurationId})/GetAction
 | 400 | BAD REQUEST | The request could not be understood by the server due to malformed syntax. |
 | 404 | NOT FOUND | The resource is not found. |
 
-## 3. Syntaxe (ABNF)
+## 3. Syntax (ABNF)
 
 ```
 DSC-GetAction-Request  =  DSC-GetAction-Req-Line DSC-GetActionSetReq-Headers DSC-GetActionReq-Body
@@ -42,7 +42,7 @@ DSC-GetActionSetReq-Header-OPT    = Connection / Expect
 DSC-GetActionReq-Body = ActionRequest ; §3.3.5.1.1.1
 ```
 
-Réponse :
+Response:
 
 ```
 DSC-GetAction-Response  = Status-Line DSC-GetActionResp-Headers DSC-GetActionResp-Body
@@ -51,7 +51,7 @@ DSC-GetActionResp-Header-OPT  = Server
 DSC-GetActionResp-Body = ActionContent ; §3.3.5.1.1.2
 ```
 
-### Codes de statut (réponse)
+### Response status codes
 
 | Status code | Description |
 |---|---|
@@ -59,23 +59,23 @@ DSC-GetActionResp-Body = ActionContent ; §3.3.5.1.1.2
 | 400 | Bad request. |
 | 404 | The resource is not found. |
 
-## 4. Corps de requête — `ActionRequest`
+## 4. Request body — `ActionRequest`
 
-| Champ | Description |
+| Field | Description |
 |---|---|
-| **Checksum** | Checksum (§2.2.2.2). **MUST** être inclus. |
-| **ChecksumAlgorithm** | Algorithme (§2.2.2.3). **MUST** être inclus. |
-| **NodeCompliant** | `TRUE` ou `FALSE`. |
-| **StatusCode** | Nombre entre –2147483648 et 2147483647. **SHOULD** être inclus. |
-| **ConfigurationName** | Nom opaque (§2.2.2.4). |
+| **Checksum** | Checksum (§2.2.2.2). **MUST** be included. |
+| **ChecksumAlgorithm** | Algorithm (§2.2.2.3). **MUST** be included. |
+| **NodeCompliant** | `TRUE` or `FALSE`. |
+| **StatusCode** | Number between –2147483648 and 2147483647. **SHOULD** be included. |
+| **ConfigurationName** | Opaque name (§2.2.2.4). |
 
-## 5. Corps de réponse — `ActionContent`
+## 5. Response body — `ActionContent`
 
-| Champ | Description |
+| Field | Description |
 |---|---|
-| **Value** | `MUST` être `GetConfiguration`, `Retry` (product behavior `<7>`) ou `OK`. |
+| **Value** | `MUST` be `GetConfiguration`, `Retry` (product behavior `<7>`) or `OK`. |
 
-## 6. Notes de mise en œuvre (`go-dsc-pull`)
+## 6. Implementation notes (`go-dsc-pull`)
 
-**❌ Non implémenté.** Le LCM doit utiliser `GetDscAction` (v2.0, §3.8). Voir
+**❌ Not implemented.** The LCM must use `GetDscAction` (v2.0, §3.8). See
 [`../dscpull/protocol-implementation.md`](../dscpull/protocol-implementation.md).

@@ -1,29 +1,29 @@
 # GetReports — §3.11 (Version 2.0)
 
-> **Objet.** Le client relit **un rapport de statut** qu'il a précédemment envoyé
-> via `SendReport`. C'est l'équivalent v2.0 de l'ancien `GetStatusReport` (v1.x),
-> mais indexé par `JobId`.
+> **Purpose.** The client re-reads a **status report** it previously sent via
+> `SendReport`. It is the v2.0 equivalent of the old `GetStatusReport` (v1.x), but
+> indexed by `JobId`.
 
-## 1. Résumé
+## 1. Summary
 
-- **Verbe HTTP :** `GET`.
-- **Ressource :** `Nodes(AgentId={AgentId})/Reports(JobId={JobId}))` (le tableau
-  « Resource » porte un `)` final ; l'ABNF n'en met qu'un).
-- **Content-Type :** `application/json`.
-- **Schéma :** aucune information dans le corps de la requête ; la réponse est un
-  **BLOB** (`ReportContent`).
-- `AgentID = UUID` et `JOBID = UUID` ([RFC4122]).
+- **HTTP verb:** `GET`.
+- **Resource:** `Nodes(AgentId={AgentId})/Reports(JobId={JobId}))` (the « Resource »
+  table carries a trailing `)`; the ABNF uses only one).
+- **Content-Type:** `application/json`.
+- **Schema:** no information in the request body; the response is a **BLOB**
+  (`ReportContent`).
+- `AgentID = UUID` and `JOBID = UUID` ([RFC4122]).
 
-## 2. Ressource (URI)
+## 2. Resource (URI)
 
 ```
 Nodes(AgentId={AgentId})/Reports(JobId={JobId}))
 ```
 
-- Description : « Get the report from the server. »
-- Verbe autorisé : `GET` — « Gets the report from the server. »
+- Description: « Get the report from the server. »
+- Allowed verb: `GET` — « Gets the report from the server. »
 
-### Codes de statut (ressource)
+### Resource status codes
 
 | Status code | Reason phrase | Description |
 |---|---|---|
@@ -32,7 +32,7 @@ Nodes(AgentId={AgentId})/Reports(JobId={JobId}))
 | 401 | NOT AUTHORIZED | The client is not authorized to send the request. |
 | 404 | NOT FOUND | The resource is not found. |
 
-## 3. Syntaxe (ABNF)
+## 3. Syntax (ABNF)
 
 ```
 DSC-GetReports-Request  =  DSC-GetReports-Req-Line DSC-GetReportsSetReq-Headers
@@ -48,7 +48,7 @@ DSC-GetReportsSetReq-Header-REQ    = Host / Accept / ContentType / Content-Lengt
 DSC-GetReportsSetReq-Header-OPT    = Connection / Expect
 ```
 
-Réponse :
+Response:
 
 ```
 DSC-GetReports-Response  = Status-Line DSC-GetReportsResp-Headers DSC-GetReportsResp-Body
@@ -57,7 +57,7 @@ DSC-GetReportsResp-Header-OPT  = Server
 DSC-GetReportsResp-Body = ReportContent ; §3.11.5.1.1.2
 ```
 
-### Codes de statut (réponse)
+### Response status codes
 
 | Status code | Description |
 |---|---|
@@ -66,39 +66,39 @@ DSC-GetReportsResp-Body = ReportContent ; §3.11.5.1.1.2
 | 401 | Not authorized. |
 | 404 | The resource is not found. |
 
-## 4. En-têtes
+## 4. Headers
 
-- **Requête** : `Host`, `Accept`, `Content-Type`, `Content-Length` (REQ) ;
+- **Request:** `Host`, `Accept`, `Content-Type`, `Content-Length` (REQ);
   `Connection`, `Expect` (OPT).
-- **Réponse** : `Content-Length`, `Content-Type` (REQ) ; `Server` (OPT).
+- **Response:** `Content-Length`, `Content-Type` (REQ); `Server` (OPT).
 
-## 5. Corps de requête
+## 5. Request body
 
 > « **There is no information transferred in the request body.** »
 
-## 6. Corps de réponse — `ReportContent`
+## 6. Response body — `ReportContent`
 
-`ReportContent` représente un **BLOB** (le rapport, tel que le client l'a envoyé).
+`ReportContent` represents a **BLOB** (the report, as the client sent it).
 
-## 7. Règles de traitement (§3.11.5.1.1.3)
+## 7. Processing rules (§3.11.5.1.1.3)
 
-Le client envoie `GetReports` avec `content-type: application/json` et un corps de
-§3.11.5.1.1.1. Le serveur répond avec les codes de statut de §3.11.5.1.1.2
+The client sends `GetReports` with `content-type: application/json` and a body of
+§3.11.5.1.1.1. The server responds with the status codes of §3.11.5.1.1.2
 (`200`, `400`, `401`, `404`).
 
 - **Abstract Data Model / Timers / Initialization / Higher-Layer Triggered Events /
-  Timer Events / Other Local Events : `None.`**
+  Timer Events / Other Local Events: `None.`**
 
-## 8. Notes de mise en œuvre (`go-dsc-pull`)
+## 8. Implementation notes (`go-dsc-pull`)
 
-- **Ajouté dans cette release.** Le serveur implémente
+- **Added in this release.** The server implements
   `GET /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')/Reports(JobId='<jobId>')`.
-- **Réponse :** le **JSON complet du rapport** tel que le client l'a envoyé à
-  l'origine (le serveur stocke le corps brut dans `reports.raw_json`).
+- **Response:** the **full report JSON** as the client originally sent it (the
+  server stores the raw body in `reports.raw_json`).
   `Content-Type: application/json`, `ProtocolVersion: 2.0`, `200 OK`.
-- **Authentification :** le nœud est lié à l'`agentId` du chemin
-  (`verifyNodeCertBinding`) — le certificat présenté doit correspondre au
-  thumbprint stocké. Codes `400`, `401`, `403`, `404` selon le cas.
-- **Écart vs spec :** §3.11.5.1.1.2 décrit la réponse comme `ReportContent` (un
-  blob). Ce serveur renvoie le `raw_json` byte-for-byte, qui est le `ReportContent`
-  tel que le client l'a envoyé.
+- **Authentication:** the node is bound to the `agentId` in the path
+  (`verifyNodeCertBinding`) — the presented certificate must match the stored
+  thumbprint. Codes `400`, `401`, `403`, `404` as applicable.
+- **Deviation vs spec:** §3.11.5.1.1.2 describes the response as `ReportContent` (a
+  blob). This server returns the `raw_json` byte-for-byte, which is the
+  `ReportContent` as the client sent it.

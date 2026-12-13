@@ -1,74 +1,78 @@
-# Séquences / exemples (§3 & §4)
+# Sequences / examples (§3 & §4)
 
-Le spec documente des **séquences** pour chaque opération — la suite ordonnée des
-échanges entre le client (LCM) et le serveur. Dans la source (DOCX), ces exemples
-sont rendus sous forme de motifs de séquence (lignes/messages) ; voici leur analyse
-sous forme d'étapes logiques.
+The spec documents **sequences** for each operation — the ordered set of exchanges
+between the client (LCM) and the server. In the source (DOCX), these examples are
+rendered as sequence motifs (lines/messages); here is their analysis as logical
+steps.
 
-> ⚠️ Les séquences sont des **motifs d'échange** (la sortie texte du DOCX ne
-> restitue pas le dessin). Ce fichier synthétise le déroulé attendu ; pour le
-> **câblage exact des messages** (URI, en-têtes, corps, statuts) se reporter au
-> fichier d'opération correspondant.
+> ⚠️ Sequences are **exchange motifs** (the text output of the DOCX does not
+> reproduce the drawing). This file synthesizes the expected flow; for the **exact
+> message wiring** (URI, headers, body, status codes) refer to the corresponding
+> operation file.
 
 ---
 
-## Séquence : RegisterDscAgent (§3.9)
+## Sequence: RegisterDscAgent (§3.9)
 
-1. Le client LCM construit son **AgentId** (UUID) et son certificat.
-2. `PUT /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')` avec `Content-Type:
-   application/json` et `Authorization: Shared <hmac>`.
-3. Le serveur **vérifie** l'autorisation (HMAC du corps, §2.2.2.7), **enregistre** le
-   nœud (AgentId → certificat + métadonnées) et répond `200 OK`.
-4. Le client est prêt à effectuer les pulls suivants.
+1. The client LCM builds its **AgentId** (UUID) and its certificate.
+2. `PUT /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')` with `Content-Type:
+   application/json` and `Authorization: Shared <hmac>`.
+3. The server **verifies** the authorization (HMAC of the body, §2.2.2.7),
+   **registers** the node (AgentId → certificate + metadata) and answers `200 OK`.
+4. The client is ready for the following pulls.
 
-## Séquence : GetDscAction (§3.8)
+## Sequence: GetDscAction (§3.8)
 
-1. `POST /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')/GetDscAction` avec
+1. `POST /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')/GetDscAction` with
    `Content-Type: application/json`.
-2. Corps `ActionRequest` (optionnel `ClientStatus`).
-3. Le serveur répond `ActionContent` (`NodeStatus` = `GetConfiguration`/
-   `UpdateMetaConfiguration`/`Retry`/`OK`, avec `Details[]`).
-4. Selon le `NodeStatus`, le client télécharge la config ou met à jour la
-   méta-configuration.
+2. Body `ActionRequest` (optional `ClientStatus`).
+3. The server answers `ActionContent` (`NodeStatus` = `GetConfiguration`/
+   `UpdateMetaConfiguration`/`Retry`/`OK`, with `Details[]`).
+4. Depending on `NodeStatus`, the client downloads the configuration or updates the
+   meta-configuration.
 
-## Séquence : GetConfiguration (§3.6 / §3.1)
+## Sequence: GetConfiguration (§3.6 / §3.1)
 
 1. `GET /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')/Configurations(ConfigurationName='<config>')/ConfigurationContent`
    (`application/octet-stream`).
-2. Le serveur vérifie le `AgentId` + `ConfigurationName` (insensible à la casse).
-3. Réponse `200` avec `Checksum` + `ChecksumAlgorithm` + `ProtocolVersion: 2.0`, et
-   le **corps BLOB** (MOF).
-4. Le client applique la configuration.
+2. The server checks the `AgentId` + `ConfigurationName` (case-insensitive).
+3. Response `200` with `Checksum` + `ChecksumAlgorithm` + `ProtocolVersion: 2.0`, and
+   the **BLOB body** (MOF).
+4. The client applies the configuration.
 
-## Séquence : GetModule (§3.7 / §3.2)
+## Sequence: GetModule (§3.7 / §3.2)
 
 1. `GET /PSDSCPullServer.svc/Modules(ModuleName='<module>',ModuleVersion='<version>')/ModuleContent`
    (`application/octet-stream`).
-2. Le serveur fait correspondre `ModuleName`/`ModuleVersion` (insensible à la casse).
-3. Réponse `200` avec `Checksum` + `ChecksumAlgorithm` + `AgentId` +
-   `ProtocolVersion: 2.0`, et le **corps BLOB** du module.
+2. The server matches `ModuleName`/`ModuleVersion` (case-insensitive).
+3. Response `200` with `Checksum` + `ChecksumAlgorithm` + `AgentId` +
+   `ProtocolVersion: 2.0`, and the **module BLOB body**.
 
-## Séquence : SendReport (§3.10)
+> **Implementation note:** this server does **not** emit the `AgentId` response
+> header on GetModule (the module resource carries no `agentId`); see
+> [getmodule.md](getmodule.md).
 
-1. `POST /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')/SendReport` avec
+## Sequence: SendReport (§3.10)
+
+1. `POST /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')/SendReport` with
    `Content-Type: application/json`.
-2. Corps `ReportRequest` (avec `JobId` obligatoire).
-3. Le serveur stocke le rapport (restitution par `GetReports`) et répond `200 OK`.
+2. Body `ReportRequest` (with mandatory `JobId`).
+3. The server stores the report (returned by `GetReports`) and answers `200 OK`.
 
-## Séquence : GetReports (§3.11)
+## Sequence: GetReports (§3.11)
 
 1. `GET /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')/Reports(JobId='<jobId>')`.
-2. Le serveur renvoie le **rapport stocké brut** (`ReportContent` BLOB).
+2. The server returns the **stored raw report** (`ReportContent` BLOB).
 
-## Séquence : SendStatusReport / GetStatusReport (§3.4 / §3.5, v1.x)
+## Sequence: SendStatusReport / GetStatusReport (§3.4 / §3.5, v1.x)
 
-Variantes **legacy**, remplacées par `SendReport`/`GetReports` en v2.0. Non
-implémentées par `go-dsc-pull`.
+**Legacy** variants, replaced by `SendReport`/`GetReports` in v2.0. Not implemented
+by `go-dsc-pull`.
 
 ---
 
-## Remarque sur la négociation de version
+## Note on version negotiation
 
-Comme il n'y a **pas** de négociation de capacité (§1.7 = `None`), la séquence ne
-comporte pas d'échange de version : le client annonce `ProtocolVersion: 2.0` et le
-serveur répond en v2.0.
+As there is **no** capability negotiation (§1.7 = `None`), the sequence does not
+include a version exchange: the client announces `ProtocolVersion: 2.0` and the
+server answers in v2.0.

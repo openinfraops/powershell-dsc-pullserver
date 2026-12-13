@@ -1,30 +1,29 @@
 # GetDscAction — §3.8 (Version 2.0)
 
-> **Objet.** Le client demande au serveur l'**action** à effectuer (récupérer la
-> configuration, mettre à jour la méta-configuration, réessayer, ou OK). C'est
-> l'opération que le LCM appelle à chaque cycle de pull **avant** de télécharger la
-> configuration.
+> **Purpose.** The client asks the server for the **action** to perform (get the
+> configuration, update the meta-configuration, retry, or OK). This is the operation
+> the LCM calls at each pull cycle **before** downloading the configuration.
 
-## 1. Résumé
+## 1. Summary
 
-- **Verbe HTTP :** `POST`.
-- **Ressource :** `Nodes(AgentId={AgentId})/GetDscAction`.
-- **Content-Type :** `application/json`.
-- **Schéma :** `ActionRequest` (requête) → `ActionContent` (réponse).
-- Le client peut inclure `ClientStatus` dans le corps de la requête.
+- **HTTP verb:** `POST`.
+- **Resource:** `Nodes(AgentId={AgentId})/GetDscAction`.
+- **Content-Type:** `application/json`.
+- **Schema:** `ActionRequest` (request) → `ActionContent` (response).
+- The client may include `ClientStatus` in the request body.
 
-## 2. Ressource (URI)
+## 2. Resource (URI)
 
 ```
 Nodes(AgentId={AgentId})/GetDscAction
 ```
 
-- Description : « Get the action from the server. »
-- Verbe autorisé : `POST` — « POSTs the data to the server and gets action from the
+- Description: « Get the action from the server. »
+- Allowed verb: `POST` — « POSTs the data to the server and gets action from the
   server. »
 - `AGENTID = UUID ; as specified in [RFC4122]`.
 
-### Codes de statut (ressource)
+### Resource status codes
 
 | Status code | Reason phrase | Description |
 |---|---|---|
@@ -33,7 +32,7 @@ Nodes(AgentId={AgentId})/GetDscAction
 | 401 | UNAUTHORIZED | The client is not authorized to send the request. |
 | 404 | NOT FOUND | The resource is not found. |
 
-## 3. Syntaxe (ABNF)
+## 3. Syntax (ABNF)
 
 ```
 DSC-GetDscAction-Request  =  DSC-GetDscAction-Req-Line DSC-GetDscActionSetReq-Headers DSC-GetDscActionReq-Body
@@ -49,7 +48,7 @@ DSC-GetDscActionSetReq-Header-OPT    = Connection / Expect
 DSC-GetDscActionReq-Body = ActionRequest ; §3.8.5.1.1.1
 ```
 
-Réponse :
+Response:
 
 ```
 DSC-GetDscAction-Response  = Status-Line DSC-GetDscActionResp-Headers DSC-GetDscActionResp-Body
@@ -58,7 +57,7 @@ DSC-GetDscActionResp-Header-OPT  = Server
 DSC-GetDscActionResp-Body = ActionContent ; §3.8.5.1.1.2
 ```
 
-### Codes de statut (réponse)
+### Response status codes
 
 | Status code | Description |
 |---|---|
@@ -67,31 +66,31 @@ DSC-GetDscActionResp-Body = ActionContent ; §3.8.5.1.1.2
 | 401 | Unauthorized. |
 | 404 | The resource is not found. |
 
-## 4. En-têtes
+## 4. Headers
 
-- **Requête** : `Host`, `Accept`, `Content-Type`, `Content-Length` (REQ) ;
+- **Request:** `Host`, `Accept`, `Content-Type`, `Content-Length` (REQ);
   `Connection`, `Expect` (OPT).
-- **Réponse** : `Content-Length`, `Content-Type` (REQ) ; `Server` (OPT).
+- **Response:** `Content-Length`, `Content-Type` (REQ); `Server` (OPT).
 
-## 5. Corps de requête — `ActionRequest`
+## 5. Request body — `ActionRequest`
 
-| Champ | Description |
+| Field | Description |
 |---|---|
-| **ClientStatus** | Tableau (`array`, `minItems:1`, `uniqueItems`) des éléments suivants : |
+| **ClientStatus** | Array (`array`, `minItems:1`, `uniqueItems`) of the following elements: |
 | ↳ `Checksum` | checksum (§2.2.2.2) |
-| ↳ `ChecksumAlgorithm` | algorithme (§2.2.2.3), `SHA-256` |
-| ↳ `ConfigurationName` | nom opaque (§2.2.2.4) |
+| ↳ `ChecksumAlgorithm` | algorithm (§2.2.2.3), `SHA-256` |
+| ↳ `ConfigurationName` | opaque name (§2.2.2.4) |
 
-## 6. Corps de réponse — `ActionContent`
+## 6. Response body — `ActionContent`
 
-| Champ | Description |
+| Field | Description |
 |---|---|
-| **NodeStatus** | `MUST` être `GetConfiguration`, `UpdateMetaConfiguration`, `Retry` ou `OK`. |
-| **Details** | Tableau (`required: false`) de : |
-| ↳ `ConfigurationName` | nom opaque (§2.2.2.4) |
-| ↳ `Status` | `MUST` être `GetConfiguration`, `UpdateMetaConfiguration`, `Retry` ou `OK` |
+| **NodeStatus** | `MUST` be `GetConfiguration`, `UpdateMetaConfiguration`, `Retry` or `OK`. |
+| **Details** | Array (`required: false`) of: |
+| ↳ `ConfigurationName` | opaque name (§2.2.2.4) |
+| ↳ `Status` | `MUST` be `GetConfiguration`, `UpdateMetaConfiguration`, `Retry` or `OK` |
 
-### Schéma JSON (Appendix A)
+### JSON schema (Appendix A)
 
 ```json
 {
@@ -121,19 +120,19 @@ DSC-GetDscActionResp-Body = ActionContent ; §3.8.5.1.1.2
 }
 ```
 
-## 7. Règles de traitement (§3.8.5.1.1.3)
+## 7. Processing rules (§3.8.5.1.1.3)
 
-Le client envoie `GetDscAction` avec `content-type: application/json` et un corps de
-§3.8.5.1.1.1. Le client **PEUT** inclure `ClientStatus` dans le corps. Le serveur
-répond avec `content-type: application/json` et le corps de §3.8.5.1.1.2.
+The client sends `GetDscAction` with `content-type: application/json` and a body of
+§3.8.5.1.1.1. The client **MAY** include `ClientStatus` in the body. The server
+responds with `content-type: application/json` and the body of §3.8.5.1.1.2.
 
 - **Abstract Data Model / Timers / Initialization / Higher-Layer Triggered Events /
-  Timer Events / Other Local Events : `None.`**
+  Timer Events / Other Local Events: `None.`**
 
-## 8. Notes de mise en œuvre (`go-dsc-pull`)
+## 8. Implementation notes (`go-dsc-pull`)
 
-- Le serveur implémente `POST /PSDSCPullServer.svc/{id}/GetDscAction`.
-- La décision d'action (config vs. méta-config vs. recompile) est pilotée par l'état
-  du nœud (`needs_recompile`, `force_cert_rotation`, cohérence `ConfigurationName`).
-- Cet endpoint reçoit aussi l'en-tête `DSC-certificateRotation` (renouvellement)
-  quand applicable.
+- The server implements `POST /PSDSCPullServer.svc/{id}/GetDscAction`.
+- The action decision (config vs. meta-config vs. recompile) is driven by the node
+  state (`needs_recompile`, `force_cert_rotation`, `ConfigurationName` coherence).
+- This endpoint also receives the `DSC-certificateRotation` header (renewal) when
+  applicable.

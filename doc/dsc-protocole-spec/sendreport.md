@@ -1,30 +1,30 @@
 # SendReport — §3.10 (Version 2.0)
 
-> **Objet.** Le client envoie au serveur un **rapport de statut** (l'état d'une
-> opération : configuration appliquée, erreurs, redémarrage demandé…). C'est
-> l'équivalent v2.0 de l'ancien `SendStatusReport` (v1.x).
+> **Purpose.** The client sends the server a **status report** (the state of an
+> operation: applied configuration, errors, reboot requested…). It is the v2.0
+> equivalent of the old `SendStatusReport` (v1.x).
 
-## 1. Résumé
+## 1. Summary
 
-- **Verbe HTTP :** `POST`.
-- **Ressource :** `Nodes(AgentID={AgentId})/SendReport` (le tableau « Resource »
-  écrit `Nodes(AgentID=...)` ; l'ABNF écrit `Node(AgentId=...)`).
-- **Content-Type :** `application/json`.
-- **Schéma :** `ReportRequest` → réponse vide (`ReportContent`).
-- Le client **MUST** inclure `JobId` dans le corps de la requête.
+- **HTTP verb:** `POST`.
+- **Resource:** `Nodes(AgentID={AgentId})/SendReport` (the « Resource » table writes
+  `Nodes(AgentID=...)`; the ABNF writes `Node(AgentId=...)`).
+- **Content-Type:** `application/json`.
+- **Schema:** `ReportRequest` → empty response (`ReportContent`).
+- The client **MUST** include `JobId` in the request body.
 
-## 2. Ressource (URI)
+## 2. Resource (URI)
 
 ```
 Nodes(AgentID={AgentId})/SendReport
 ```
 
-- Description : « Send the status report to the server. »
-- Verbe autorisé : `POST` — « Posts the data to the server and gets status from the
+- Description: « Send the status report to the server. »
+- Allowed verb: `POST` — « Posts the data to the server and gets status from the
   server. »
-- `AgentID = UUID ; as specified in [RFC4122]`.
+- `AgentID = UUID; as specified in [RFC4122]`.
 
-### Codes de statut (ressource)
+### Resource status codes
 
 | Status code | Reason phrase | Description |
 |---|---|---|
@@ -33,7 +33,7 @@ Nodes(AgentID={AgentId})/SendReport
 | 401 | UNAUTHORIZED | The client is not authorized to send a report. |
 | 404 | NOT FOUND | The resource is not found. |
 
-## 3. Syntaxe (ABNF)
+## 3. Syntax (ABNF)
 
 ```
 DSC-SendReport-Request  =  DSC-SendReport-Req-Line DSC-SendReportSetReq-Headers DSC-SendReportReq-Body
@@ -49,7 +49,7 @@ DSC-SendReportSetReq-Header-OPT    = Connection / Expect
 DSC-SendReportReq-Body = ReportRequest ; §3.10.5.1.1.1
 ```
 
-Réponse :
+Response:
 
 ```
 DSC-SendReport-Response  = Status-Line DSC-SendReportResp-Headers DSC-SendReportResp-Body
@@ -58,7 +58,7 @@ DSC-SendReportResp-Header-OPT  = Server
 DSC-SendReportResp-Body = ReportContent ; §3.10.5.1.1.2
 ```
 
-### Codes de statut (réponse)
+### Response status codes
 
 | Status code | Description |
 |---|---|
@@ -67,33 +67,33 @@ DSC-SendReportResp-Body = ReportContent ; §3.10.5.1.1.2
 | 401 | Unauthorized. |
 | 404 | The resource is not found. |
 
-## 4. En-têtes
+## 4. Headers
 
-- **Requête** : `Host`, `Accept`, `Content-Type`, `Content-Length` (REQ) ;
+- **Request:** `Host`, `Accept`, `Content-Type`, `Content-Length` (REQ);
   `Connection`, `Expect` (OPT).
-- **Réponse** : `Content-Length`, `Content-Type` (REQ) ; `Server` (OPT).
+- **Response:** `Content-Length`, `Content-Type` (REQ); `Server` (OPT).
 
-## 5. Corps de requête — `ReportRequest`
+## 5. Request body — `ReportRequest`
 
-| Champ | Description | Type (schema) |
+| Field | Description | Type (schema) |
 |---|---|---|
-| **JobId** | UUID [RFC4122] §3. **REQUIS** (`"required":"true"`). | `["string","null"]` |
-| **OperationType** | Identifie le type d'opération. | `["string","null"]` |
-| **RefreshMode** | `Push` ou `Pull`. | `enum ["Push","Pull"]` |
-| **Status** | Statut de l'opération courante. | `["string","null"]` |
-| **LCMVersion** | Générateur de rapport côté client. | `["string","null"]` |
-| **ReportFormatVersion** | Identifiant du rapport. | `["string","null"]` |
-| **ConfigurationVersion** | 2 à 4 groupes de chiffres séparés par `.`. | `["string","null"]` |
-| **NodeName** | Nom du client. | `["string","null"]` |
-| **IpAddress** | Adresses IP du client séparées par `;`. | `["string","null"]` |
-| **StartTime** | Début de l'opération. | `["string","null"]` |
-| **EndTime** | Fin de l'opération. | `["string","null"]` |
+| **JobId** | UUID [RFC4122] §3. **REQUIRED** (`"required":"true"`). | `["string","null"]` |
+| **OperationType** | Identifies the type of operation. | `["string","null"]` |
+| **RefreshMode** | `Push` or `Pull`. | `enum ["Push","Pull"]` |
+| **Status** | Status of the current operation. | `["string","null"]` |
+| **LCMVersion** | Report generator on the client. | `["string","null"]` |
+| **ReportFormatVersion** | Identifier of the report. | `["string","null"]` |
+| **ConfigurationVersion** | 2 to 4 groups of digits separated by `.`. | `["string","null"]` |
+| **NodeName** | Client name. | `["string","null"]` |
+| **IpAddress** | Client IP addresses separated by `;`. | `["string","null"]` |
+| **StartTime** | Start of the operation. | `["string","null"]` |
+| **EndTime** | End of the operation. | `["string","null"]` |
 | **RebootRequested** | `True` / `False`. | `enum ["True","False"]` |
-| **Errors** | Erreurs de l'opération. | `["string","null"]` |
-| **StatusData** | Statut de l'opération. | `["string","null"]` |
-| **AdditionalData** | Tableau de paires clé/valeur. | `array` (Key/Value, `required`) |
+| **Errors** | Errors of the operation. | `["string","null"]` |
+| **StatusData** | Status of the operation. | `["string","null"]` |
+| **AdditionalData** | Array of key/value pairs. | `array` (Key/Value, `required`) |
 
-### Schéma JSON (Appendix A)
+### JSON schema (Appendix A)
 
 ```json
 {
@@ -122,25 +122,25 @@ DSC-SendReportResp-Body = ReportContent ; §3.10.5.1.1.2
 }
 ```
 
-## 6. Corps de réponse — `ReportContent`
+## 6. Response body — `ReportContent`
 
-`ReportContent` **ne contient aucune donnée** (paquet vide).
+`ReportContent` **contains no data** (empty packet).
 
-## 7. Règles de traitement (§3.10.5.1.1.3)
+## 7. Processing rules (§3.10.5.1.1.3)
 
-Le client envoie `SendReport` avec `content-type: application/json` et un corps de
-§3.10.5.1.1.1. Le client **MUST** inclure `JobId`. Le serveur répond avec les codes
-de statut de §3.10.5.1.1 (`200`, `400`, `401`, `404`).
+The client sends `SendReport` with `content-type: application/json` and a body of
+§3.10.5.1.1.1. The client **MUST** include `JobId`. The server responds with the
+status codes of §3.10.5.1.1 (`200`, `400`, `401`, `404`).
 
 - **Abstract Data Model / Timers / Initialization / Higher-Layer Triggered Events /
-  Timer Events / Other Local Events : `None.`**
+  Timer Events / Other Local Events: `None.`**
 
-## 8. Notes de mise en œuvre (`go-dsc-pull`)
+## 8. Implementation notes (`go-dsc-pull`)
 
-- Le serveur implémente `POST /PSDSCPullServer.svc/{node}/SendReport`.
-- Le **corps brut** (`raw_json`) est conservé tel quel pour être restitué par
-  `GetReports` (le serveur renvoie le rapport byte-for-byte).
-- Le rapport alimente la détection de drift et le statut `has_error_last_report` du
-  nœud. `RebootRequested`/`SaveMode` pilotent la recompilation.
-- Le client est **lié** au `agentId` du chemin (vérification de la liaison
-  certificat), avec les codes `400`/`401`/`403`/`404` adaptés.
+- The server implements `POST /PSDSCPullServer.svc/{node}/SendReport`.
+- The **raw body** (`raw_json`) is kept as-is so it can be returned by `GetReports`
+  (the server returns the report byte-for-byte).
+- The report feeds drift detection and the node's `has_error_last_report` status.
+  `RebootRequested`/`SaveMode` drive recompilation.
+- The client is **bound** to the `agentId` in the path (certificate binding
+  verification), with the appropriate `400`/`401`/`403`/`404` codes.
