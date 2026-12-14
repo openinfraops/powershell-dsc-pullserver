@@ -3,9 +3,11 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
@@ -16,6 +18,13 @@ const (
 	DefaultDriftPeriod              = 24 * time.Hour
 	DefaultDriftAlertRepeat         = 6 * time.Hour
 	DefaultDriftDetectionInterval   = 5 * time.Minute
+	// DefaultDriftMaxResourcesPerReport is the safety cap on the number of
+	// resources recorded for drift detection from a single report. A report that
+	// carries more resource entries than this limit (a misbehaving or malicious
+	// node, or a pathological configuration) is truncated so a single report
+	// cannot create an unbounded number of drift_state / drift_events rows in
+	// one transaction. Normal configurations are well below this bound.
+	DefaultDriftMaxResourcesPerReport = 1000
 )
 
 // DriftConfig is the effective drift-detection configuration after applying the
@@ -27,6 +36,10 @@ type DriftConfig struct {
 	Threshold int
 	Period    time.Duration
 	Repeat    time.Duration
+	// MaxResourcesPerReport is the cap on the number of resources recorded for
+	// drift detection from a single report (0 when unset, resolved to the
+	// built-in default by ResolveDriftConfig).
+	MaxResourcesPerReport int
 }
 
 // ResolveDriftConfig computes the effective drift configuration. The database
@@ -66,6 +79,16 @@ func ResolveDriftConfig(settings DscSettings, cfg schema.HTTPConfig) DriftConfig
 	} else if cfg.DriftAlertRepeatMinutes > 0 {
 		c.Repeat = time.Duration(cfg.DriftAlertRepeatMinutes) * time.Minute
 	}
+	// The per-report resource cap follows the same precedence: database
+	// (dsc_settings) > config.json > built-in default. See the "Cap resources"
+	// hardening item.
+	if settings.DriftMaxResourcesPerReport != nil {
+		c.MaxResourcesPerReport = *settings.DriftMaxResourcesPerReport
+	} else if cfg.DriftMaxResourcesPerReport > 0 {
+		c.MaxResourcesPerReport = cfg.DriftMaxResourcesPerReport
+	} else {
+		c.MaxResourcesPerReport = DefaultDriftMaxResourcesPerReport
+	}
 	return c
 }
 
@@ -98,6 +121,10 @@ type DriftInput struct {
 	Now        time.Time
 	Threshold  int
 	Period     time.Duration
+	// MaxResources caps the number of resources recorded for drift detection
+	// from this report (0 = no cap). It is a safety bound so a single report
+	// cannot create an unbounded number of drift_state / drift_events rows.
+	MaxResources int
 }
 
 // DriftDetectionParams are the tuning knobs for the periodic drift task.
@@ -227,6 +254,16 @@ func ApplyDriftTx(tx *sql.Tx, in DriftInput) error {
 	checksum, resources := extractDriftResources(in.StatusData)
 	if checksum == "" || len(resources) == 0 {
 		return nil
+	}
+	// Apply the per-report resource cap. A report that carries more resources
+	// than the configured limit (a misbehaving or malicious node, or a
+	// pathological configuration) is truncated so a single report cannot create
+	// an unbounded number of drift rows in one transaction.
+	if in.MaxResources > 0 && len(resources) > in.MaxResources {
+		logs.WriteLogFile(fmt.Sprintf(
+			"WARN [DRIFT] Report %d for agent %s carries %d resource(s); capping drift recording at %d (drift_max_resources_per_report). Increase the cap if this is a legitimate large configuration.",
+			in.ReportID, in.AgentID, len(resources), in.MaxResources))
+		resources = resources[:in.MaxResources]
 	}
 	now := formatDBTime(in.Now.UTC())
 	for _, r := range resources {
@@ -502,4 +539,37 @@ func RunDriftDetection(database *sql.DB, p DriftDetectionParams) ([]DriftEvent, 
 		}
 	}
 	return events, nil
+}
+
+// PurgeOldDriftEvents deletes the drift_events that have been resolved for
+// longer than the retention window. Only "resolved" events are deleted: an open
+// event represents active drift and is kept (it is the ongoing signal the alerts
+// are driven by). Returns the number of deleted events.
+func PurgeOldDriftEvents(database *sql.DB, driver string, retentionDays int) (int64, error) {
+	if retentionDays <= 0 {
+		return 0, fmt.Errorf("retentionDays must be > 0")
+	}
+
+	driver = strings.ToLower(driver)
+	var (
+		result sql.Result
+		err    error
+	)
+
+	switch driver {
+	case "mssql", "sqlserver":
+		result, err = database.Exec(`DELETE FROM drift_events WHERE status = 'resolved' AND last_seen < DATEADD(day, -?, `+NowExpr(driver)+`)`, retentionDays)
+	default:
+		modifier := fmt.Sprintf("-%d days", retentionDays)
+		result, err = database.Exec(`DELETE FROM drift_events WHERE status = 'resolved' AND datetime(last_seen) < datetime('now', ?)`, modifier)
+	}
+	if err != nil {
+		return 0, err
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return rows, nil
 }

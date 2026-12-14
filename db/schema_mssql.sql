@@ -74,7 +74,6 @@ IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='user_api_tokens' AND xtype='
 CREATE TABLE user_api_tokens (
     id INT IDENTITY(1,1) PRIMARY KEY,
     user_id INT NOT NULL,
-    token_hash NVARCHAR(255) NOT NULL,
     token_sha256 NVARCHAR(64) NULL,
     label NVARCHAR(255),
     is_active BIT DEFAULT 1,
@@ -197,7 +196,7 @@ IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='dsc_infra_info' AND xtype='U
 CREATE TABLE dsc_infra_info (
     id INT PRIMARY KEY CHECK (id = 1),
     web_version NVARCHAR(20) DEFAULT '0.0.1',
-    db_version NVARCHAR(20) DEFAULT '1.15.1',
+    db_version NVARCHAR(20) DEFAULT '1.16.0',
     latest_release NVARCHAR(50) NULL,
     latest_release_url NVARCHAR(255) NULL,
     update_available BIT DEFAULT 0,
@@ -206,10 +205,10 @@ CREATE TABLE dsc_infra_info (
     updated_at DATETIME DEFAULT GETUTCDATE()
 );
 IF NOT EXISTS (SELECT 1 FROM dsc_infra_info WHERE id = 1)
-    INSERT INTO dsc_infra_info (id, web_version, db_version, updated_at) VALUES (1, '0.0.1', '1.15.1', GETUTCDATE());
+    INSERT INTO dsc_infra_info (id, web_version, db_version, updated_at) VALUES (1, '0.0.1', '1.16.0', GETUTCDATE());
 -- Raise db_version (read by the "About" page) even on an existing database,
 -- as schema_sqlite.sql does at startup.
-UPDATE dsc_infra_info SET db_version = '1.15.1', updated_at = GETUTCDATE() WHERE id = 1;
+UPDATE dsc_infra_info SET db_version = '1.16.0', updated_at = GETUTCDATE() WHERE id = 1;
 
 IF EXISTS (SELECT * FROM sysobjects WHERE name='dsc_infra_info' AND xtype='U')
 BEGIN
@@ -262,7 +261,7 @@ CREATE TABLE dsc_settings (
     certificate_renewal_days INT NOT NULL DEFAULT 30,
     legacy_imported BIT NOT NULL DEFAULT 0,
     reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'deny',
-    ephemeral_reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'allow',
+    ephemeral_reregistration_mode NVARCHAR(20) NOT NULL DEFAULT 'approval',
     default_persistent BIT NOT NULL DEFAULT 1,
     persistent_name_regex NVARCHAR(500) NULL,
     non_persistent_name_regex NVARCHAR(500) NULL,
@@ -271,6 +270,7 @@ CREATE TABLE dsc_settings (
     drift_transition_threshold INT NULL,
     drift_period_hours INT NULL,
     drift_alert_repeat_minutes INT NULL,
+    drift_max_resources_per_report INT NULL,
     updated_at DATETIME NOT NULL DEFAULT GETUTCDATE()
 );
 IF NOT EXISTS (SELECT 1 FROM dsc_settings WHERE id = 1)

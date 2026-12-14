@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 	"io"
@@ -132,18 +133,18 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 			// Compute the hash on the correct file (linked to configName)
 			if cs.ChecksumAlgorithm == "SHA-256" && cs.Checksum != "" {
 				// Fetch the MOF from the database
-				log.Printf("[GETDSCACTION-NODE] Looking up MOF in database for configName='%s'", configName)
+				log.Printf("[GETDSCACTION-NODE] Looking up MOF in database for configName='%s'", logs.SanitizeLogMessage(configName))
 				row := database.QueryRow("SELECT mof_file FROM configuration_model WHERE LOWER(name) = LOWER(?)", configName)
 				var mofBytes []byte
 				err := row.Scan(&mofBytes)
 				if err != nil {
-					log.Printf("[GETDSCACTION-NODE] MOF not found for configName='%s': %v", configName, err)
+					log.Printf("[GETDSCACTION-NODE] MOF not found for configName='%s': %v", logs.SanitizeLogMessage(configName), err)
 					allOk = false
 				} else {
 					hash := sha256SumHex(mofBytes)
-					log.Printf("[GETDSCACTION-NODE] Config=%s, Hash sent=%s, Hash computed=%s", configName, cs.Checksum, hash)
+					log.Printf("[GETDSCACTION-NODE] Config=%s, Hash sent=%s, Hash computed=%s", logs.SanitizeLogMessage(configName), logs.SanitizeLogMessage(cs.Checksum), hash)
 					_, err := database.Exec("UPDATE configuration_model SET last_usage = "+db.NowExpr(global.AppConfig.Database.Driver)+" WHERE LOWER(name) = LOWER(?)", configName)
-					log.Printf("[GETDSCACTION-NODE] Updating last_usage for configName='%s', err=%v", configName, err)
+					log.Printf("[GETDSCACTION-NODE] Updating last_usage for configName='%s', err=%v", logs.SanitizeLogMessage(configName), err)
 					if hash != "" && strings.EqualFold(hash, cs.Checksum) {
 						status = "OK"
 						if err != nil {

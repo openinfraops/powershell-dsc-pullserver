@@ -1,36 +1,8 @@
 package handlers
 
-import (
-	"net/http"
-	"html/template"
-	"path/filepath"
-	"github.com/openinfraops/powershell-dsc-pullserver/utils"
-)
+import "net/http"
 
+// WebNodeHandler displays a single node's detail page.
 func WebNodeHandler(w http.ResponseWriter, r *http.Request) {
-	   exeDir, err := utils.ExePath()
-	   if err != nil {
-		   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-		   return
-	   }
-	   baseDir := filepath.Dir(exeDir)
-	   tmpl, err := template.New("layout.tmpl").
-		   ParseFiles(
-			   filepath.Join(baseDir, "templates/layout.tmpl"),
-			   filepath.Join(baseDir, "templates/head.tmpl"),
-			   filepath.Join(baseDir, "templates/menu.tmpl"),
-			   filepath.Join(baseDir, "templates/footer.tmpl"),
-			   filepath.Join(baseDir, "templates/node.tmpl"),
-		   )
-	   if err != nil {
-		   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-		   return
-	   }
-	   data := map[string]interface{}{
-		   "Title": "Node details",
-	   }
-	   err = tmpl.ExecuteTemplate(w, "layout", data)
-	   if err != nil {
-		   http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)
-	   }
+	RenderPage(w, r, "node.tmpl", "Node details")
 }

@@ -1,3 +1,14 @@
+// HTML-escapes a value for safe insertion into a DataTable cell. Module
+// name/version/checksum are stored metadata shown in an admin table; without
+// escaping, a crafted module name can inject markup that executes for a user
+// who opens the modules page.
+function esc(text) {
+    if (text === null || text === undefined) return '';
+    return String(text)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 window.addEventListener('userReady', function() {
     // Modules table
     var table = $('#modules-table').DataTable({
@@ -6,10 +17,10 @@ window.addEventListener('userReady', function() {
             dataSrc: ''
         },
         columns: [
-            { data: 'name' },
-            { data: 'version' },
-            { data: 'checksum' },
-            { data: 'uploaded_at' },
+            { data: 'name', render: function(data) { return esc(data); } },
+            { data: 'version', render: function(data) { return esc(data); } },
+            { data: 'checksum', render: function(data) { return esc(data); } },
+            { data: 'uploaded_at', render: function(data) { return esc(data); } },
             {
                 data: 'id',
                 render: function(id, type, row) {

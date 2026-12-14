@@ -5,13 +5,55 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/handlers"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/middleware"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
-	"html/template"
+	"mime"
 	"net/http"
 	"path"
 	"path/filepath"
 	"strings"
 )
+
+// init registers the MIME types for the webfont file extensions that Go does
+// not know by default. The web console vendors Font Awesome locally under
+// /web/vendor/, and the CSS loads the .woff/.woff2/.ttf/.eot files through
+// url(). Without a registered type, http.FileServer would serve them as
+// application/octet-stream, which some browsers refuse to load as a font.
+func init() {
+	fontTypes := map[string]string{
+		".woff":  "font/woff",
+		".woff2": "font/woff2",
+		".ttf":   "font/ttf",
+		".otf":   "font/otf",
+		".eot":   "application/vnd.ms-fontobject",
+	}
+	for ext, typ := range fontTypes {
+		mime.AddExtensionType(ext, typ)
+	}
+}
+
+// cacheControlForAsset returns the Cache-Control header for a static asset
+// served under /web/, given the cleaned relative path (e.g. "vendor/adminlte/
+// adminlte.min.css" or "style.css") and whether the request carried a
+// cache-busting version.
+//
+//   - Versioned assets (a template rendered them through {{asset}}, so the URL
+//     changes whenever the content changes) are immutable: the browser caches
+//     them forever and a new release simply references new URLs, so there is no
+//     re-validation on every page navigation and no risk of serving a stale file.
+//   - Vendored third-party libraries are pinned by version and rarely change, so
+//     they get a long max-age instead of re-validating on every navigation.
+//   - The app's own assets are re-validated on each load so a new release never
+//     serves stale JS/CSS when they are requested without a cache-buster.
+func cacheControlForAsset(relativePath string, versioned bool) string {
+	if versioned {
+		return "public, max-age=31536000, immutable"
+	}
+	if strings.HasPrefix(relativePath, "vendor/") {
+		return "public, max-age=2592000, must-revalidate"
+	}
+	return "no-cache, must-revalidate"
+}
 
 // RegisterWebRoutes sets up all web/API endpoints on the provided mux
 func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware func(http.Handler) http.Handler, samlMiddleware http.Handler) {
@@ -32,32 +74,11 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 		})
 	}
 
-	// Render access denied page (must be defined before use)
-	renderDenied := func(w http.ResponseWriter) {
-		// Load and render access_denied.tmpl with layout, head, menu, footer
-		exeDir, err := utils.ExePath()
-		if err != nil {
-			http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		baseDir := filepath.Dir(exeDir)
-		tmpl, err := template.New("layout.tmpl").
-			ParseFiles(
-				filepath.Join(baseDir, "templates/layout.tmpl"),
-				filepath.Join(baseDir, "templates/head.tmpl"),
-				filepath.Join(baseDir, "templates/menu.tmpl"),
-				filepath.Join(baseDir, "templates/footer.tmpl"),
-				filepath.Join(baseDir, "templates/access_denied.tmpl"),
-			)
-		if err != nil {
-			http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		data := map[string]interface{}{"Title": "Access Denied"}
-		err = tmpl.ExecuteTemplate(w, "layout", data)
-		if err != nil {
-			http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)
-		}
+	// Render access denied page (must be defined before use). It is rendered
+	// with an explicit empty active menu so the sidebar highlights no item: the
+	// page should not reveal which admin route the user attempted to reach.
+	renderDenied := func(w http.ResponseWriter, r *http.Request) {
+		handlers.RenderPageWithMenu(w, r, "access_denied.tmpl", "Access Denied", "")
 	}
 	// Endpoint for the list of available user role profiles
 	mux.Handle("GET /api/v1/user_roles", jwtAuthMiddleware(http.HandlerFunc(handlers.UserRolesHandler())))
@@ -195,11 +216,18 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 			return
 		}
 
-		// Prevents the browser from serving a stale version of the assets (JS/CSS)
-		// from cache after a deployment: it revalidates on every load (304 if
-		// unchanged, otherwise the new file). Avoids phantom bugs like "NaN j"
-		// caused by an old nodes.js left in cache.
-		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		// App-owned assets (web/*.js, style.css, favicon.svg, fr-FR.json, ...)
+		// change with every release, so they re-validate on each load (304 if
+		// unchanged, otherwise the new file). This avoids phantom bugs like
+		// "NaN j" caused by an old nodes.js left in cache.
+		//
+		// Vendored third-party libraries under /web/vendor/ are pinned to a
+		// fixed version and only change between releases, so they get a long
+		// max-age instead of re-validating on every page navigation. Before the
+		// offline vendoring the CDN served these with long-lived caching; after
+		// vendoring the browser re-checked ~1.4MB of AdminLTE CSS on each visit,
+		// which made page transitions feel slow.
+		w.Header().Set("Cache-Control", cacheControlForAsset(relativePath, staticassets.IsVersioned(r)))
 
 		r.URL.Path = "/" + relativePath
 		webStatic.ServeHTTP(w, r)

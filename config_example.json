@@ -14,7 +14,7 @@
     "enable_https": true,
     "enable_client_cert_validation": true,
     "bypass_ca_validation": true,
-    "enable_report_auto_cleanup": false,
+    "enable_report_auto_cleanup": true,
     "enable_release_check": false,
     "key_file": "dsc-dev.local.key",
     "port": 8484,
@@ -48,7 +48,11 @@
     "drift_detection_interval_mins": 5,
     "drift_transition_threshold": 2,
     "drift_period_hours": 24,
-    "drift_alert_repeat_minutes": 360
+    "drift_alert_repeat_minutes": 360,
+    "drift_max_resources_per_report": 1000,
+    "enable_drift_retention_cleanup": true,
+    "drift_retention_days": 30,
+    "drift_retention_interval_mins": 1440
   },
   "web_ui": {
     "cert_file": "dsc-dev.local.crt",

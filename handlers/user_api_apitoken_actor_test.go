@@ -31,7 +31,11 @@ func newUserActorTestDB(t *testing.T) *sql.DB {
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			email TEXT NOT NULL UNIQUE,
 			password_hash TEXT NOT NULL,
-			is_active BOOLEAN DEFAULT 1
+			first_name TEXT,
+			last_name TEXT,
+			role TEXT,
+			is_active BOOLEAN DEFAULT 1,
+			last_logon_date TIMESTAMP
 		)`,
 		`CREATE TABLE audit (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -163,4 +167,72 @@ func TestSetUserActiveAudit_APITokenActorResolved(t *testing.T) {
 // itoa formats an int64 as a decimal string for URL path interpolation.
 func itoa(v int64) string {
 	return strconv.FormatInt(v, 10)
+}
+
+// TestCreateUserAudit_APITokenActorResolved verifies that creating a user writes
+// an audited "create" event attributed to the token owner, and that neither the
+// plaintext password nor its hash is ever logged.
+func TestCreateUserAudit_APITokenActorResolved(t *testing.T) {
+	database := newUserActorTestDB(t)
+	setUserActorAppConfig(t)
+	actorID := seedUserRow(t, database, "admin-api@example.com", "x")
+
+	body := `{"first_name":"New","last_name":"User","email":"created@example.com","password":"SuperSecret123!","role":"operator","is_active":"1"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/users", strings.NewReader(body))
+	req = withAPITokenContext(req, actorID)
+
+	rec := httptest.NewRecorder()
+	CreateUserHandler(database)(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var action, target, details, ip string
+	if err := database.QueryRow(`SELECT action, target, details, ip_address FROM audit ORDER BY id DESC LIMIT 1`).Scan(&action, &target, &details, &ip); err != nil {
+		t.Fatalf("query audit: %v", err)
+	}
+	if action != "create" || target != "user" {
+		t.Fatalf("expected action=create target=user, got %q/%q", action, target)
+	}
+	if actor := lastAuditActor(t, database); actor != "admin-api@example.com" {
+		t.Fatalf("expected actor %q, got %q", "admin-api@example.com", actor)
+	}
+	if strings.Contains(details, "SuperSecret123!") || strings.Contains(details, "$2") {
+		t.Fatalf("audit details must not contain the password or its hash: %q", details)
+	}
+}
+
+// TestUpdateUserAudit_APITokenActorResolved verifies that updating a user writes
+// an audited "update" event attributed to the token owner, and that no
+// password/hash is logged.
+func TestUpdateUserAudit_APITokenActorResolved(t *testing.T) {
+	database := newUserActorTestDB(t)
+	setUserActorAppConfig(t)
+	actorID := seedUserRow(t, database, "admin-api@example.com", "x")
+	targetID := seedUserRow(t, database, "update-me@example.com", "oldhash")
+
+	body := `{"first_name":"Updated","last_name":"Name","email":"updated@example.com","role":"admin","is_active":true,"last_logon_date":null}`
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/users/"+itoa(targetID), strings.NewReader(body))
+	req.SetPathValue("id", itoa(targetID))
+	req = withAPITokenContext(req, actorID)
+
+	rec := httptest.NewRecorder()
+	UpdateUserHandler(database)(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var action, target, details string
+	if err := database.QueryRow(`SELECT action, target, details FROM audit ORDER BY id DESC LIMIT 1`).Scan(&action, &target, &details); err != nil {
+		t.Fatalf("query audit: %v", err)
+	}
+	if action != "update" || target != "user" {
+		t.Fatalf("expected action=update target=user, got %q/%q", action, target)
+	}
+	if actor := lastAuditActor(t, database); actor != "admin-api@example.com" {
+		t.Fatalf("expected actor %q, got %q", "admin-api@example.com", actor)
+	}
+	if strings.Contains(details, "oldhash") || strings.Contains(details, "$2") {
+		t.Fatalf("audit details must not contain a password/hash: %q", details)
+	}
 }

@@ -14,8 +14,22 @@ $(function() {
     function formatDate(dateStr) {
         if (!dateStr || dateStr === "0001-01-01T00:00:00Z") return "";
         var d = new Date(dateStr);
-        if (isNaN(d.getTime())) return dateStr;
+        if (isNaN(d.getTime())) return escapeHtml(dateStr);
         return d.toLocaleString();
+    }
+
+    // HTML-escapes a value for safe insertion into a DataTableCell/attribute.
+    // The configuration name and the uploading account are stored text; without
+    // escaping, a configuration name (which may come from a repository/MOF file
+    // name) or an account field can inject markup that executes for an admin.
+    function escapeHtml(text) {
+        if (text === null || text === undefined) return '';
+        return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     // Table in serverSide mode: pagination, column sorting and search
@@ -32,8 +46,8 @@ $(function() {
         lengthMenu: [10, 25, 50, 100],
         columns: [
             { data: 'id', title: 'ID' },
-            { data: 'name', title: 'Name' },
-            { data: 'uploaded_by', title: 'Uploaded by' },
+            { data: 'name', title: 'Name', render: function(data) { return escapeHtml(data); } },
+            { data: 'uploaded_by', title: 'Uploaded by', render: function(data) { return escapeHtml(data); } },
             {
                 data: 'upload_date',
                 title: 'Upload date',
@@ -56,8 +70,8 @@ $(function() {
                 searchable: false,
                 orderable: false,
                 render: function(data, type, row) {
-                    return '<button class="btn btn-info btn-sm btn-detail-config-model" data-id="' + row.name + '">Details</button> ' +
-                        '<button class="btn btn-danger btn-sm delete-config-model" data-id="' + row.id + '">Delete</button>';
+                    return '<button class="btn btn-info btn-sm btn-detail-config-model" data-id="' + escapeHtml(row.name) + '">Details</button> ' +
+                        '<button class="btn btn-danger btn-sm delete-config-model" data-id="' + escapeHtml(row.id) + '">Delete</button>';
                 }
             }
         ]
@@ -98,5 +112,11 @@ $(function() {
                 }
             });
         }
+    });
+
+    // Details: navigate to the configuration model detail page.
+    $(document).on('click', '.btn-detail-config-model', function() {
+        var id = $(this).data('id');
+        window.location.href = '/web/configuration_model/' + id;
     });
 });

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 	_ "modernc.org/sqlite"
 )
 
@@ -21,7 +22,7 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
 		legacy_imported INTEGER NOT NULL DEFAULT 0,
 		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
-		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
@@ -30,6 +31,7 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 		drift_transition_threshold INTEGER NULL,
 		drift_period_hours INTEGER NULL,
 		drift_alert_repeat_minutes INTEGER NULL,
+		drift_max_resources_per_report INTEGER NULL,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +87,7 @@ func TestDscSettingsPersistentNameRegex(t *testing.T) {
 		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
 		legacy_imported INTEGER NOT NULL DEFAULT 0,
 		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
-		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
@@ -94,6 +96,7 @@ func TestDscSettingsPersistentNameRegex(t *testing.T) {
 		drift_transition_threshold INTEGER NULL,
 		drift_period_hours INTEGER NULL,
 		drift_alert_repeat_minutes INTEGER NULL,
+		drift_max_resources_per_report INTEGER NULL,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +155,7 @@ func TestDscSettingsNonPersistentNameRegex(t *testing.T) {
 		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
 		legacy_imported INTEGER NOT NULL DEFAULT 0,
 		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
-		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
@@ -161,6 +164,7 @@ func TestDscSettingsNonPersistentNameRegex(t *testing.T) {
 		drift_transition_threshold INTEGER NULL,
 		drift_period_hours INTEGER NULL,
 		drift_alert_repeat_minutes INTEGER NULL,
+		drift_max_resources_per_report INTEGER NULL,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
@@ -352,5 +356,249 @@ func TestApplyNonPersistentNameRule(t *testing.T) {
 	}
 	if prodPersistent != 1 {
 		t.Fatalf("expected prod node to stay persistent, got %d", prodPersistent)
+	}
+}
+
+// importDriftTestDB creates an in-memory SQLite database with the dsc_settings
+// row present (id=1) and all drift columns NULL.
+func importDriftTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	database.SetMaxOpenConns(1)
+	if _, err := database.Exec(`CREATE TABLE dsc_settings (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		certificate_rotation_enabled INTEGER NOT NULL DEFAULT 0,
+		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
+		legacy_imported INTEGER NOT NULL DEFAULT 0,
+		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
+		default_persistent INTEGER NOT NULL DEFAULT 1,
+		persistent_name_regex TEXT NULL,
+		non_persistent_name_regex TEXT NULL,
+		drift_enabled INTEGER NULL,
+		drift_detection_interval_mins INTEGER NULL,
+		drift_transition_threshold INTEGER NULL,
+		drift_period_hours INTEGER NULL,
+		drift_alert_repeat_minutes INTEGER NULL,
+		drift_max_resources_per_report INTEGER NULL,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`INSERT INTO dsc_settings (id) VALUES (1)`); err != nil {
+		t.Fatal(err)
+	}
+	return database
+}
+
+// TestImportDriftSettingsFromConfig_ImportsIntoNULL verifies that on an upgrade,
+// config.json drift knobs are copied into dsc_settings when the DB value is NULL.
+func TestImportDriftSettingsFromConfig_ImportsIntoNULL(t *testing.T) {
+	database := importDriftTestDB(t)
+	cfg := schema.HTTPConfig{
+		EnableDriftDetection:       true,
+		DriftDetectionIntervalMins: 15,
+		DriftTransitionThreshold:   4,
+		DriftPeriodHours:           12,
+		DriftAlertRepeatMinutes:    90,
+		DriftMaxResourcesPerReport: 500,
+	}
+	if err := ImportDriftSettingsFromConfig(database, "sqlite", cfg); err != nil {
+		t.Fatalf("ImportDriftSettingsFromConfig: %v", err)
+	}
+	got, err := GetDscSettings(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DriftEnabled == nil || !*got.DriftEnabled {
+		t.Fatalf("expected drift_enabled=true imported, got %v", got.DriftEnabled)
+	}
+	if got.DriftDetectionIntervalMins == nil || *got.DriftDetectionIntervalMins != 15 {
+		t.Fatalf("expected interval 15, got %v", got.DriftDetectionIntervalMins)
+	}
+	if got.DriftTransitionThreshold == nil || *got.DriftTransitionThreshold != 4 {
+		t.Fatalf("expected threshold 4, got %v", got.DriftTransitionThreshold)
+	}
+	if got.DriftPeriodHours == nil || *got.DriftPeriodHours != 12 {
+		t.Fatalf("expected period 12, got %v", got.DriftPeriodHours)
+	}
+	if got.DriftAlertRepeatMinutes == nil || *got.DriftAlertRepeatMinutes != 90 {
+		t.Fatalf("expected repeat 90, got %v", got.DriftAlertRepeatMinutes)
+	}
+	if got.DriftMaxResourcesPerReport == nil || *got.DriftMaxResourcesPerReport != 500 {
+		t.Fatalf("expected cap 500, got %v", got.DriftMaxResourcesPerReport)
+	}
+	if !got.LegacyImported {
+		t.Fatal("expected legacy_imported=true after import")
+	}
+}
+
+// TestImportDriftSettingsFromConfig_DoesNotOverrideExisting verifies that a
+// value already present in the DB is never overwritten by config.json.
+func TestImportDriftSettingsFromConfig_DoesNotOverrideExisting(t *testing.T) {
+	database := importDriftTestDB(t)
+	existing := 77
+	if _, err := database.Exec(`UPDATE dsc_settings SET drift_max_resources_per_report = ? WHERE id = 1`, existing); err != nil {
+		t.Fatal(err)
+	}
+	cfg := schema.HTTPConfig{DriftMaxResourcesPerReport: 500}
+	if err := ImportDriftSettingsFromConfig(database, "sqlite", cfg); err != nil {
+		t.Fatalf("ImportDriftSettingsFromConfig: %v", err)
+	}
+	got, err := GetDscSettings(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DriftMaxResourcesPerReport == nil || *got.DriftMaxResourcesPerReport != existing {
+		t.Fatalf("expected existing cap 77 preserved, got %v", got.DriftMaxResourcesPerReport)
+	}
+}
+
+// TestImportDriftSettingsFromConfig_DoesNotImportFalseOrZero verifies that an
+// explicit config.json false (indistinguishable from absent) and a zero integer
+// are NOT imported, so the DB stays NULL and keeps falling back to the read-time
+// default.
+func TestImportDriftSettingsFromConfig_DoesNotImportFalseOrZero(t *testing.T) {
+	database := importDriftTestDB(t)
+	cfg := schema.HTTPConfig{
+		EnableDriftDetection:       false,
+		DriftDetectionIntervalMins: 0,
+		DriftMaxResourcesPerReport: 0,
+	}
+	if err := ImportDriftSettingsFromConfig(database, "sqlite", cfg); err != nil {
+		t.Fatalf("ImportDriftSettingsFromConfig: %v", err)
+	}
+	got, err := GetDscSettings(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DriftEnabled != nil {
+		t.Fatalf("expected drift_enabled to stay NULL, got %v", *got.DriftEnabled)
+	}
+	if got.DriftDetectionIntervalMins != nil || got.DriftMaxResourcesPerReport != nil {
+		t.Fatalf("expected integer knobs to stay NULL, got interval=%v cap=%v", got.DriftDetectionIntervalMins, got.DriftMaxResourcesPerReport)
+	}
+}
+
+// TestImportDriftSettingsFromConfig_Idempotent verifies that running the import
+// a second time leaves the migrated values unchanged (the DB values are no
+// longer NULL, so config.json is never re-applied).
+func TestImportDriftSettingsFromConfig_Idempotent(t *testing.T) {
+	database := importDriftTestDB(t)
+	cfg := schema.HTTPConfig{DriftMaxResourcesPerReport: 500}
+	if err := ImportDriftSettingsFromConfig(database, "sqlite", cfg); err != nil {
+		t.Fatalf("first import: %v", err)
+	}
+	if err := ImportDriftSettingsFromConfig(database, "sqlite", cfg); err != nil {
+		t.Fatalf("second import: %v", err)
+	}
+	got, err := GetDscSettings(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DriftMaxResourcesPerReport == nil || *got.DriftMaxResourcesPerReport != 500 {
+		t.Fatalf("expected cap 500 after second import, got %v", got.DriftMaxResourcesPerReport)
+	}
+}
+
+// TestVersionIsOlder covers the version comparison used to detect an upgrade.
+func TestVersionIsOlder(t *testing.T) {
+	cases := []struct {
+		db, app string
+		want    bool
+	}{
+		{"1.15.1", "1.16.0", true},   // upgrade
+		{"1.16.0", "1.16.0", false},  // same version
+		{"1.17.0", "1.16.0", false},  // DB newer than app (downgrade)
+		{"1.9.0", "1.16.0", true},    // numeric ordering, not lexicographic
+		{"1.16.0", "1.16.1", true},   // patch bump
+		{"1.16.0", "1.15.0", false},  // DB newer
+		{"dev", "1.16.0", false},     // non-numeric DB -> not older
+		{"1.16.0", "dev", false},     // non-numeric app -> not older
+		{"", "1.16.0", false},        // empty -> not older
+		{"1.16.0-beta", "1.16.0", false}, // prerelease suffix stripped, equal
+	}
+	for _, c := range cases {
+		if got := versionIsOlder(c.db, c.app); got != c.want {
+			t.Errorf("versionIsOlder(%q, %q) = %v, want %v", c.db, c.app, got, c.want)
+		}
+	}
+}
+
+// TestDscSettingsEphemeralReregistrationDefault locks in the roadmap item 7
+// change: a NEW database (fresh install) defaults ephemeral_reregistration_mode
+// to 'approval' (held for admin approval), while an existing database that
+// already stored a valid value (e.g. 'allow') keeps it — the change must not
+// retroactively touch existing rows. InitializeDscSettings only applies the
+// 'approval' default when the stored value is invalid (degenerate case).
+func TestDscSettingsEphemeralReregistrationDefault(t *testing.T) {
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	database.SetMaxOpenConns(1)
+	if _, err := database.Exec(`CREATE TABLE dsc_settings (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		certificate_rotation_enabled INTEGER NOT NULL DEFAULT 0,
+		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
+		legacy_imported INTEGER NOT NULL DEFAULT 0,
+		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
+		default_persistent INTEGER NOT NULL DEFAULT 1,
+		persistent_name_regex TEXT NULL,
+		non_persistent_name_regex TEXT NULL,
+		drift_enabled INTEGER NULL,
+		drift_detection_interval_mins INTEGER NULL,
+		drift_transition_threshold INTEGER NULL,
+		drift_period_hours INTEGER NULL,
+		drift_alert_repeat_minutes INTEGER NULL,
+		drift_max_resources_per_report INTEGER NULL,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fresh install: the row is created without the ephemeral column, so the
+	// table default ('approval') applies.
+	if _, err := database.Exec(`INSERT INTO dsc_settings (id) VALUES (1)`); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := GetDscSettings(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.EphemeralReregistrationMode != "approval" {
+		t.Fatalf("fresh-install default = %q, want %q", settings.EphemeralReregistrationMode, "approval")
+	}
+	// InitializeDscSettings must not alter a valid 'approval' value.
+	if settings, err = InitializeDscSettings(database, "sqlite"); err != nil {
+		t.Fatal(err)
+	} else if settings.EphemeralReregistrationMode != "approval" {
+		t.Fatalf("InitializeDscSettings changed the fresh default to %q, want %q", settings.EphemeralReregistrationMode, "approval")
+	}
+
+	// Existing database that stored 'allow': a valid value is kept (the change
+	// must not retroactively touch existing rows).
+	if _, err := database.Exec(`UPDATE dsc_settings SET ephemeral_reregistration_mode = 'allow' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if settings, err = InitializeDscSettings(database, "sqlite"); err != nil {
+		t.Fatal(err)
+	} else if settings.EphemeralReregistrationMode != "allow" {
+		t.Fatalf("existing 'allow' value was changed to %q, want it preserved", settings.EphemeralReregistrationMode)
+	}
+
+	// Degenerate case: an invalid stored value is reset to the 'approval' default.
+	if _, err := database.Exec(`UPDATE dsc_settings SET ephemeral_reregistration_mode = 'bogus' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if settings, err = InitializeDscSettings(database, "sqlite"); err != nil {
+		t.Fatal(err)
+	} else if settings.EphemeralReregistrationMode != "approval" {
+		t.Fatalf("invalid ephemeral value was not reset to %q, got %q", "approval", settings.EphemeralReregistrationMode)
 	}
 }

@@ -16,9 +16,12 @@ import (
 const reregistrationModeDefault = "deny"
 
 // ephemeralReregistrationModeDefault is the mode applied to ephemeral nodes
-// (non-persistent) when dsc_settings does not carry one. allow: an ephemeral node
-// re-registers freely (historical behavior); the operator can tighten it.
-const ephemeralReregistrationModeDefault = "allow"
+// (non-persistent) when dsc_settings does not carry one. approval: an ephemeral
+// node re-registration is accepted but the node is moved to
+// 'pending_reregistration' until an admin approves it. This is the default for
+// NEW installations; the operator can tighten or loosen it
+// (deny/proof/window/allow).
+const ephemeralReregistrationModeDefault = "approval"
 
 // reregistrationModeAllow is the most permissive mode: any re-registration of a
 // persistent node is accepted (with reinforced audit).
@@ -67,7 +70,7 @@ func validReregistrationMode(mode string) bool {
 //
 // The mode is chosen according to the node's persistence:
 //   - persistent node: dsc_settings.reregistration_mode (default deny).
-//   - ephemeral node : dsc_settings.ephemeral_reregistration_mode (default allow).
+//   - ephemeral node : dsc_settings.ephemeral_reregistration_mode (default approval).
 //
 // The verdict depends on the mode:
 //   - deny    : rejects any re-registration (persistent: default).
@@ -120,7 +123,7 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 	}
 
 	// Default mode based on persistence: deny for a persistent node (the safest),
-	// allow for an ephemeral node (historical behavior preserved).
+	// approval for an ephemeral node (moved to pending until an admin approves).
 	mode := reregistrationModeDefault
 	if !persistent {
 		mode = ephemeralReregistrationModeDefault

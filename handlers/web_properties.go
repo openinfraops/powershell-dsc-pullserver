@@ -1,64 +1,13 @@
 package handlers
 
-import (
-	"net/http"
-	"html/template"
-	"path/filepath"
-	"github.com/openinfraops/powershell-dsc-pullserver/utils"
-)
+import "net/http"
 
+// WebNodePropertiesHandler displays a node's properties editor.
 func WebNodePropertiesHandler(w http.ResponseWriter, r *http.Request) {
-		   exeDir, err := utils.ExePath()
-		   if err != nil {
-			   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-			   return
-		   }
-		   baseDir := filepath.Dir(exeDir)
-		   tmpl, err := template.New("layout.tmpl").
-		   ParseFiles(
-			   filepath.Join(baseDir, "templates/layout.tmpl"),
-			   filepath.Join(baseDir, "templates/head.tmpl"),
-			   filepath.Join(baseDir, "templates/menu.tmpl"),
-			   filepath.Join(baseDir, "templates/footer.tmpl"),
-			   filepath.Join(baseDir, "templates/node_properties.tmpl"),
-		   )
-		   if err != nil {
-			   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-			   return
-		   }
-		   data := map[string]interface{}{
-			   "Title": "Node properties",
-		   }
-		   err = tmpl.ExecuteTemplate(w, "layout", data)
-		   if err != nil {
-			   http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)
-		   }
+	RenderPage(w, r, "node_properties.tmpl", "Node properties")
 }
 
+// WebPropertiesHandler displays the properties editor.
 func WebPropertiesHandler(w http.ResponseWriter, r *http.Request) {
-		   exeDir, err := utils.ExePath()
-		   if err != nil {
-			   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-			   return
-		   }
-		   baseDir := filepath.Dir(exeDir)
-		   tmpl, err := template.New("layout.tmpl").
-		   ParseFiles(
-			   filepath.Join(baseDir, "templates/layout.tmpl"),
-			   filepath.Join(baseDir, "templates/head.tmpl"),
-			   filepath.Join(baseDir, "templates/menu.tmpl"),
-			   filepath.Join(baseDir, "templates/footer.tmpl"),
-			   filepath.Join(baseDir, "templates/properties.tmpl"),
-		   )
-		   if err != nil {
-			   http.Error(w, "Template error: "+err.Error(), http.StatusInternalServerError)
-			   return
-		   }
-		   data := map[string]interface{}{
-			   "Title": "Properties",
-		   }
-		   err = tmpl.ExecuteTemplate(w, "layout", data)
-		   if err != nil {
-			   http.Error(w, "Render error: "+err.Error(), http.StatusInternalServerError)
-		   }
+	RenderPage(w, r, "properties.tmpl", "Properties")
 }

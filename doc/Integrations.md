@@ -121,6 +121,8 @@ The template declares two empty host macros that **must** be set on the host (or
 
 > The `/metrics` endpoint requires the same user API token (it does not have its own token). Ensure the token belongs to a user with at least read access to the monitoring data. `GET /api/v1/scheduler/tasks` is **read-only and available to any authenticated user** (admin is not required), so the scheduled-task item and the `DSC Scheduler Task Discovery` rule work with a plain `user`-role token. The mutating scheduler endpoints (`POST .../run`, `GET`/`PUT /api/v1/scheduler/config`) remain admin-only.
 
+> **API-token migration (v1.16).** API tokens are now verified by a single indexed SHA-256 lookup; the legacy bcrypt verification path has been **retired**. On startup, any token created before v1.12 that still has no `token_sha256` digest (i.e. that was never verified since the migration introduced it) is **automatically revoked** and must be **re-created** via the profile page (`/web/profile`). A `{$TOKEN_API}` created after v1.12, or one that has been used since, is unaffected. After upgrading, confirm the Zabbix token still authenticates (`Authorization: Token <token>`); if it returns `401`, issue a new token and update the macro.
+
 ### Triggers
 
 The template ships triggers for console health, nodes stuck in a reboot loop, expired/expiring node certificates, web TLS certificate expiry, stale node reports, and database connection-pool health:

@@ -1,6 +1,5 @@
 {{define "content"}}
-<script src="/web/auth_check.js"></script>
-<script src="/web/jwt_ajax.js"></script>
+<script src="{{asset "/web/jwt_ajax.js"}}"></script>
 <section class="content">
     <div class="container-fluid">
         <br/>
@@ -66,5 +65,5 @@
         </div>
     </div>
 </section>
-<script src="/web/reports.js"></script>
+<script src="{{asset "/web/reports.js"}}"></script>
 {{end}}

@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 )
@@ -181,6 +183,20 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Refuse a node-initiated rotation when client-certificate validation is
+	// disabled. The security of CertificateRotation rests on the node proving it
+	// holds the CURRENT certificate (verifyNodeCertBinding, proof of possession).
+	// When enable_client_cert_validation is false that binding is skipped (the
+	// deployment explicitly opted out of mTLS identity), so the endpoint would
+	// accept an unsolicited rotation without any identity check — an attacker who
+	// can reach the endpoint could replace a node's certificate. Fail closed.
+	if global.AppConfig == nil || !global.AppConfig.DSCPullServer.ClientCertValidationEnabled() {
+		msg := fmt.Sprintf("[CERTROTATION] Refusing node-initiated certificate rotation for agentId=%q: client-certificate validation is disabled (enable_client_cert_validation=false), the node identity cannot be established", agentId)
+		_ = logs.WriteLogFile(msg)
+		http.Error(w, "Forbidden: certificate rotation requires client-certificate validation", http.StatusForbidden)
+		return
+	}
+
 	// The rotation is only accepted if the server signaled the need (header
 	// DSC-certificateRotation previously emitted): global activation in the
 	// database OR a forced admin request ("renew now" button). Per §3.12
@@ -190,8 +206,13 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 	settings, err := db.GetDscSettings(database)
 	rotationAllowed := (err == nil && settings.CertificateRotationEnabled) || force == 1
 	if !rotationAllowed {
+		// Un-solicited rotation: the server only accepts a CertificateRotation it
+		// explicitly solicited (DSC-certificateRotation header, §2.2.2.8). §3.12
+		// allows the server to reject such a request; 403 Forbidden is the
+		// spec-appropriate code (409 Conflict is reserved for "rotation already in
+		// progress", see §3.12).
 		_ = logs.WriteLogFile(fmt.Sprintf("[CERTROTATION] Certificate rotation not enabled for agentId=%q: rejecting", agentId))
-		http.Error(w, "Conflict: certificate rotation is not enabled", http.StatusConflict)
+		http.Error(w, "Forbidden: certificate rotation is not enabled", http.StatusForbidden)
 		return
 	}
 
@@ -244,6 +265,11 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Read the node's CURRENT (old) thumbprint so the audit records the
+	// before/after value of the rotation (before_value -> after_value).
+	var oldThumb string
+	_ = database.QueryRow(`SELECT certificate_thumbprint FROM agents WHERE agent_id = ?`, agentId).Scan(&oldThumb)
+
 	// Updates the certificate and clears the forced renewal flag: the rotation
 	// succeeded, the node must no longer be solicited "ASAP".
 	if _, err := database.Exec(`UPDATE agents SET certificate_thumbprint=?, certificate_subject=?, certificate_issuer=?, certificate_notbefore=?, certificate_notafter=?, certificate_public_key=COALESCE(NULLIF(?, ''), certificate_public_key), certificate_key_algorithm=COALESCE(NULLIF(?, ''), certificate_key_algorithm), force_cert_rotation=0 WHERE agent_id=?`,
@@ -254,9 +280,18 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = logs.WriteLogFile(fmt.Sprintf("[CERTROTATION] Rotated certificate for agentId=%q: new thumbprint=%s", agentId, thumbprint))
 
-	// Response: no data (§3.12.5.1.1.2), status 201 Created.
+	// Audit the node-initiated rotation (actor node:<agent_id>). The identity is
+	// established (mTLS validation enabled + binding checked above), so the
+	// before/after thumbprints and the source IP are trustworthy. Best-effort: a
+	// failure to write the audit never breaks the already-completed rotation.
+	driver := global.AppConfig.Database.Driver
+	ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
+	_ = db.InsertAuditBeforeAfter(database, driver, nodeActor(agentId), "agent.certificate_rotation", "agent",
+		fmt.Sprintf("Node-initiated certificate rotation for agent_id=%s: certificate thumbprint changed %s -> %s", agentId, oldThumb, thumbprint),
+		oldThumb, thumbprint, ip)
+
+	// Response: no data (§3.12.5.1.1.2 "Response Body: None"), status 201 Created.
 	w.Header().Set("ProtocolVersion", "2.0")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	w.Write([]byte("{}"))
 }

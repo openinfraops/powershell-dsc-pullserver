@@ -1,6 +1,17 @@
 // Global variable to store the user ID
 var currentUserId = null;
 
+// HTML-escapes a value for safe insertion into a DataTable cell. The API-token
+// label is user-controlled stored text shown in the tokens table; without
+// escaping, a crafted label can inject markup that executes when the user
+// opens their profile page.
+function esc(text) {
+    if (text === null || text === undefined) return '';
+    return String(text)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 async function copyTextToClipboard(text) {
     if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(text);
@@ -64,10 +75,15 @@ $(function() {
                     data: tokens,
                     destroy: true,
                     columns: [
-                        { data: 'label', defaultContent: '' },
+                        { data: 'label', defaultContent: '', render: function(data) { return esc(data); } },
                         { data: 'is_active', render: function(data) { return data ? 'Yes' : 'No'; } },
-                        { data: 'created_at', defaultContent: '' },
-                        { data: 'revoked_at', defaultContent: '' },
+                        { data: 'created_at', defaultContent: '', render: function(data) { return esc(data); } },
+                        { data: 'revoked_at', defaultContent: '', render: function(data) { return esc(data); } },
+                        { data: 'legacy', orderable: false, defaultContent: false, render: function(data, type, row) {
+                            // A legacy token (no token_sha256 digest) was
+                            // invalidated by the upgrade and must be recreated.
+                            return (data || row.legacy) ? '<span class="badge badge-warning" title="This token predates the SHA-256 verification and was invalidated on upgrade; create a new token.">Needs renewal</span>' : '';
+                        }},
                         { data: null, orderable: false, render: function(data, type, row) {
                             return (row.is_active ? '<button class="btn btn-sm btn-warning revoke-token" data-id="' + row.id + '">Revoke</button> ' : '') +
                                    '<button class="btn btn-sm btn-danger delete-token" data-id="' + row.id + '">Delete</button>';

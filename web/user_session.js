@@ -73,82 +73,60 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(function(info) {
                 document.getElementById('aboutBuildVersion').textContent = info.build_version || '-';
                 document.getElementById('aboutDbVersion').textContent = info.db_version || '-';
+                var releaseBlock = document.getElementById('aboutReleaseBlock');
                 var latest = document.getElementById('aboutLatestRelease');
-                if (info.release_check_ok && info.latest_release) {
-                    // Build the release link with the DOM API so the upstream
-                    // tag and URL are rendered as text/data, never parsed as
-                    // HTML (the tag and URL come from the configured release
-                    // repository and are therefore untrusted).
-                    latest.textContent = '';
-                    if (info.latest_release_url) {
-                        var a = document.createElement('a');
-                        a.href = info.latest_release_url;
-                        a.target = '_blank';
-                        a.rel = 'noopener noreferrer';
-                        a.textContent = info.latest_release;
-                        latest.appendChild(a);
-                    } else {
-                        latest.textContent = info.latest_release;
-                    }
-                    var badge = document.createElement('span');
-                    var badgeText = info.update_available ? 'Update available' : 'OK';
-                    badge.className = info.update_available
-                        ? 'badge badge-warning ml-1'
-                        : 'badge badge-success ml-1';
-                    badge.textContent = badgeText;
-                    latest.appendChild(badge);
+                if (!info.release_check_enabled) {
+                    // The scheduled release_check task is disabled, so no
+                    // "Latest release" value is maintained: hide the block
+                    // rather than showing a stale or unavailable value.
+                    releaseBlock.style.display = 'none';
                 } else {
-                    latest.textContent = 'Unavailable';
+                    releaseBlock.style.display = '';
+                    if (info.release_check_ok && info.latest_release) {
+                        // Build the release link with the DOM API so the
+                        // upstream tag and URL are rendered as text/data,
+                        // never parsed as HTML (they come from the configured
+                        // release repository and are therefore untrusted).
+                        latest.textContent = '';
+                        if (info.latest_release_url) {
+                            var a = document.createElement('a');
+                            a.href = info.latest_release_url;
+                            a.target = '_blank';
+                            a.rel = 'noopener noreferrer';
+                            a.textContent = info.latest_release;
+                            latest.appendChild(a);
+                        } else {
+                            latest.textContent = info.latest_release;
+                        }
+                        var badge = document.createElement('span');
+                        var badgeText = info.update_available ? 'Update available' : 'OK';
+                        badge.className = info.update_available
+                            ? 'badge badge-warning ml-1'
+                            : 'badge badge-success ml-1';
+                        badge.textContent = badgeText;
+                        latest.appendChild(badge);
+                    } else {
+                        latest.textContent = 'Unavailable';
+                    }
                 }
                 $('#aboutModal').modal('show');
             })
             .catch(function() {
                 document.getElementById('aboutBuildVersion').textContent = 'Unavailable';
                 document.getElementById('aboutDbVersion').textContent = 'Unavailable';
+                var releaseBlock = document.getElementById('aboutReleaseBlock');
+                if (releaseBlock) {
+                    releaseBlock.style.display = '';
+                }
                 document.getElementById('aboutLatestRelease').textContent = 'Unavailable';
                 $('#aboutModal').modal('show');
             });
     });
 });
-// Dynamically activates the menu based on the URL
-document.addEventListener('DOMContentLoaded', function() {
-    var normalizePath = function(value) {
-        if (!value) {
-            return '/';
-        }
-        if (value.length > 1 && value.endsWith('/')) {
-            return value.slice(0, -1);
-        }
-        return value;
-    };
-
-    var path = normalizePath(window.location.pathname);
-
-    document.querySelectorAll('.main-sidebar .nav-item.has-treeview').forEach(function(item) {
-        item.classList.remove('menu-open');
-    });
-
-    document.querySelectorAll('.main-sidebar .nav-link').forEach(function(link) {
-        link.classList.remove('active');
-    });
-
-    var links = document.querySelectorAll('.main-sidebar .nav-link[href]');
-    links.forEach(function(link) {
-        var href = link.getAttribute('href');
-        if (!href || href === '#') {
-            return;
-        }
-
-        var linkPath = normalizePath(href.split('?')[0].split('#')[0]);
-        if (linkPath !== path) {
-            return;
-        }
-
-        link.classList.add('active');
-
-        var parentTree = link.closest('.nav-item.has-treeview');
-        if (parentTree) {
-            parentTree.classList.add('menu-open');
-        }
-    });
-});
+// The active menu item and the open Admin tree are now rendered server-side
+// (the layout handlers pass an "ActiveMenu" key to the template, which menu.tmpl
+// turns into the "active" / "menu-open" classes). We therefore no longer
+// re-derive the active state client-side: doing so after DOMContentLoaded left
+// the hard-coded Dashboard item highlighted for a moment on page navigation
+// (a flash) before the script corrected it. The server renders the correct item
+// before the first paint, so there is nothing to fix here.

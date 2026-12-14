@@ -22,13 +22,13 @@ See the `doc/release_v*.md` notes for the details of each version.
 
 ## Next: v1.16 – Close the remaining hardening items (Proposed, size S)
 
-- [ ] Validate `NodeName` and `AgentId` at registration (strict allow-list, with a log-only mode for one release before enforcement)
+- [ ] Validate `NodeName` and `AgentId` at registration (strict allow-list, with a log-only mode for one release before enforcement) — log-only mode implemented in v1.16; strict enforcement deferred to v1.17
 - [ ] Escape every remaining admin table that prints stored text
-- [ ] Send HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, minimal CSP, HSTS over HTTPS)
-- [ ] Audit node-initiated certificate rotation, and refuse it when client-certificate validation is disabled
-- [ ] Complete the API token migration (retire the legacy verification path)
+- [x] Send HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, minimal CSP, HSTS over HTTPS)
+- [x] Audit node-initiated certificate rotation, and refuse it when client-certificate validation is disabled
+- [x] Complete the API token migration (retire the legacy verification path)
 - [ ] Cap the number of resources recorded per report for drift detection, and add a retention task for drift events
-- [ ] Default new installations to approval for ephemeral node re-registration
+- [x] Default new installations to approval for ephemeral node re-registration
 - [ ] Enable report cleanup in the example configuration
 
 **Release conditions:** run the full build and test suite, exercise enrollment, report upload and rotation on **both SQLite and SQL Server**, and announce every behaviour change in the release note.

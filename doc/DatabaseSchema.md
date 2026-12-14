@@ -38,11 +38,14 @@ API tokens used for programmatic access (stored as a hash, not plaintext).
 |--------------|---------|--------------------------------------|
 | id           | INTEGER | PK, auto-increment                  |
 | user_id      | INTEGER | FK → `users.id`                     |
-| token_hash   | TEXT    | Hash of the API token               |
+| token_hash   | TEXT    | Legacy bcrypt hash (dormant; no longer used for verification, retained for historical rows and kept NOT NULL for schema stability) |
+| token_sha256 | TEXT    | SHA-256 digest of the token, verified via a single indexed lookup (nullable; the column is added by the v1.12 migration) |
 | label        | TEXT    | Human-readable label (nullable)     |
 | is_active    | BOOLEAN | Active flag (default 1)             |
 | created_at   | TIMESTAMP | Creation timestamp (default now)  |
 | revoked_at   | TIMESTAMP | Revocation timestamp (nullable)   |
+
+> **Verification (v1.16).** Tokens are verified only by the indexed `token_sha256` lookup. Any token that still has a `NULL` `token_sha256` (created before v1.12 and never re-verified) is revoked on startup by `RevokeLegacyAPITokens`; the legacy bcrypt `token_hash` path was retired.
 
 ### `agents`
 DSC nodes (agents). Also stores the node certificate used for client-cert authentication.

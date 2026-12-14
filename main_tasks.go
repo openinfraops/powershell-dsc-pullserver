@@ -24,6 +24,7 @@ const (
 	taskEphemeralNodeCleanup        = "ephemeral_node_cleanup"
 	taskErrorDetection              = "error_detection"
 	taskDriftDetection              = "drift_detection"
+	taskDriftRetention              = "drift_retention"
 	taskIndexMaintenance            = "index_maintenance"
 )
 
@@ -73,6 +74,7 @@ func buildScheduledTasks(dbConn *sql.DB, repoSettings db.ConfigurationRepoSettin
 		ephemeralNodeCleanupTask(cfg),
 		errorDetectionTask(cfg),
 		driftDetectionTask(dbConn, cfg),
+		driftRetentionTask(cfg),
 		releaseCheckTask(cfg),
 		logCleanupTask(cfg),
 		indexMaintenanceTask(cfg),
@@ -326,6 +328,37 @@ func driftDetectionTask(dbConn *sql.DB, cfg schema.HTTPConfig) service.Scheduled
 			}
 			msg := fmt.Sprintf("Evaluated drift events: %d open (alert repeat window)", alerted)
 			logs.WriteLogFile(fmt.Sprintf("INFO [DRIFT DETECTION] %s", msg))
+			return msg, nil
+		},
+	}
+}
+
+// driftRetentionTask deletes drift events that have been resolved for longer
+// than the configured retention window, so historical (resolved) drift records
+// do not accumulate indefinitely. Open events (active drift) are never deleted.
+func driftRetentionTask(cfg schema.HTTPConfig) service.ScheduledTask {
+	enabled := cfg.EnableDriftRetentionCleanup
+	interval := intervalFromMins(cfg.DriftRetentionIntervalMins, 1440)
+	retentionDays := cfg.DriftRetentionDays
+	if enabled && retentionDays <= 0 {
+		logs.WriteLogFile("WARN [DRIFT RETENTION] Disabled: drift_retention_days must be > 0")
+		enabled = false
+	} else if enabled {
+		logs.WriteLogFile(fmt.Sprintf("INFO [DRIFT RETENTION] Enabled: retention=%d day(s), interval=%d minute(s)", retentionDays, interval/time.Minute))
+	}
+	return service.ScheduledTask{
+		Key:         taskDriftRetention,
+		DisplayName: "Drift event retention",
+		Enabled:     enabled,
+		Interval:    interval,
+		Run: func(dbConn *sql.DB, driver string) (string, error) {
+			deleted, err := db.PurgeOldDriftEvents(dbConn, driver, retentionDays)
+			if err != nil {
+				logs.WriteLogFile(fmt.Sprintf("ERROR [DRIFT RETENTION] %v", err))
+				return "", err
+			}
+			msg := fmt.Sprintf("Deleted %d resolved drift event(s)", deleted)
+			logs.WriteLogFile(fmt.Sprintf("INFO [DRIFT RETENTION] %s", msg))
 			return msg, nil
 		},
 	}

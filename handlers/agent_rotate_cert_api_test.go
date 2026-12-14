@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 // createAuthTables creates the users and user_api_tokens tables required by auth.IsAdmin.
@@ -37,7 +35,6 @@ func createAuthTables(t *testing.T, dbConn *sql.DB) {
 	if _, err := dbConn.Exec(`CREATE TABLE user_api_tokens (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id INTEGER NOT NULL,
-		token_hash TEXT NOT NULL,
 		token_sha256 TEXT NULL,
 		label TEXT,
 		is_active BOOLEAN DEFAULT 1,
@@ -65,13 +62,11 @@ func seedAPIToken(t *testing.T, dbConn *sql.DB, role string) string {
 	if err != nil {
 		t.Fatalf("generate token: %v", err)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(token), bcrypt.DefaultCost)
-	if err != nil {
-		t.Fatalf("hash token: %v", err)
-	}
-	if _, err := dbConn.Exec(`INSERT INTO user_api_tokens (user_id, token_hash, label, is_active) VALUES (?, ?, ?, 1)`,
-		userId, string(hash), "test"); err != nil {
-		t.Fatalf("insert token: %v", err)
+	// StoreAPIToken persists the token_sha256 digest that CheckAPIToken uses for
+	// the single indexed lookup. A legacy token carrying only a bcrypt token_hash
+	// would no longer verify, since the bcrypt fallback path was retired.
+	if err := db.StoreAPIToken(dbConn, userId, token, "test"); err != nil {
+		t.Fatalf("store token: %v", err)
 	}
 	return token
 }

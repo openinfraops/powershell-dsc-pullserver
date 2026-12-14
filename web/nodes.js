@@ -45,7 +45,7 @@ $(document).ready(function() {
     function formatDate(dateStr) {
         if (!dateStr) return '';
         var d = parseUtc(dateStr);
-        if (!d) return dateStr;
+        if (!d) return esc(dateStr);
         return d.toLocaleString();
     }
 

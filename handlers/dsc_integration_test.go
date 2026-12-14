@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -242,6 +244,56 @@ func TestGetDscAction_Success_OK(t *testing.T) {
 	}
 	if resp.Details[0].ConfigurationName != dscConfigName || resp.Details[0].Status != "OK" {
 		t.Fatalf("unexpected detail: %+v", resp.Details[0])
+	}
+}
+
+// TestGetDscAction_LogInjectionNeutralized is the regression test for the
+// log-line injection finding: the request-body ConfigurationName and Checksum
+// were written to the standard logger with %s, so a JSON-encoded newline became
+// a real physical line break. The handler now passes both through
+// logs.SanitizeLogMessage before logging. A matching configuration_model row is
+// created so the hash-reporting branch (which logs both fields) is reached.
+func TestGetDscAction_LogInjectionNeutralized(t *testing.T) {
+	database := setupDSCIntegrationDB(t)
+	injectShared(t, database, false) // client-certificate validation disabled
+
+	// A registered node must exist for the lifecycle / not-deleted checks.
+	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, state) VALUES (?, ?, ?)`,
+		dscAgentID, dscNodeName, "compliant")
+	mustExec(t, database, `INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`,
+		dscAgentID, dscConfigName)
+
+	// Attacker-controlled ConfigurationName / Checksum carrying embedded CR/LF.
+	const injectedConfigName = "cfg\nFAKE"
+	const injectedChecksum = "sum\nFAKE"
+	if !strings.Contains(injectedConfigName, "\n") || !strings.Contains(injectedChecksum, "\n") {
+		t.Fatal("test setup: injected values must contain a newline")
+	}
+	mof := []byte("instance of MSFT_RoleResource as $ref { ResourceID = \"[xWebSite]demo\"; };")
+	mustExec(t, database, `INSERT INTO configuration_model (name, mof_file, uploaded_by) VALUES (?, ?, ?)`,
+		injectedConfigName, mof, "test")
+
+	body := fmt.Sprintf(`{"ClientStatus":[{"ConfigurationName":%q,"Checksum":%q,"ChecksumAlgorithm":"SHA-256"}]}`,
+		injectedConfigName, injectedChecksum)
+
+	var buf bytes.Buffer
+	oldOut := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(oldOut)
+
+	req := httptest.NewRequest(http.MethodPost,
+		"/PSDSCPullServer.svc/Nodes(AgentId='"+dscAgentID+"')/GetDscAction",
+		strings.NewReader(body))
+	req.SetPathValue("node", "Nodes(AgentId='"+dscAgentID+"')")
+
+	rec := httptest.NewRecorder()
+	GetDscActionNodeHandlerWithId(rec, req, dscAgentID)
+
+	// The injected newline must never be reproduced verbatim: SanitizeLogMessage
+	// turns it into a space, so "FAKE" stays on the same physical line.
+	out := buf.String()
+	if strings.Contains(out, "\nFAKE") {
+		t.Fatalf("log-line injection: attacker-controlled newline was reproduced verbatim:\n%s", out)
 	}
 }
 

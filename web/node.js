@@ -80,7 +80,7 @@ function showNodeMessage(msg, type) {
     // type: 'success' | 'error' | 'info'
     let color = type === 'success' ? '#d4edda' : (type === 'error' ? '#f8d7da' : '#e2e3e5');
     let txtColor = type === 'success' ? '#155724' : (type === 'error' ? '#721c24' : '#383d41');
-    $('#node-message-block').html('<div style="background:'+color+';color:'+txtColor+';padding:8px 12px;border-radius:4px;margin-bottom:8px;">'+msg+'</div>');
+    $('#node-message-block').html('<div style="background:'+color+';color:'+txtColor+';padding:8px 12px;border-radius:4px;margin-bottom:8px;">'+escapeHtml(msg)+'</div>');
 }
 
 // Delete: opens a modal asking to retype the host name.
@@ -691,7 +691,7 @@ function renderReportsDropdown() {
         } else {
             bgColor = 'background-color:#e9ecef; color:#495057;'; // light gray
         }
-        html += `<option value="${idx}"${state.selectedReportIdx === idx ? ' selected' : ''} style="${bgColor}">${label}</option>`;
+        html += `<option value="${idx}"${state.selectedReportIdx === idx ? ' selected' : ''} style="${bgColor}">${escapeHtml(label)}</option>`;
     });
     html += '</select>';
     return html;

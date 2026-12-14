@@ -241,9 +241,12 @@ func SyncAndCompileConfigurationsForNodeContext(config ConfigurationRepoConfig, 
 	args = append(args, secretArgs...)
 	cmd := exec.CommandContext(ctx, config.PowerShellExecutable, args...)
 	cmd.Dir = repoDir
-	if len(secretEnv) > 0 {
-		cmd.Env = append(os.Environ(), secretEnv...)
-	}
+	// Only an explicit allowlist of runtime variables is passed to the
+	// compiler. The parent environment is NOT inherited (it is replaced even
+	// when secretEnv is empty), so repository-controlled compiler code cannot
+	// read application secrets such as JWT_SECRET via $env:NAME. The DSC secret
+	// thumbprint (secretEnv), when configured, is still supplied.
+	cmd.Env = buildCompilerEnvironment(secretEnv)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, fmt.Errorf("open PowerShell stdout: %w", err)
@@ -392,6 +395,72 @@ func secretKeyCommandExtras(config ConfigurationRepoConfig) (extraArgs []string,
 		envVars = append(envVars, "DSC_SECRET_CERT_THUMBPRINT="+config.SecretCertificateThumbprint)
 	}
 	return extraArgs, envVars
+}
+
+// compilerEnvironmentAllowlist lists the process variables that the compiler
+// subprocess legitimately needs in order to run PowerShell on Windows (and, for
+// macOS/Linux pwsh hosts, the locale variables). Every other variable in the
+// parent environment — including application secrets such as JWT_SECRET,
+// database connection strings, SAML secrets and repository credentials — is
+// deliberately withheld so that repository-controlled compiler code cannot read
+// it through $env:NAME.
+var compilerEnvironmentAllowlist = map[string]struct{}{
+	"SYSTEMROOT":             {},
+	"windir":                 {},
+	"ComSpec":                {},
+	"PATH":                   {},
+	"PATHEXT":                {},
+	"TEMP":                   {},
+	"TMP":                    {},
+	"TMPDIR":                 {},
+	"NUMBER_OF_PROCESSORS":   {},
+	"PROCESSOR_ARCHITECTURE": {},
+	"PROCESSOR_IDENTIFIER":   {},
+	"OS":                     {},
+	"USERNAME":               {},
+	"USERPROFILE":            {},
+	"HOMEDRIVE":              {},
+	"HOMEPATH":               {},
+	"APPDATA":                {},
+	"LOCALAPPDATA":           {},
+	"ProgramFiles":           {},
+	"ProgramFiles(x86)":      {},
+	"ProgramData":            {},
+	"ProgramW6432":           {},
+	"PSModulePath":           {},
+	"POWERSHELL_TELEMETRY_OPTOUT": {},
+	"LANG":                  {},
+	"LC_ALL":                {},
+	"LANGUAGE":              {},
+}
+
+// buildCompilerEnvironment returns an explicit, allowlisted environment for the
+// compiler subprocess. It copies from the current process environment only the
+// runtime variables the PowerShell host needs, then appends the DSC-specific
+// variables (secretEnv). It never falls back to inheriting the parent
+// environment, so secrets present in os.Environ() cannot reach repo-controlled
+// compiler code.
+func buildCompilerEnvironment(secretEnv []string) []string {
+	return sanitizedCompilerEnvironment(os.Environ(), secretEnv)
+}
+
+// sanitizedCompilerEnvironment applies the allowlist to a supplied parent
+// environment and appends the DSC-specific variables. It is separated from
+// buildCompilerEnvironment so the filtering rule can be tested deterministically
+// without depending on the current process environment.
+func sanitizedCompilerEnvironment(parentEnv, secretEnv []string) []string {
+	env := make([]string, 0, len(parentEnv)+len(secretEnv))
+	for _, kv := range parentEnv {
+		key := kv
+		if i := strings.IndexByte(kv, '='); i >= 0 {
+			key = kv[:i]
+		}
+		if _, ok := compilerEnvironmentAllowlist[key]; ok {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, secretEnv...)
+	return env
 }
 
 func SyncGitRepository(repoDir, repositoryURL, branch string) (bool, error) {

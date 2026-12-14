@@ -94,6 +94,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Configuration (MOF) download by node               | `configuration.download`               | `configuration_model`|
 | Module download by node                            | `module.download`                      | `module`             |
 | Forced certificate rotation (admin)                | `agent.cert_rotation`                  | `agent`              |
+| Node-initiated certificate rotation (node, #4)      | `agent.certificate_rotation`           | `agent`              |
 
 ---
 
@@ -204,6 +205,12 @@ the `v1.11.0` branch.
 `AgentRotateCertificateHandler` now writes an `agent.cert_rotation` entry
 (admin actor) with the before/after value of `agents.force_cert_rotation`.
 Resolved on the `v1.11.0` branch.
+
+The **node-initiated** rotation (`CertificateRotationHandler`, MS-DSCPM
+`CertificateRotation`) is audited separately with an `agent.certificate_rotation`
+entry (actor `node:<agent_id>`), recording the before/after certificate
+thumbprint and the source IP — and is **refused** when client-certificate
+validation is disabled (see [DSC Security](dscpull/security.md)).
 
 ### 5. ZIP module upload audit used a stale schema (bug) — **resolved**
 The `.zip` path in `module_upload.go` now goes through `db.InsertAudit`, so the

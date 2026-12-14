@@ -11,7 +11,6 @@ CREATE TABLE IF NOT EXISTS agent_tags (
 CREATE TABLE IF NOT EXISTS user_api_tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
-    token_hash TEXT NOT NULL,
     token_sha256 TEXT NULL,
     label TEXT,
     is_active BOOLEAN DEFAULT 1,
@@ -123,7 +122,7 @@ CREATE INDEX IF NOT EXISTS idx_drift_events_status ON drift_events(status, last_
 CREATE TABLE IF NOT EXISTS dsc_infra_info (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     web_version TEXT DEFAULT '0.0.1',
-    db_version TEXT DEFAULT '1.15.1',
+    db_version TEXT DEFAULT '1.16.0',
     latest_release TEXT,
     latest_release_url TEXT,
     update_available INTEGER DEFAULT 0,
@@ -131,8 +130,8 @@ CREATE TABLE IF NOT EXISTS dsc_infra_info (
     release_checked_at TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-INSERT OR IGNORE INTO dsc_infra_info (id, web_version, db_version, updated_at) VALUES (1, '0.0.1', '1.15.1', CURRENT_TIMESTAMP);
-UPDATE dsc_infra_info SET db_version = '1.15.1', updated_at = CURRENT_TIMESTAMP WHERE id = 1;
+INSERT OR IGNORE INTO dsc_infra_info (id, web_version, db_version, updated_at) VALUES (1, '0.0.1', '1.16.0', CURRENT_TIMESTAMP);
+UPDATE dsc_infra_info SET db_version = '1.16.0', updated_at = CURRENT_TIMESTAMP WHERE id = 1;
 
 CREATE TABLE IF NOT EXISTS scheduler_tasks (
     task_name TEXT PRIMARY KEY,
@@ -169,7 +168,7 @@ CREATE TABLE IF NOT EXISTS dsc_settings (
     certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
     legacy_imported INTEGER NOT NULL DEFAULT 0,
     reregistration_mode TEXT NOT NULL DEFAULT 'deny',
-    ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'allow',
+    ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
     default_persistent INTEGER NOT NULL DEFAULT 1,
     persistent_name_regex TEXT NULL,
     non_persistent_name_regex TEXT NULL,
@@ -178,6 +177,7 @@ CREATE TABLE IF NOT EXISTS dsc_settings (
     drift_transition_threshold INTEGER NULL,
     drift_period_hours INTEGER NULL,
     drift_alert_repeat_minutes INTEGER NULL,
+    drift_max_resources_per_report INTEGER NULL,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported) VALUES (1, 0, 30, 1);

@@ -67,4 +67,47 @@ $(function() {
     $('#users-table').on('click', '.password-user', function() {
         window.location.href = '/web/user_password?id=' + $(this).data('id');
     });
+
+    // Dynamically fills the role list.
+    $.get('/api/v1/user_roles', function(roles) {
+        var $role = $('#role');
+        $role.empty();
+        $.each(roles, function(i, r) {
+            $role.append($('<option>', { value: r, text: r }));
+        });
+    });
+    // Create user.
+    $('#createUserForm').on('submit', function(e) {
+        e.preventDefault();
+        $('#createUserError').hide();
+        var data = {
+            first_name: $('#firstName').val(),
+            last_name: $('#lastName').val(),
+            email: $('#email').val(),
+            password: $('#password').val(),
+            is_active: $('#isActive').val(),
+            role: $('#role').val()
+        };
+        $.ajax({
+            url: '/api/v1/users',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(data),
+            success: function() {
+                $('#createUserModal').modal('hide');
+                $('#createUserForm')[0].reset();
+                usersTable.ajax.reload(null, false);
+            },
+            error: function(xhr) {
+                let msg = 'Error during creation.';
+                if(xhr.responseJSON && xhr.responseJSON.error) msg = xhr.responseJSON.error;
+                $('#createUserError').text(msg).show();
+            }
+        });
+    });
+    // Resets the form on each open.
+    $('#createUserModal').on('show.bs.modal', function() {
+        $('#createUserForm')[0].reset();
+        $('#createUserError').hide();
+    });
 });

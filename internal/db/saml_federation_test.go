@@ -129,7 +129,7 @@ func TestBindSamlUserFederation_SetsImmutableBinding(t *testing.T) {
 	}
 	id, _ := res.LastInsertId()
 
-	if err := BindSamlUserFederation(database, "sqlite", id, "https://idp", "subject-l", "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent", "l@example.test", "L", "S", "user"); err != nil {
+	if err := BindSamlUserFederation(database, id, "https://idp", "subject-l", "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent", "l@example.test", "L", "S", "user"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
 	got, _, err := GetSamlUserByFederation(database, "https://idp", "subject-l")
@@ -189,7 +189,7 @@ func TestRebindUnstableSamlUser_RebindsTransientBinding(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	newID, err := RebindUnstableSamlUser(database, "sqlite", "t@example.test", "https://idp", "object-id-123", "urn:openinfraops:saml:subject:claim", "T", "Transient", "admin")
+	newID, err := RebindUnstableSamlUser(database, "t@example.test", "https://idp", "object-id-123", "urn:openinfraops:saml:subject:claim", "T", "Transient", "admin")
 	if err != nil {
 		t.Fatalf("rebind: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestRebindUnstableSamlUser_DoesNotRebindStableBinding(t *testing.T) {
 	if _, err := database.Exec(`INSERT INTO users (first_name, last_name, email, password_hash, role, source, saml_issuer, saml_subject, saml_subject_format) VALUES ('S','Stable','s@example.test','','user','saml','https://idp','s-stable','urn:oasis:names:tc:SAML:2.0:nameid-format:persistent')`); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if _, err := RebindUnstableSamlUser(database, "sqlite", "s@example.test", "https://idp", "new-subject", "urn:openinfraops:saml:subject:claim", "S", "Stable", "user"); err != sql.ErrNoRows {
+	if _, err := RebindUnstableSamlUser(database, "s@example.test", "https://idp", "new-subject", "urn:openinfraops:saml:subject:claim", "S", "Stable", "user"); err != sql.ErrNoRows {
 		t.Fatalf("expected a stable binding to not be re-bound, got %v", err)
 	}
 	// The account is unchanged.

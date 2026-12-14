@@ -14,8 +14,13 @@
     safe to use as-is in config.json. Do NOT use Get-Random (it is not
     cryptographically secure).
 
-    By default the values are printed to the console. Use -OutputFile to write
-    them to a file whose permissions are restricted to the current user.
+    By default the values are NOT printed to the console. To view them
+    interactively, pass -PrintSecrets. Console output is captured by transcripts,
+    CI runners and remote-session recorders, so an unauthorized reader of that
+    output can recover the secrets; avoid it in such environments. Use
+    -OutputFile to write the values to a file whose permissions are restricted
+    to the current user (the secrets are never echoed to the host when
+    -OutputFile is used).
 
 .PARAMETER SharedSecretBytes
     Number of random bytes used for the shared_secret. Default is 48 bytes
@@ -30,13 +35,24 @@
 
 .PARAMETER OutputFile
     Write the generated values to the given file (creates or overwrites). The
-    file is created with permissions restricted to the current user.
+    file is created with permissions restricted to the current user. When this
+    parameter is supplied, the secret values are written only to that file and
+    are never printed to the host.
+
+.PARAMETER PrintSecrets
+    Explicitly opt in to printing the generated secret values to the host
+    (console). Secret-bearing host output is unsafe in transcripted or CI
+    executions, so do not use it there. Ignored (the secrets are not printed)
+    when -OutputFile is supplied.
 
 .EXAMPLE
     .\scripts\Generate-SecureKeys.ps1
 
 .EXAMPLE
-    .\scripts\Generate-SecureKeys.ps1 -AsJson
+    .\scripts\Generate-SecureKeys.ps1 -PrintSecrets
+
+.EXAMPLE
+    .\scripts\Generate-SecureKeys.ps1 -AsJson -PrintSecrets
 
 .EXAMPLE
     .\scripts\Generate-SecureKeys.ps1 -OutputFile .\secret-keys.txt
@@ -51,7 +67,8 @@ param(
     [int]$SharedSecretBytes = 48,
     [int]$RegistrationKeyBytes = 32,
     [switch]$AsJson,
-    [string]$OutputFile
+    [string]$OutputFile,
+    [switch]$PrintSecrets
 )
 
 $ErrorActionPreference = "Stop"
@@ -119,8 +136,19 @@ if ($OutputFile) {
     $fullPath = Join-Path (Get-Location) $OutputFile
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($fullPath, $reportText, $utf8NoBom)
+    # The restricted file is the only channel for the secret material: never echo
+    # $reportText to the host, where a transcript or CI log could retain it.
     Write-Host "Secrets written to: $fullPath"
     Write-Host ""
+    Write-Host "This file contains secret material. Review the suggested permissions"
+    Write-Host "and keep it out of source control. To print the values to the console,"
+    Write-Host "re-run with -PrintSecrets (unsafe in transcripted or CI executions)."
+} elseif ($PrintSecrets) {
+    Write-Host $reportText
+} else {
+    Write-Host "No output channel selected. The generated secrets are not shown here."
+    Write-Host ""
+    Write-Host "  -OutputFile <path>  write the secrets to a file restricted to the current user (recommended)"
+    Write-Host "  -PrintSecrets       print the secrets to the console (unsafe in transcripted or CI executions)"
+    Write-Host "  -AsJson             add a ready-to-paste JSON block to the output"
 }
-
-Write-Host $reportText

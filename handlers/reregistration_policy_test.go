@@ -77,7 +77,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 			certificate_renewal_days INTEGER DEFAULT 30,
 			legacy_imported INTEGER DEFAULT 0,
 			reregistration_mode TEXT DEFAULT 'deny',
-			ephemeral_reregistration_mode TEXT DEFAULT 'allow',
+			ephemeral_reregistration_mode TEXT DEFAULT 'approval',
 			default_persistent INTEGER DEFAULT 1,
 			persistent_name_regex TEXT NULL,
 			non_persistent_name_regex TEXT NULL,
@@ -86,6 +86,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 			drift_transition_threshold INTEGER NULL,
 			drift_period_hours INTEGER NULL,
 			drift_alert_repeat_minutes INTEGER NULL,
+			drift_max_resources_per_report INTEGER NULL,
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE TABLE audit (
@@ -257,10 +258,12 @@ func TestReregPolicy_DenySameThumbprintNoRegType(t *testing.T) {
 
 func TestReregPolicy_NonPersistent(t *testing.T) {
 	database := setupReregDB(t)
-	// Non-persistent node: subject to the ephemeral policy, whose DEFAULT is allow.
-	// Re-registration is therefore free. The decision is still audited (option B):
-	// the audit trail keeps ephemeral (allow) re-registrations observable, but no
-	// security notification is derived from a successful re-registration.
+	// Non-persistent node: subject to the ephemeral policy. The seed here sets
+	// ephemeral_reregistration_mode to 'allow' (as an existing / operator-set
+	// database would — the new-install default is 'approval'). In 'allow' mode
+	// re-registration is free. The decision is still audited (option B): the
+	// audit trail keeps ephemeral re-registrations observable, but no security
+	// notification is derived from a successful re-registration.
 	seedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "compliant", false, nil)
 
 	dec := applyReregistrationPolicy(database, "sqlite", "agent-1", "node-1", "NEW", "10.0.0.1", false, "", "Initial")
@@ -271,7 +274,7 @@ func TestReregPolicy_NonPersistent(t *testing.T) {
 		t.Fatalf("expected mode=allow outcome=allowed, got %s/%s", dec.mode, dec.outcome)
 	}
 	if n := countAuditAction(t, database, "agent.reregistration"); n != 1 {
-		t.Fatalf("expected 1 reregistration audit for non-persistent node (allow default), got %d", n)
+		t.Fatalf("expected 1 reregistration audit for non-persistent node (allow mode), got %d", n)
 	}
 	if details := lastAuditDetails(t, database, "agent.reregistration"); !strings.Contains(details, "mode=allow") || !strings.Contains(details, "outcome=allowed") {
 		t.Fatalf("expected mode=allow outcome=allowed in audit, got %q", details)

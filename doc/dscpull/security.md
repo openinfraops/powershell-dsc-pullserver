@@ -78,7 +78,11 @@ The renewal is therefore **"when the node's certificate expires within N days"**
 
 The rotation endpoint authenticates with the node's **current (old) certificate** at the TLS layer: `verifyNodeCertBinding` requires the presented thumbprint to equal the one stored for the `agentId` in the path. The **new** `CertificateInformation` only travels in the request body. Consequently, an attacker cannot rotate a node's certificate unless they already hold the node's **current** private key — there is no hijack vector (you must already be the legitimate node to replace its certificate).
 
+> **Refused when client-certificate validation is disabled.** The proof of possession above depends on mTLS node identity. When `enable_client_cert_validation` is `false`, `verifyNodeCertBinding` is skipped and the node identity cannot be established, so an unsolicited rotation would be an unauthenticated replacement of a node's certificate. The server therefore **refuses** (`403`) a node-initiated `CertificateRotation` when `enable_client_cert_validation` is `false` (fail-closed). The admin-initiated forced rotation (`agent.cert_rotation` / `force_cert_rotation`) is not affected — it only asks the node to renew, it does not itself replace the certificate.
+
 > **Note on the middleware:** the DSC client-certificate middleware (main.go) exempts only the registration route (`PUT`) from the "known thumbprint" check. `CertificateRotation` is **not** exempt: the presented certificate must be a thumbprint already registered in the `agents` table. Since the client presents its current (registered) certificate, the request passes both the middleware and the per-node binding.
+
+> **Audit.** Every accepted node-initiated rotation writes an `agent.certificate_rotation` audit entry (actor `node:<agent_id>`) with the before/after certificate thumbprint and the source IP. See [Audit](../Audit.md).
 
 ### When does the header NOT appear?
 
@@ -96,7 +100,7 @@ By default the server accepts a re-registration from an **already-registered** `
 
 The re-registration policy (#87) lets an operator **pin** a node so that this silent overwrite no longer happens. A node is marked **persistent** (`agents.persistent = 1`) via the admin API `PUT /api/v1/agents/{id}/persistent` (admin-only). From then on, every re-registration attempt of that node is gated by the `dsc_settings.reregistration_mode` policy.
 
-An **ephemeral** (non-persistent) node is gated separately by `dsc_settings.ephemeral_reregistration_mode`, which defaults to `allow` so that the historical behaviour (free re-registration, no new audit entry) is preserved out of the box — see [Ephemeral (non-persistent) nodes](#ephemeral-non-persistent-nodes).
+An **ephemeral** (non-persistent) node is gated separately by `dsc_settings.ephemeral_reregistration_mode`, which defaults to `approval` on a new install: the re-registration is accepted but the node is held in `pending_reregistration` until an admin approves it — see [Ephemeral (non-persistent) nodes](#ephemeral-non-persistent-nodes).
 
 **Default for new nodes.** The `dsc_settings.default_persistent` setting (default `1`/`true`) makes a **newly registered** node persistent by default, so the operator does not have to pin each node individually. It is applied at the `RegisterHandler` insert (and the `TEMP-*` → real-ID migration). It only affects **new** nodes — existing nodes keep their current `persistent` value (override per node on the node page or via `PUT /api/v1/agents/{id}/persistent`). Because this makes new nodes persistent, it **tightens** the fleet by default; it does **not** retroactively change already-enrolled nodes.
 
@@ -118,7 +122,7 @@ In addition to the global `default_persistent` and the per-node override, an ope
 The gate runs in `RegisterHandler`, **before** the upsert, and reads the node's `persistent` flag and old thumbprint in its pre-modification state. It applies to an **existing** `agent_id` (found in `agents`) as follows:
 
 - a **persistent** node (`agents.persistent = 1`) is gated by `reregistration_mode` (default `deny`);
-- a **non-persistent** node (`agents.persistent = 0`) is gated by `ephemeral_reregistration_mode` (default `allow`).
+- a **non-persistent** node (`agents.persistent = 0`) is gated by `ephemeral_reregistration_mode` (default `approval`).
 
 The following are **never** gated (they pass through and behave as before):
 
@@ -128,7 +132,7 @@ The following are **never** gated (they pass through and behave as before):
 
 ### Modes
 
-The modes below describe the behaviour at re-registration of a **persistent** node. The same modes are available for `ephemeral_reregistration_mode`, except that `allow` is the default and the **audit** rules differ (see [Audit](#audit)).
+The modes below describe the behaviour at re-registration of a **persistent** node. The same modes are available for `ephemeral_reregistration_mode`, except that its default is `approval` and the **audit** rules differ (see [Audit](#audit)).
 
 | Mode | Default | Behaviour at re-registration of a persistent node |
 |---|---|---|
@@ -144,12 +148,12 @@ The modes below describe the behaviour at re-registration of a **persistent** no
 
 ### Ephemeral (non-persistent) nodes
 
-The `dsc_settings.ephemeral_reregistration_mode` setting gates re-registration of **non-persistent** nodes (`agents.persistent = 0`). It defaults to **`allow`**, deliberately preserving the historical behaviour: an existing ephemeral node can still re-register freely (e.g. after a re-install or a certificate change) with **no** new audit entry. Operators who want to lock ephemeral nodes down can set it to `deny`, `approval`, `proof` or `window`.
+The `dsc_settings.ephemeral_reregistration_mode` setting gates re-registration of **non-persistent** nodes (`agents.persistent = 0`). Its default is **`approval`** on a new install: a re-registering ephemeral node is accepted but held in `pending_reregistration` until an admin approves it (its configuration is not served meanwhile). Operators who want to preserve the historical behaviour (free re-registration with **no** audit entry) can set it to `allow`; or lock ephemeral nodes down with `deny`, `proof` or `window`.
 
 - Re-registration of an ephemeral node in a `deny`/`proof`/`window` mode is **audited** (like a persistent node).
 - In `allow` mode, an ephemeral node's re-registration is **not** audited — it is the pre-existing, unobserved behaviour.
 
-> **Why not audit `allow` for ephemeral nodes?** Persistent nodes were audited in `allow` as part of the original #87 rollout; extending that to ephemeral nodes in their default mode would add audit noise (and a behavioural change) to fleets that rely on free ephemeral re-registration. If you switch the ephemeral policy away from `allow`, the node is audited normally.
+> **Why not audit `allow` for ephemeral nodes?** Persistent nodes were audited in `allow` as part of the original #87 rollout; extending that to ephemeral nodes in `allow` mode would add audit noise (and a behavioural change) to fleets that rely on free ephemeral re-registration. If you switch the ephemeral policy away from `allow`, the node is audited normally.
 
 ### `approval` mode: suspend configuration until approved
 
@@ -174,7 +178,7 @@ These actions are also exposed as **admin-only buttons**: the first three on the
 
 Every re-registration attempt subject to the policy is audited (action `agent.reregistration`, actor `node:<agent_id>`, target `agent`) with the old and new certificate thumbprint, the source IP, the mode and the outcome (`allowed` / `denied` / `pending` / `proof_ok` / `proof_failed` / `window_open` / `window_closed`). The admin actions above are audited with `agent.persistent`, `agent.approve_reregistration` and `agent.reregistration_window` (actor = the admin's email).
 
-**Ephemeral nodes in `allow`** are the one exception: their re-registration is **not** audited (the default behaviour). Once the ephemeral policy is set to anything other than `allow`, the node is audited like a persistent one.
+**Ephemeral nodes in `allow`** are the one exception: their re-registration is **not** audited (the historical behaviour). Once the ephemeral policy is set to anything other than `allow`, the node is audited like a persistent one.
 
 ---
 
@@ -236,6 +240,49 @@ The `/api/v1/login` endpoint is protected by an **in-memory, per-client-IP rate 
 > **Reverse proxy:** the limiter keys on the client IP. When the server is fronted by a reverse proxy, the `X-Forwarded-For` / `X-Real-IP` headers are only honored if the direct peer (`RemoteAddr`) is listed in `web_ui.trusted_proxies` (a list of IPs/CIDRs). If you do not configure `trusted_proxies`, the limiter uses the direct peer and all clients behind a proxy are collapsed into the proxy's IP. Configure it (e.g. `"trusted_proxies": ["10.0.0.0/8"]`) so each real client is tracked separately. Header spoofing from an untrusted peer is ignored, preventing brute-force bypass.
 
 > **Request body limits:** DSC endpoints (registration, `SendReport`, `GetDscAction`) and uploads (`modules/upload`, configuration MOF, SAML SP key/cert) are bounded server-side (`20 MiB` and `64 MiB` respectively) to prevent memory-exhaustion attacks.
+
+---
+
+## HTTP Security Headers
+
+The web/API server (`webHandler`) and the DSC server (`dscHandler`) both append the following headers on **every** response, via the `internal/middleware` package:
+
+| Header | Value | Notes |
+|---|---|---|
+| `X-Content-Type-Options` | `nosniff` | Prevents the browser from MIME-sniffing a response into a different type (reduces some drive-by / upload-based attacks). |
+| `X-Frame-Options` | `DENY` | Blocks the console from being framed inside another page (clickjacking). Also enforced by the CSP `frame-ancestors 'none'`. |
+| `Content-Security-Policy` | (see below) | Restricts the origins/behaviours the console may use. |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | **Only emitted when the client-facing scheme is HTTPS.** |
+
+### Content-Security-Policy
+
+The policy is deliberately **minimal** so the admin console keeps working as-is. The console loads its client-side libraries locally under `/web/vendor/` (same origin) and every page script is an external file, so no external origin is whitelisted and `script-src` is `'self'` only. The policy restricts external script origins, `object-src`, `base-uri`, `form-action`, `connect-src` and `frame-ancestors`:
+
+```
+default-src 'self';
+script-src 'self';
+style-src 'self' 'unsafe-inline';
+font-src 'self' data:;
+img-src 'self' data:;
+connect-src 'self';
+frame-ancestors 'none';
+base-uri 'self';
+form-action 'self';
+object-src 'none'
+```
+
+> **`style-src 'unsafe-inline'` caveat.** `script-src` is `'self'` only: the front-end has no inline `<script>` blocks or inline `onclick`/`javascript:` handlers (a few templates used to carry them; they were moved to external `web/*.js` files). `style-src` keeps `'unsafe-inline'` because the templates and JavaScript set inline `style` attributes — removing it would require refactoring those inline styles, a separate follow-up. The policy still restricts `object-src`, `base-uri`, `form-action`, `connect-src`, `frame-ancestors`, and enforces `'self'` as the default.
+
+### HSTS and load balancers
+
+HSTS is only honoured by browsers when the response was received over **HTTPS**, so it is emitted **only when the client-facing scheme is HTTPS**. Two cases count:
+
+1. **Direct TLS**: the connection to the server is TLS (`r.TLS != nil`).
+2. **TLS terminated at a trusted proxy / load balancer**: the direct peer (`RemoteAddr`) is listed in `web_ui.trusted_proxies` and forwarded `X-Forwarded-Proto: https`.
+
+`X-Forwarded-Proto` is **only** trusted when the direct peer is a trusted proxy; otherwise the header is ignored (anti-spoofing), so an external client cannot force HSTS over plain HTTP.
+
+> **If you deploy behind a load balancer that terminates TLS, add its IP/CIDR to `web_ui.trusted_proxies`** (in `config.json`). Otherwise the server receives plain HTTP from the LB, `r.TLS` is nil, and HSTS is **not** emitted. Alternatively, set the HSTS header at the load balancer / proxy itself.
 
 ---
 

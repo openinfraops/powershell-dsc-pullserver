@@ -13,10 +13,12 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/middleware"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/monitor"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/routes"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/staticassets"
 	"github.com/openinfraops/powershell-dsc-pullserver/utils"
 	"net/http"
 	"os"
@@ -320,6 +322,17 @@ func main() {
 			}
 		}
 
+		// Pre-compute the content hash of every file under web/ so the {{asset}}
+		// template function can append a cache-busting version to asset URLs and
+		// the static handler can serve them immutable. A failure to index the web
+		// dir is not fatal: {{asset}} degrades to the plain path and pages still
+		// render (non-versioned assets just keep re-validating).
+		if exePath, pathErr := utils.ExePath(); pathErr == nil {
+			if initErr := staticassets.Init(filepath.Join(filepath.Dir(exePath), "web")); initErr != nil {
+				logs.WriteLogFile(fmt.Sprintf("WARN [WEB] static assets cache-busting disabled: %v", initErr))
+			}
+		}
+
 		// --- DSC mux (MS-DSCPM endpoints) ---
 		dscMux := http.NewServeMux()
 		routes.RegisterDSCRoutes(dscMux, dbConn)
@@ -367,8 +380,18 @@ func main() {
 		// to the dedicated file: the core DSC server (endpoints
 		// /PSDSCPullServer.svc/...) to dsc-pull-server-dsc.log, the Web UI/API
 		// to dsc-pull-server-ui.log.
-		dscHandler := logs.LoggingMiddleware(monitor.StatusCodeMiddleware(dscCertLogMiddleware(dscMux)), logs.CategoryDSC)
-		webHandler := logs.LoggingMiddleware(monitor.StatusCodeMiddleware(webMux), logs.CategoryUI)
+		// Security headers (nosniff, X-Frame-Options, minimal CSP, HSTS when
+		// the client-facing scheme is HTTPS). See internal/middleware.
+		securityHeaders := middleware.SecurityHeaders(global.AppConfig.WebUI.TrustedProxies)
+
+		dscHandler := securityHeaders(logs.LoggingMiddleware(monitor.StatusCodeMiddleware(dscCertLogMiddleware(dscMux)), logs.CategoryDSC))
+
+		// Gzip is the outermost middleware so it wraps the writer that reaches the
+		// network: the vendored CSS/JS and the API JSON are transferred compressed
+		// instead of in full, which matters most on the first page load. The DSC
+		// protocol handler is left uncompressed (binary module downloads and a
+		// machine-to-machine client that need not advertise gzip).
+		webHandler := middleware.Gzip()(securityHeaders(logs.LoggingMiddleware(monitor.StatusCodeMiddleware(webMux), logs.CategoryUI)))
 
 		// The listener goroutines report their errors here instead of calling
 		// os.Exit, so they can be propagated and a clean shutdown (servers, DB

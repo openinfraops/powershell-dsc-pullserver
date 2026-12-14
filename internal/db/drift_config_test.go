@@ -18,6 +18,7 @@ func TestResolveDriftConfig_Precedence(t *testing.T) {
 		DriftTransitionThreshold:   3,
 		DriftPeriodHours:           48,
 		DriftAlertRepeatMinutes:    120,
+		DriftMaxResourcesPerReport: 250,
 	}
 
 	// 1. All database knobs NULL → everything falls back to config.json.
@@ -25,6 +26,9 @@ func TestResolveDriftConfig_Precedence(t *testing.T) {
 	got := ResolveDriftConfig(s, cfg)
 	if !got.Enabled || got.Interval != 10*time.Minute || got.Threshold != 3 || got.Period != 48*time.Hour || got.Repeat != 120*time.Minute {
 		t.Fatalf("unexpected fallback-to-config result: %+v", got)
+	}
+	if got.MaxResourcesPerReport != 250 {
+		t.Fatalf("max resources = %d, want 250", got.MaxResourcesPerReport)
 	}
 
 	// 2. Database overrides a knob, even with a zero/negative value that would be
@@ -43,6 +47,13 @@ func TestResolveDriftConfig_Precedence(t *testing.T) {
 	// Interval/period/repeat were not explicitly set in DB → still from config.json.
 	if got.Interval != 10*time.Minute || got.Period != 48*time.Hour || got.Repeat != 120*time.Minute {
 		t.Fatalf("unexpected partial override result: %+v", got)
+	}
+	// The database value wins for the resource cap when explicitly set.
+	cap := 42
+	s.DriftMaxResourcesPerReport = &cap
+	got = ResolveDriftConfig(s, cfg)
+	if got.MaxResourcesPerReport != 42 {
+		t.Fatalf("max resources = %d, want DB value 42", got.MaxResourcesPerReport)
 	}
 }
 
@@ -64,5 +75,8 @@ func TestResolveDriftConfig_Defaults(t *testing.T) {
 	}
 	if got.Repeat != DefaultDriftAlertRepeat {
 		t.Fatalf("repeat = %v, want %v", got.Repeat, DefaultDriftAlertRepeat)
+	}
+	if got.MaxResourcesPerReport != DefaultDriftMaxResourcesPerReport {
+		t.Fatalf("max resources = %d, want %d", got.MaxResourcesPerReport, DefaultDriftMaxResourcesPerReport)
 	}
 }

@@ -58,60 +58,63 @@
                     <dd id="aboutBuildVersion">-</dd>
                     <dt><i class="fas fa-database mr-1"></i>DB version</dt>
                     <dd id="aboutDbVersion">-</dd>
-                    <dt><i class="fab fa-github mr-1"></i>Latest release</dt>
-                    <dd id="aboutLatestRelease">-</dd>
+                    <div id="aboutReleaseBlock">
+                        <dt><i class="fab fa-github mr-1"></i>Latest release</dt>
+                        <dd id="aboutLatestRelease">-</dd>
+                    </div>
                 </dl>
             </div>
         </div>
     </div>
 </div>
-<script src="/web/user_session.js"></script>
-<script src="/web/global_search.js"></script>
-<script src="/web/notifications.js"></script>
+<script src="{{asset "/web/user_session.js"}}"></script>
+<script src="{{asset "/web/global_search.js"}}"></script>
+<script src="{{asset "/web/notifications.js"}}"></script>
 <aside class="main-sidebar sidebar-dark-primary elevation-4 sidebar-modern">
     <a href="/web" class="brand-link">
         <span class="brand-text font-weight-light">DSC Admin Console</span>
     </a>
     <div class="sidebar">
         <nav class="mt-2">
+            {{$admin := or (eq .ActiveMenu "users") (eq .ActiveMenu "saml_config") (eq .ActiveMenu "audit") (eq .ActiveMenu "notifications") (eq .ActiveMenu "dsc_settings")}}
             <ul class="nav nav-pills nav-sidebar flex-column" data-widget="treeview" role="menu">
                 <li class="nav-item">
-                    <a href="/web" class="nav-link active">
+                    <a href="/web" class="nav-link{{if eq .ActiveMenu "dashboard"}} active{{end}}">
                         <i class="nav-icon fas fa-table"></i>
                         <p>Dashboard</p>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="/web/nodes" class="nav-link">
+                    <a href="/web/nodes" class="nav-link{{if eq .ActiveMenu "nodes"}} active{{end}}">
                         <i class="nav-icon fas fa-server"></i>
                         <p>Nodes</p>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="/web/modules" class="nav-link">
+                    <a href="/web/modules" class="nav-link{{if eq .ActiveMenu "modules"}} active{{end}}">
                         <i class="nav-icon fas fa-cubes"></i>
                         <p>Resources</p>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="/web/configuration_model" class="nav-link">
+                    <a href="/web/configuration_model" class="nav-link{{if eq .ActiveMenu "configuration_model"}} active{{end}}">
                         <i class="nav-icon fas fa-file-alt"></i>
                         <p>Configurations</p>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="/web/errors" class="nav-link">
+                    <a href="/web/errors" class="nav-link{{if eq .ActiveMenu "errors"}} active{{end}}">
                         <i class="nav-icon fas fa-exclamation-triangle"></i>
                         <p>Errors</p>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="/web/scheduler" class="nav-link">
+                    <a href="/web/scheduler" class="nav-link{{if eq .ActiveMenu "scheduler"}} active{{end}}">
                         <i class="nav-icon fas fa-clock"></i>
                         <p>Scheduler</p>
                     </a>
                 </li>
-                <li class="nav-item has-treeview" id="adminMenu" style="display:none;">
+                <li class="nav-item has-treeview{{if $admin}} menu-open{{end}}" id="adminMenu" style="display:none;">
                     <a href="#" class="nav-link">
                         <i class="nav-icon fas fa-cogs"></i>
                         <p>
@@ -121,31 +124,31 @@
                     </a>
                     <ul class="nav nav-treeview">
                         <li class="nav-item">
-                            <a href="/web/users" class="nav-link">
+                            <a href="/web/users" class="nav-link{{if eq .ActiveMenu "users"}} active{{end}}">
                                 <i class="fas fa-users nav-icon"></i>
                                 <p>Users</p>
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a disabled href="/web/saml_config" class="nav-link">
+                            <a disabled href="/web/saml_config" class="nav-link{{if eq .ActiveMenu "saml_config"}} active{{end}}">
                                 <i class="fas fa-key nav-icon"></i>
                                 <p>Authentication</p>
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a href="/web/admin/audit" class="nav-link">
+                            <a href="/web/admin/audit" class="nav-link{{if eq .ActiveMenu "audit"}} active{{end}}">
                                 <i class="fas fa-list-alt nav-icon"></i>
                                 <p>Audit</p>
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a href="/web/admin/notifications" class="nav-link">
+                            <a href="/web/admin/notifications" class="nav-link{{if eq .ActiveMenu "notifications"}} active{{end}}">
                                 <i class="fas fa-bell nav-icon"></i>
                                 <p>Security notifications</p>
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a href="/web/admin/dsc_settings" class="nav-link">
+                            <a href="/web/admin/dsc_settings" class="nav-link{{if eq .ActiveMenu "dsc_settings"}} active{{end}}">
                                 <i class="fas fa-sliders-h nav-icon"></i>
                                 <p>DSC settings</p>
                             </a>

@@ -247,12 +247,13 @@ func applyErrorGroups(tx *sql.Tx, agentId string, report schema.DscReport, now t
 	// (a stable configuration identity).
 	if driftCfg.Enabled {
 		return db.ApplyDriftTx(tx, db.DriftInput{
-			AgentID:    agentId,
-			ReportID:   reportId,
-			StatusData: report.StatusData,
-			Now:        now,
-			Threshold:  driftCfg.Threshold,
-			Period:     driftCfg.Period,
+			AgentID:      agentId,
+			ReportID:     reportId,
+			StatusData:   report.StatusData,
+			Now:          now,
+			Threshold:    driftCfg.Threshold,
+			Period:       driftCfg.Period,
+			MaxResources: driftCfg.MaxResourcesPerReport,
 		})
 	}
 	return nil

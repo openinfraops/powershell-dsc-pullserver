@@ -167,6 +167,16 @@
             <input type="number" min="1" class="form-control" id="drift_alert_repeat_minutes" name="drift_alert_repeat_minutes">
             <small class="form-text text-muted">Minimum delay between two alerts for the same drift event. Default 360 (6h). Leave blank to inherit.</small>
           </div>
+          <div class="form-group">
+            <label for="drift_max_resources_per_report">Max resources recorded per report</label>
+            <input type="number" min="1" class="form-control" id="drift_max_resources_per_report" name="drift_max_resources_per_report">
+            <small class="form-text text-muted">
+              Safety cap on the number of resources recorded for drift detection
+              from a single report. A report that exceeds it is truncated, so one
+              report cannot create an unbounded number of drift rows. Default 1000.
+              Leave blank to inherit.
+            </small>
+          </div>
           <button type="submit" class="btn btn-primary">Save</button>
           <span id="dsc-settings-status-drift" class="ml-3"></span>
         </form>
@@ -174,5 +184,5 @@
     </div>
   </div>
 </section>
-<script src="/web/dsc_settings.js"></script>
+<script src="{{asset "/web/dsc_settings.js"}}"></script>
 {{end}}

@@ -6,11 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 // newAPITokenTestDB opens an in-memory SQLite DB with the user_api_tokens table
@@ -29,13 +28,17 @@ func newAPITokenTestDB(t *testing.T) *sql.DB {
 	if _, err := database.Exec(`CREATE TABLE user_api_tokens (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id INTEGER NOT NULL,
-		token_hash TEXT NOT NULL,
 		token_sha256 TEXT NULL,
 		label TEXT,
 		is_active BOOLEAN DEFAULT 1,
 		created_at TIMESTAMP,
 		revoked_at TIMESTAMP)`); err != nil {
 		t.Fatalf("create table: %v", err)
+	}
+	// Minimal users table so RevokeLegacyAPITokens can resolve a token's owner
+	// email (LEFT JOIN) in tests.
+	if _, err := database.Exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT)`); err != nil {
+		t.Fatalf("create users table: %v", err)
 	}
 	return database
 }
@@ -67,53 +70,145 @@ func TestCheckAPIToken_FastPathNewTokens(t *testing.T) {
 	}
 }
 
-// TestCheckAPIToken_LegacyBcryptFallbackAndMigration covers tokens created before
-// token_sha256 existed: they carry only a bcrypt hash. The first successful use
-// verifies via bcrypt (bounded scan of legacy rows) then backfills token_sha256,
-// so subsequent calls use the O(1) indexed path.
-func TestCheckAPIToken_LegacyBcryptFallbackAndMigration(t *testing.T) {
+// TestCheckAPIToken_LegacyTokenRejectedAfterMigration verifies that a token
+// created before token_sha256 existed (it carries only a bcrypt hash) is
+// rejected by CheckAPIToken now that the legacy bcrypt verification path has
+// been retired, and that RevokeLegacyAPITokens deactivates such leftovers.
+func TestCheckAPIToken_LegacyTokenRejectedAfterMigration(t *testing.T) {
 	database := newAPITokenTestDB(t)
 	if err := EnsureAPITokenSchema(database, "sqlite"); err != nil {
 		t.Fatalf("ensure schema: %v", err)
 	}
 
 	plain := "legacy-token-1"
-	hash, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.MinCost)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Simulate a pre-migration row: token_sha256 is NULL.
-	if _, err := database.Exec(`INSERT INTO user_api_tokens (user_id, token_hash, token_sha256, label, is_active) VALUES (?, ?, NULL, 'legacy', 1)`,
-		42, string(hash)); err != nil {
+	// Simulate a pre-migration row: token_sha256 is NULL, so it cannot be indexed
+	// for the fast path and (with the bcrypt path retired) never validates.
+	if _, err := database.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, label, is_active) VALUES (?, NULL, 'legacy', 1)`,
+		42); err != nil {
 		t.Fatalf("insert legacy token: %v", err)
 	}
 
-	// First present: legacy bcrypt fallback resolves it and backfills.
-	uid, err := CheckAPIToken(database, plain)
-	if err != nil || uid != 42 {
-		t.Fatalf("CheckAPIToken(legacy) = (%d,%v), want (42,nil)", uid, err)
-	}
-	var sha string
-	if err := database.QueryRow(`SELECT token_sha256 FROM user_api_tokens WHERE user_id = 42`).Scan(&sha); err != nil {
-		t.Fatalf("read back token_sha256: %v", err)
-	}
-	if sha != sha256Hex(plain) {
-		t.Fatalf("token_sha256 = %q, want %q", sha, sha256Hex(plain))
+	// The legacy token no longer verifies: the bcrypt fallback is gone, and a
+	// NULL token_sha256 never matches the indexed lookup.
+	if _, err := CheckAPIToken(database, plain); err == nil {
+		t.Fatalf("CheckAPIToken(legacy) = nil error, want invalid token now that the legacy path is retired")
 	}
 
-	// Second present: now uses the fast path (still resolves correctly).
-	uid, err = CheckAPIToken(database, plain)
-	if err != nil || uid != 42 {
-		t.Fatalf("CheckAPIToken(legacy, 2nd) = (%d,%v), want (42,nil)", uid, err)
+	// The migration revokes it (deactivates) so the cutover is visible.
+	n, _, err := RevokeLegacyAPITokens(database, "sqlite")
+	if err != nil {
+		t.Fatalf("RevokeLegacyAPITokens: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("RevokeLegacyAPITokens revoked %d rows, want 1", n)
+	}
+	var active int
+	if err := database.QueryRow(`SELECT is_active FROM user_api_tokens WHERE user_id = 42`).Scan(&active); err != nil {
+		t.Fatalf("read is_active: %v", err)
+	}
+	if active != 0 {
+		t.Fatalf("expected legacy token deactivated, got is_active=%d", active)
 	}
 }
 
-// TestCheckAPIToken_DoesNotScanAllTokens ensures the fast path does not fall back
+// TestRevokeLegacyAPITokens verifies that the migration deactivates only tokens
+// lacking a token_sha256 digest (pre-migration rows), leaving modern tokens
+// (which carry token_sha256) untouched — and that it is idempotent.
+func TestRevokeLegacyAPITokens(t *testing.T) {
+	database := newAPITokenTestDB(t)
+	if err := EnsureAPITokenSchema(database, "sqlite"); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	// A modern token: has token_sha256, must NOT be revoked.
+	if err := StoreAPIToken(database, 7, "modern-token", "modern"); err != nil {
+		t.Fatalf("store modern token: %v", err)
+	}
+	// The legacy token belongs to user 42 (seed an owner to resolve its email).
+	if _, err := database.Exec(`INSERT INTO users (id, email) VALUES (42, 'legacy@example.local')`); err != nil {
+		t.Fatalf("seed owner: %v", err)
+	}
+	// A pre-migration token: token_sha256 is NULL, must be revoked.
+	if _, err := database.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, label, is_active) VALUES (?, NULL, 'legacy', 1)`,
+		42); err != nil {
+		t.Fatalf("insert legacy token: %v", err)
+	}
+
+	n, affected, err := RevokeLegacyAPITokens(database, "sqlite")
+	if err != nil {
+		t.Fatalf("RevokeLegacyAPITokens: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("RevokeLegacyAPITokens revoked %d rows, want 1 (only the legacy one)", n)
+	}
+	if len(affected) != 1 {
+		t.Fatalf("RevokeLegacyAPITokens returned %d affected tokens, want 1", len(affected))
+	}
+	if affected[0].Owner != "legacy@example.local" || affected[0].Label != "legacy" || affected[0].UserID != 42 {
+		t.Fatalf("affected token = %+v, want owner legacy@example.local label=legacy user=42", affected[0])
+	}
+
+	var legacyActive, modernActive int
+	if err := database.QueryRow(`SELECT is_active FROM user_api_tokens WHERE user_id = 42`).Scan(&legacyActive); err != nil {
+		t.Fatalf("read legacy is_active: %v", err)
+	}
+	if err := database.QueryRow(`SELECT is_active FROM user_api_tokens WHERE user_id = 7`).Scan(&modernActive); err != nil {
+		t.Fatalf("read modern is_active: %v", err)
+	}
+	if legacyActive != 0 {
+		t.Fatalf("expected legacy token deactivated, got %d", legacyActive)
+	}
+	if modernActive != 1 {
+		t.Fatalf("expected modern token still active, got %d", modernActive)
+	}
+
+	// Idempotent: a second run revokes nothing.
+	n, affected, err = RevokeLegacyAPITokens(database, "sqlite")
+	if err != nil {
+		t.Fatalf("RevokeLegacyAPITokens (2nd): %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("RevokeLegacyAPITokens (2nd) revoked %d rows, want 0", n)
+	}
+	if len(affected) != 0 {
+		t.Fatalf("RevokeLegacyAPITokens (2nd) returned %d affected tokens, want 0", len(affected))
+	}
+}
+
+// TestDescribeLegacyAPITokens verifies the api_token.legacy.invalidated
+// notification fields identify each revoked token (label) and its owner (email),
+// and fall back gracefully when a label or an owner is missing.
+func TestDescribeLegacyAPITokens(t *testing.T) {
+	// Two tokens, one with a missing owner (deleted user).
+	target, actor, details := describeLegacyAPITokens(2, []LegacyAPIToken{
+		{ID: 1, UserID: 42, Label: "legacy-bcrypt-token", Owner: "admin@localhost"},
+		{ID: 2, UserID: 99, Label: "", Owner: ""},
+	})
+	if target != "legacy-bcrypt-token, (unnamed token #2)" {
+		t.Fatalf("target = %q", target)
+	}
+	if actor != "admin@localhost, (unknown user #99)" {
+		t.Fatalf("actor = %q", actor)
+	}
+	if !strings.Contains(details, "'legacy-bcrypt-token' owned by admin@localhost") {
+		t.Fatalf("details missing first token: %q", details)
+	}
+	if !strings.Contains(details, "'(unnamed token #2)' owned by (unknown user #99)") {
+		t.Fatalf("details missing second token: %q", details)
+	}
+
+	// Degenerate: no affected tokens should still produce a coherent string.
+	target, actor, details = describeLegacyAPITokens(1, nil)
+	if target == "" || actor == "" || !strings.Contains(details, "1 legacy API token(s)") {
+		t.Fatalf("empty affected: target=%q actor=%q details=%q", target, actor, details)
+	}
+}
 // to a bcrypt scan when the presented token is invalid but the active token set
 // is large and already indexed — i.e. the O(N) bcrypt DoS is gone for tokens
 // that have token_sha256 set. We assert this behaviourally: after seeding many
 // NEW active tokens, an invalid token must still resolve only via the indexed
-// lookup (negative case), and the legacy scan must be empty.
+// lookup (negative case). The legacy bcrypt fallback is gone entirely, so no
+// token ever triggers a per-token bcrypt comparison.
 func TestCheckAPIToken_DoesNotScanIndexedTokens(t *testing.T) {
 	database := newAPITokenTestDB(t)
 	if err := EnsureAPITokenSchema(database, "sqlite"); err != nil {
@@ -128,9 +223,9 @@ func TestCheckAPIToken_DoesNotScanIndexedTokens(t *testing.T) {
 		}
 	}
 
-	// An invalid token that is NOT in the set must be rejected. Because every
-	// active row now has token_sha256 set, the legacy scan (token_sha256 IS
-	// NULL) matches nothing, so no bcrypt work is done for these indexed rows.
+	// An invalid token that is NOT in the set must be rejected. Verification is a
+	// single indexed SHA-256 lookup with no bcrypt fallback, so no per-token
+	// bcrypt comparison is ever done, regardless of how many tokens are active.
 	if _, err := CheckAPIToken(database, "definitely-not-present"); err == nil {
 		t.Fatalf("invalid token accepted")
 	}

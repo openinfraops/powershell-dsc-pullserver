@@ -162,7 +162,7 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			legacyId, lerr := db.GetBindinglessSamlUserByEmail(dbConn, email)
 			if lerr == nil {
 				log.Printf("[SAML] Binding federated identity to legacy SAML account id=%d for %s", legacyId, email)
-				if err := db.BindSamlUserFederation(dbConn, driverName, legacyId, issuer, subject, subjectFormat, email, firstName, lastName, role); err != nil {
+				if err := db.BindSamlUserFederation(dbConn, legacyId, issuer, subject, subjectFormat, email, firstName, lastName, role); err != nil {
 					log.Printf("[SAML] Error binding federated identity: %v", err)
 					http.Error(w, "DB error", http.StatusInternalServerError)
 					return
@@ -181,7 +181,7 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 				// ever re-binds an account whose binding format is unstable — a
 				// local account or an account already bound to a stable identity
 				// can never be hijacked by e-mail.
-				reboundId, rerr := db.RebindUnstableSamlUser(dbConn, driverName, email, issuer, subject, subjectFormat, firstName, lastName, role)
+				reboundId, rerr := db.RebindUnstableSamlUser(dbConn, email, issuer, subject, subjectFormat, firstName, lastName, role)
 				switch {
 				case rerr == nil:
 					log.Printf("[SAML] Re-bound unstable SAML binding to stable identity for %s", email)
@@ -196,13 +196,18 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 					// users.email makes the INSERT fail — we must NOT fall back to
 					// that account, so we deny access instead.
 					log.Printf("[SAML] Creating new user: %s %s <%s> (role: %s)", firstName, lastName, email, role)
-					newId, cerr := db.CreateSamlUser(dbConn, driverName, issuer, subject, subjectFormat, email, firstName, lastName, role)
+					newId, cerr := db.CreateSamlUser(dbConn, issuer, subject, subjectFormat, email, firstName, lastName, role)
 					if cerr != nil {
 						log.Printf("[SAML] Denied: e-mail %s already belongs to another account: %v", email, cerr)
 						http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
 						return
 					}
 					userId = int(newId)
+					// Audit: a SAML auto-provisioned account is a documented
+					// "create user" event. Attribute it to the federated user's
+					// own e-mail (self-service creation) and record non-secret
+					// details — there is no password/hash in this flow.
+					_ = db.InsertAudit(dbConn, driverName, email, "create", "user", "Created SAML user: "+email+" (role: "+role+", issuer: "+issuer+")", r.RemoteAddr)
 				default:
 					log.Printf("[SAML] DB error: %v", rerr)
 					http.Error(w, "DB error", http.StatusInternalServerError)
@@ -227,8 +232,14 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			// role) from the current assertion. The immutable binding is
 			// unchanged. A profile failure (e.g. an e-mail UNIQUE collision) is
 			// logged but does not break the federated login.
-			if err := db.UpdateSamlUserProfile(dbConn, driverName, userId, email, firstName, lastName, role); err != nil {
+			// Audit the role (rights) change ONLY when it is actually detected,
+			// so the every-login profile refresh does not flood the audit table.
+			var prevRole string
+			prevRoleErr := dbConn.QueryRow(`SELECT role FROM users WHERE id = ?`, userId).Scan(&prevRole)
+			if err := db.UpdateSamlUserProfile(dbConn, userId, email, firstName, lastName, role); err != nil {
 				log.Printf("[SAML] Error updating profile: %v", err)
+			} else if prevRoleErr == nil && prevRole != role {
+				_ = db.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role: "+prevRole+" -> "+role, r.RemoteAddr)
 			}
 			if err := db.UpdateLastLogon(dbConn, userId); err != nil {
 				log.Printf("[SAML] Error updating last_logon_date: %v", err)

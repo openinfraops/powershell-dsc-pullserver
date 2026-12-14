@@ -23,7 +23,8 @@ func RestoreAgent(database *sql.DB, driver, agentId string) error {
 
 // PurgeDeletedAgents permanently deletes agents in the trash for more than
 // retentionDays days, together with their dependencies (tags, reports,
-// configurations, IPs, properties). Returns the number of purged agents.
+// configurations, IPs, properties and error occurrences). Returns the number of
+// purged agents.
 func PurgeDeletedAgents(database *sql.DB, driver string, retentionDays int) (int64, error) {
 	if retentionDays <= 0 {
 		return 0, fmt.Errorf("retentionDays must be > 0")
@@ -67,7 +68,9 @@ func PurgeDeletedAgents(database *sql.DB, driver string, retentionDays int) (int
 }
 
 // purgeAgentTx deletes a single agent row and all its dependencies within the
-// given transaction.
+// given transaction. error_occurrences is deleted here (not only via
+// PurgeEphemeralErrorOccurrences) so a manual or scheduled purge cannot leave
+// orphaned occurrence metadata readable through the error-group node endpoints.
 func purgeAgentTx(tx *sql.Tx, id string) error {
 	for _, q := range []string{
 		`DELETE FROM agent_tags WHERE agent_id = ?`,
@@ -75,6 +78,7 @@ func purgeAgentTx(tx *sql.Tx, id string) error {
 		`DELETE FROM agent_configurations WHERE agent_id = ?`,
 		`DELETE FROM agent_ips WHERE agent_id = ?`,
 		`DELETE FROM node_properties WHERE node_id = ?`,
+		`DELETE FROM error_occurrences WHERE node_id = ?`,
 	} {
 		if _, err := tx.Exec(q, id); err != nil {
 			return err

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -32,8 +33,57 @@ func normalizeVersionTag(version string) string {
 	return version
 }
 
-func versionsEqualIgnoringVPrefix(a, b string) bool {
-	return normalizeVersionTag(a) == normalizeVersionTag(b)
+// isNewerVersion reports whether tag is a strictly newer numeric version than
+// current. It compares dotted numeric segments in order (not lexicographically),
+// ignoring a leading 'v'/'V' and any prerelease ('-') or build ('+') metadata,
+// so "v1.16.0-rc.1" compares equal to "1.16.0". A value that cannot be parsed as
+// a numeric version (e.g. "dev", or a malformed upstream tag) is never treated
+// as newer, so an unparseable tag never reports an update.
+func isNewerVersion(tag, current string) bool {
+	target, ok := parseNumericVersion(normalizeVersionTag(tag))
+	if !ok {
+		return false
+	}
+	base, ok := parseNumericVersion(normalizeVersionTag(current))
+	if !ok {
+		return false
+	}
+	for i := 0; i < len(target) || i < len(base); i++ {
+		x, y := 0, 0
+		if i < len(target) {
+			x = target[i]
+		}
+		if i < len(base) {
+			y = base[i]
+		}
+		if x != y {
+			return x > y
+		}
+	}
+	return false
+}
+
+// parseNumericVersion splits a dotted numeric version into its integer segments,
+// after dropping any prerelease or build metadata (everything from the first '-'
+// or '+'). It returns ok=false for an empty string or any segment that is not a
+// plain integer, so "dev" and malformed upstream tags are not comparable.
+func parseNumericVersion(version string) ([]int, bool) {
+	if i := strings.IndexAny(version, "-+"); i >= 0 {
+		version = version[:i]
+	}
+	if version == "" {
+		return nil, false
+	}
+	parts := strings.Split(version, ".")
+	out := make([]int, len(parts))
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return nil, false
+		}
+		out[i] = n
+	}
+	return out, true
 }
 
 // safeReleaseTag reports whether a release tag can be rendered as plain text.
@@ -109,7 +159,12 @@ func CheckLatestRelease(currentVersion string) (ReleaseCheckResult, error) {
 		CurrentVersion:   currentVersion,
 		LatestRelease:    tag,
 		LatestReleaseURL: url,
-		UpdateAvailable:  tag != "" && !versionsEqualIgnoringVPrefix(tag, currentVersion),
+		// An update is available only when the latest published release is a
+		// strictly newer version than the running build. Using ordering (not
+		// equality) means a build that is ahead of the latest published release
+		// (e.g. this 1.16.0 build while the newest tag is v1.15.1) reports "no
+		// update", which is correct: there is nothing newer to download.
+		UpdateAvailable:  isNewerVersion(tag, currentVersion),
 	}
 	return result, nil
 }
