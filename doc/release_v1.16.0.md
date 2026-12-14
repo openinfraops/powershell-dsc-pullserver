@@ -301,6 +301,11 @@ silent:
 - On startup, when the migration revokes legacy tokens, a **security
   notification** (`api_token.legacy.invalidated`, severity `high`) is raised so
   it appears in the notification tray. The affected token must be re-created.
+  The notification now **identifies each affected token and its owner**: the
+  `target` column lists the token label(s), the `actor` column the owning user
+  email(s), and `details` enumerates every `'label' owned by <email>` — so the
+  operator can tell which token belonged to whom (a missing label or deleted
+  user falls back to the token/user id).
 
 ### Database: purge error occurrences with the agent in one transaction
 

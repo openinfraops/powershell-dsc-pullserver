@@ -100,6 +100,16 @@ func CheckAPIToken(db *sql.DB, token string) (int64, error) {
 	return userId, nil
 }
 
+// LegacyAPIToken describes one token that was invalidated by the upgrade so the
+// operator can tell which token and which owner are affected (see the
+// api_token.legacy.invalidated security notification).
+type LegacyAPIToken struct {
+	ID     int64  // token id
+	UserID int64  // owning user id
+	Label  string // token label (may be empty)
+	Owner  string // owning user email (may be empty if the user is gone)
+}
+
 // RevokeLegacyAPITokens completes the API-token migration by deactivating every
 // token that still lacks a token_sha256 digest. Such tokens were created before
 // the indexed SHA-256 lookup existed and carry only a bcrypt hash; since the
@@ -109,16 +119,42 @@ func CheckAPIToken(db *sql.DB, token string) (int64, error) {
 //
 // The statement is idempotent: it only touches rows that are still active and
 // not already revoked, so re-running it on every startup revokes nothing. It
-// returns the number of tokens revoked.
-func RevokeLegacyAPITokens(db *sql.DB, driver string) (int, error) {
+// returns the number of tokens revoked and the details of each one (label and
+// owning user email) so the caller can surface exactly which tokens are affected.
+func RevokeLegacyAPITokens(db *sql.DB, driver string) (int, []LegacyAPIToken, error) {
+	// Collect the affected tokens (with their owner email) before revoking so the
+	// caller can identify them. InitDB runs before the server accepts traffic, so
+	// there is no concurrent write that could change the set between this SELECT
+	// and the UPDATE below.
+	rows, err := db.Query(`SELECT t.id, t.user_id, COALESCE(t.label, ''), COALESCE(u.email, '')
+		FROM user_api_tokens t LEFT JOIN users u ON u.id = t.user_id
+		WHERE t.token_sha256 IS NULL AND t.is_active = 1 AND t.revoked_at IS NULL`)
+	if err != nil {
+		return 0, nil, err
+	}
+	var affected []LegacyAPIToken
+	for rows.Next() {
+		var lt LegacyAPIToken
+		if err := rows.Scan(&lt.ID, &lt.UserID, &lt.Label, &lt.Owner); err != nil {
+			rows.Close()
+			return 0, nil, err
+		}
+		affected = append(affected, lt)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, nil, err
+	}
+	rows.Close()
+
 	res, err := db.Exec(`UPDATE user_api_tokens SET is_active = 0, revoked_at = ` + NowExpr(driver) +
 		` WHERE token_sha256 IS NULL AND is_active = 1 AND revoked_at IS NULL`)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return int(n), nil
+	return int(n), affected, nil
 }

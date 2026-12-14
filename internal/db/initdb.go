@@ -149,15 +149,16 @@ func InitDB(cfg *schema.DBConfig) {
 	// token_sha256 digest. The legacy bcrypt verification path is retired, so
 	// such tokens can never be validated; deactivating them makes the cutover
 	// visible and forces the user to create a new token.
-	if n, err := RevokeLegacyAPITokens(database, cfg.Driver); err != nil {
+	if n, affected, err := RevokeLegacyAPITokens(database, cfg.Driver); err != nil {
 		logs.WriteLogFile("ERROR [INITDB] Failed to revoke legacy API tokens: " + err.Error())
 		os.Exit(1)
 	} else if n > 0 {
 		logs.WriteLogFile("INFO [INITDB] Revoked " + strconv.Itoa(n) + " legacy API token(s) without a SHA-256 digest (the bcrypt verification path was retired); users must create new tokens.")
 		// Surface a reviewable security notification so the operator is warned in
 		// the web console that those tokens were invalidated and must be recreated.
-		details := strconv.Itoa(n) + " legacy API token(s) were invalidated by the upgrade (the bcrypt verification path was retired); create new tokens."
-		if secErr := InsertOrBumpSecurityNotification(database, cfg.Driver, "api_token.legacy.invalidated", "", "", "high", details, time.Now().UTC()); secErr != nil {
+		// It identifies each affected token (label) and its owner (user email).
+		target, actor, details := describeLegacyAPITokens(n, affected)
+		if secErr := InsertOrBumpSecurityNotification(database, cfg.Driver, "api_token.legacy.invalidated", target, actor, "high", details, time.Now().UTC()); secErr != nil {
 			logs.WriteLogFile("WARN [INITDB] Failed to raise legacy API token notification: " + secErr.Error())
 		}
 	}
@@ -201,4 +202,35 @@ func InitDB(cfg *schema.DBConfig) {
 	}
 
     logs.WriteLogFile("INFO [INITDB] DB schema checked/created.")
+}
+
+// describeLegacyAPITokens builds the target, actor and details fields for the
+// api_token.legacy.invalidated security notification from the tokens that the
+// migration revoked. target lists the token labels, actor the owning user
+// emails, and details enumerates every token with its owner so the operator can
+// tell which token belongs to whom.
+func describeLegacyAPITokens(n int, affected []LegacyAPIToken) (target, actor, details string) {
+	var labels, owners, lines []string
+	for _, t := range affected {
+		label := t.Label
+		if label == "" {
+			label = "(unnamed token #" + strconv.FormatInt(t.ID, 10) + ")"
+		}
+		owner := t.Owner
+		if owner == "" {
+			owner = "(unknown user #" + strconv.FormatInt(t.UserID, 10) + ")"
+		}
+		labels = append(labels, label)
+		owners = append(owners, owner)
+		lines = append(lines, "'"+label+"' owned by "+owner)
+	}
+	if len(lines) == 0 {
+		labels = append(labels, strconv.Itoa(n)+" token(s)")
+		owners = append(owners, "unknown")
+		lines = append(lines, strconv.Itoa(n)+" legacy API token(s)")
+	}
+	target = strings.Join(labels, ", ")
+	actor = strings.Join(owners, ", ")
+	details = strconv.Itoa(n) + " legacy API token(s) invalidated by the upgrade (the bcrypt verification path was retired); create new tokens: " + strings.Join(lines, "; ") + "."
+	return target, actor, details
 }
