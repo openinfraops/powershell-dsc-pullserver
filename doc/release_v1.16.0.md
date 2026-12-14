@@ -236,6 +236,24 @@ password and its bcrypt hash are never logged.
   changes** (`update`/`user`), so a role change is recorded without flooding the
   audit table on every login.
 
+### SAML: fully parameterised SQL (no string-built statements)
+
+The SAML federation queries in `internal/db/saml_federation.go`
+(`CreateSamlUser`, `UpdateSamlUserProfile`, `BindSamlUserFederation`,
+`RebindUnstableSamlUser`) built part of their SQL by string concatenation: the
+transient/entity formats were inlined as `'...'` literals and the timestamp used
+a DB-specific `NowExpr(driver)` expression. A SAST scan reported this as a
+potential SQL injection.
+
+All four statements are now fully parameterised — every value, including the
+transient/entity formats and `last_logon_date`, is bound as a `?` parameter, so
+no dynamic fragment is interpolated into the SQL. The timestamp is computed in
+Go as UTC (`time.Now().UTC()`), consistent with the rest of the system (the web
+console parses timestamps as UTC); this also removes the MSSQL/other driver
+split and the now-unused `driver` argument from these internal functions. The
+other `+NowExpr(driver)` call sites are unchanged: that expression is a fixed,
+driver-whitelisted literal, not user input.
+
 ### Audit + security: node-initiated certificate rotation
 
 A node-initiated `CertificateRotation` is now audited

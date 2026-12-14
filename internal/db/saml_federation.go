@@ -129,16 +129,11 @@ func GetUnstableSamlUserByEmail(db *sql.DB, email string) (int, error) {
 // (local, or any source) already owns that e-mail the UNIQUE constraint makes
 // the INSERT fail, which the caller treats as a deny (never open a session on a
 // colliding account nor touch its role).
-func CreateSamlUser(db *sql.DB, driver, issuer, subject, subjectFormat, email, firstName, lastName, role string) (int64, error) {
-	var result sql.Result
-	var err error
-	if driver == "mssql" || driver == "sqlserver" {
-		result, err = db.Exec("INSERT INTO users (first_name, last_name, email, password_hash, is_active, last_logon_date, source, role, saml_issuer, saml_subject, saml_subject_format) VALUES (?, ?, ?, '', 1, "+NowExpr(driver)+", 'saml', ?, ?, ?, ?)",
-			firstName, lastName, email, role, issuer, subject, subjectFormat)
-	} else {
-		result, err = db.Exec("INSERT INTO users (first_name, last_name, email, password_hash, is_active, last_logon_date, source, role, saml_issuer, saml_subject, saml_subject_format) VALUES (?, ?, ?, '', 1, ?, 'saml', ?, ?, ?, ?)",
-			firstName, lastName, email, time.Now().Format("2006-01-02 15:04:05"), role, issuer, subject, subjectFormat)
-	}
+func CreateSamlUser(db *sql.DB, issuer, subject, subjectFormat, email, firstName, lastName, role string) (int64, error) {
+	// last_logon_date is bound as a parameter (computed in Go as UTC) so nothing
+	// dynamic is concatenated into the SQL, removing the SQL-injection surface.
+	result, err := db.Exec("INSERT INTO users (first_name, last_name, email, password_hash, is_active, last_logon_date, source, role, saml_issuer, saml_subject, saml_subject_format) VALUES (?, ?, ?, '', 1, ?, 'saml', ?, ?, ?, ?)",
+		firstName, lastName, email, time.Now().UTC().Format("2006-01-02 15:04:05"), role, issuer, subject, subjectFormat)
 	if err != nil {
 		return 0, err
 	}
@@ -150,15 +145,11 @@ func CreateSamlUser(db *sql.DB, driver, issuer, subject, subjectFormat, email, f
 // is treated as mutable profile data here — identity remains the immutable
 // federated binding. A failure (e.g. a UNIQUE e-mail collision) is returned so
 // the caller can decide; identity is not affected.
-func UpdateSamlUserProfile(db *sql.DB, driver string, userID interface{}, email, firstName, lastName, role string) error {
-	var err error
-	if driver == "mssql" || driver == "sqlserver" {
-		_, err = db.Exec("UPDATE users SET first_name=?, last_name=?, email=?, role=?, last_logon_date="+NowExpr(driver)+" WHERE id=?",
-			firstName, lastName, email, role, userID)
-	} else {
-		_, err = db.Exec("UPDATE users SET first_name=?, last_name=?, email=?, role=?, last_logon_date=? WHERE id=?",
-			firstName, lastName, email, role, time.Now().Format("2006-01-02 15:04:05"), userID)
-	}
+func UpdateSamlUserProfile(db *sql.DB, userID interface{}, email, firstName, lastName, role string) error {
+	// last_logon_date is bound as a parameter (computed in Go as UTC) so nothing
+	// dynamic is concatenated into the SQL, removing the SQL-injection surface.
+	_, err := db.Exec("UPDATE users SET first_name=?, last_name=?, email=?, role=?, last_logon_date=? WHERE id=?",
+		firstName, lastName, email, role, time.Now().UTC().Format("2006-01-02 15:04:05"), userID)
 	return err
 }
 
@@ -166,15 +157,12 @@ func UpdateSamlUserProfile(db *sql.DB, driver string, userID interface{}, email,
 // SAML account (one-time migration) and refreshes its mutable profile and
 // last_logon_date. After this call the account is resolved purely by
 // saml_issuer/saml_subject.
-func BindSamlUserFederation(db *sql.DB, driver string, userID interface{}, issuer, subject, subjectFormat, email, firstName, lastName, role string) error {
-	var err error
-	if driver == "mssql" || driver == "sqlserver" {
-		_, err = db.Exec("UPDATE users SET first_name=?, last_name=?, email=?, role=?, saml_issuer=?, saml_subject=?, saml_subject_format=?, last_logon_date="+NowExpr(driver)+" WHERE id=? AND (saml_subject IS NULL OR saml_subject = '')",
-			firstName, lastName, email, role, issuer, subject, subjectFormat, userID)
-	} else {
-		_, err = db.Exec("UPDATE users SET first_name=?, last_name=?, email=?, role=?, saml_issuer=?, saml_subject=?, saml_subject_format=?, last_logon_date=? WHERE id=? AND (saml_subject IS NULL OR saml_subject = '')",
-			firstName, lastName, email, role, issuer, subject, subjectFormat, time.Now().Format("2006-01-02 15:04:05"), userID)
-	}
+func BindSamlUserFederation(db *sql.DB, userID interface{}, issuer, subject, subjectFormat, email, firstName, lastName, role string) error {
+	// last_logon_date is bound as a parameter (computed in Go as UTC, consistent
+	// with the rest of the system) so nothing dynamic is concatenated into the
+	// SQL, removing the SQL-injection surface the SAST flagged.
+	_, err := db.Exec(`UPDATE users SET first_name=?, last_name=?, email=?, role=?, saml_issuer=?, saml_subject=?, saml_subject_format=?, last_logon_date=? WHERE id=? AND (saml_subject IS NULL OR saml_subject = '')`,
+		firstName, lastName, email, role, issuer, subject, subjectFormat, time.Now().UTC().Format("2006-01-02 15:04:05"), userID)
 	return err
 }
 
@@ -185,19 +173,18 @@ func BindSamlUserFederation(db *sql.DB, driver string, userID interface{}, issue
 // local account and an account already bound to a stable identity can never be
 // hijacked by e-mail. Returns the re-bound user id, or sql.ErrNoRows when no
 // eligible account matches.
-func RebindUnstableSamlUser(db *sql.DB, driver string, email, issuer, subject, subjectFormat, firstName, lastName, role string) (int64, error) {
+func RebindUnstableSamlUser(db *sql.DB, email, issuer, subject, subjectFormat, firstName, lastName, role string) (int64, error) {
 	id, err := GetUnstableSamlUserByEmail(db, email)
 	if err != nil {
 		return 0, err
 	}
-	var bindErr error
-	if driver == "mssql" || driver == "sqlserver" {
-		_, bindErr = db.Exec("UPDATE users SET first_name=?, last_name=?, email=?, role=?, saml_issuer=?, saml_subject=?, saml_subject_format=?, last_logon_date="+NowExpr(driver)+" WHERE id=? AND (saml_subject_format IS NULL OR LOWER(saml_subject_format) IN ('"+samlSubjectFormatTransient+"','"+samlSubjectFormatEntity+"'))",
-			firstName, lastName, email, role, issuer, subject, subjectFormat, id)
-	} else {
-		_, bindErr = db.Exec("UPDATE users SET first_name=?, last_name=?, email=?, role=?, saml_issuer=?, saml_subject=?, saml_subject_format=?, last_logon_date=? WHERE id=? AND (saml_subject_format IS NULL OR LOWER(saml_subject_format) IN ('"+samlSubjectFormatTransient+"','"+samlSubjectFormatEntity+"'))",
-			firstName, lastName, email, role, issuer, subject, subjectFormat, time.Now().Format("2006-01-02 15:04:05"), id)
-	}
+	// The last_logon_date timestamp and the transient/entity formats are bound
+	// as parameters (not concatenated into the SQL), so no dynamic fragment is
+	// interpolated into the statement and the SQL-injection surface the SAST
+	// reported is removed. The timestamp is stored as UTC, consistent with the
+	// rest of the system (the web console parses timestamps as UTC).
+	_, bindErr := db.Exec(`UPDATE users SET first_name=?, last_name=?, email=?, role=?, saml_issuer=?, saml_subject=?, saml_subject_format=?, last_logon_date=? WHERE id=? AND (saml_subject_format IS NULL OR LOWER(saml_subject_format) IN (?, ?))`,
+		firstName, lastName, email, role, issuer, subject, subjectFormat, time.Now().UTC().Format("2006-01-02 15:04:05"), id, samlSubjectFormatTransient, samlSubjectFormatEntity)
 	if bindErr != nil {
 		return 0, bindErr
 	}
