@@ -135,7 +135,11 @@ The content-hash index is built with a symlink-safe walk: `internal/staticassets
 opens `web/` as an `os.Root` and reads every file relative to it, so a path
 handed to the walk callback can never escape `web/` through a swapped symlink.
 This removes the time-of-check/time-of-use race behind a symlink swap (gosec
-G122, former `filepath.Walk` + `os.ReadFile`).
+G122, former `filepath.Walk` + `os.ReadFile`). The two gosec G203 findings
+(Cross-site Scripting, MEDIUM) on `{{asset}}` are false positives and are
+annotated `#nosec G203`: the asset path is always a hard-coded literal in a
+`.tmpl` and the version is a SHA-256 hex prefix, so neither is
+attacker-controlled.
 
 ### Web console: sidebar menu highlights the right item on first paint
 

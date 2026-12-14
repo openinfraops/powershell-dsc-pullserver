@@ -78,12 +78,18 @@ func hashFor(webPath string) string {
 func Asset(webPath string) template.URL {
 	h := hashFor(webPath)
 	if h == "" {
+		// #nosec G203 -- webPath is always a hard-coded asset path in a .tmpl
+		// (e.g. {{asset "/web/auth_check.js"}}), never user-controlled; an
+		// unknown path degrades to the plain, trusted URL.
 		return template.URL(webPath)
 	}
 	sep := "?"
 	if strings.Contains(webPath, "?") {
 		sep = "&"
 	}
+	// #nosec G203 -- webPath is a hard-coded asset path and h is a SHA-256 hex
+	// prefix, neither attacker-controlled; the trusted URL stops the template
+	// engine from percent-encoding the path (which would break asset loading).
 	return template.URL(webPath + sep + versionParam + "=" + h)
 }
 
