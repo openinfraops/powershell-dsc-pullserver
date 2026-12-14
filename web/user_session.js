@@ -73,38 +73,51 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(function(info) {
                 document.getElementById('aboutBuildVersion').textContent = info.build_version || '-';
                 document.getElementById('aboutDbVersion').textContent = info.db_version || '-';
+                var releaseBlock = document.getElementById('aboutReleaseBlock');
                 var latest = document.getElementById('aboutLatestRelease');
-                if (info.release_check_ok && info.latest_release) {
-                    // Build the release link with the DOM API so the upstream
-                    // tag and URL are rendered as text/data, never parsed as
-                    // HTML (the tag and URL come from the configured release
-                    // repository and are therefore untrusted).
-                    latest.textContent = '';
-                    if (info.latest_release_url) {
-                        var a = document.createElement('a');
-                        a.href = info.latest_release_url;
-                        a.target = '_blank';
-                        a.rel = 'noopener noreferrer';
-                        a.textContent = info.latest_release;
-                        latest.appendChild(a);
-                    } else {
-                        latest.textContent = info.latest_release;
-                    }
-                    var badge = document.createElement('span');
-                    var badgeText = info.update_available ? 'Update available' : 'OK';
-                    badge.className = info.update_available
-                        ? 'badge badge-warning ml-1'
-                        : 'badge badge-success ml-1';
-                    badge.textContent = badgeText;
-                    latest.appendChild(badge);
+                if (!info.release_check_enabled) {
+                    // The scheduled release_check task is disabled, so no
+                    // "Latest release" value is maintained: hide the block
+                    // rather than showing a stale or unavailable value.
+                    releaseBlock.style.display = 'none';
                 } else {
-                    latest.textContent = 'Unavailable';
+                    releaseBlock.style.display = '';
+                    if (info.release_check_ok && info.latest_release) {
+                        // Build the release link with the DOM API so the
+                        // upstream tag and URL are rendered as text/data,
+                        // never parsed as HTML (they come from the configured
+                        // release repository and are therefore untrusted).
+                        latest.textContent = '';
+                        if (info.latest_release_url) {
+                            var a = document.createElement('a');
+                            a.href = info.latest_release_url;
+                            a.target = '_blank';
+                            a.rel = 'noopener noreferrer';
+                            a.textContent = info.latest_release;
+                            latest.appendChild(a);
+                        } else {
+                            latest.textContent = info.latest_release;
+                        }
+                        var badge = document.createElement('span');
+                        var badgeText = info.update_available ? 'Update available' : 'OK';
+                        badge.className = info.update_available
+                            ? 'badge badge-warning ml-1'
+                            : 'badge badge-success ml-1';
+                        badge.textContent = badgeText;
+                        latest.appendChild(badge);
+                    } else {
+                        latest.textContent = 'Unavailable';
+                    }
                 }
                 $('#aboutModal').modal('show');
             })
             .catch(function() {
                 document.getElementById('aboutBuildVersion').textContent = 'Unavailable';
                 document.getElementById('aboutDbVersion').textContent = 'Unavailable';
+                var releaseBlock = document.getElementById('aboutReleaseBlock');
+                if (releaseBlock) {
+                    releaseBlock.style.display = '';
+                }
                 document.getElementById('aboutLatestRelease').textContent = 'Unavailable';
                 $('#aboutModal').modal('show');
             });

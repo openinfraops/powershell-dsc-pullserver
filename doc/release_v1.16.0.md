@@ -340,6 +340,21 @@ tag) as newer. The About page and the scheduled release-check task now report
 "no update" when the build already matches or exceeds the latest published
 release.
 
+### Release check: the About page no longer calls GitHub
+
+`GET /api/v1/about` used to query the GitHub `releases/latest` endpoint (a
+blocking call, with a 5 s timeout, that also wrote the result to the database)
+on **every** render of the About page. That is now the job of the scheduled
+`release_check` task, which already runs periodically and persists its result.
+
+`handlers/about_api.go` now only reads the persisted release-check state and
+returns a `release_check_enabled` flag. The About page shows the "Latest
+release" value (and the "Update available" badge) only when the `release_check`
+task is **enabled**; when it is disabled the block is hidden (rather than
+showing a stale "Unavailable" or running a blocking call per render). This also
+removes the database write and the `WARN [ABOUT]` log each time the page is
+viewed when GitHub is unreachable.
+
 ### Documentation
 
 The full Microsoft Desired State Configuration Pull Model Protocol (MS-DSCPM)
@@ -360,7 +375,7 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
 - `handlers/certificate_rotation.go`, `handlers/sendreport.go`, `handlers/register.go`,
   `handlers/reregistration_policy.go`, `handlers/getreports.go`,
   `handlers/getdscaction_node.go`, `handlers/user_api.go`, `handlers/saml_login.go`,
-  `handlers/dsc_settings_api.go`
+  `handlers/about_api.go`, `handlers/dsc_settings_api.go`
 - `internal/auth/request_secure.go`, `internal/middleware/security_headers.go`,
   `internal/middleware/gzip.go`, `internal/middleware/gzip_test.go` (new),
   `internal/staticassets/staticassets.go`, `internal/staticassets/staticassets_test.go` (new)
@@ -374,14 +389,15 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
 - `web/configuration_model.js`, `web/modules.js`, `web/profile.js`, `web/node.js`,
   `web/nodes.js`, `web/dsc_settings.js`, `web/users.js`, `web/user_edit.js`,
   `web/login.js` (new), `web/saml_jwt.js` (new),
+  `web/user_session.js`,
   `web/app.js` (removed), `web/admin.js` (removed),
   `templates/head.tmpl`, `templates/login.tmpl`, `templates/saml_jwt.tmpl`,
   `templates/configuration_model.tmpl`, `templates/users.tmpl`, `templates/user_edit.tmpl`,
-  `templates/dsc_settings.tmpl`
+  `templates/menu.tmpl`, `templates/dsc_settings.tmpl`
 - `web/vendor/*` (new), `web/vendor/README.md` (new), `.gitattributes` (new)
-- Tests: `handlers/*_test.go` (certificate_rotation, dsc_integration, getreports,
-  register_validation, reregistration_policy, sendreport_jobid, user_api_apitoken_actor,
-  saml_login), `internal/auth/request_secure_test.go`,
+- Tests: `handlers/*_test.go` (about_api, certificate_rotation, dsc_integration,
+  getreports, register_validation, reregistration_policy, sendreport_jobid,
+  user_api_apitoken_actor, saml_login), `internal/auth/request_secure_test.go`,
   `internal/middleware/security_headers_test.go`, `internal/db/*_test.go`
   (agent_trash, api_token, drift, drift_config, dsc_settings),
   `internal/service/configuration_repo_test.go`
