@@ -131,6 +131,12 @@ there is no re-validation on navigation and no stale asset. The standalone
 `login.tmpl` and `saml_jwt.tmpl` pages are served as plain files (not through the
 template engine), so they keep un-versioned URLs.
 
+The content-hash index is built with a symlink-safe walk: `internal/staticassets`
+opens `web/` as an `os.Root` and reads every file relative to it, so a path
+handed to the walk callback can never escape `web/` through a swapped symlink.
+This removes the time-of-check/time-of-use race behind a symlink swap (gosec
+G122, former `filepath.Walk` + `os.ReadFile`).
+
 ### Web console: sidebar menu highlights the right item on first paint
 
 The AdminLTE sidebar previously hard-coded `class="nav-link active"` on the

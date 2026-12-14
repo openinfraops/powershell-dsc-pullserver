@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"html/template"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,25 +28,32 @@ var (
 // called once at startup so the {{asset}} template function can append a
 // cache-busting version to asset URLs, and so the static handler can serve them
 // as immutable.
+//
+// The walk uses os.Root so every file is opened relative to webDir: the path
+// handed to the walk callback can never escape webDir through a symlink, which
+// avoids the time-of-check/time-of-use race behind a symlink swap (a
+// root-scoped open resolves the file inside webDir at use time).
 func Init(webDir string) error {
+	root, err := os.OpenRoot(webDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
 	byPath := map[string]string{}
-	err := filepath.Walk(webDir, func(path string, info os.FileInfo, walkErr error) error {
+	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if info.IsDir() {
+		if d.IsDir() {
 			return nil
 		}
-		rel, err := filepath.Rel(webDir, path)
-		if err != nil {
-			return err
-		}
-		data, err := os.ReadFile(path)
+		data, err := root.ReadFile(path)
 		if err != nil {
 			return err
 		}
 		sum := sha256.Sum256(data)
-		byPath["/web/"+filepath.ToSlash(rel)] = hex.EncodeToString(sum[:])[:12]
+		byPath["/web/"+filepath.ToSlash(path)] = hex.EncodeToString(sum[:])[:12]
 		return nil
 	})
 	if err != nil {
