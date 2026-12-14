@@ -254,6 +254,16 @@ split and the now-unused `driver` argument from these internal functions. The
 other `+NowExpr(driver)` call sites are unchanged: that expression is a fixed,
 driver-whitelisted literal, not user input.
 
+### Web console: removed the dead `auth_check.js` client script
+
+The legacy `web/auth_check.js` checked for a `jwt_token` in `localStorage` and
+redirected to `/web/login` when absent. The session moved to a `jwt_token`
+cookie enforced by the `WebJWTAuthMiddleware` (which redirects to `/web/login`
+server-side), so the script became a no-op and was emptied. The four templates
+that still referenced it (`layout.tmpl`, `index.tmpl`, `nodes.tmpl`,
+`configuration_model.tmpl`) no longer load it, and the empty file is removed —
+no client-side auth check is lost, the redirect is handled by the middleware.
+
 ### Audit + security: node-initiated certificate rotation
 
 A node-initiated `CertificateRotation` is now audited

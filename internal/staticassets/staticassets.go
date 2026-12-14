@@ -79,7 +79,7 @@ func Asset(webPath string) template.URL {
 	h := hashFor(webPath)
 	if h == "" {
 		// #nosec G203 -- webPath is always a hard-coded asset path in a .tmpl
-		// (e.g. {{asset "/web/auth_check.js"}}), never user-controlled; an
+		// (e.g. {{asset "/web/style.css"}}), never user-controlled; an
 		// unknown path degrades to the plain, trusted URL.
 		return template.URL(webPath)
 	}
