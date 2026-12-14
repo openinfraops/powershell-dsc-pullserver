@@ -74,7 +74,6 @@ IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='user_api_tokens' AND xtype='
 CREATE TABLE user_api_tokens (
     id INT IDENTITY(1,1) PRIMARY KEY,
     user_id INT NOT NULL,
-    token_hash NVARCHAR(255) NOT NULL,
     token_sha256 NVARCHAR(64) NULL,
     label NVARCHAR(255),
     is_active BIT DEFAULT 1,

@@ -35,7 +35,6 @@ func createAuthTables(t *testing.T, dbConn *sql.DB) {
 	if _, err := dbConn.Exec(`CREATE TABLE user_api_tokens (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id INTEGER NOT NULL,
-		token_hash TEXT NOT NULL,
 		token_sha256 TEXT NULL,
 		label TEXT,
 		is_active BOOLEAN DEFAULT 1,

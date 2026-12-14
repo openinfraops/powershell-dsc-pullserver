@@ -9,8 +9,6 @@ import (
 	"testing"
 
 	_ "modernc.org/sqlite"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 // newAPITokenTestDB opens an in-memory SQLite DB with the user_api_tokens table
@@ -29,7 +27,6 @@ func newAPITokenTestDB(t *testing.T) *sql.DB {
 	if _, err := database.Exec(`CREATE TABLE user_api_tokens (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id INTEGER NOT NULL,
-		token_hash TEXT NOT NULL,
 		token_sha256 TEXT NULL,
 		label TEXT,
 		is_active BOOLEAN DEFAULT 1,
@@ -78,14 +75,10 @@ func TestCheckAPIToken_LegacyTokenRejectedAfterMigration(t *testing.T) {
 	}
 
 	plain := "legacy-token-1"
-	hash, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.MinCost)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Simulate a pre-migration row: token_sha256 is NULL (only a bcrypt hash is
-	// stored, so it cannot be indexed for the fast path).
-	if _, err := database.Exec(`INSERT INTO user_api_tokens (user_id, token_hash, token_sha256, label, is_active) VALUES (?, ?, NULL, 'legacy', 1)`,
-		42, string(hash)); err != nil {
+	// Simulate a pre-migration row: token_sha256 is NULL, so it cannot be indexed
+	// for the fast path and (with the bcrypt path retired) never validates.
+	if _, err := database.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, label, is_active) VALUES (?, NULL, 'legacy', 1)`,
+		42); err != nil {
 		t.Fatalf("insert legacy token: %v", err)
 	}
 
@@ -126,12 +119,8 @@ func TestRevokeLegacyAPITokens(t *testing.T) {
 		t.Fatalf("store modern token: %v", err)
 	}
 	// A pre-migration token: token_sha256 is NULL, must be revoked.
-	hash, err := bcrypt.GenerateFromPassword([]byte("legacy-token"), bcrypt.MinCost)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := database.Exec(`INSERT INTO user_api_tokens (user_id, token_hash, token_sha256, label, is_active) VALUES (?, ?, NULL, 'legacy', 1)`,
-		42, string(hash)); err != nil {
+	if _, err := database.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, label, is_active) VALUES (?, NULL, 'legacy', 1)`,
+		42); err != nil {
 		t.Fatalf("insert legacy token: %v", err)
 	}
 

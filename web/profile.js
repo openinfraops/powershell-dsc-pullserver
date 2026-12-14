@@ -79,6 +79,11 @@ $(function() {
                         { data: 'is_active', render: function(data) { return data ? 'Yes' : 'No'; } },
                         { data: 'created_at', defaultContent: '', render: function(data) { return esc(data); } },
                         { data: 'revoked_at', defaultContent: '', render: function(data) { return esc(data); } },
+                        { data: 'legacy', orderable: false, defaultContent: false, render: function(data, type, row) {
+                            // A legacy token (no token_sha256 digest) was
+                            // invalidated by the upgrade and must be recreated.
+                            return (data || row.legacy) ? '<span class="badge badge-warning" title="This token predates the SHA-256 verification and was invalidated on upgrade; create a new token.">Needs renewal</span>' : '';
+                        }},
                         { data: null, orderable: false, render: function(data, type, row) {
                             return (row.is_active ? '<button class="btn btn-sm btn-warning revoke-token" data-id="' + row.id + '">Revoke</button> ' : '') +
                                    '<button class="btn btn-sm btn-danger delete-token" data-id="' + row.id + '">Delete</button>';

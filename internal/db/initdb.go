@@ -6,6 +6,7 @@ import (
     "os"
     "strconv"
     "strings"
+    "time"
     "github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo"
     "github.com/openinfraops/powershell-dsc-pullserver/internal/global"
     "github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
@@ -153,6 +154,19 @@ func InitDB(cfg *schema.DBConfig) {
 		os.Exit(1)
 	} else if n > 0 {
 		logs.WriteLogFile("INFO [INITDB] Revoked " + strconv.Itoa(n) + " legacy API token(s) without a SHA-256 digest (the bcrypt verification path was retired); users must create new tokens.")
+		// Surface a reviewable security notification so the operator is warned in
+		// the web console that those tokens were invalidated and must be recreated.
+		details := strconv.Itoa(n) + " legacy API token(s) were invalidated by the upgrade (the bcrypt verification path was retired); create new tokens."
+		if secErr := InsertOrBumpSecurityNotification(database, cfg.Driver, "api_token.legacy.invalidated", "", "", "high", details, time.Now().UTC()); secErr != nil {
+			logs.WriteLogFile("WARN [INITDB] Failed to raise legacy API token notification: " + secErr.Error())
+		}
+	}
+
+	// Drop the retired bcrypt token_hash column (dead since the SHA-256 lookup
+	// replaced the bcrypt verification path). Idempotent per database/driver.
+	if err := DropLegacyAPITokenHashColumn(database, cfg.Driver); err != nil {
+		logs.WriteLogFile("ERROR [INITDB] Failed to drop the legacy token_hash column: " + err.Error())
+		os.Exit(1)
 	}
 
 	if err := EnsureSAMLUsersSchema(database, cfg.Driver); err != nil {

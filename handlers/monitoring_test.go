@@ -165,7 +165,6 @@ func TestMetricsHandler_UserAPIToken(t *testing.T) {
 	// Table required to validate a user API token (see CheckAPIToken).
 	mustExec(t, database, `CREATE TABLE user_api_tokens (
 		user_id INTEGER NOT NULL,
-		token_hash TEXT NOT NULL,
 		token_sha256 TEXT NULL,
 		label TEXT,
 		is_active INTEGER DEFAULT 1,
@@ -225,7 +224,6 @@ func TestMetricsHandler_InactiveUserAPITokenDenied(t *testing.T) {
 	database := setupMonitoringDB(t)
 	mustExec(t, database, `CREATE TABLE user_api_tokens (
 		user_id INTEGER NOT NULL,
-		token_hash TEXT NOT NULL,
 		token_sha256 TEXT NULL,
 		label TEXT,
 		is_active INTEGER DEFAULT 1,

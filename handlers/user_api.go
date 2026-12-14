@@ -93,7 +93,7 @@ func ListUserAPITokensHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		rows, err := db.Query("SELECT id, user_id, label, is_active, created_at, revoked_at FROM user_api_tokens WHERE user_id = ?", userId)
+		rows, err := db.Query("SELECT id, user_id, label, is_active, created_at, revoked_at, token_sha256 FROM user_api_tokens WHERE user_id = ?", userId)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -103,8 +103,11 @@ func ListUserAPITokensHandler(db *sql.DB) http.HandlerFunc {
 		for rows.Next() {
 			var t schema.APIToken
 			var revokedAt sql.NullString
-			rows.Scan(&t.ID, &t.UserID, &t.Label, &t.IsActive, &t.CreatedAt, &revokedAt)
+			var tokenSHA sql.NullString
+			rows.Scan(&t.ID, &t.UserID, &t.Label, &t.IsActive, &t.CreatedAt, &revokedAt, &tokenSHA)
 			if revokedAt.Valid { t.RevokedAt = &revokedAt.String } else { t.RevokedAt = nil }
+			// A NULL token_sha256 marks a legacy token invalidated by the upgrade.
+			t.Legacy = !tokenSHA.Valid
 			tokens = append(tokens, t)
 		}
 		w.Header().Set("Content-Type", "application/json")

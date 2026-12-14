@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
-	"golang.org/x/crypto/bcrypt"
 	"time"
 )
 
@@ -38,29 +37,25 @@ func StoreAPIToken(db *sql.DB, userId int64, plainToken, label string) error {
 	if activeCount >= maxActiveAPITokensPerUser {
 		return fmt.Errorf("too many active API tokens for this user (max %d)", maxActiveAPITokensPerUser)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(plainToken), bcrypt.DefaultCost)
-	if err != nil {
-		return err
-	}
 	// Detect driver
 	driver := "sqlite"
 	if global.AppConfig != nil && global.AppConfig.Database.Driver != "" {
 		driver = global.AppConfig.Database.Driver
 	}
-	// Store the fast SHA-256 digest used for the O(1) indexed lookup in
-	// CheckAPIToken. The token_hash column (bcrypt) is retained for historical
-	// rows only; the legacy bcrypt verification path has been retired, so it is
-	// still populated here solely because the column is NOT NULL in the schema.
+	// Store only the fast SHA-256 digest used for the O(1) indexed lookup in
+	// CheckAPIToken. The legacy bcrypt token_hash column has been dropped: the
+	// bcrypt verification path was retired and the hash was never read, so it is
+	// no longer computed (removing a per-creation bcrypt cost) nor stored.
 	sha := sha256Hex(plainToken)
 	if driver == "mssql" || driver == "sqlserver" {
 		// Use GETUTCDATE() for SQL Server (CURRENT_TIMESTAMP is server-local time).
-		_, err = db.Exec(`INSERT INTO user_api_tokens (user_id, token_hash, token_sha256, label, is_active, created_at) VALUES (?, ?, ?, ?, 1, `+NowExpr(driver)+`)`,
-			userId, string(hash), sha, label)
-	} else {
-		// Use formatted string for SQLite
-		_, err = db.Exec(`INSERT INTO user_api_tokens (user_id, token_hash, token_sha256, label, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)`,
-			userId, string(hash), sha, label, time.Now().Format("2006-01-02 15:04:05"))
+		_, err := db.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, label, is_active, created_at) VALUES (?, ?, ?, 1, `+NowExpr(driver)+`)`,
+			userId, sha, label)
+		return err
 	}
+	// Use formatted string for SQLite
+	_, err := db.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, label, is_active, created_at) VALUES (?, ?, ?, 1, ?)`,
+		userId, sha, label, time.Now().Format("2006-01-02 15:04:05"))
 	return err
 }
 

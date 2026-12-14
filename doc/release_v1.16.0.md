@@ -36,11 +36,12 @@ enables report auto-cleanup in the shipped example configuration.
 
 - API tokens are now verified **only** by the indexed SHA-256 digest lookup
   (`token_sha256`). The legacy bcrypt fallback (a per-request scan against
-  `token_hash` for rows with a NULL digest) is removed. On startup the server
-  **revokes** any active token that still lacks a digest (created before v1.12
-  and never re-verified); those tokens are rejected and the user must re-create
-  them. The `Authorization: Token <token>` contract is unchanged — only tokens
-  without a digest are affected.
+  `token_hash` for rows with a NULL digest) is removed, and the unused bcrypt
+  `token_hash` column is **dropped** from the table (see *API tokens* below).
+  On startup the server **revokes** any active token that still lacks a digest
+  (created before v1.12 and never re-verified); those tokens are rejected and the
+  user must re-create them. The `Authorization: Token <token>` contract is
+  unchanged — only tokens without a digest are affected.
 
 No other endpoint, field or response shape changed. The remaining changes below
 are internal (DB), DSC-protocol-facing, frontend-only, or additive.
@@ -280,6 +281,27 @@ bcrypt scan and the on-use lazy backfill are gone (no per-request O(N) bcrypt
 work). Active tokens without a digest are revoked at startup so the cutover is
 visible in the Web UI and the user re-creates the token.
 
+### API tokens: drop the dead bcrypt column and warn about legacy tokens
+
+The `token_hash` column (a bcrypt hash) is now **dropped** entirely. Since the
+SHA-256 lookup replaced the bcrypt verification path, `token_hash` was never
+read — it was only populated to satisfy the column's `NOT NULL` constraint,
+wasting a bcrypt hash computation (a deliberately expensive operation) on every
+token creation. `StoreAPIToken` no longer computes it, the column is removed
+from both schema files, and the migration drops it on an existing database
+(`DropLegacyAPITokenHashColumn`, idempotent per driver).
+
+Because a legacy token (one with no `token_sha256` digest) can no longer be
+validated, the server now surfaces it to the operator instead of leaving it
+silent:
+
+- The **token list** (`web/profile.js`) flags such a token with a `Needs
+  renewal` badge (`GET /api/v1/users/{id}/tokens` returns a `legacy` flag; the
+  `token_sha256` digest is never exposed).
+- On startup, when the migration revokes legacy tokens, a **security
+  notification** (`api_token.legacy.invalidated`, severity `high`) is raised so
+  it appears in the notification tray. The affected token must be re-created.
+
 ### Database: purge error occurrences with the agent in one transaction
 
 The manual agent-purge path deleted the agent and its dependent rows but left
@@ -381,9 +403,11 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
   `internal/staticassets/staticassets.go`, `internal/staticassets/staticassets_test.go` (new)
 - `internal/routes/web_routes.go`, `internal/routes/web_vendor_test.go` (new),
   `internal/db/db.go`, `internal/db/agent_trash.go`, `internal/db/drift.go`,
-  `internal/db/api_token.go`, `internal/db/dsc_settings.go`,
-  `internal/db/dsc_settings_schema_ensure.go`, `internal/db/initdb.go`
-- `internal/schema/appconfig.go`, `internal/service/configuration_repo.go`,
+  `internal/db/api_token.go`, `internal/db/api_token_schema_ensure.go`,
+  `internal/db/dsc_settings.go`, `internal/db/dsc_settings_schema_ensure.go`,
+  `internal/db/initdb.go`
+- `internal/schema/appconfig.go`, `internal/schema/api_token.go`,
+  `internal/service/configuration_repo.go`,
   `internal/service/release_check.go`, `internal/service/release_check_test.go`
 - `db/schema_sqlite.sql`, `db/schema_mssql.sql`, `db/migration_v1.16.0.sql` (new)
 - `web/configuration_model.js`, `web/modules.js`, `web/profile.js`, `web/node.js`,
@@ -393,14 +417,15 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
   `web/app.js` (removed), `web/admin.js` (removed),
   `templates/head.tmpl`, `templates/login.tmpl`, `templates/saml_jwt.tmpl`,
   `templates/configuration_model.tmpl`, `templates/users.tmpl`, `templates/user_edit.tmpl`,
-  `templates/menu.tmpl`, `templates/dsc_settings.tmpl`
+  `templates/menu.tmpl`, `templates/profile.tmpl`, `templates/dsc_settings.tmpl`
 - `web/vendor/*` (new), `web/vendor/README.md` (new), `.gitattributes` (new)
 - Tests: `handlers/*_test.go` (about_api, certificate_rotation, dsc_integration,
   getreports, register_validation, reregistration_policy, sendreport_jobid,
-  user_api_apitoken_actor, saml_login), `internal/auth/request_secure_test.go`,
+  user_api_apitoken_actor, user_api_token_legacy, saml_login),
+  `internal/auth/request_secure_test.go`,
   `internal/middleware/security_headers_test.go`, `internal/db/*_test.go`
-  (agent_trash, api_token, drift, drift_config, dsc_settings),
-  `internal/service/configuration_repo_test.go`
+  (agent_trash, api_token, api_token_schema_ensure, drift, drift_config,
+  dsc_settings), `internal/service/configuration_repo_test.go`
 - `handlers/activemenu.go`, `handlers/activemenu_test.go` (new),
   `handlers/render.go` (new), `handlers/web_*.go` (audit, configuration_model,
   configuration_model_detail, dsc_settings, error_groups, index, modules, node,

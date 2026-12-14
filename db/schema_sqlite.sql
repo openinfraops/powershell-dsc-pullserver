@@ -11,7 +11,6 @@ CREATE TABLE IF NOT EXISTS agent_tags (
 CREATE TABLE IF NOT EXISTS user_api_tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
-    token_hash TEXT NOT NULL,
     token_sha256 TEXT NULL,
     label TEXT,
     is_active BOOLEAN DEFAULT 1,
