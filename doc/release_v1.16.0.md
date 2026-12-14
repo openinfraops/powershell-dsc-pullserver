@@ -323,6 +323,23 @@ the error-group node endpoints.
 (`config_example.json`) so periodic report cleanup is enabled out of the box; the
 documented default and local `config.json` are unchanged.
 
+### Release check: correct "update available" decision
+
+The About page decides whether an update is available by comparing the running
+build with the latest published release. This used an **equality** check
+(`latest != current`) rather than an ordering, so a build that was **newer** than
+the newest published tag (e.g. this `1.16.0` build while the newest release is
+`v1.15.1`, because `1.16.0` is not published yet) reported "Update available"
+incorrectly.
+
+`internal/service/release_check.go` now compares versions by numeric ordering
+(`latest` is newer than `current` only when its dotted numeric segments are
+strictly greater), ignoring a leading `v`/`V` and any prerelease (`-`) or build
+(`+`) metadata, and never treating a non-numeric tag (`dev`, malformed upstream
+tag) as newer. The About page and the scheduled release-check task now report
+"no update" when the build already matches or exceeds the latest published
+release.
+
 ### Documentation
 
 The full Microsoft Desired State Configuration Pull Model Protocol (MS-DSCPM)
@@ -351,7 +368,8 @@ now-unused imports, eliminating the SAST "file read" finding at its source.
   `internal/db/db.go`, `internal/db/agent_trash.go`, `internal/db/drift.go`,
   `internal/db/api_token.go`, `internal/db/dsc_settings.go`,
   `internal/db/dsc_settings_schema_ensure.go`, `internal/db/initdb.go`
-- `internal/schema/appconfig.go`, `internal/service/configuration_repo.go`
+- `internal/schema/appconfig.go`, `internal/service/configuration_repo.go`,
+  `internal/service/release_check.go`, `internal/service/release_check_test.go`
 - `db/schema_sqlite.sql`, `db/schema_mssql.sql`, `db/migration_v1.16.0.sql` (new)
 - `web/configuration_model.js`, `web/modules.js`, `web/profile.js`, `web/node.js`,
   `web/nodes.js`, `web/dsc_settings.js`, `web/users.js`, `web/user_edit.js`,

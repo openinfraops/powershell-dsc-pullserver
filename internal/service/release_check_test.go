@@ -2,27 +2,35 @@ package service
 
 import "testing"
 
-func TestVersionsEqualIgnoringVPrefix(t *testing.T) {
+// TestIsNewerVersion covers the ordering used to decide whether an update is
+// available. The running build is compared against the latest published release
+// tag, so a build that is already newer than the newest tag (e.g. this 1.16.0
+// build while the latest tag is v1.15.1) must NOT report an update.
+func TestIsNewerVersion(t *testing.T) {
 	tests := []struct {
-		name string
-		a    string
-		b    string
-		want bool
+		name    string
+		tag     string
+		current string
+		want    bool
 	}{
-		{name: "same without prefix", a: "1.1.3", b: "1.1.3", want: true},
-		{name: "latest has v prefix", a: "v1.1.3", b: "1.1.3", want: true},
-		{name: "current has v prefix", a: "1.1.3", b: "v1.1.3", want: true},
-		{name: "both have v prefix", a: "v1.1.3", b: "v1.1.3", want: true},
-		{name: "uppercase V prefix", a: "V1.1.3", b: "1.1.3", want: true},
-		{name: "different versions", a: "v1.1.4", b: "1.1.3", want: false},
-		{name: "empty latest", a: "", b: "1.1.3", want: false},
+		{name: "current ahead of latest (no update)", tag: "v1.15.1", current: "1.16.0", want: false},
+		{name: "latest ahead of current (update)", tag: "v1.16.0", current: "1.15.1", want: true},
+		{name: "equal versions (no update)", tag: "v1.16.0", current: "1.16.0", want: false},
+		{name: "numeric ordering not lexicographic", tag: "v1.16.0", current: "1.9.0", want: true},
+		{name: "patch bump", tag: "v1.16.1", current: "1.16.0", want: true},
+		{name: "current carries v prefix", tag: "v1.16.0", current: "v1.15.1", want: true},
+		{name: "uppercase V prefix", tag: "V1.16.0", current: "1.15.1", want: true},
+		{name: "prerelease suffix stripped equal", tag: "v1.16.0-rc.1", current: "1.16.0", want: false},
+		{name: "build metadata stripped equal", tag: "v1.16.0+build7", current: "1.16.0", want: false},
+		{name: "dev tag never newer", tag: "dev", current: "1.16.0", want: false},
+		{name: "empty tag never newer", tag: "", current: "1.16.0", want: false},
+		{name: "empty current never newer", tag: "v1.16.0", current: "", want: false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := versionsEqualIgnoringVPrefix(tt.a, tt.b)
-			if got != tt.want {
-				t.Fatalf("versionsEqualIgnoringVPrefix(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+			if got := isNewerVersion(tt.tag, tt.current); got != tt.want {
+				t.Fatalf("isNewerVersion(%q, %q) = %v, want %v", tt.tag, tt.current, got, tt.want)
 			}
 		})
 	}
