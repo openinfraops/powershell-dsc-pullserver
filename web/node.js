@@ -47,12 +47,81 @@ function renderNodeActionBlock() {
             html += '<button id="mark-persistent-btn" class="btn btn-outline-secondary btn-sm mr-1">Make persistent</button>';
         }
     }
+    // Maintenance (#: freeze the node): enter/exit maintenance. Admin only.
+    // A node in maintenance keeps its current config but is never assigned a
+    // new one (GetDscAction answers OK while in maintenance).
+    if (isAdmin) {
+        if (state.agent.maintenance) {
+            html += '<button id="exit-maintenance-btn" class="btn btn-outline-warning btn-sm mr-1">Exit maintenance</button>';
+        } else {
+            html += '<button id="enter-maintenance-btn" class="btn btn-warning btn-sm mr-1">Enter maintenance</button>';
+        }
+    }
     // Deletion: admin only.
     if (isAdmin) {
         html += '<button id="delete-node-btn" class="btn btn-danger btn-sm">Delete this node</button>';
     }
     return html;
 }
+
+// Info block about the maintenance freeze state: shows the reason and the
+// timestamp the node entered maintenance, so the operator sees why a node is
+// frozen (and for how long).
+function renderMaintenanceBlock() {
+    if (!state.agent) return '';
+    const a = state.agent;
+    if (!a.maintenance) return '';
+    const reason = a.maintenance_reason || '';
+    let html = '<div class="alert alert-warning py-2 px-3 mt-2" style="max-width:520px;">' +
+        '<strong>🛠 In maintenance</strong>' +
+        '<div class="small">The node keeps its current configuration but is not assigned any new/updated configuration while it is in maintenance.</div>';
+    if (reason) html += '<div class="small mt-1"><strong>Reason:</strong> ' + escapeHtml(reason) + '</div>';
+    if (a.maintenance_since) html += '<div class="small"><strong>Since:</strong> ' + escapeHtml(formatDateTime(a.maintenance_since)) + '</div>';
+    html += '</div>';
+    return html;
+}
+
+// Enter maintenance: requires a reason (recorded + audited).
+$(document).on('click', '#enter-maintenance-btn', function() {
+    const nodeId = getNodeIdFromUrl();
+    if (!nodeId) return;
+    const reason = window.prompt('Enter maintenance for this node?\n\nIt will keep its current configuration but will not be assigned any new one.\n\nReason (required):', '');
+    if (reason === null) return;
+    if (!reason.trim()) { showNodeMessage('A reason is required to enter maintenance.', 'error'); return; }
+    $.ajax({
+        url: '/api/v1/agents/' + encodeURIComponent(nodeId) + '/maintenance',
+        type: 'PUT',
+        contentType: 'application/json',
+        data: JSON.stringify({ maintenance: true, reason: reason.trim() }),
+        success: function() {
+            showNodeMessage('Node entered maintenance.', 'success');
+            refreshAgent();
+        },
+        error: function(xhr) {
+            showNodeMessage('Update error: ' + (xhr.responseText || xhr.status), 'error');
+        }
+    });
+});
+
+// Exit maintenance: the node becomes eligible again for new configurations.
+$(document).on('click', '#exit-maintenance-btn', function() {
+    const nodeId = getNodeIdFromUrl();
+    if (!nodeId) return;
+    if (!confirm('Exit maintenance for this node?\n\nIt will become eligible again for new configurations.')) return;
+    $.ajax({
+        url: '/api/v1/agents/' + encodeURIComponent(nodeId) + '/maintenance',
+        type: 'PUT',
+        contentType: 'application/json',
+        data: JSON.stringify({ maintenance: false }),
+        success: function() {
+            showNodeMessage('Node exited maintenance.', 'success');
+            refreshAgent();
+        },
+        error: function(xhr) {
+            showNodeMessage('Update error: ' + (xhr.responseText || xhr.status), 'error');
+        }
+    });
+});
 
 // Info block about the persistence / re-registration policy (#87):
 // "pending approval" state and open re-registration window.
@@ -481,6 +550,7 @@ function fillAgentInfo() {
         $('#agent-persistent-badge').html('<span class="badge badge-secondary">not protected</span>');
     }
     $('#agent-rereg-block').html(renderReregBlock());
+    $('#agent-maintenance-block').html(renderMaintenanceBlock());
     if (Array.isArray(state.agent.configurations) && state.agent.configurations.length > 0) {
         let html = `<strong>Associated configuration${state.agent.configurations.length > 1 ? 's' : ''}:</strong> ` +
             state.agent.configurations.map(c => `<span class="badge badge-info mr-1">${escapeHtml(c)}</span>`).join(' ');

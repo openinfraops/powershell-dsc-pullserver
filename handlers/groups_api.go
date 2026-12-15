@@ -65,8 +65,9 @@ func GroupGetHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, g)
 }
 
-// GroupSyncHandler recomputes the group members (forced + auto) and marks each
-// member node for recompilation, so the nodes pick up the group's configuration.
+// GroupSyncHandler recomputes the group members (forced + auto), marks each
+// member node for recompilation AND triggers the actual compilation in the
+// background, so the nodes pick up the group's configuration.
 // POST /api/v1/groups/{id}/sync (admin only)
 func GroupSyncHandler(w http.ResponseWriter, r *http.Request) {
 	database := db.Shared()
@@ -86,9 +87,13 @@ func GroupSyncHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, m := range members {
 		_, _ = database.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, m.AgentID)
+		// Trigger the actual compilation in the background (best-effort: the
+		// node may be gone or compilation may be disabled — the flag is kept so
+		// the node re-pulls on its next cycle regardless).
+		triggerNodeRecompileAsync(m.AgentID, m.NodeName)
 	}
 	_ = db.InsertAudit(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
-		"group.sync", "group", fmt.Sprintf("Recompiled %d member nodes of group id=%d", len(members), id),
+		"group.sync", "group", fmt.Sprintf("Requested configuration refresh for %d member nodes of group id=%d", len(members), id),
 		auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
 	writeJSON(w, map[string]interface{}{"synced": len(members)})
 }

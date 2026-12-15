@@ -17,7 +17,7 @@ $(document).ready(function() {
     var groupId = isNew ? null : parseInt(idPart, 10);
 
     var rulesTable = $('#rules-table').DataTable({ autoWidth: false, pageLength: 10, columnDefs: [{ targets: 5, orderable: false }] });
-    var membersTable = $('#members-table').DataTable({ autoWidth: false, pageLength: 10, columnDefs: [{ targets: 3, orderable: false }] });
+    var membersTable = $('#members-table').DataTable({ autoWidth: false, pageLength: 10, columnDefs: [{ targets: 4, orderable: false }] });
 
     // Current group name, used as the delete-confirmation secret.
     var groupName = '';
@@ -65,21 +65,58 @@ $(document).ready(function() {
     }
 
     function loadMembers() {
-        if (isNew) { membersTable.clear().draw(); return; }
+        if (isNew) { membersTable.clear().draw(); renderStatusSummary([]); return; }
         $.get('/api/v1/groups/' + groupId + '/members').done(function(members) {
+            members = members || [];
             membersTable.clear();
-            (members || []).forEach(function(m) {
+            members.forEach(function(m) {
                 var isForced = m.forced_by ? 'forced' : 'auto';
                 var nodeLabel = (m.node_name && m.node_name !== '') ? esc(m.node_name) : esc(m.agent_id);
                 membersTable.row.add([
                     '<a href="/web/node/' + esc(m.agent_id) + '">' + nodeLabel + '</a>',
                     isForced,
                     esc(m.reason || ''),
+                    statusBadge(m.status),
                     '<button class="btn btn-outline-danger btn-xs member-unforce" data-agent="' + esc(m.agent_id) + '" data-forced="' + (m.forced_by ? '1' : '0') + '">' + (m.forced_by ? 'Unforce' : 'Remove') + '</button>'
                 ]);
             });
             membersTable.draw();
+            renderStatusSummary(members);
         }).fail(function() { alert('Failed to load members'); });
+    }
+
+    // Renders a segmented pending/ok/ko progress bar (with percentages) plus a
+    // light legend for the group's nodes, from the status each member carries.
+    function renderStatusSummary(members) {
+        members = members || [];
+        var total = members.length;
+        var pending = members.filter(function(m) { return m.status === 'pending'; }).length;
+        var ok = members.filter(function(m) { return m.status === 'ok'; }).length;
+        var ko = members.filter(function(m) { return m.status === 'ko'; }).length;
+        var pct = function(n) { return total ? Math.round(n * 100 / total) : 0; };
+        var label = function(n) { return (total ? Math.round(n * 100 / total) : 0) + '%'; };
+        $('#group-status-summary').html(
+            '<div class="d-flex justify-content-between align-items-center mb-1">' +
+                '<span class="small text-muted">Configuration status</span>' +
+                '<span class="small text-muted">' + esc(total) + ' node(s)</span>' +
+            '</div>' +
+            '<div class="progress" style="height:24px;background:#e9ecef;">' +
+                '<div class="progress-bar bg-secondary font-weight-bold" title="pending ' + esc(pending) + '" style="width:' + pct(pending) + '%;font-size:12px;line-height:24px;overflow:visible;">' + (pct(pending) > 0 ? label(pending) : '') + '</div>' +
+                '<div class="progress-bar bg-success font-weight-bold" title="ok ' + esc(ok) + '" style="width:' + pct(ok) + '%;font-size:12px;line-height:24px;overflow:visible;">' + (pct(ok) > 0 ? label(ok) : '') + '</div>' +
+                '<div class="progress-bar bg-danger font-weight-bold" title="ko ' + esc(ko) + '" style="width:' + pct(ko) + '%;font-size:12px;line-height:24px;overflow:visible;">' + (pct(ko) > 0 ? label(ko) : '') + '</div>' +
+            '</div>' +
+            '<div class="small text-muted mt-1">' +
+                '<span class="mr-3"><span class="text-secondary">&#9679;</span> pending ' + esc(pending) + '</span>' +
+                '<span class="mr-3"><span class="text-success">&#9679;</span> ok ' + esc(ok) + '</span>' +
+                '<span><span class="text-danger">&#9679;</span> ko ' + esc(ko) + '</span>' +
+            '</div>'
+        );
+    }
+
+    function statusBadge(status) {
+        if (status === 'ok') return '<span class="badge badge-success">OK</span>';
+        if (status === 'ko') return '<span class="badge badge-danger">KO</span>';
+        return '<span class="badge badge-secondary">Pending</span>';
     }
 
     function reloadAll() {
@@ -204,10 +241,10 @@ $(document).ready(function() {
         $.ajax({ url: '/api/v1/groups/' + groupId + '/sync', method: 'POST' })
             .done(function(resp) {
                 var n = (resp && resp.synced) || 0;
-                alert('Synced: ' + n + ' node(s) marked for recompilation.');
+                alert('Configuration refresh requested for ' + n + ' node(s).');
                 loadMembers();
             })
-            .fail(function() { alert('Failed to sync group'); });
+            .fail(function() { alert('Failed to refresh group configuration'); });
     });
 
     loadGroup();

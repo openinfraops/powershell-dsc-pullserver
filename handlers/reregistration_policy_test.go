@@ -64,7 +64,10 @@ func setupReregDB(t *testing.T) *sql.DB {
 			reboot_loop INTEGER DEFAULT 0,
 			reboot_request_count INTEGER DEFAULT 0,
 			persistent INTEGER DEFAULT 0,
-			reregistration_window_until TIMESTAMP NULL
+			reregistration_window_until TIMESTAMP NULL,
+			maintenance INTEGER DEFAULT 0,
+			maintenance_reason TEXT NULL,
+			maintenance_since TIMESTAMP NULL
 		)`,
 		`CREATE TABLE agent_configurations (
 			agent_id TEXT,

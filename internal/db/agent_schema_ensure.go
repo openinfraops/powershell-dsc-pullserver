@@ -26,6 +26,9 @@ func EnsureAgentSchema(database *sql.DB, driver string) error {
 			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'reboot_request_count') ALTER TABLE agents ADD reboot_request_count INT NOT NULL DEFAULT 0`,
 			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'persistent') ALTER TABLE agents ADD persistent BIT NOT NULL DEFAULT 0`,
 			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'reregistration_window_until') ALTER TABLE agents ADD reregistration_window_until DATETIME NULL`,
+			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'maintenance') ALTER TABLE agents ADD maintenance BIT NOT NULL DEFAULT 0`,
+			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'maintenance_reason') ALTER TABLE agents ADD maintenance_reason NVARCHAR(500) NULL`,
+			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'maintenance_since') ALTER TABLE agents ADD maintenance_since DATETIME NULL`,
 		} {
 			if _, err := database.Exec(stmt); err != nil {
 				return err
@@ -49,6 +52,9 @@ func EnsureAgentSchema(database *sql.DB, driver string) error {
 		`ALTER TABLE agents ADD COLUMN reboot_request_count INTEGER DEFAULT 0`,
 		`ALTER TABLE agents ADD COLUMN persistent INTEGER DEFAULT 0`,
 		`ALTER TABLE agents ADD COLUMN reregistration_window_until TIMESTAMP NULL`,
+		`ALTER TABLE agents ADD COLUMN maintenance INTEGER DEFAULT 0`,
+		`ALTER TABLE agents ADD COLUMN maintenance_reason TEXT NULL`,
+		`ALTER TABLE agents ADD COLUMN maintenance_since TIMESTAMP NULL`,
 	}
 	for _, stmt := range statements {
 		if _, err := database.Exec(stmt); err != nil {

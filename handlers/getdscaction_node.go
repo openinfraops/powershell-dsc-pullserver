@@ -113,6 +113,26 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 	nodeStatus := "GetConfiguration"
 	details := []schema.DscActionDetail{}
 
+	// A node in maintenance is frozen: it keeps its currently applied
+	// configuration but is never assigned a new/updated one. We answer OK for
+	// each of its configurations so the LCM stops pulling (gel strict). The
+	// heartbeat is still refreshed so the node does not appear stale.
+	var maintenance bool
+	_ = database.QueryRow(`SELECT COALESCE(maintenance, 0) FROM agents WHERE agent_id = ?`, agentId).Scan(&maintenance)
+	if maintenance {
+		log.Printf("[GETDSCACTION-NODE] agentId=%q is in maintenance, configuration frozen (no new assignment)", agentId)
+		_, _ = database.Exec("UPDATE agents SET last_communication = "+db.NowExpr(global.AppConfig.Database.Driver)+", state = CASE WHEN LOWER(COALESCE(state, '')) IN ('success', 'failure') THEN state ELSE 'OK' END WHERE agent_id = ?", agentId)
+		for _, name := range configNames {
+			details = append(details, schema.DscActionDetail{ConfigurationName: name, Status: "OK"})
+		}
+		maybeSetCertificateRotationHeader(w, database, agentId)
+		resp := schema.DscActionResponse{NodeStatus: "OK", Details: details}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("ProtocolVersion", "2.0")
+		_ = json.NewEncoder(w).Encode(resp)
+		return
+	}
+
 	if err := json.Unmarshal(body, &cBody); err == nil && len(cBody.ClientStatus) > 0 {
 		// If there are multiple objects in ClientStatus, process each configuration
 		allOk := true

@@ -17,8 +17,8 @@ type Group struct {
 // GroupRule is a membership rule that assigns nodes to a group based on the
 // node name (a regular expression), a tag (key/value), or both.
 type GroupRule struct {
-	ID      int64  `json:"id"`
-	GroupID int64  `json:"group_id"`
+	ID      int64 `json:"id"`
+	GroupID int64 `json:"group_id"`
 	// MatchOn is "name", "tag" or "both".
 	MatchOn     string `json:"match_on"`
 	NamePattern string `json:"name_pattern"`
@@ -40,6 +40,10 @@ type GroupAssignment struct {
 	Reason    string `json:"reason"`
 	ForcedBy  string `json:"forced_by"`
 	ForcedAt  string `json:"forced_at"`
+	// Status is the node's configuration status relative to the group's
+	// configuration: "pending" (recompile requested / not yet applied),
+	// "ok" (applied successfully) or "ko" (apply failed).
+	Status string `json:"status"`
 }
 
 // ResolvedGroup is the effective group of a node: a forced assignment if any,

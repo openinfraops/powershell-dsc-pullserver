@@ -247,7 +247,7 @@ func ListGroupMembers(database *sql.DB, groupID int64) ([]schema.GroupAssignment
 
 // ListForcedGroupMembers returns the nodes pinned to a group.
 func ListForcedGroupMembers(database *sql.DB, groupID int64) ([]schema.GroupAssignment, error) {
-	rows, err := database.Query(`SELECT a.agent_id, COALESCE(ag.node_name, ''), a.group_id, COALESCE(g.name, ''), COALESCE(a.reason, ''), COALESCE(a.forced_by, ''), COALESCE(a.forced_at, '')
+	rows, err := database.Query(`SELECT a.agent_id, COALESCE(ag.node_name, ''), a.group_id, COALESCE(g.name, ''), COALESCE(a.reason, ''), COALESCE(a.forced_by, ''), COALESCE(a.forced_at, ''), COALESCE(ag.state, ''), COALESCE(ag.needs_recompile, 0)
 		FROM agent_group_assignments a LEFT JOIN deployment_groups g ON g.id = a.group_id LEFT JOIN agents ag ON ag.agent_id = a.agent_id WHERE a.group_id = ?`, groupID)
 	if err != nil {
 		return nil, err
@@ -256,9 +256,12 @@ func ListForcedGroupMembers(database *sql.DB, groupID int64) ([]schema.GroupAssi
 	var out []schema.GroupAssignment
 	for rows.Next() {
 		var a schema.GroupAssignment
-		if err := rows.Scan(&a.AgentID, &a.NodeName, &a.GroupID, &a.GroupName, &a.Reason, &a.ForcedBy, &a.ForcedAt); err != nil {
+		var state string
+		var needsRecompile int
+		if err := rows.Scan(&a.AgentID, &a.NodeName, &a.GroupID, &a.GroupName, &a.Reason, &a.ForcedBy, &a.ForcedAt, &state, &needsRecompile); err != nil {
 			return nil, err
 		}
+		a.Status = agentConfigStatus(needsRecompile, state)
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -285,11 +288,29 @@ func ListAutoGroupMembers(database *sql.DB, groupID int64) ([]schema.GroupAssign
 		if resolveAutoGroupID(database, id) != groupID {
 			continue
 		}
-		var nodeName string
-		_ = database.QueryRow(`SELECT COALESCE(node_name, '') FROM agents WHERE agent_id = ?`, id).Scan(&nodeName)
-		out = append(out, schema.GroupAssignment{AgentID: id, NodeName: nodeName, GroupID: groupID, GroupName: groupNameFor(database, groupID)})
+		var nodeName, state string
+		var needsRecompile int
+		_ = database.QueryRow(`SELECT COALESCE(node_name, ''), COALESCE(state, ''), COALESCE(needs_recompile, 0) FROM agents WHERE agent_id = ?`, id).Scan(&nodeName, &state, &needsRecompile)
+		out = append(out, schema.GroupAssignment{AgentID: id, NodeName: nodeName, GroupID: groupID, GroupName: groupNameFor(database, groupID), Status: agentConfigStatus(needsRecompile, state)})
 	}
 	return out, nil
+}
+
+// agentConfigStatus derives a node's configuration status relative to a group:
+// "pending" when a recompilation is requested (or the config is not yet
+// applied), "ok" when applied successfully, "ko" when the last apply failed.
+func agentConfigStatus(needsRecompile int, state string) string {
+	if needsRecompile > 0 {
+		return "pending"
+	}
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "success", "ok", "compliant":
+		return "ok"
+	case "failure":
+		return "ko"
+	default: // pending_apply, waiting_for_registration, pending_enroll, pending_reregistration, ""...
+		return "pending"
+	}
 }
 
 func groupNameFor(database *sql.DB, groupID int64) string {

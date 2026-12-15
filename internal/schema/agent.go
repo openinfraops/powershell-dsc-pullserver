@@ -1,11 +1,11 @@
 package schema
 
 type Agent struct {
-	AgentId               string              `json:"agent_id"`
-	NodeName              string              `json:"node_name"`
+	AgentId  string `json:"agent_id"`
+	NodeName string `json:"node_name"`
 	// Group is the node's effective deployment group (forced or rule-derived),
 	// nil when the node is not in any group.
-	Group *ResolvedGroup `json:"group,omitempty"`
+	Group                 *ResolvedGroup      `json:"group,omitempty"`
 	LCMVersion            *string             `json:"lcm_version,omitempty"`
 	RegistrationType      *string             `json:"registration_type,omitempty"`
 	CertificateThumbprint *string             `json:"certificate_thumbprint,omitempty"`
@@ -47,4 +47,12 @@ type Agent struct {
 	// ReregistrationWindowUntil is the upper bound (UTC) of a re-registration
 	// window opened by an admin (window mode of #87).
 	ReregistrationWindowUntil *string `json:"reregistration_window_until,omitempty"`
+	// Maintenance marks a node frozen by an admin: it keeps its current
+	// configuration but is never assigned a new/updated one (GetDscAction
+	// answers OK while in maintenance).
+	Maintenance bool `json:"maintenance"`
+	// MaintenanceReason is the admin-supplied justification for the freeze.
+	MaintenanceReason *string `json:"maintenance_reason,omitempty"`
+	// MaintenanceSince is the timestamp (UTC) the node entered maintenance.
+	MaintenanceSince *string `json:"maintenance_since,omitempty"`
 }

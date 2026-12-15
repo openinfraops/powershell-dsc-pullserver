@@ -100,10 +100,11 @@
         <div class="card-header">
             <h5 class="card-title mb-0">Linked nodes</h5>
             <span class="float-right">
-                <button id="group-sync" class="btn btn-outline-primary btn-sm" type="button">Sync (recompile)</button>
+                <button id="group-sync" class="btn btn-outline-primary btn-sm" type="button">Refresh config</button>
             </span>
         </div>
         <div class="card-body">
+            <div id="group-status-summary" class="mb-3"></div>
             <div class="form-row align-items-end">
                 <div class="form-group col-md-5 mb-2">
                     <label for="member-agent-id" class="mb-1">Agent ID</label>
@@ -123,6 +124,7 @@
                         <th>Node</th>
                         <th>Type</th>
                         <th>Reason</th>
+                        <th>Status</th>
                         <th></th>
                     </tr>
                 </thead>

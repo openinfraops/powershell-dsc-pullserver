@@ -322,7 +322,10 @@ CREATE TABLE agents (
     reboot_loop BIT NOT NULL DEFAULT 0,
     reboot_request_count INT NOT NULL DEFAULT 0,
     persistent BIT NOT NULL DEFAULT 0,
-    reregistration_window_until DATETIME NULL
+    reregistration_window_until DATETIME NULL,
+    maintenance BIT NOT NULL DEFAULT 0,
+    maintenance_reason NVARCHAR(500) NULL,
+    maintenance_since DATETIME NULL
 );
 
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='agent_configurations' AND xtype='U')

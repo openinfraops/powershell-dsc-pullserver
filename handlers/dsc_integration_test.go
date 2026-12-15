@@ -624,6 +624,9 @@ func TestRegisterHandler_NoConfigLink_WhenAgentNotCreated(t *testing.T) {
 		reboot_request_count INTEGER DEFAULT 0,
 		persistent INTEGER DEFAULT 0,
 		reregistration_window_until TIMESTAMP NULL,
+		maintenance INTEGER DEFAULT 0,
+		maintenance_reason TEXT NULL,
+		maintenance_since TIMESTAMP NULL,
 		must_fail TEXT NOT NULL
 	)`)
 	mustExec(t, database, `CREATE TABLE agent_configurations (

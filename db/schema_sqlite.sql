@@ -262,7 +262,10 @@ CREATE TABLE IF NOT EXISTS agents (
     reboot_loop INTEGER DEFAULT 0,
     reboot_request_count INTEGER DEFAULT 0,
     persistent INTEGER DEFAULT 0,
-    reregistration_window_until TIMESTAMP NULL
+    reregistration_window_until TIMESTAMP NULL,
+    maintenance INTEGER DEFAULT 0,
+    maintenance_reason TEXT NULL,
+    maintenance_since TIMESTAMP NULL
 );
 -- Index on the certificate thumbprint: the DSC middleware compares
 -- certificate_thumbprint = ? (thumbprint already lowercased) on each request;

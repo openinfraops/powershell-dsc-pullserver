@@ -23,7 +23,7 @@ func setupGroupsDB(t *testing.T) *sql.DB {
 		`CREATE TABLE deployment_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, description TEXT, position INTEGER DEFAULT 0)`,
 		`CREATE TABLE group_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER NOT NULL, match_on TEXT NOT NULL DEFAULT 'name', name_pattern TEXT, tag_key TEXT, tag_value TEXT, priority INTEGER DEFAULT 0, enabled INTEGER DEFAULT 1)`,
 		`CREATE TABLE agent_group_assignments (agent_id TEXT PRIMARY KEY, group_id INTEGER NOT NULL, reason TEXT, forced_by TEXT, forced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
-		`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, node_name TEXT)`,
+		`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, node_name TEXT, state TEXT, needs_recompile INTEGER DEFAULT 0)`,
 		`CREATE TABLE agent_tags (agent_id TEXT, tag_key TEXT NOT NULL, tag_value TEXT NOT NULL, PRIMARY KEY (agent_id, tag_key, tag_value))`,
 	}
 	for _, s := range stmts {
@@ -239,4 +239,71 @@ func containsAgent(members []schema.GroupAssignment, agentID string) bool {
 		}
 	}
 	return false
+}
+
+// TestAgentConfigStatus locks the pending/ok/ko derivation used by the group
+// member status and the "refresh config" summary.
+func TestAgentConfigStatus(t *testing.T) {
+	cases := []struct {
+		needs int
+		state string
+		want  string
+	}{
+		{1, "", "pending"},
+		{1, "ok", "pending"}, // recompile requested takes precedence
+		{0, "success", "ok"},
+		{0, "ok", "ok"},
+		{0, "compliant", "ok"},
+		{0, "failure", "ko"},
+		{0, "pending_apply", "pending"},
+		{0, "waiting_for_registration", "pending"},
+		{0, "pending_reregistration", "pending"},
+		{0, "", "pending"},
+	}
+	for _, c := range cases {
+		if got := agentConfigStatus(c.needs, c.state); got != c.want {
+			t.Errorf("agentConfigStatus(%d, %q) = %q, want %q", c.needs, c.state, got, c.want)
+		}
+	}
+}
+
+// TestListGroupMembers_StatusDerivesState verifies that each member carries the
+// derived config status (pending/ok/ko) so the group page can display it.
+func TestListGroupMembers_StatusDerivesState(t *testing.T) {
+	database := setupGroupsDB(t)
+	gid, _ := CreateGroup(database, "lot", "", 1)
+	if _, err := CreateGroupRule(database, gid, "name", ".*", "", "", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	insertAgent(t, database, "ok-node", "ok-node")
+	insertAgent(t, database, "ko-node", "ko-node")
+	insertAgent(t, database, "pending-node", "pending-node")
+	mustExecGroups(t, database, `UPDATE agents SET state = 'success' WHERE agent_id = 'ok-node'`)
+	mustExecGroups(t, database, `UPDATE agents SET state = 'failure' WHERE agent_id = 'ko-node'`)
+	mustExecGroups(t, database, `UPDATE agents SET state = 'pending_apply' WHERE agent_id = 'pending-node'`)
+
+	members, err := ListGroupMembers(database, gid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]string{}
+	for _, m := range members {
+		byID[m.AgentID] = m.Status
+	}
+	if byID["ok-node"] != "ok" {
+		t.Errorf("ok-node status = %q, want ok", byID["ok-node"])
+	}
+	if byID["ko-node"] != "ko" {
+		t.Errorf("ko-node status = %q, want ko", byID["ko-node"])
+	}
+	if byID["pending-node"] != "pending" {
+		t.Errorf("pending-node status = %q, want pending", byID["pending-node"])
+	}
+}
+
+func mustExecGroups(t *testing.T, database *sql.DB, query string, args ...interface{}) {
+	t.Helper()
+	if _, err := database.Exec(query, args...); err != nil {
+		t.Fatal(err)
+	}
 }

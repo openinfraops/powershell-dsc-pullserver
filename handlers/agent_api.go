@@ -95,7 +95,7 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Dynamic filtering
-	q := `SELECT agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, registered_at, last_communication, has_error_last_report, needs_recompile, state, reboot_pending, reboot_pending_since, reboot_requested_by, reboot_loop, reboot_request_count, deleted_at, deleted_by, persistent FROM agents WHERE 1=1`
+	q := `SELECT agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, registered_at, last_communication, has_error_last_report, needs_recompile, state, reboot_pending, reboot_pending_since, reboot_requested_by, reboot_loop, reboot_request_count, deleted_at, deleted_by, persistent, maintenance, maintenance_reason, maintenance_since FROM agents WHERE 1=1`
 	args := []interface{}{}
 	nodeName := r.URL.Query().Get("node_name")
 	if nodeName != "" {
@@ -156,7 +156,8 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 		var rebootPendingBool, rebootLoopBool, persistentBool bool
 		var rebootPendingSince, rebootRequestedBy *string
 		var rebootRequestCount int
-		if err := rows.Scan(&a.AgentId, &a.NodeName, &lcmVersion, &registrationType, &certificateThumbprint, &certificateSubject, &certificateIssuer, &certificateNotBefore, &certificateNotAfter, &registeredAt, &lastCommunication, &hasErrorBool, &needsRecompileBool, &state, &rebootPendingBool, &rebootPendingSince, &rebootRequestedBy, &rebootLoopBool, &rebootRequestCount, &deletedAt, &deletedBy, &persistentBool); err == nil {
+		var maintenanceReason, maintenanceSince *string
+		if err := rows.Scan(&a.AgentId, &a.NodeName, &lcmVersion, &registrationType, &certificateThumbprint, &certificateSubject, &certificateIssuer, &certificateNotBefore, &certificateNotAfter, &registeredAt, &lastCommunication, &hasErrorBool, &needsRecompileBool, &state, &rebootPendingBool, &rebootPendingSince, &rebootRequestedBy, &rebootLoopBool, &rebootRequestCount, &deletedAt, &deletedBy, &persistentBool, &a.Maintenance, &maintenanceReason, &maintenanceSince); err == nil {
 			// For DataTables, return the expected fields even when empty
 			empty := ""
 			a.LCMVersion = lcmVersion
@@ -205,6 +206,8 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 			a.RebootLoop = rebootLoopBool
 			a.RebootRequestCount = rebootRequestCount
 			a.Persistent = persistentBool
+			a.MaintenanceReason = maintenanceReason
+			a.MaintenanceSince = maintenanceSince
 			a.DeletedAt = deletedAt
 			a.DeletedBy = deletedBy
 			tags, tagErr := db.GetAgentTags(database, a.AgentId)
