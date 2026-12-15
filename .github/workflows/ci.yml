@@ -86,3 +86,26 @@ jobs:
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
           gosec -severity=high ./...
+
+  powershell-tests:
+    name: PowerShell secret-file permission tests
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows exercises the ACL path (owner-only DACL); Ubuntu exercises the
+        # POSIX mode 0600 path of scripts/Generate-SecureKeys.ps1.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module Pester -Scope CurrentUser -Force -SkipPublisherCheck -RequiredVersion 5.2.2
+
+      - name: Run secret-file permission tests
+        shell: pwsh
+        # -EnableExit makes Pester return a non-zero exit code on any failed test,
+        # which fails the job and thereby protects against regressions.
+        run: Invoke-Pester ./scripts/tests/Generate-SecureKeys.Tests.ps1 -Output Detailed -EnableExit

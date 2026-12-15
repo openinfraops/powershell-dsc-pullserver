@@ -34,10 +34,15 @@
     Also emit a ready-to-paste JSON block for config.json.
 
 .PARAMETER OutputFile
-    Write the generated values to the given file (creates or overwrites). The
-    file is created with permissions restricted to the current user. When this
-    parameter is supplied, the secret values are written only to that file and
-    are never printed to the host.
+    Write the generated values to the given file. The file is created with
+    permissions restricted to the current user (owner-only): on Unix-like systems
+    mode 0600, on Windows a non-inherited ACL granting FullControl only to the
+    current user. The values are first staged in a newly created private file and
+    then atomically moved/replaced into place, so broad permissions on an existing
+    destination are never preserved. An existing destination that is not already
+    owner-only, or a destination (or parent) that is a symlink/reparse point, is
+    refused. When this parameter is supplied, the secret values are written only
+    to that file and are never printed to the host.
 
 .PARAMETER PrintSecrets
     Explicitly opt in to printing the generated secret values to the host
@@ -94,6 +99,179 @@ function New-RandomSecret {
     return $b64.TrimEnd('=').Replace('+', '-').Replace('/', '_')
 }
 
+# True on Windows (NTFS ACLs), false on Unix-like systems (POSIX mode 0600).
+$script:IsWindows = [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
+
+# Returns $true when $Path (or any of its ancestor directories) is a symlink or
+# reparse point. Writing secrets through such a target could redirect the output
+# to an attacker-controlled readable location, so the caller must refuse it.
+function Test-ReparsePoint {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return $false }
+    return (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+}
+
+function Test-ReparsePointInPath {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (Test-ReparsePoint -Path $Path) { return $true }
+    $dir = Split-Path -Parent $Path
+    while ($dir) {
+        if (Test-ReparsePoint -Path $dir) { return $true }
+        $parent = Split-Path -Parent $dir
+        if (-not $parent -or $parent -eq $dir) { break }
+        $dir = $parent
+    }
+    return $false
+}
+
+# Applies owner-only permissions to $Path:
+#   - Windows: a protected (non-inherited) DACL granting FullControl only to the
+#     current user (no inherited ACEs are kept).
+#   - Unix: mode 0600 (owner read/write, group/other none).
+function Set-PrivateFilePermissions {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if ($script:IsWindows) {
+        $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+        $acl = New-Object System.Security.AccessControl.FileSecurity
+        $acl.SetAccessRuleProtection($true, $false) # disable inheritance, drop inherited ACEs
+        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+            $identity.Name,
+            [System.Security.AccessControl.FileSystemRights]::FullControl,
+            [System.Security.AccessControl.AccessControlType]::Allow)
+        $acl.AddAccessRule($rule)
+        [System.IO.File]::SetAccessControl($Path, $acl)
+    } else {
+        $mode = [System.IO.UnixFileMode]::UserRead -bor [System.IO.UnixFileMode]::UserWrite
+        [System.IO.File]::SetUnixFileMode($Path, $mode)
+    }
+}
+
+# Returns $true when $Path is readable only by the current user (owner). Used to
+# decide whether an existing destination may be overwritten without preserving
+# broad permissions.
+function Test-PrivateFilePermissions {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    if ($script:IsWindows) {
+        $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $acl = [System.IO.File]::GetAccessControl($Path)
+        foreach ($rule in $acl.Access) {
+            if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) {
+                continue
+            }
+            $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+            if ($sid -ne $currentSid) { return $false }
+        }
+        return $true
+    } else {
+        $mode = [System.IO.File]::GetUnixFileMode($Path)
+        $others = [System.IO.UnixFileMode]::GroupRead -bor [System.IO.UnixFileMode]::GroupWrite -bor `
+            [System.IO.UnixFileMode]::GroupExecute -bor [System.IO.UnixFileMode]::OtherRead -bor `
+            [System.IO.UnixFileMode]::OtherWrite -bor [System.IO.UnixFileMode]::OtherExecute
+        return (($mode -band $others) -eq 0)
+    }
+}
+
+# Writes $Content to $Path so the resulting file carries owner-only permissions.
+#
+# Security properties guaranteed:
+#   - The destination and every ancestor are rejected if they are (or resolve
+#     through) a symlink / reparse point, so the output cannot be redirected to an
+#     attacker-controlled readable target.
+#   - The content is first written to a freshly created, uniquely named file in
+#     the destination directory that is immediately restricted to the owner, then
+#     atomically moved/replaced into place. Broad permissions inherited by an
+#     existing destination are never preserved.
+#   - An existing destination that is NOT already owner-only is refused rather
+#     than silently overwritten.
+#   - Permissions are re-applied to the final destination path as a last line of
+#     defense, so the invariant holds regardless of how the OS move/replace
+#     handled the source ACL.
+function Write-PrivateSecretFile {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Content
+    )
+    if (Test-ReparsePointInPath -Path $Path) {
+        throw "Refusing to write secrets through a symlink/reparse point: $Path"
+    }
+    if (Test-Path -LiteralPath $Path) {
+        if (-not (Test-PrivateFilePermissions -Path $Path)) {
+            throw "Refusing to overwrite '$Path': the existing file is not restricted to the current user. Remove it or choose a different -OutputFile path."
+        }
+    }
+    $dir = Split-Path -Parent $Path
+    if (-not (Test-Path -LiteralPath $dir)) {
+        throw "Destination directory does not exist: $dir"
+    }
+
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $bytes = $utf8NoBom.GetBytes($Content)
+
+    $tempPath = $null
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        $candidate = Join-Path $dir (".secret-" + [System.Guid]::NewGuid().ToString("N") + ".tmp")
+        $stream = $null
+        try {
+            $stream = [System.IO.File]::Open($candidate, [System.IO.FileMode]::CreateNew,
+                [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+            $tempPath = $candidate
+            # Restrict the just-created file before any secret bytes are written.
+            Set-PrivateFilePermissions -Path $tempPath
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush()
+        } catch {
+            if ($null -ne $stream) { $stream.Dispose() }
+            if ($null -ne $tempPath -and (Test-Path -LiteralPath $tempPath)) {
+                Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
+                $tempPath = $null
+            }
+            continue
+        } finally {
+            if ($null -ne $stream) { $stream.Dispose() }
+        }
+        break
+    }
+    if (-not $tempPath) {
+        throw "Could not create a private temporary file in '$dir' to stage the secrets."
+    }
+
+    try {
+        if (Test-Path -LiteralPath $Path) {
+            # Atomically swap in the freshly created private temp file. A non-null
+            # backup is required on .NET Framework (File.Replace rejects a null
+            # backup path); we delete the backup afterwards. If the underlying
+            # filesystem lacks the NTFS replace primitive, fall back to
+            # delete+move, which still starts from the new private temp file.
+            $backup = Join-Path $dir (".secret-bak-" + [System.Guid]::NewGuid().ToString("N"))
+            try {
+                [System.IO.File]::Replace($tempPath, $Path, $backup)
+                if (Test-Path -LiteralPath $backup) {
+                    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+                }
+            } catch {
+                if (Test-Path -LiteralPath $backup) {
+                    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+                }
+                Remove-Item -LiteralPath $Path -Force
+                [System.IO.File]::Move($tempPath, $Path)
+            }
+        } else {
+            [System.IO.File]::Move($tempPath, $Path)
+        }
+        # Guarantee the final destination is owner-only, regardless of how the OS
+        # move/replace carried (or stripped) the ACL from the staged temp file.
+        Set-PrivateFilePermissions -Path $Path
+    } catch {
+        if (Test-Path -LiteralPath $tempPath) {
+            Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    }
+}
+
 $sharedSecret    = New-RandomSecret -ByteCount $SharedSecretBytes
 $registrationKey = New-RandomSecret -ByteCount $RegistrationKeyBytes
 
@@ -133,9 +311,18 @@ if ($AsJson) {
 $reportText = $report -join [Environment]::NewLine
 
 if ($OutputFile) {
-    $fullPath = Join-Path (Get-Location) $OutputFile
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($fullPath, $reportText, $utf8NoBom)
+    if ([System.IO.Path]::IsPathRooted($OutputFile)) {
+        $fullPath = [System.IO.Path]::GetFullPath($OutputFile)
+    } else {
+        # Resolve relative to the current PowerShell location (same as earlier
+        # versions); Join-Path must not prepend the CWD onto a rooted path.
+        $fullPath = [System.IO.Path]::GetFullPath((Join-Path (Get-Location) $OutputFile))
+    }
+    # Creates (or securely replaces) the destination with owner-only permissions.
+    # This refuses symlink/reparse-point targets and any existing destination that
+    # is not already restricted to the current user, and never preserves a broad
+    # inherited ACL/mode.
+    Write-PrivateSecretFile -Path $fullPath -Content $reportText
     # The restricted file is the only channel for the secret material: never echo
     # $reportText to the host, where a transcript or CI log could retain it.
     Write-Host "Secrets written to: $fullPath"
