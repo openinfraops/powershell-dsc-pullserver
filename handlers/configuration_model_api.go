@@ -477,6 +477,16 @@ func DownloadConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.mof\"", sanitizeDownloadFilename(cm.Name)))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// SAST (Aikido #nosec): the XSS flagged on w.Write below is NOT applicable.
+	// The stored MOF blob is served as a non-rendered binary attachment: the
+	// Content-Type is application/octet-stream, X-Content-Type-Options is
+	// nosniff and the Content-Disposition forces a download, so a browser never
+	// parses the bytes as HTML and no injected script can execute. Using
+	// html/template here would corrupt the MOF payload. The no-XSS guarantee
+	// (headers + byte-for-byte body) is asserted in
+	// handlers/configuration_model_download_test.go. Kept as documentational
+	// suppression; see Aikido.
+	// nosec
 	w.Write(cm.MofFile)
 }
 
