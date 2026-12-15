@@ -119,7 +119,7 @@ calls with the same `agent_id` and the same certificate) and captured through th
                  registration_type="Initial" thumbprint=aabb…ccdd is_new_node=true
 [REREG][OBS]     node_name=trace-node-01 agent_id=trace-agent-001 ip=127.0.0.1
                  registration_type="Initial" thumbprint=aabb…ccdd is_new_node=false
-[REREG][DECISION] mode=deny outcome=deny_same_cert
+[REREG][DECISION] mode=deny outcome=allowed_same_identity
                  certificate_thumbprint "aabb…ccdd" -> "aabb…ccdd"
                  registration_type "Initial" -> "Initial"
                  ip=127.0.0.1 persistent=true
@@ -142,7 +142,7 @@ trustworthy identity signal: the **certificate thumbprint** (`agents.certificate
 - A re-registration presenting the **same** thumbprint is the **same identity**
   (the companion `ReportServerWeb` registration, an LCM restart, a certificate
   re-registration with the same key). It is **not** a takeover, so `deny` accepts
-  it (audited with `outcome=deny_same_cert`).
+  it (audited with `outcome=allowed_same_identity`).
 - A re-registration presenting a **different** thumbprint is an identity change
   (the takeover case). `deny` rejects it with HTTP `403`.
 

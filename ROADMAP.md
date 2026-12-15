@@ -1,6 +1,6 @@
 # Roadmap
 
-This roadmap describes what go-dsc-pull has delivered so far and what is proposed for the next releases. It reflects the state of the project at **v1.15.1** (December 2026).
+This roadmap describes what go-dsc-pull has delivered so far and what is proposed for the next releases. It reflects the state of the project at **v1.16.0** (December 2026).
 
 > **Status:** the sections marked *Proposed* are suggestions, not commitments. Scope and order may change. Sizes are rough estimates (S: up to about a week, M: two to three weeks, L: a month or more).
 
@@ -17,21 +17,36 @@ This roadmap describes what go-dsc-pull has delivered so far and what is propose
 | February 2026 | v0.0 to v1.1 | Web console, administrator and user roles, SAML sign-in |
 | 19 November to 2 December | v1.4 to v1.11 | Pre-enrollment and per-node compilation, node trash and purge, server-side pagination, configuration diff and rollback, bulk actions, certificate rotation, re-registration policy, per-node secret encryption, append-only audit trail, syslog forwarding, grouped error reports |
 | 7 to 12 December | v1.12 to v1.15.1 | Security hardening release series: mTLS enabled by default, indexed API tokens, SAML accounts bound to the identity provider, CSRF protection, encrypted repository credentials, protected installation tree, configuration drift detection, `govulncheck` in CI, pinned CI actions |
+| 13 December | v1.16.0 | Hardening release: HTTP security headers on every response, offline-vendored client libraries, content-hash immutable asset caching, log-line injection fixes and SAST cleanup, audit for user/SAML/certificate-rotation operations, drift hardening (per-report resource cap + drift-event retention), legacy API-token path retired, full MS-DSCPM protocol mapped into the docs |
 
 See the `doc/release_v*.md` notes for the details of each version.
 
-## Next: v1.16 – Close the remaining hardening items (Proposed, size S)
+## Next: v1.17.0 (Proposed, size L)
 
-- [ ] Validate `NodeName` and `AgentId` at registration (strict allow-list, with a log-only mode for one release before enforcement) — log-only mode implemented in v1.16; strict enforcement deferred to v1.17
-- [ ] Escape every remaining admin table that prints stored text
-- [x] Send HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, minimal CSP, HSTS over HTTPS)
-- [x] Audit node-initiated certificate rotation, and refuse it when client-certificate validation is disabled
-- [x] Complete the API token migration (retire the legacy verification path)
-- [ ] Cap the number of resources recorded per report for drift detection, and add a retention task for drift events
-- [x] Default new installations to approval for ephemeral node re-registration
-- [ ] Enable report cleanup in the example configuration
+The v1.16.0 hardening items are delivered (see the Delivered table). The v1.17.0
+release carries the first step of the progressive rollout plus the strict
+registration enforcement deferred from v1.16.
 
-**Release conditions:** run the full build and test suite, exercise enrollment, report upload and rotation on **both SQLite and SQL Server**, and announce every behaviour change in the release note.
+### Evolutions planned for v1.17.0
+
+- [ ] **Strict registration validation** — enforce the `NodeName` / `AgentId`
+  allow-list at registration. v1.16 shipped the log-only mode
+  (`agent.register_validation` audit entry still accepts the registration);
+  v1.17 turns it into strict enforcement (reject malformed `AgentId` and
+  empty/whitespace `NodeName`).
+- [ ] **Progressive rollout — step 1** (see *Progressive rollout* below): groups
+  defined by tags, dependencies at 100 %, gate state, exclusions and
+  maintenance, audit of gate decisions, follow-up screen.
+- [ ] **SAST/CSP hardening follow-up** — the `{{asset}}` template function now
+  returns an auto-escaped string instead of `template.URL`, removing the last
+  `template.URL` XSS finding on the static-asset builder (defense in depth with
+  the existing strict `Content-Security-Policy`).
+
+### Release conditions
+
+Run the full build and test suite, exercise enrollment, report upload and
+rotation on **both SQLite and SQL Server**, and announce every behaviour change
+in the release note.
 
 ## Then: Progressive rollout (Proposed, size L, spread over v1.17 to v1.19)
 
@@ -65,7 +80,7 @@ A version V is released to group B when, among the **active** nodes of each grou
 
 | Release | Size | Scope |
 | --- | --- | --- |
-| v1.17 | L | Groups by tag, dependencies at 100 %, gate state, exclusions and maintenance, audit, follow-up screen |
+| v1.17.0 | L | Groups by tag, dependencies at 100 %, gate state, exclusions and maintenance, audit, follow-up screen |
 | v1.18 | M | Minimum percentage, observation time, automatic freeze on failure rate, role dependencies (database before application) |
 | v1.19 | M | Waves inside a group (for example 10 %, 50 %, 100 % selected by a stable hash of the node id), dependency graph view, API and Terraform support, notifications |
 
