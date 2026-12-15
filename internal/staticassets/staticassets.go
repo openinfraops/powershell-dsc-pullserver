@@ -75,22 +75,25 @@ func hashFor(webPath string) string {
 // browser can cache it immutably; the URL changes whenever the content changes.
 // When the path is unknown (for example the file is not inside the web dir) it
 // is returned unchanged, so {{asset}} degrades gracefully.
-func Asset(webPath string) template.URL {
+//
+// Asset deliberately returns a plain string instead of template.URL: the value
+// is emitted inside a URL attribute context, and html/template escapes (or
+// rejects) any unsafe value there. webPath is always a hard-coded asset path in
+// a .tmpl (e.g. {{asset "/web/style.css"}}) and h is a SHA-256 hex prefix, so
+// neither is attacker-controlled, but returning an escaped string keeps the
+// output XSS-safe even if a path ever became data-driven. Static paths like
+// /web/app.js?v=<hash> are emitted unchanged, so asset loading is unaffected.
+func Asset(webPath string) string {
 	h := hashFor(webPath)
 	if h == "" {
-		// #nosec G203 -- webPath is always a hard-coded asset path in a .tmpl
-		// (e.g. {{asset "/web/style.css"}}), never user-controlled; an
-		// unknown path degrades to the plain, trusted URL.
-		return template.URL(webPath)
+		// Unknown path degrades to the plain, trusted URL.
+		return webPath
 	}
 	sep := "?"
 	if strings.Contains(webPath, "?") {
 		sep = "&"
 	}
-	// #nosec G203 -- webPath is a hard-coded asset path and h is a SHA-256 hex
-	// prefix, neither attacker-controlled; the trusted URL stops the template
-	// engine from percent-encoding the path (which would break asset loading).
-	return template.URL(webPath + sep + versionParam + "=" + h)
+	return webPath + sep + versionParam + "=" + h
 }
 
 // FuncMap returns the template functions used to render cache-busted asset URLs.
