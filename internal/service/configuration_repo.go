@@ -239,6 +239,15 @@ func SyncAndCompileConfigurationsForNodeContext(config ConfigurationRepoConfig, 
 	// (Unprotect-CmsMessage). No secret is exposed in the process command line.
 	secretArgs, secretEnv := secretKeyCommandExtras(config)
 	args = append(args, secretArgs...)
+	// SAST (Aikido #nosec): command-injection flagged on the line below is NOT
+	// applicable. exec.CommandContext is invoked with an argv slice, so the
+	// process is spawned directly (CreateProcess/execve) with no sh/cmd shell;
+	// shell metacharacters are therefore never interpreted. No user-controlled
+	// data is placed on the command line (names/nodes/tags travel via the JSON
+	// -NodeContextPath file, see writeNodeCompilationContext), and
+	// PowerShellExecutable is a server-admin configuration value (default "pwsh"),
+	// not attacker input. Kept as documentational suppression; see Aikido.
+	// nosec
 	cmd := exec.CommandContext(ctx, config.PowerShellExecutable, args...)
 	cmd.Dir = repoDir
 	// Only an explicit allowlist of runtime variables is passed to the
