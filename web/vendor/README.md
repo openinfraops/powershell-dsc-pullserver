@@ -18,12 +18,21 @@ it to keep the icons working.
 | AdminLTE | 3.2 | CSS + JS | MIT | https://adminlte.io |
 | Font Awesome Free | 5.15.4 | CSS + webfonts | Fonts: SIL OFL 1.1 · Icons: CC BY 4.0 · Code: MIT | https://fontawesome.com |
 | Chart.js | 4.6.3 | JS (UMD) | MIT | https://www.chartjs.org |
+| vis-network | 9.1.9 | JS | Dual: Apache 2.0 / MIT | https://visjs.github.io/vis-network/ |
+| D3.js | 7.9.2 | JS | ISC | https://d3js.org |
 
 > Chart.js is loaded as the UMD global build (`chart.umd.js`), which exposes the
 > `Chart` global expected by `web/node.js` (`new Chart(...)`). It is pinned to
 > `4.6.3` because the console uses the v3/v4 dataset/scale configuration
 > (`scales: { y, x }`, `plugins.legend`, `plugins.tooltip.callbacks`), not the
 > legacy v2 `yAxes`/`xAxes` form.
+
+> `vis-network` and `D3.js` are loaded by the **deployment groups** page
+> (`templates/groups.tmpl`) to render the dependency-graph view.
+> `vis-network.min.js` provides the `vis` network graph and `d3.v7.min.js` the
+> D3 select/scale helpers used to lay it out. Both are shipped as UMD single
+> files and referenced through `{{asset "/web/vendor/vis/vis-network.min.js"}}`
+> and `{{asset "/web/vendor/d3/d3.v7.min.js"}}`.
 
 The static `/web/` handler serves these files from disk
 (`internal/routes/web_routes.go`), so they are packaged into the release zip
