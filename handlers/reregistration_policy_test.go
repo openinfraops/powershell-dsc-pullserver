@@ -90,6 +90,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 			drift_period_hours INTEGER NULL,
 			drift_alert_repeat_minutes INTEGER NULL,
 			drift_max_resources_per_report INTEGER NULL,
+			registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE TABLE audit (
@@ -108,7 +109,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 			t.Fatalf("create table: %v", err)
 		}
 	}
-	if _, err := database.Exec(`INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported, reregistration_mode, ephemeral_reregistration_mode) VALUES (1, 0, 30, 1, 'deny', 'allow')`); err != nil {
+	if _, err := database.Exec(`INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported, reregistration_mode, ephemeral_reregistration_mode, registration_validation_mode) VALUES (1, 0, 30, 1, 'deny', 'allow', 'lax')`); err != nil {
 		t.Fatalf("seed dsc_settings: %v", err)
 	}
 

@@ -27,6 +27,7 @@ type DscSettingsDTO struct {
 	DriftPeriodHours            *int    `json:"drift_period_hours"`
 	DriftAlertRepeatMinutes     *int    `json:"drift_alert_repeat_minutes"`
 	DriftMaxResourcesPerReport  *int    `json:"drift_max_resources_per_report"`
+	RegistrationValidationMode  string  `json:"registration_validation_mode"`
 }
 
 // normalizePersistentRegex validates the "persistent" name rule (#2). Returns the
@@ -97,6 +98,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			DriftPeriodHours:            settings.DriftPeriodHours,
 			DriftAlertRepeatMinutes:     settings.DriftAlertRepeatMinutes,
 			DriftMaxResourcesPerReport:  settings.DriftMaxResourcesPerReport,
+			RegistrationValidationMode:  settings.RegistrationValidationMode,
 		})
 
 	case http.MethodPut:
@@ -116,6 +118,11 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if !validReregistrationMode(req.EphemeralReregistrationMode) {
 			http.Error(w, "ephemeral_reregistration_mode must be one of deny, approval, proof, window, allow", http.StatusBadRequest)
+			return
+		}
+		// The registration validation mode only accepts lax or strict.
+		if !validRegistrationValidationMode(req.RegistrationValidationMode) {
+			http.Error(w, "registration_validation_mode must be one of lax, strict", http.StatusBadRequest)
 			return
 		}
 		// The "persistent" name rule (#2) must be a valid regex (RE2).
@@ -167,6 +174,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			DriftPeriodHours:            req.DriftPeriodHours,
 			DriftAlertRepeatMinutes:     req.DriftAlertRepeatMinutes,
 			DriftMaxResourcesPerReport:  req.DriftMaxResourcesPerReport,
+			RegistrationValidationMode:  req.RegistrationValidationMode,
 			LegacyImported:              true,
 		}); err != nil {
 			http.Error(w, "Failed to save DSC settings", http.StatusInternalServerError)

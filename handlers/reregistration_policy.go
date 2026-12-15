@@ -64,6 +64,18 @@ func validReregistrationMode(mode string) bool {
 	return false
 }
 
+// validRegistrationValidationMode checks that a registration validation mode is
+// recognized: "lax" (accept a malformed AgentId / empty NodeName but audit) or
+// "strict" (reject with 400). Normalizes case/whitespace like the re-registration
+// mode.
+func validRegistrationValidationMode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "lax", "strict":
+		return true
+	}
+	return false
+}
+
 // applyReregistrationPolicy applies the re-registration policy (#87) to a node,
 // persistent or ephemeral. It must be called BEFORE the upsert, so the old
 // thumbprint is read in its pre-modification state.

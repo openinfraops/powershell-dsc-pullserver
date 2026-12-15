@@ -217,6 +217,7 @@ CREATE TABLE IF NOT EXISTS dsc_settings (
     drift_period_hours INTEGER NULL,
     drift_alert_repeat_minutes INTEGER NULL,
     drift_max_resources_per_report INTEGER NULL,
+    registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported) VALUES (1, 0, 30, 1);

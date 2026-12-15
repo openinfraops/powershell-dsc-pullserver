@@ -57,6 +57,22 @@
               First-time enrollment and TEMP (pre-enrolled) nodes are never gated.
             </small>
           </div>
+          <div class="form-group">
+            <label for="registration_validation_mode">Registration validation mode</label>
+            <select class="form-control" id="registration_validation_mode" name="registration_validation_mode">
+              <option value="strict">strict</option>
+              <option value="lax">lax</option>
+            </select>
+            <small class="form-text text-muted">
+              Controls how the server treats an authenticated registration whose
+              <code>AgentId</code> is malformed (not a well-formed GUID) or whose
+              <code>NodeName</code> is empty.
+              <ul class="mt-1 mb-0">
+                <li><code>strict</code> &mdash; reject the registration with a <code>400</code> (default, safest). The node is not persisted.</li>
+                <li><code>lax</code> &mdash; accept the registration but write an observational audit entry (<code>agent.register_validation</code>). Same behavior as before this setting existed.</li>
+              </ul>
+            </small>
+          </div>
           <div class="form-group form-check">
             <input type="checkbox" class="form-check-input" id="default_persistent" name="default_persistent">
             <label class="form-check-label" for="default_persistent">New nodes are persistent by default</label>

@@ -17,7 +17,10 @@ func TestPersistentRuleApplyHandler(t *testing.T) {
 	if _, err := database.Exec(`UPDATE dsc_settings SET persistent_name_regex = ? WHERE id = 1`, `^prod-`); err != nil {
 		t.Fatalf("set persistent_name_regex: %v", err)
 	}
-	seed := []struct{ id, name string; persistent int }{
+	seed := []struct {
+		id, name   string
+		persistent int
+	}{
 		{"a1", "prod-web-01", 0},
 		{"a2", "prod-db-01", 0},
 		{"a3", "dev-web-01", 0},
@@ -112,6 +115,57 @@ func TestDscSettingsPut_InvalidRegex(t *testing.T) {
 	}
 }
 
+// TestDscSettingsPut_InvalidValidationMode verifies that PUT /api/v1/dsc/settings
+// rejects an unknown registration_validation_mode (must be lax or strict).
+func TestDscSettingsPut_InvalidValidationMode(t *testing.T) {
+	database := setupReregDB(t)
+	token := seedAPIToken(t, database, "admin")
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/dsc/settings",
+		bytes.NewReader([]byte(`{"certificate_rotation_enabled":false,"certificate_renewal_days":30,"reregistration_mode":"deny","ephemeral_reregistration_mode":"approval","default_persistent":true,"registration_validation_mode":"bogus"}`)))
+	req.Header.Set("Authorization", "Token "+token)
+	req = req.WithContext(context.WithValue(req.Context(), "userId", "admin@example.com"))
+	w := httptest.NewRecorder()
+	DscSettingsAPIHandler(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid registration_validation_mode, got %d (body=%s)", w.Code, w.Body.String())
+	}
+}
+
+// TestDscSettingsPut_ValidValidationMode verifies that PUT /api/v1/dsc/settings
+// accepts lax/strict and persists the value (round-trips through GET).
+func TestDscSettingsPut_ValidValidationMode(t *testing.T) {
+	database := setupReregDB(t)
+	token := seedAPIToken(t, database, "admin")
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/dsc/settings",
+		bytes.NewReader([]byte(`{"certificate_rotation_enabled":false,"certificate_renewal_days":30,"reregistration_mode":"deny","ephemeral_reregistration_mode":"approval","default_persistent":true,"registration_validation_mode":"lax"}`)))
+	req.Header.Set("Authorization", "Token "+token)
+	req = req.WithContext(context.WithValue(req.Context(), "userId", "admin@example.com"))
+	w := httptest.NewRecorder()
+	DscSettingsAPIHandler(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on valid registration_validation_mode, got %d (body=%s)", w.Code, w.Body.String())
+	}
+
+	// Round-trip: GET returns the persisted value.
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/dsc/settings", nil)
+	getReq.Header.Set("Authorization", "Token "+token)
+	getReq = getReq.WithContext(context.WithValue(getReq.Context(), "userId", "admin@example.com"))
+	getW := httptest.NewRecorder()
+	DscSettingsAPIHandler(getW, getReq)
+	if getW.Code != http.StatusOK {
+		t.Fatalf("expected 200 on GET, got %d (body=%s)", getW.Code, getW.Body.String())
+	}
+	var got DscSettingsDTO
+	if err := json.Unmarshal(getW.Body.Bytes(), &got); err != nil {
+		t.Fatalf("unmarshal GET response: %v", err)
+	}
+	if got.RegistrationValidationMode != "lax" {
+		t.Fatalf("expected persisted registration_validation_mode 'lax', got %q", got.RegistrationValidationMode)
+	}
+}
+
 // TestNonPersistentRuleApplyHandler verifies the "non-persistent" name rule (#2)
 // via the admin endpoint: dry-run (preview without writes) then real application.
 func TestNonPersistentRuleApplyHandler(t *testing.T) {
@@ -120,7 +174,10 @@ func TestNonPersistentRuleApplyHandler(t *testing.T) {
 	if _, err := database.Exec(`UPDATE dsc_settings SET non_persistent_name_regex = ? WHERE id = 1`, `^(dev|test)-`); err != nil {
 		t.Fatalf("set non_persistent_name_regex: %v", err)
 	}
-	seed := []struct{ id, name string; persistent int }{
+	seed := []struct {
+		id, name   string
+		persistent int
+	}{
 		{"a1", "dev-web-01", 1},
 		{"a2", "test-db-01", 1},
 		{"a3", "prod-web-01", 1},

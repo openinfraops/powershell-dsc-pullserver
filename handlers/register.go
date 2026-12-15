@@ -154,11 +154,20 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	ip := auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies)
 	detectAndAuditIdentityChange(database, driver, agentId, nodeName, thumbprint, registrationType, ip, isNewNode, tempAgentId)
 
-	// Soft, observational validation (roadmap item 1): log a warning in the
-	// audit when the AgentId is not a well-formed GUID or the NodeName is empty,
-	// but still ACCEPT the registration. No security notification is raised.
-	// Revisit for a strict mode (reject 400) in a future release.
-	auditRegistrationValidationWarning(database, driver, agentId, nodeName, ip)
+	// Registration validation (roadmap item 1), per dsc_settings.registration_validation_mode:
+	//   - strict (default): a malformed AgentId or an empty NodeName is REJECTED
+	//     with 400 (the registration is not persisted).
+	//   - lax: the registration is ACCEPTED but an observational audit entry
+	//     (agent.register_validation) is written (v1.16 behavior).
+	validationMode := "strict"
+	if settings, sErr := db.GetDscSettings(database); sErr == nil && settings.RegistrationValidationMode != "" {
+		validationMode = settings.RegistrationValidationMode
+	}
+	if rejected, msg := validateRegistrationFields(database, driver, agentId, nodeName, ip, validationMode); rejected {
+		logs.WriteLogFile(fmt.Sprintf("[REGISTER][VALIDATION] REJECTED (mode=%s): %s", validationMode, msg))
+		http.Error(w, "Bad request: "+msg, http.StatusBadRequest)
+		return
+	}
 
 	// Observability for the re-registration policy (#87): capture, for EVERY
 	// registration (new enrollment, re-registration, rejected) the incoming
@@ -481,31 +490,50 @@ func isValidGUID(s string) bool {
 	return true
 }
 
-// auditRegistrationValidationWarning emits a SOFT, observational audit entry
-// (and a server log line) when an authenticated registration carries a
-// malformed AgentId or an empty NodeName. The registration is still accepted:
-// per the MS-DSCPM schema, AgentId is a GUID (free-form if absent → generated)
-// and AgentInformation.NodeName is nullable. The goal is to observe the volume
-// in a release before possibly enforcing a strict mode (v1.17.0).
+// validateRegistrationFields enforces the AgentId/NodeName registration
+// validation policy (roadmap item 1) according to
+// dsc_settings.registration_validation_mode:
 //
-// No security notification is generated: the action is deliberately NOT in the
-// sensitive set that maybeGenerateSecurityNotification materializes (audited
-// only, never escalated to the notification tray).
-func auditRegistrationValidationWarning(database *sql.DB, driver, agentId, nodeName, ip string) {
-	if database == nil {
-		return
+//   - "strict": a non-empty malformed AgentId or an empty/whitespace NodeName is
+//     REJECTED. Returns (true, reason). No registration is persisted.
+//   - "lax": the registration is accepted but an observational audit entry
+//     (agent.register_validation) and a server log line are written (v1.16
+//     behavior). Returns (false, "").
+//
+// Per the MS-DSCPM schema, AgentId is a GUID (free-form if absent → generated)
+// and AgentInformation.NodeName is nullable, so an EMPTY agentId is not
+// flagged: only a non-empty malformed value is. No security notification is
+// generated: the action is deliberately NOT in the sensitive set that
+// maybeGenerateSecurityNotification materializes (audited only, never escalated
+// to the notification tray).
+func validateRegistrationFields(database *sql.DB, driver, agentId, nodeName, ip, mode string) (bool, string) {
+	if mode != "strict" {
+		// lax: soft, observational audit only.
+		if database == nil {
+			return false, ""
+		}
+		actor := nodeActor(agentId)
+		if agentId != "" && !isValidGUID(agentId) {
+			details := fmt.Sprintf("AgentId is not a valid GUID (accepted, lax validation): agent_id=%s node_name=%s", agentId, nodeName)
+			_ = db.InsertAudit(database, driver, actor, "agent.register_validation", "agent", details, ip)
+			logs.WriteLogFile(fmt.Sprintf("[REGISTER][VALIDATION] WARNING %s", details))
+		}
+		if strings.TrimSpace(nodeName) == "" {
+			details := fmt.Sprintf("NodeName is empty/whitespace (accepted, lax validation): agent_id=%s", agentId)
+			_ = db.InsertAudit(database, driver, actor, "agent.register_validation", "agent", details, ip)
+			logs.WriteLogFile(fmt.Sprintf("[REGISTER][VALIDATION] WARNING %s", details))
+		}
+		return false, ""
 	}
-	actor := nodeActor(agentId)
+
+	// strict: reject a malformed (non-empty) AgentId or an empty NodeName.
 	if agentId != "" && !isValidGUID(agentId) {
-		details := fmt.Sprintf("AgentId is not a valid GUID (accepted for now, soft validation): agent_id=%s node_name=%s", agentId, nodeName)
-		_ = db.InsertAudit(database, driver, actor, "agent.register_validation", "agent", details, ip)
-		logs.WriteLogFile(fmt.Sprintf("[REGISTER][VALIDATION] WARNING %s", details))
+		return true, fmt.Sprintf("AgentId is not a valid GUID: %s", agentId)
 	}
 	if strings.TrimSpace(nodeName) == "" {
-		details := fmt.Sprintf("NodeName is empty/whitespace (accepted for now, soft validation): agent_id=%s", agentId)
-		_ = db.InsertAudit(database, driver, actor, "agent.register_validation", "agent", details, ip)
-		logs.WriteLogFile(fmt.Sprintf("[REGISTER][VALIDATION] WARNING %s", details))
+		return true, "NodeName is empty/whitespace"
 	}
+	return false, ""
 }
 
 // randomHex generates n hexadecimal characters via crypto/rand (a

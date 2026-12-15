@@ -45,6 +45,7 @@ func sendreportDB(t *testing.T) *sql.DB {
 		default_persistent INTEGER NOT NULL DEFAULT 1,
 		persistent_name_regex TEXT NULL,
 		non_persistent_name_regex TEXT NULL,
+		registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 	)`)
 	mustExec(t, database, `INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported) VALUES (1, 0, 30, 1)`)

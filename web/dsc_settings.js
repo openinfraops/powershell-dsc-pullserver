@@ -14,6 +14,7 @@ $(function() {
             certificate_renewal_days: c.certificate_renewal_days || 30,
             reregistration_mode: c.reregistration_mode || 'deny',
             ephemeral_reregistration_mode: c.ephemeral_reregistration_mode || 'approval',
+            registration_validation_mode: c.registration_validation_mode || 'strict',
             default_persistent: !!c.default_persistent,
             persistent_name_regex: c.persistent_name_regex || '',
             non_persistent_name_regex: c.non_persistent_name_regex || '',
@@ -32,6 +33,7 @@ $(function() {
                 const cfg = normalizeSettings(s);
                 $('#reregistration_mode').val(cfg.reregistration_mode);
                 $('#ephemeral_reregistration_mode').val(cfg.ephemeral_reregistration_mode);
+                $('#registration_validation_mode').val(cfg.registration_validation_mode);
                 $('#certificate_rotation_enabled').prop('checked', cfg.certificate_rotation_enabled);
                 $('#certificate_renewal_days').val(cfg.certificate_renewal_days);
                 $('#default_persistent').prop('checked', cfg.default_persistent);
@@ -61,6 +63,7 @@ $(function() {
             certificate_renewal_days: renewDays,
             reregistration_mode: $('#reregistration_mode').val(),
             ephemeral_reregistration_mode: $('#ephemeral_reregistration_mode').val(),
+            registration_validation_mode: $('#registration_validation_mode').val(),
             default_persistent: $('#default_persistent').prop('checked'),
             persistent_name_regex: $('#persistent_name_regex').val().trim(),
             non_persistent_name_regex: $('#non_persistent_name_regex').val().trim()
@@ -97,6 +100,7 @@ $(function() {
             certificate_renewal_days: renewDays,
             reregistration_mode: $('#reregistration_mode').val(),
             ephemeral_reregistration_mode: $('#ephemeral_reregistration_mode').val(),
+            registration_validation_mode: $('#registration_validation_mode').val(),
             default_persistent: $('#default_persistent').prop('checked'),
             persistent_name_regex: $('#persistent_name_regex').val().trim(),
             non_persistent_name_regex: $('#non_persistent_name_regex').val().trim()
