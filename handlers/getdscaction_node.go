@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
@@ -121,7 +120,7 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 	_ = database.QueryRow(`SELECT COALESCE(maintenance, 0) FROM agents WHERE agent_id = ?`, agentId).Scan(&maintenance)
 	if maintenance {
 		log.Printf("[GETDSCACTION-NODE] agentId=%q is in maintenance, configuration frozen (no new assignment)", agentId)
-		_, _ = database.Exec("UPDATE agents SET last_communication = "+db.NowExpr(global.AppConfig.Database.Driver)+", state = CASE WHEN LOWER(COALESCE(state, '')) IN ('success', 'failure') THEN state ELSE 'OK' END WHERE agent_id = ?", agentId)
+		_, _ = database.Exec("UPDATE agents SET last_communication = ?, state = CASE WHEN LOWER(COALESCE(state, '')) IN ('success', 'failure') THEN state ELSE 'OK' END WHERE agent_id = ?", time.Now().UTC(), agentId)
 		for _, name := range configNames {
 			details = append(details, schema.DscActionDetail{ConfigurationName: name, Status: "OK"})
 		}
@@ -141,7 +140,7 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 	// heartbeat is still refreshed so the node does not appear stale.
 	if decision, err := db.EvaluateGate(database, agentId); err == nil && decision.Blocked {
 		log.Printf("[GETDSCACTION-NODE] agentId=%q gated by rollout (group=%q, state=%s): %s", agentId, decision.GroupName, decision.State, decision.Reason)
-		_, _ = database.Exec("UPDATE agents SET last_communication = "+db.NowExpr(global.AppConfig.Database.Driver)+" WHERE agent_id = ?", agentId)
+		_, _ = database.Exec("UPDATE agents SET last_communication = ? WHERE agent_id = ?", time.Now().UTC(), agentId)
 		for _, name := range configNames {
 			details = append(details, schema.DscActionDetail{ConfigurationName: name, Status: "OK"})
 		}
@@ -183,7 +182,7 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 				} else {
 					hash := sha256SumHex(mofBytes)
 					log.Printf("[GETDSCACTION-NODE] Config=%s, Hash sent=%s, Hash computed=%s", logs.SanitizeLogMessage(configName), logs.SanitizeLogMessage(cs.Checksum), hash)
-					_, err := database.Exec("UPDATE configuration_model SET last_usage = "+db.NowExpr(global.AppConfig.Database.Driver)+" WHERE LOWER(name) = LOWER(?)", configName)
+					_, err := database.Exec("UPDATE configuration_model SET last_usage = ? WHERE LOWER(name) = LOWER(?)", time.Now().UTC(), configName)
 					log.Printf("[GETDSCACTION-NODE] Updating last_usage for configName='%s', err=%v", logs.SanitizeLogMessage(configName), err)
 					// Progressive rollout: record the configuration version we
 					// served to this node (the optimistic "in flight" value); the
@@ -215,7 +214,7 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 			// not "did your last apply succeed": overwriting a report Failure with
 			// 'OK' here made a node with a failing DSC report appear as OK on the
 			// Nodes page while /web/node still showed the Failure.
-			_, err = database.Exec("UPDATE agents SET last_communication = "+db.NowExpr(global.AppConfig.Database.Driver)+", state = CASE WHEN LOWER(COALESCE(state, '')) IN ('success', 'failure') THEN state ELSE 'OK' END WHERE agent_id = ?", agentId)
+			_, err = database.Exec("UPDATE agents SET last_communication = ?, state = CASE WHEN LOWER(COALESCE(state, '')) IN ('success', 'failure') THEN state ELSE 'OK' END WHERE agent_id = ?", time.Now().UTC(), agentId)
 			if err != nil {
 				log.Printf("[GETDSCACTION-NODE] Error updating last_communication state OK: %v", err)
 			}

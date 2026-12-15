@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/cryptosecret"
 )
@@ -88,7 +89,7 @@ func GetConfigurationRepoSettings(database *sql.DB) (ConfigurationRepoSettings, 
 }
 
 func SaveConfigurationRepoSettings(database *sql.DB, driver string, settings ConfigurationRepoSettings) error {
-	nowExpr := NowExpr(driver)
+	now := time.Now().UTC()
 	// Encrypt the credential at rest before it touches the database. An empty
 	// value is left empty; an already-encrypted value is not double-encrypted.
 	password, passErr := encryptAtRest(settings.RepositoryPassword)
@@ -98,18 +99,18 @@ func SaveConfigurationRepoSettings(database *sql.DB, driver string, settings Con
 	settings.RepositoryPassword = password
 	if driver == "mssql" || driver == "sqlserver" {
 		_, err := database.Exec(`IF EXISTS (SELECT 1 FROM configuration_repo_settings WHERE id = 1)
-UPDATE configuration_repo_settings SET enabled = ?, repository_url = ?, branch = ?, checkout_directory = ?, compiler_script = ?, powershell_executable = ?, repository_username = ?, repository_password = ?, sync_interval_mins = ?, compile_on_node_registration = ?, legacy_imported = ?, updated_at = `+nowExpr+` WHERE id = 1
+UPDATE configuration_repo_settings SET enabled = ?, repository_url = ?, branch = ?, checkout_directory = ?, compiler_script = ?, powershell_executable = ?, repository_username = ?, repository_password = ?, sync_interval_mins = ?, compile_on_node_registration = ?, legacy_imported = ?, updated_at = ? WHERE id = 1
 ELSE
 INSERT INTO configuration_repo_settings (id, enabled, repository_url, branch, checkout_directory, compiler_script, powershell_executable, repository_username, repository_password, sync_interval_mins, compile_on_node_registration, legacy_imported) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			settings.Enabled, settings.URL, settings.Branch, settings.Directory, settings.CompilerScript, settings.PowerShellExecutable, settings.RepositoryUsername, settings.RepositoryPassword, settings.SyncIntervalMins, settings.CompileOnNodeRegistration, settings.LegacyImported,
+			settings.Enabled, settings.URL, settings.Branch, settings.Directory, settings.CompilerScript, settings.PowerShellExecutable, settings.RepositoryUsername, settings.RepositoryPassword, settings.SyncIntervalMins, settings.CompileOnNodeRegistration, settings.LegacyImported, now,
 			settings.Enabled, settings.URL, settings.Branch, settings.Directory, settings.CompilerScript, settings.PowerShellExecutable, settings.RepositoryUsername, settings.RepositoryPassword, settings.SyncIntervalMins, settings.CompileOnNodeRegistration, settings.LegacyImported,
 		)
 		return err
 	}
 	_, err := database.Exec(`INSERT INTO configuration_repo_settings (id, enabled, repository_url, branch, checkout_directory, compiler_script, powershell_executable, repository_username, repository_password, sync_interval_mins, compile_on_node_registration, legacy_imported, updated_at)
-VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+nowExpr+`)
-ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled, repository_url = excluded.repository_url, branch = excluded.branch, checkout_directory = excluded.checkout_directory, compiler_script = excluded.compiler_script, powershell_executable = excluded.powershell_executable, repository_username = excluded.repository_username, repository_password = excluded.repository_password, sync_interval_mins = excluded.sync_interval_mins, compile_on_node_registration = excluded.compile_on_node_registration, legacy_imported = excluded.legacy_imported, updated_at = `+nowExpr+``,
-		settings.Enabled, settings.URL, settings.Branch, settings.Directory, settings.CompilerScript, settings.PowerShellExecutable, settings.RepositoryUsername, settings.RepositoryPassword, settings.SyncIntervalMins, settings.CompileOnNodeRegistration, settings.LegacyImported,
+VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled, repository_url = excluded.repository_url, branch = excluded.branch, checkout_directory = excluded.checkout_directory, compiler_script = excluded.compiler_script, powershell_executable = excluded.powershell_executable, repository_username = excluded.repository_username, repository_password = excluded.repository_password, sync_interval_mins = excluded.sync_interval_mins, compile_on_node_registration = excluded.compile_on_node_registration, legacy_imported = excluded.legacy_imported, updated_at = ?`,
+		settings.Enabled, settings.URL, settings.Branch, settings.Directory, settings.CompilerScript, settings.PowerShellExecutable, settings.RepositoryUsername, settings.RepositoryPassword, settings.SyncIntervalMins, settings.CompileOnNodeRegistration, settings.LegacyImported, now, now,
 	)
 	return err
 }

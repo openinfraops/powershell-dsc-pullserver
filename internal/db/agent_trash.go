@@ -35,7 +35,7 @@ func PurgeDeletedAgents(database *sql.DB, driver string, retentionDays int) (int
 	var err error
 
 	if driver == "mssql" || driver == "sqlserver" {
-		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE deleted_at IS NOT NULL AND deleted_at < DATEADD(day, -?, `+NowExpr(driver)+`)`, retentionDays)
+		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE deleted_at IS NOT NULL AND deleted_at < DATEADD(day, -?, ?)`, retentionDays, time.Now().UTC())
 	} else {
 		modifier := fmt.Sprintf("-%d days", retentionDays)
 		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE deleted_at IS NOT NULL AND datetime(deleted_at) < datetime('now', ?)`, modifier)
@@ -130,7 +130,7 @@ func TrashInactiveEphemeralNodes(database *sql.DB, driver string, inactiveDays i
 	var err error
 
 	if driver == "mssql" || driver == "sqlserver" {
-		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE persistent = 0 AND deleted_at IS NULL AND agent_id NOT LIKE 'TEMP-%' AND LOWER(COALESCE(state, '')) != 'waiting_for_registration' AND COALESCE(last_communication, registered_at) < DATEADD(day, -?, `+NowExpr(driver)+`)`, inactiveDays)
+		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE persistent = 0 AND deleted_at IS NULL AND agent_id NOT LIKE 'TEMP-%' AND LOWER(COALESCE(state, '')) != 'waiting_for_registration' AND COALESCE(last_communication, registered_at) < DATEADD(day, -?, ?)`, inactiveDays, time.Now().UTC())
 	} else {
 		modifier := fmt.Sprintf("-%d days", inactiveDays)
 		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE persistent = 0 AND deleted_at IS NULL AND agent_id NOT LIKE 'TEMP-%' AND LOWER(COALESCE(state, '')) != 'waiting_for_registration' AND datetime(COALESCE(last_communication, registered_at)) < datetime('now', ?)`, modifier)
@@ -156,8 +156,8 @@ func TrashInactiveEphemeralNodes(database *sql.DB, driver string, inactiveDays i
 	return trashed, nil
 }
 
-func collectDeletedAgentIDs(database *sql.DB, query string, arg interface{}) ([]string, error) {
-	rows, err := database.Query(query, arg)
+func collectDeletedAgentIDs(database *sql.DB, query string, args ...interface{}) ([]string, error) {
+	rows, err := database.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

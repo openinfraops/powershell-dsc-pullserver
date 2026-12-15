@@ -144,7 +144,7 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 				log.Printf("[SENDREPORT] Inserting report in database: agent_id=%s, job_id=%s, operation_type=%s", agentId, report.JobId, report.OperationType)
 				insRes, err := tx.Exec(`INSERT INTO reports (
 						agent_id, job_id, report_format_version, operation_type, refresh_mode, status, start_time, end_time, reboot_requested, errors, status_data, additional_data, mof_applied, raw_json, created_at
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+db.NowExpr(global.AppConfig.Database.Driver)+`)`,
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 					agentId,
 					report.JobId,
 					report.ReportFormatVersion,
@@ -159,6 +159,7 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 					string(additionalDataJson),
 					mofApplied,
 					string(reportBody),
+					time.Now().UTC(),
 				)
 				if err != nil {
 					log.Printf("[SENDREPORT] Error inserting report in database: %v", err)
@@ -168,9 +169,9 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			// Always update the agent heartbeat. The frontend assumes a storage in
-			// UTC (parseUtc adds 'Z'); MSSQL CURRENT_TIMESTAMP is local, hence
-			// GETUTCDATE() via db.NowExpr.
-			_, err = tx.Exec("UPDATE agents SET last_communication = "+db.NowExpr(global.AppConfig.Database.Driver)+" WHERE agent_id = ?", agentId)
+			// UTC (parseUtc adds 'Z'), so the timestamp is bound as time.Now().UTC()
+			// rather than a DB-local CURRENT_TIMESTAMP.
+			_, err = tx.Exec("UPDATE agents SET last_communication = ? WHERE agent_id = ?", time.Now().UTC(), agentId)
 			if err != nil {
 				log.Printf("[SENDREPORT] Error updating last_communication: %v", err)
 				txFailed = true

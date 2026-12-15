@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // ConfigurationContentHandler handles GET /PSDSCPullServer.svc/{node}/{config}/ConfigurationContent
@@ -65,7 +66,7 @@ func ConfigurationContentHandler(w http.ResponseWriter, r *http.Request) {
 	// Look up by name (without extension)
 	log.Printf("[CONFIGURATIONCONTENT] Looking up MOF in database for configName='%s'", configName)
 	// Update last_usage to the current UTC time for this configuration (case-insensitive)
-	_, err := dbConn.Exec("UPDATE configuration_model SET last_usage = "+db.NowExpr(global.AppConfig.Database.Driver)+" WHERE LOWER(name) = LOWER(?)", configName)
+	_, err := dbConn.Exec("UPDATE configuration_model SET last_usage = ? WHERE LOWER(name) = LOWER(?)", time.Now().UTC(), configName)
 	if err != nil {
 		log.Printf("[CONFIGURATIONCONTENT] Error updating last_usage: %v", err)
 	}

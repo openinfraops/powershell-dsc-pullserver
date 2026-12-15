@@ -29,13 +29,8 @@ func InsertAudit(db *sql.DB, driverName string, userEmail, action, target, detai
 // reviewer see the old vs. new value without parsing details.
 func InsertAuditBeforeAfter(db *sql.DB, driverName string, userEmail, action, target, details, before, after, ip string) error {
 	var err error
-	if driverName == "mssql" || driverName == "sqlserver" {
-		_, err = db.Exec("INSERT INTO audit (user_email, action, target, details, before_value, after_value, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, "+NowExpr(driverName)+")",
-			userEmail, action, target, details, before, after, ip)
-	} else {
-		_, err = db.Exec("INSERT INTO audit (user_email, action, target, details, before_value, after_value, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-			userEmail, action, target, details, before, after, ip, time.Now().Format("2006-01-02 15:04:05"))
-	}
+	_, err = db.Exec("INSERT INTO audit (user_email, action, target, details, before_value, after_value, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		userEmail, action, target, details, before, after, ip, time.Now().UTC())
 	// Forwards the audit event to syslog (if enabled) as a separate
 	// stream, regardless of the result of the database write.
 	logs.WriteAudit(userEmail, action, target, details, ip)
@@ -57,11 +52,7 @@ func UpdateLastLogon(db *sql.DB, userId interface{}) error {
 		return err
 	}
 	driverName := appCfg.Database.Driver
-	if driverName == "mssql" || driverName == "sqlserver" {
-		_, err = db.Exec("UPDATE users SET last_logon_date="+NowExpr(driverName)+" WHERE id=?", userId)
-	} else {
-		_, err = db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", time.Now().Format("2006-01-02 15:04:05"), userId)
-	}
+	_, err = db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", time.Now().UTC(), userId)
 	if err != nil {
 		return err
 	}
@@ -76,17 +67,7 @@ func UpdateLastLogon(db *sql.DB, userId interface{}) error {
 // TouchLastLogon updates last_logon_date without creating an audit entry.
 // Useful for token-based auth where this path may be called frequently.
 func TouchLastLogon(db *sql.DB, userId interface{}) error {
-	appCfg, err := internal.LoadAppConfig("config.json")
-	if err != nil {
-		log.Printf("[ERROR] Could not load app config: %v", err)
-		return err
-	}
-	driverName := appCfg.Database.Driver
-	if driverName == "mssql" || driverName == "sqlserver" {
-		_, err = db.Exec("UPDATE users SET last_logon_date="+NowExpr(driverName)+" WHERE id=?", userId)
-	} else {
-		_, err = db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", time.Now().Format("2006-01-02 15:04:05"), userId)
-	}
+	_, err := db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", time.Now().UTC(), userId)
 	return err
 }
 

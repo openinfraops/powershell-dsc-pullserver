@@ -3,17 +3,17 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
-	"net/http"
-	"strings"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 	"golang.org/x/crypto/bcrypt"
 	"log"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
-	"time"
+	"net/http"
 	"strconv"
-	"github.com/golang-jwt/jwt/v5"
-	internaldb "github.com/openinfraops/powershell-dsc-pullserver/internal/db"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"strings"
+	"time"
 )
 
 // callerUserID resolves the numeric identifier of the current user from the
@@ -62,27 +62,31 @@ func isAdminOrSelfByToken(db *sql.DB, r *http.Request, tokenID string) bool {
 
 // Returns the current user's info (from the JWT)
 func MyUserInfoHandler(db *sql.DB) http.HandlerFunc {
-	       return func(w http.ResponseWriter, r *http.Request) {
-		       // Retrieves the email from the context (JWT middleware)
-		       userId := r.Context().Value("userId")
-		       email, ok := userId.(string)
-		       if !ok || email == "" {
-			       http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			       return
-		       }
-		       row := db.QueryRow("SELECT id, first_name, last_name, email, role, is_active, created_at, last_logon_date FROM users WHERE email = ?", email)
-		       var u schema.User
-		       var lastLogon sql.NullString
-		       var isActiveBool bool
-		       if err := row.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &isActiveBool, &u.CreatedAt, &lastLogon); err != nil {
-			       http.Error(w, "Not found", http.StatusNotFound)
-			       return
-		       }
-		       u.IsActive = isActiveBool
-		       if lastLogon.Valid { u.LastLogonDate = &lastLogon.String } else { u.LastLogonDate = nil }
-		       w.Header().Set("Content-Type", "application/json")
-		       json.NewEncoder(w).Encode(u)
-	       }
+	return func(w http.ResponseWriter, r *http.Request) {
+		// Retrieves the email from the context (JWT middleware)
+		userId := r.Context().Value("userId")
+		email, ok := userId.(string)
+		if !ok || email == "" {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		row := db.QueryRow("SELECT id, first_name, last_name, email, role, is_active, created_at, last_logon_date FROM users WHERE email = ?", email)
+		var u schema.User
+		var lastLogon sql.NullString
+		var isActiveBool bool
+		if err := row.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &isActiveBool, &u.CreatedAt, &lastLogon); err != nil {
+			http.Error(w, "Not found", http.StatusNotFound)
+			return
+		}
+		u.IsActive = isActiveBool
+		if lastLogon.Valid {
+			u.LastLogonDate = &lastLogon.String
+		} else {
+			u.LastLogonDate = nil
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(u)
+	}
 }
 
 // Lists a user's API tokens
@@ -105,18 +109,22 @@ func ListUserAPITokensHandler(db *sql.DB) http.HandlerFunc {
 			var revokedAt sql.NullString
 			var tokenSHA sql.NullString
 			rows.Scan(&t.ID, &t.UserID, &t.Label, &t.IsActive, &t.CreatedAt, &revokedAt, &tokenSHA)
-			if revokedAt.Valid { t.RevokedAt = &revokedAt.String } else { t.RevokedAt = nil }
+			if revokedAt.Valid {
+				t.RevokedAt = &revokedAt.String
+			} else {
+				t.RevokedAt = nil
+			}
 			// A NULL token_sha256 marks a legacy token invalidated by the upgrade.
 			t.Legacy = !tokenSHA.Valid
 			tokens = append(tokens, t)
 		}
 		w.Header().Set("Content-Type", "application/json")
-        // Always return an array (possibly empty)
-        if tokens == nil {
-            w.Write([]byte("[]"))
-        } else {
-            json.NewEncoder(w).Encode(tokens)
-        }
+		// Always return an array (possibly empty)
+		if tokens == nil {
+			w.Write([]byte("[]"))
+		} else {
+			json.NewEncoder(w).Encode(tokens)
+		}
 	}
 }
 
@@ -128,7 +136,9 @@ func CreateUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		var req struct{ Label string `json:"label"` }
+		var req struct {
+			Label string `json:"label"`
+		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Bad request", http.StatusBadRequest)
 			return
@@ -157,17 +167,9 @@ func RevokeUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		driver := "sqlite"
-		if global.AppConfig != nil && global.AppConfig.Database.Driver != "" {
-			driver = global.AppConfig.Database.Driver
-		}
-
-		var err error
-		if driver == "mssql" || driver == "sqlserver" {
-			_, err = db.Exec("UPDATE user_api_tokens SET is_active=0, revoked_at="+internaldb.NowExpr(driver)+" WHERE id=?", tokenId)
-		} else {
-			_, err = db.Exec("UPDATE user_api_tokens SET is_active=0, revoked_at=? WHERE id=?", time.Now(), tokenId)
-		}
+		// Bind the revocation timestamp as a parameter regardless of driver; the
+		// column is stored in UTC.
+		_, err := db.Exec("UPDATE user_api_tokens SET is_active=0, revoked_at=? WHERE id=?", time.Now().UTC(), tokenId)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -212,47 +214,47 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Too many attempts. Please try again later.", http.StatusTooManyRequests)
 			return
 		}
-		   // No need for LoginResponse anymore, the token will be in the cookie
+		// No need for LoginResponse anymore, the token will be in the cookie
 		var req LoginRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Bad request", http.StatusBadRequest)
 			return
 		}
-		       // We also fetch the source
-			       row := db.QueryRow("SELECT id, password_hash, source, role FROM users WHERE email = ? AND is_active = 1", req.Username)
-			       var id int64
-			       var hash string
-			       var source string
-			       var role string
-				       err := row.Scan(&id, &hash, &source, &role)
-			       if err == sql.ErrNoRows {
-				       limiter.LoginFailed(ip)
-				       _ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (no such user)", ip)
-				       http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
-				       return
-			       } else if err != nil {
-				       log.Printf("[LOGIN] DB error: %v", err)
-				       http.Error(w, "Internal error", http.StatusInternalServerError)
-				       return
-			       }
-		       // If source = saml, we refuse password authentication. The response
-		       // is intentionally identical to the generic failure below so the
-		       // endpoint does not act as an account / identity-provider oracle; the
-		       // detailed reason is recorded only in the server-side audit log.
-		       if strings.ToLower(source) == "saml" {
-			       limiter.LoginFailed(ip)
-			       _ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (password auth not allowed for SAML user)", ip)
-			       http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
-			       return
-		       }
-		       // Password verification
-		       if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
-			       limiter.LoginFailed(ip)
-			       _ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (invalid password)", ip)
-			       http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
-			       return
-		       }
-		       limiter.LoginSucceeded(ip)
+		// We also fetch the source
+		row := db.QueryRow("SELECT id, password_hash, source, role FROM users WHERE email = ? AND is_active = 1", req.Username)
+		var id int64
+		var hash string
+		var source string
+		var role string
+		err := row.Scan(&id, &hash, &source, &role)
+		if err == sql.ErrNoRows {
+			limiter.LoginFailed(ip)
+			_ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (no such user)", ip)
+			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
+			return
+		} else if err != nil {
+			log.Printf("[LOGIN] DB error: %v", err)
+			http.Error(w, "Internal error", http.StatusInternalServerError)
+			return
+		}
+		// If source = saml, we refuse password authentication. The response
+		// is intentionally identical to the generic failure below so the
+		// endpoint does not act as an account / identity-provider oracle; the
+		// detailed reason is recorded only in the server-side audit log.
+		if strings.ToLower(source) == "saml" {
+			limiter.LoginFailed(ip)
+			_ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (password auth not allowed for SAML user)", ip)
+			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
+			return
+		}
+		// Password verification
+		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
+			limiter.LoginFailed(ip)
+			_ = internaldb.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (invalid password)", ip)
+			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
+			return
+		}
+		limiter.LoginSucceeded(ip)
 		// Updates the last login date
 		if err := internaldb.UpdateLastLogon(db, id); err != nil {
 			log.Printf("[LOGIN] Error updating last_logon_date: %v", err)
@@ -270,11 +272,11 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		}
 		secret := []byte(secretValue)
 		expiresAt := time.Now().Add(60 * time.Minute).Unix()
-		   claims := jwt.MapClaims{
-			   "sub": req.Username,
-			   "exp": expiresAt,
-			   "role": role,
-		   }
+		claims := jwt.MapClaims{
+			"sub":  req.Username,
+			"exp":  expiresAt,
+			"role": role,
+		}
 		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 		signed, err := token.SignedString(secret)
 		if err != nil {
@@ -282,8 +284,8 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		setJWTCookie(w, signed, time.Unix(expiresAt, 0))
-		   w.Header().Set("Content-Type", "application/json")
-		   json.NewEncoder(w).Encode(map[string]interface{}{"expires_at": expiresAt})
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{"expires_at": expiresAt})
 	}
 }
 
@@ -412,98 +414,100 @@ func UpdateUserHandler(db *sql.DB) http.HandlerFunc {
 
 // Delete user
 func DeleteUserHandler(db *sql.DB) http.HandlerFunc {
-	       return func(w http.ResponseWriter, r *http.Request) {
-		       id := r.PathValue("id")
-		       // actorEmail = userId/sub from context
-		       actorEmail := currentUserEmail(r, db)
-		       // Get email of the user being deleted
-		       deletedEmail := "?"
-		       row := db.QueryRow("SELECT email FROM users WHERE id = ?", id)
-		       var email string
-		       if err := row.Scan(&email); err == nil {
-			       deletedEmail = email
-		       }
-		       _, err := db.Exec("DELETE FROM users WHERE id=?", id)
-		       if err != nil {
-			       http.Error(w, err.Error(), http.StatusInternalServerError)
-			       return
-		       }
-		       // Audit suppression
-		       driverName := global.AppConfig.Database.Driver
-		       _ = internaldb.InsertAudit(db, driverName, actorEmail, "delete", "user", "Deleted user: "+id+" ("+deletedEmail+")", "")
-		       w.WriteHeader(http.StatusNoContent)
-	       }
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		// actorEmail = userId/sub from context
+		actorEmail := currentUserEmail(r, db)
+		// Get email of the user being deleted
+		deletedEmail := "?"
+		row := db.QueryRow("SELECT email FROM users WHERE id = ?", id)
+		var email string
+		if err := row.Scan(&email); err == nil {
+			deletedEmail = email
+		}
+		_, err := db.Exec("DELETE FROM users WHERE id=?", id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		// Audit suppression
+		driverName := global.AppConfig.Database.Driver
+		_ = internaldb.InsertAudit(db, driverName, actorEmail, "delete", "user", "Deleted user: "+id+" ("+deletedEmail+")", "")
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // Activate/Deactivate user
 func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
-	       return func(w http.ResponseWriter, r *http.Request) {
-		       id := r.PathValue("id")
-		       active := r.URL.Query().Get("active")
-		       isActive := 0
-		       if strings.ToLower(active) == "true" || active == "1" {
-			       isActive = 1
-		       }
-		       // actorEmail = userId/sub from context
-		       actorEmail := currentUserEmail(r, db)
-		       // Get email of the user being activated/deactivated
-		       targetEmail := "?"
-		       row := db.QueryRow("SELECT email FROM users WHERE id = ?", id)
-		       var email string
-		       if err := row.Scan(&email); err == nil {
-			       targetEmail = email
-		       }
-		       _, err := db.Exec("UPDATE users SET is_active=? WHERE id=?", isActive, id)
-		       if err != nil {
-			       http.Error(w, err.Error(), http.StatusInternalServerError)
-			       return
-		       }
-		       // Audit activation/deactivation
-		       driverName := global.AppConfig.Database.Driver
-		       action := "deactivate"
-		       if isActive == 1 {
-			       action = "activate"
-		       }
-		       _ = internaldb.InsertAudit(db, driverName, actorEmail, action, "user", action+" user: "+id+" ("+targetEmail+")", "")
-		       w.WriteHeader(http.StatusNoContent)
-	       }
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		active := r.URL.Query().Get("active")
+		isActive := 0
+		if strings.ToLower(active) == "true" || active == "1" {
+			isActive = 1
+		}
+		// actorEmail = userId/sub from context
+		actorEmail := currentUserEmail(r, db)
+		// Get email of the user being activated/deactivated
+		targetEmail := "?"
+		row := db.QueryRow("SELECT email FROM users WHERE id = ?", id)
+		var email string
+		if err := row.Scan(&email); err == nil {
+			targetEmail = email
+		}
+		_, err := db.Exec("UPDATE users SET is_active=? WHERE id=?", isActive, id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		// Audit activation/deactivation
+		driverName := global.AppConfig.Database.Driver
+		action := "deactivate"
+		if isActive == 1 {
+			action = "activate"
+		}
+		_ = internaldb.InsertAudit(db, driverName, actorEmail, action, "user", action+" user: "+id+" ("+targetEmail+")", "")
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // Change user password
 func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
-       return func(w http.ResponseWriter, r *http.Request) {
-	       id := r.PathValue("id")
-	       var req struct { NewPassword string `json:"new_password"` }
-	       if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.NewPassword == "" {
-		       http.Error(w, "Bad request", http.StatusBadRequest)
-		       return
-	       }
-	       // Resolve the target user email for a readable audit message.
-	       targetEmail := "?"
-	       {
-		       row := db.QueryRow("SELECT email FROM users WHERE id = ?", id)
-		       var email string
-		       if err := row.Scan(&email); err == nil {
-			       targetEmail = email
-		       }
-	       }
-	       hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
-	       if err != nil {
-		       http.Error(w, "Hash error", http.StatusInternalServerError)
-		       return
-	       }
-	       // userId context contains JWT sub (email in this app).
-	       actorEmail := currentUserEmail(r, db)
-	       _, err = db.Exec("UPDATE users SET password_hash=? WHERE id=?", string(hash), id)
-	       if err != nil {
-		       http.Error(w, err.Error(), http.StatusInternalServerError)
-		       return
-	       }
-	       // Audit password change
-	       driverName := global.AppConfig.Database.Driver
-	       _ = internaldb.InsertAudit(db, driverName, actorEmail, "update", "user", "Changed password for user: "+targetEmail+" (id="+id+")", "")
-	       w.WriteHeader(http.StatusNoContent)
-       }
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		var req struct {
+			NewPassword string `json:"new_password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.NewPassword == "" {
+			http.Error(w, "Bad request", http.StatusBadRequest)
+			return
+		}
+		// Resolve the target user email for a readable audit message.
+		targetEmail := "?"
+		{
+			row := db.QueryRow("SELECT email FROM users WHERE id = ?", id)
+			var email string
+			if err := row.Scan(&email); err == nil {
+				targetEmail = email
+			}
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+		if err != nil {
+			http.Error(w, "Hash error", http.StatusInternalServerError)
+			return
+		}
+		// userId context contains JWT sub (email in this app).
+		actorEmail := currentUserEmail(r, db)
+		_, err = db.Exec("UPDATE users SET password_hash=? WHERE id=?", string(hash), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		// Audit password change
+		driverName := global.AppConfig.Database.Driver
+		_ = internaldb.InsertAudit(db, driverName, actorEmail, "update", "user", "Changed password for user: "+targetEmail+" (id="+id+")", "")
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // Logout handler: deletes the JWT cookie server-side

@@ -75,10 +75,10 @@ type ErrorGroupFilter struct {
 	Tags     map[string]string // tag_key -> tag_value
 	Offset   int
 	Limit    int
-	Search   string   // global LIKE across message/category/resource_type/status
-	Archived *bool    // nil = both; true = archived only; false = active only
-	OrderBy  string   // whitelisted SQL column ("" = default node_count desc)
-	OrderDir string   // "asc" | "desc"
+	Search   string // global LIKE across message/category/resource_type/status
+	Archived *bool  // nil = both; true = archived only; false = active only
+	OrderBy  string // whitelisted SQL column ("" = default node_count desc)
+	OrderDir string // "asc" | "desc"
 }
 
 // ErrorDetectionParams are the tuning knobs for the periodic detection task.
@@ -311,7 +311,7 @@ func PurgeErrorOccurrences(database *sql.DB, driver string, retentionDays int) (
 	var err error
 	switch driver {
 	case "mssql", "sqlserver":
-		result, err = database.Exec(`DELETE FROM error_occurrences WHERE last_seen < DATEADD(day, -?, `+NowExpr(driver)+`)`, retentionDays)
+		result, err = database.Exec(`DELETE FROM error_occurrences WHERE last_seen < DATEADD(day, -?, ?)`, retentionDays, time.Now().UTC())
 	default:
 		result, err = database.Exec(`DELETE FROM error_occurrences WHERE datetime(last_seen) < datetime('now', ?)`, fmt.Sprintf("-%d days", retentionDays))
 	}
