@@ -133,6 +133,26 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 		return
 	}
 
+	// Progressive rollout: when the global "deploy by group" master switch is on
+	// and the node's deployment-ring gate is closed (blocked by a dependency, a
+	// manual promotion, an auto-freeze…), we freeze the node exactly like
+	// maintenance: it keeps its currently applied configuration but is not
+	// assigned a new/updated one. We answer OK so the LCM stops pulling. The
+	// heartbeat is still refreshed so the node does not appear stale.
+	if decision, err := db.EvaluateGate(database, agentId); err == nil && decision.Blocked {
+		log.Printf("[GETDSCACTION-NODE] agentId=%q gated by rollout (group=%q, state=%s): %s", agentId, decision.GroupName, decision.State, decision.Reason)
+		_, _ = database.Exec("UPDATE agents SET last_communication = "+db.NowExpr(global.AppConfig.Database.Driver)+" WHERE agent_id = ?", agentId)
+		for _, name := range configNames {
+			details = append(details, schema.DscActionDetail{ConfigurationName: name, Status: "OK"})
+		}
+		maybeSetCertificateRotationHeader(w, database, agentId)
+		resp := schema.DscActionResponse{NodeStatus: "OK", Details: details}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("ProtocolVersion", "2.0")
+		_ = json.NewEncoder(w).Encode(resp)
+		return
+	}
+
 	if err := json.Unmarshal(body, &cBody); err == nil && len(cBody.ClientStatus) > 0 {
 		// If there are multiple objects in ClientStatus, process each configuration
 		allOk := true

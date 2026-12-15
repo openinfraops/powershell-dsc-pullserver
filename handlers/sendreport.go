@@ -188,6 +188,18 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 					log.Printf("[SENDREPORT] Error updating has_error_last_report/state: %v", err)
 					txFailed = true
 				}
+				// Progressive rollout: promote the node to the "applied" version it
+				// reports (the MOF it actually consumed). Applies regardless of the
+				// outcome; the gate separately requires Success (validated) before a
+				// downstream ring opens.
+				if !txFailed && db.RolloutEnabled(database) {
+					if checksum := db.ReportChecksum(report.StatusData); checksum != "" {
+						if err := db.SetAgentAppliedConfigTx(tx, global.AppConfig.Database.Driver, agentId, db.AgentConfigName(database, agentId), checksum); err != nil {
+							log.Printf("[SENDREPORT] Error recording applied config for rollout: %v", err)
+							txFailed = true
+						}
+					}
+				}
 			} else {
 				log.Printf("[SENDREPORT] Report ignored for web state (mof_applied=0): agent_id=%s, job_id=%s, operation_type=%s", agentId, report.JobId, report.OperationType)
 			}

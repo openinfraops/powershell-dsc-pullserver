@@ -1,0 +1,472 @@
+package db
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"strings"
+	"testing"
+
+	_ "modernc.org/sqlite"
+)
+
+// setupRolloutDB creates an in-memory SQLite database with the tables the
+// progressive-rollout logic depends on (agents, configs, groups, settings) and
+// applies both the settings and rollout schema ensures.
+func setupRolloutDB(t *testing.T) *sql.DB {
+	t.Helper()
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	database.SetMaxOpenConns(1)
+	t.Cleanup(func() { database.Close() })
+
+	stmts := []string{
+		`CREATE TABLE agents (
+			agent_id TEXT PRIMARY KEY,
+			registered_at TIMESTAMP NULL,
+			deleted_at TIMESTAMP NULL,
+			node_name TEXT NULL,
+			state TEXT NULL,
+			maintenance INTEGER NOT NULL DEFAULT 0,
+			needs_recompile INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE TABLE agent_configurations (
+			agent_id TEXT,
+			configuration_name TEXT,
+			PRIMARY KEY (agent_id, configuration_name)
+		)`,
+		`CREATE TABLE configuration_model (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			mof_file BLOB NOT NULL
+		)`,
+		`CREATE TABLE deployment_groups (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			description TEXT,
+			position INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE TABLE agent_group_assignments (
+			agent_id TEXT PRIMARY KEY,
+			group_id INTEGER NOT NULL,
+			reason TEXT,
+			forced_by TEXT,
+			forced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE group_rules (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			group_id INTEGER NOT NULL,
+			match_on TEXT NOT NULL DEFAULT 'name',
+			name_pattern TEXT,
+			tag_key TEXT,
+			tag_value TEXT,
+			priority INTEGER DEFAULT 0,
+			enabled INTEGER DEFAULT 1
+		)`,
+		`CREATE TABLE agent_tags (
+			agent_id TEXT,
+			tag_key TEXT,
+			tag_value TEXT,
+			PRIMARY KEY (agent_id, tag_key, tag_value)
+		)`,
+		`CREATE TABLE dsc_settings (
+			id INTEGER PRIMARY KEY CHECK (id = 1)
+		)`,
+		`INSERT INTO dsc_settings (id) VALUES (1)`,
+	}
+	for _, s := range stmts {
+		if _, err := database.Exec(s); err != nil {
+			t.Fatalf("exec %q: %v", s, err)
+		}
+	}
+	if err := EnsureDscSettingsSchema(database, "sqlite"); err != nil {
+		t.Fatalf("EnsureDscSettingsSchema: %v", err)
+	}
+	if err := EnsureRolloutSchema(database, "sqlite"); err != nil {
+		t.Fatalf("EnsureRolloutSchema: %v", err)
+	}
+	return database
+}
+
+func setRolloutMaster(t *testing.T, database *sql.DB, on bool) {
+	t.Helper()
+	v := 0
+	if on {
+		v = 1
+	}
+	if _, err := database.Exec(`UPDATE dsc_settings SET group_deployment_enabled = ? WHERE id = 1`, v); err != nil {
+		t.Fatalf("set master: %v", err)
+	}
+}
+
+func seedConfig(t *testing.T, database *sql.DB, name, content string) string {
+	t.Helper()
+	sum := sha256.Sum256([]byte(content))
+	checksum := strings.ToUpper(hex.EncodeToString(sum[:]))
+	// Replace any prior row with the same name so the "current" MOF for a config
+	// always reflects the latest content (currentChecksumForConfig reads by name).
+	if _, err := database.Exec(`DELETE FROM configuration_model WHERE name = ?`, name); err != nil {
+		t.Fatalf("clear config %s: %v", name, err)
+	}
+	if _, err := database.Exec(`INSERT INTO configuration_model (name, mof_file) VALUES (?, ?)`, name, []byte(content)); err != nil {
+		t.Fatalf("seed config %s: %v", name, err)
+	}
+	return checksum
+}
+
+func seedGroup(t *testing.T, database *sql.DB, id int64, name string) {
+	t.Helper()
+	if _, err := database.Exec(`INSERT INTO deployment_groups (id, name, position) VALUES (?, ?, ?)`, id, name, int(id)); err != nil {
+		t.Fatalf("seed group %s: %v", name, err)
+	}
+}
+
+func rolloutSeedAgent(t *testing.T, database *sql.DB, agentID, nodeName, configName, appliedChecksum, state string) {
+	t.Helper()
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, state, needs_recompile) VALUES (?, ?, ?, 0)`, agentID, nodeName, state); err != nil {
+		t.Fatalf("seed agent %s: %v", agentID, err)
+	}
+	if configName != "" {
+		if _, err := database.Exec(`INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentID, configName); err != nil {
+			t.Fatalf("seed agent config %s: %v", agentID, err)
+		}
+	}
+	if appliedChecksum != "" {
+		if _, err := database.Exec(`UPDATE agents SET applied_config_checksum = ? WHERE agent_id = ?`, appliedChecksum, agentID); err != nil {
+			t.Fatalf("seed applied %s: %v", agentID, err)
+		}
+	}
+}
+
+func assignAgent(t *testing.T, database *sql.DB, agentID string, groupID int64) {
+	t.Helper()
+	if _, err := database.Exec(`INSERT INTO agent_group_assignments (agent_id, group_id) VALUES (?, ?)`, agentID, groupID); err != nil {
+		t.Fatalf("assign %s -> %d: %v", agentID, groupID, err)
+	}
+}
+
+func TestEvaluateGate_MasterOffAlwaysOpen(t *testing.T) {
+	database := setupRolloutDB(t)
+	seedGroup(t, database, 1, "A")
+	seedGroup(t, database, 2, "B")
+	if err := AddGroupDependency(database, 2, 1); err != nil {
+		t.Fatalf("dep: %v", err)
+	}
+	// Master switch off (default): even with the dependency unmet, the gate is open.
+	dec, err := EvaluateGate(database, "a1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	if dec.Blocked {
+		t.Fatalf("expected gate open with master off, got blocked: %s", dec.Reason)
+	}
+}
+
+func TestEvaluateGate_BlockedByDependency(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	seedGroup(t, database, 2, "B")
+	seedConfig(t, database, "cfg", "mof-content")
+	// A has a node that applied the config but did not report Success yet.
+	ck := seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A", "cfg", ck, "Failure")
+	assignAgent(t, database, "a1", 1)
+	rolloutSeedAgent(t, database, "b1", "NODE-B", "cfg", "", "")
+	assignAgent(t, database, "b1", 2)
+	if err := AddGroupDependency(database, 2, 1); err != nil {
+		t.Fatalf("dep: %v", err)
+	}
+	dec, err := EvaluateGate(database, "b1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	if !dec.Blocked {
+		t.Fatalf("expected gate blocked by dependency, got open")
+	}
+	if dec.State != GateStateClosed {
+		t.Fatalf("expected state closed, got %s", dec.State)
+	}
+}
+
+func TestEvaluateGroupGate_ValidatedVsApplied(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	ck := seedConfig(t, database, "cfg", "mof-content")
+	// Applied but not Success: counts as applied, not validated.
+	rolloutSeedAgent(t, database, "a1", "NODE-A", "cfg", ck, "Failure")
+	assignAgent(t, database, "a1", 1)
+
+	progress, err := computeGroupProgress(database, 1)
+	if err != nil {
+		t.Fatalf("computeGroupProgress: %v", err)
+	}
+	if progress.Total != 1 || progress.Applied != 1 || progress.Validated != 0 {
+		t.Fatalf("expected applied=1 validated=0 total=1, got %+v", progress)
+	}
+}
+
+func TestEvaluateGate_PromotionPercentOpensDependent(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	seedGroup(t, database, 2, "B")
+	ck := seedConfig(t, database, "cfg", "mof-content")
+	// Two nodes in A, one validated (50%) and one pending.
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	assignAgent(t, database, "a1", 1)
+	rolloutSeedAgent(t, database, "a2", "NODE-A2", "cfg", "", "")
+	assignAgent(t, database, "a2", 1)
+	rolloutSeedAgent(t, database, "b1", "NODE-B", "cfg", "", "")
+	assignAgent(t, database, "b1", 2)
+	if err := AddGroupDependency(database, 2, 1); err != nil {
+		t.Fatalf("dep: %v", err)
+	}
+	// promotion_percent 50: 1/2 validated == 50% -> gate open.
+	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 2, GateEnabled: true, PromotionMode: "automatic", PromotionPercent: 50, FailureTolerancePct: 10}); err != nil {
+		t.Fatalf("policy: %v", err)
+	}
+	dec, err := EvaluateGate(database, "b1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	if dec.Blocked {
+		t.Fatalf("expected gate open at 50%% promotion, got blocked: %s", dec.Reason)
+	}
+	// Now raise to 100%: still only 50% validated -> blocked.
+	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 2, GateEnabled: true, PromotionMode: "automatic", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
+		t.Fatalf("policy: %v", err)
+	}
+	dec, err = EvaluateGate(database, "b1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	if !dec.Blocked {
+		t.Fatalf("expected gate blocked at 100%% promotion with only 50%% validated")
+	}
+}
+
+func TestEvaluateGate_AutoFreeze(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	ck := seedConfig(t, database, "cfg", "mof-content")
+	// 2 nodes, both failed -> 100% failure ratio > 10% tolerance.
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Failure")
+	assignAgent(t, database, "a1", 1)
+	rolloutSeedAgent(t, database, "a2", "NODE-A2", "cfg", ck, "Failure")
+	assignAgent(t, database, "a2", 1)
+	dec, err := EvaluateGate(database, "a1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	if !dec.Blocked || dec.State != GateStateFrozen {
+		t.Fatalf("expected auto-freeze, got blocked=%v state=%s (%s)", dec.Blocked, dec.State, dec.Reason)
+	}
+}
+
+func TestEvaluateGate_MasterOnNoGroup_OrphanLast(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	seedGroup(t, database, 2, "B")
+	ck := seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A", "cfg", ck, "Success")
+	assignAgent(t, database, "a1", 1)
+	// Orphan node with no group.
+	rolloutSeedAgent(t, database, "o1", "NODE-O", "cfg", "", "")
+	// A is not open (no dependency, automatic, but A has no gated config open...
+	// A's gate: it has one validated node, no deps, automatic => open.
+	dec, err := EvaluateGate(database, "o1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	if dec.Blocked {
+		t.Fatalf("expected orphan gate open once A is open, got blocked: %s", dec.Reason)
+	}
+}
+
+func TestEvaluateGate_OrphanBlockedByClosedRing(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	seedGroup(t, database, 2, "B")
+	seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A", "cfg", "", "")
+	assignAgent(t, database, "a1", 1)
+	// B depends on A which is not validated => B blocked.
+	if err := AddGroupDependency(database, 2, 1); err != nil {
+		t.Fatalf("dep: %v", err)
+	}
+	rolloutSeedAgent(t, database, "b1", "NODE-B", "cfg", "", "")
+	assignAgent(t, database, "b1", 2)
+	rolloutSeedAgent(t, database, "o1", "NODE-O", "cfg", "", "")
+	dec, err := EvaluateGate(database, "o1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	if !dec.Blocked {
+		t.Fatalf("expected orphan blocked while B closed, got open")
+	}
+}
+
+func TestAddGroupDependency_RejectsCycle(t *testing.T) {
+	database := setupRolloutDB(t)
+	seedGroup(t, database, 1, "A")
+	seedGroup(t, database, 2, "B")
+	seedGroup(t, database, 3, "C")
+	if err := AddGroupDependency(database, 2, 1); err != nil {
+		t.Fatalf("dep 2->1: %v", err)
+	}
+	if err := AddGroupDependency(database, 3, 2); err != nil {
+		t.Fatalf("dep 3->2: %v", err)
+	}
+	// 1 -> 3 would complete the cycle 1->2->3->1? Actually we add 1 depends_on 3:
+	// 1->3->2->1 is a cycle.
+	if err := AddGroupDependency(database, 1, 3); err == nil {
+		t.Fatalf("expected cycle rejection, got nil")
+	}
+	// Self-dependency rejected.
+	if err := AddGroupDependency(database, 1, 1); err == nil {
+		t.Fatalf("expected self-dependency rejection, got nil")
+	}
+}
+
+func TestForceGroupGateOpen_RequiresReason(t *testing.T) {
+	database := setupRolloutDB(t)
+	seedGroup(t, database, 1, "A")
+	if err := ForceGroupGateOpen(database, "sqlite", 1, "admin@example.com", ""); err == nil {
+		t.Fatalf("expected error on empty reason, got nil")
+	}
+}
+
+func TestForceGroupGateOpen_VersionScoped(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	seedGroup(t, database, 2, "B")
+	seedConfig(t, database, "cfg", "mof-content-v1")
+	// A's node did not validate: B depends on A => B is blocked by default.
+	rolloutSeedAgent(t, database, "a1", "NODE-A", "cfg", "", "")
+	assignAgent(t, database, "a1", 1)
+	// B has a node bound to the same config, so its group version tracks cfg.
+	rolloutSeedAgent(t, database, "b1", "NODE-B", "cfg", "", "")
+	assignAgent(t, database, "b1", 2)
+	if err := AddGroupDependency(database, 2, 1); err != nil {
+		t.Fatalf("dep: %v", err)
+	}
+	// Default: B blocked by unmet dependency A (A validated 0%).
+	dec, err := evaluateGroupGate(database, 2, "B")
+	if err != nil {
+		t.Fatalf("evaluateGroupGate: %v", err)
+	}
+	if !dec.Blocked {
+		t.Fatalf("expected B blocked by dependency before force")
+	}
+	// Force opens B for the current version.
+	if err := ForceGroupGateOpen(database, "sqlite", 2, "admin@example.com", "expedite rollout"); err != nil {
+		t.Fatalf("force: %v", err)
+	}
+	dec, err = evaluateGroupGate(database, 2, "B")
+	if err != nil {
+		t.Fatalf("evaluateGroupGate: %v", err)
+	}
+	if dec.Blocked || dec.State != GateStateForcedOpen {
+		t.Fatalf("expected forced-open gate, got blocked=%v state=%s", dec.Blocked, dec.State)
+	}
+	// Change the MOF: the group version changes, so the version-scoped force no
+	// longer applies and the gate re-evaluates to blocked (A still unvalidated).
+	seedConfig(t, database, "cfg", "mof-content-v2")
+	dec, err = evaluateGroupGate(database, 2, "B")
+	if err != nil {
+		t.Fatalf("evaluateGroupGate: %v", err)
+	}
+	if dec.State == GateStateForcedOpen {
+		t.Fatalf("expected force to be version-scoped and lapse after config change")
+	}
+	if !dec.Blocked {
+		t.Fatalf("expected B blocked again after force lapsed")
+	}
+}
+
+func TestForceGroupGateOpen_AuditsAndHistorizes(t *testing.T) {
+	database := setupRolloutDB(t)
+	seedGroup(t, database, 1, "A")
+	if err := ForceGroupGateOpen(database, "sqlite", 1, "admin@example.com", "justification"); err != nil {
+		t.Fatalf("force: %v", err)
+	}
+	events, err := ListGroupGateEvents(database, 1, 0)
+	if err != nil {
+		t.Fatalf("ListGroupGateEvents: %v", err)
+	}
+	if len(events) != 1 || events[0].Action != GateEventForceOpen || events[0].Actor != "admin@example.com" {
+		t.Fatalf("expected one force_open event by admin, got %+v", events)
+	}
+}
+
+func TestFreezeGroupGate_RequiresReason(t *testing.T) {
+	database := setupRolloutDB(t)
+	seedGroup(t, database, 1, "A")
+	if err := FreezeGroupGate(database, "sqlite", 1, "admin@example.com", ""); err == nil {
+		t.Fatalf("expected error on empty reason, got nil")
+	}
+}
+
+func TestFreezeGroupGate_ThenUnfreeze(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	if err := FreezeGroupGate(database, "sqlite", 1, "admin@example.com", "rollback"); err != nil {
+		t.Fatalf("freeze: %v", err)
+	}
+	dec, err := evaluateGroupGate(database, 1, "A")
+	if err != nil {
+		t.Fatalf("evaluateGroupGate: %v", err)
+	}
+	if dec.State != GateStateFrozen {
+		t.Fatalf("expected frozen, got %s", dec.State)
+	}
+	if err := UnfreezeGroupGate(database, "sqlite", 1, "admin@example.com", "resume"); err != nil {
+		t.Fatalf("unfreeze: %v", err)
+	}
+	dec, err = evaluateGroupGate(database, 1, "A")
+	if err != nil {
+		t.Fatalf("evaluateGroupGate: %v", err)
+	}
+	if dec.State == GateStateFrozen {
+		t.Fatalf("expected unfrozen, still frozen")
+	}
+}
+
+func TestReportChecksum(t *testing.T) {
+	sd := []string{
+		`{"CurrentChecksum":"ABC123","ResourcesInDesiredState":[]}`,
+	}
+	if got := ReportChecksum(sd); got != "ABC123" {
+		t.Fatalf("expected ABC123, got %q", got)
+	}
+	if got := ReportChecksum([]string{`{"foo":"bar"}`}); got != "" {
+		t.Fatalf("expected empty, got %q", got)
+	}
+}
+
+func TestSetAgentServedApplied(t *testing.T) {
+	database := setupRolloutDB(t)
+	rolloutSeedAgent(t, database, "a1", "NODE-A", "cfg", "", "Success")
+	if err := SetAgentServedConfig(database, "a1", "cfg", "SERVER-CK"); err != nil {
+		t.Fatalf("SetAgentServedConfig: %v", err)
+	}
+	if err := SetAgentAppliedConfig(database, "sqlite", "a1", "cfg", "APPLIED-CK"); err != nil {
+		t.Fatalf("SetAgentAppliedConfig: %v", err)
+	}
+	var served, applied string
+	if err := database.QueryRow(`SELECT COALESCE(served_config_checksum,''), COALESCE(applied_config_checksum,'') FROM agents WHERE agent_id = ?`, "a1").Scan(&served, &applied); err != nil {
+		t.Fatalf("select: %v", err)
+	}
+	if served != "SERVER-CK" || applied != "APPLIED-CK" {
+		t.Fatalf("expected served=SERVER-CK applied=APPLIED-CK, got %q/%q", served, applied)
+	}
+}

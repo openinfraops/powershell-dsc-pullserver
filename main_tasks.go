@@ -26,6 +26,7 @@ const (
 	taskDriftDetection              = "drift_detection"
 	taskDriftRetention              = "drift_retention"
 	taskIndexMaintenance            = "index_maintenance"
+	taskRolloutMonitor              = "rollout_monitor"
 )
 
 // logMaintenanceInterval is the log rotation interval (not configurable in
@@ -75,6 +76,7 @@ func buildScheduledTasks(dbConn *sql.DB, repoSettings db.ConfigurationRepoSettin
 		errorDetectionTask(cfg),
 		driftDetectionTask(dbConn, cfg),
 		driftRetentionTask(cfg),
+		rolloutMonitorTask(dbConn, cfg),
 		releaseCheckTask(cfg),
 		logCleanupTask(cfg),
 		indexMaintenanceTask(cfg),
@@ -328,6 +330,41 @@ func driftDetectionTask(dbConn *sql.DB, cfg schema.HTTPConfig) service.Scheduled
 			}
 			msg := fmt.Sprintf("Evaluated drift events: %d open (alert repeat window)", alerted)
 			logs.WriteLogFile(fmt.Sprintf("INFO [DRIFT DETECTION] %s", msg))
+			return msg, nil
+		},
+	}
+}
+
+// rolloutMonitorTask recomputes each deployment ring's gate state on an
+// interval, drives promotion and raises a tray alert when a ring is blocked or
+// auto-frozen. It only does work when the global "deploy by group" master
+// switch (dsc_settings.group_deployment_enabled) is on; otherwise it registers
+// as inactive.
+func rolloutMonitorTask(dbConn *sql.DB, cfg schema.HTTPConfig) service.ScheduledTask {
+	interval := intervalFromMins(cfg.RolloutMonitorIntervalMins, 1)
+	enabled := false
+	if settings, err := db.GetDscSettings(dbConn); err == nil {
+		enabled = settings.GroupDeploymentEnabled
+	} else {
+		logs.WriteLogFile(fmt.Sprintf("WARN [ROLLOUT MONITOR] Cannot read settings to resolve enabled state: %v", err))
+	}
+	if enabled {
+		logs.WriteLogFile(fmt.Sprintf("INFO [ROLLOUT MONITOR] Enabled: interval=%d minute(s)", interval/time.Minute))
+	} else {
+		logs.WriteLogFile("INFO [ROLLOUT MONITOR] Disabled (group_deployment_enabled off or unset)")
+	}
+	return service.ScheduledTask{
+		Key:         taskRolloutMonitor,
+		DisplayName: "Deployment rollout monitor",
+		Enabled:     enabled,
+		Interval:    interval,
+		Run: func(dbConn *sql.DB, driver string) (string, error) {
+			msg, err := db.RunRolloutMonitor(dbConn, driver)
+			if err != nil {
+				logs.WriteLogFile(fmt.Sprintf("ERROR [ROLLOUT MONITOR] %v", err))
+				return "", err
+			}
+			logs.WriteLogFile(fmt.Sprintf("INFO [ROLLOUT MONITOR] %s", msg))
 			return msg, nil
 		},
 	}

@@ -136,6 +136,21 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("GET /api/v1/groups/orphaned/members", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.OrphanedMembersListHandler))))
 	mux.Handle("GET /api/v1/agents/{id}/group", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentGroupGetHandler))))
 	mux.Handle("PUT /api/v1/agents/{id}/group", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentGroupSetHandler))))
+
+	// Progressive rollout (deployment rings / gate): the tracking overview and
+	// gate history are readable by any authenticated user (the screen is shown
+	// in the main nav to non-admin roles); force/freeze/policy/dependency
+	// mutations are admin only, enforced both by the route middleware and in the
+	// handler (defense in depth).
+	mux.Handle("GET /api/v1/rollout", jwtAuthMiddleware(http.HandlerFunc(handlers.RolloutOverviewHandler)))
+	mux.Handle("GET /api/v1/rollout/gates/{id}/events", jwtAuthMiddleware(http.HandlerFunc(handlers.RolloutGateEventsHandler)))
+	mux.Handle("POST /api/v1/rollout/gates/{id}/force", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RolloutGateForceHandler))))
+	mux.Handle("POST /api/v1/rollout/gates/{id}/freeze", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RolloutGateFreezeHandler))))
+	mux.Handle("POST /api/v1/rollout/gates/{id}/unfreeze", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RolloutGateUnfreezeHandler))))
+	mux.Handle("PUT /api/v1/rollout/groups/{id}/policy", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RolloutPolicyHandler))))
+	mux.Handle("GET /api/v1/rollout/groups/{id}/dependencies", jwtAuthMiddleware(http.HandlerFunc(handlers.RolloutDependenciesHandler)))
+	mux.Handle("POST /api/v1/rollout/groups/{id}/dependencies", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RolloutDependencyAddHandler))))
+	mux.Handle("DELETE /api/v1/rollout/groups/{id}/dependencies/{depId}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RolloutDependencyRemoveHandler))))
 	// Scheduler tasks and history are read-only and visible to any authenticated
 	// user; execution (POST .../run) and configuration (GET/PUT .../config, which
 	// may contain secrets) stay admin-only.
@@ -155,6 +170,10 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("GET /web/admin/dsc_settings", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebDscSettingsHandler))))
 	mux.Handle("GET /web/admin/groups", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebGroupsHandler))))
 	mux.Handle("GET /web/admin/groups/{id}", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebGroupEditHandler))))
+	// Progressive rollout tracking screen: readable by any authenticated user
+	// (shown in the main nav, not the admin menu); mutating controls are hidden
+	// for non-admin and refused by the API (defense in depth).
+	mux.Handle("GET /web/admin/rollout", handlers.WebJWTAuthMiddleware(http.HandlerFunc(handlers.WebRolloutHandler)))
 	// SAML endpoints dispatch through the LIVE runtime middleware (see
 	// auth.CurrentSamlMiddleware). Disabling SAML or rotating IdP trust at
 	// runtime therefore takes effect immediately: when SAML is disabled these

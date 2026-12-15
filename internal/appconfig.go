@@ -92,6 +92,14 @@ func LoadAppConfig(path string) (*schema.AppConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+	// SAST (Aikido #nosec): the "file inclusion" flagged on os.Open below is NOT
+	// applicable. absPath is produced by ConfigFilePath from, in precedence
+	// order, the --config CLI flag, the DSC_CONFIG environment variable, or the
+	// fixed default "config.json" (resolved relative to the executable). These
+	// are server-administrator inputs supplied at process startup, never
+	// attacker-controlled HTTP data, so there is no path to a user-selected
+	// file. Kept as documentational suppression; see Aikido.
+	// nosec
 	f, err := os.Open(absPath)
 	if err != nil {
 		return nil, err

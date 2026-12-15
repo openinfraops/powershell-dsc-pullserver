@@ -58,6 +58,10 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 			return err
 		}
 		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'registration_validation_mode') ALTER TABLE dsc_settings ADD registration_validation_mode NVARCHAR(20) NOT NULL DEFAULT 'strict'`)
+		if err != nil {
+			return err
+		}
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'group_deployment_enabled') ALTER TABLE dsc_settings ADD group_deployment_enabled BIT NOT NULL DEFAULT 0`)
 		return err
 	}
 	_, err := database.Exec(`ALTER TABLE dsc_settings ADD COLUMN reregistration_mode TEXT NOT NULL DEFAULT 'deny'`)
@@ -131,7 +135,15 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 	}
 	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN registration_validation_mode TEXT NOT NULL DEFAULT 'strict'`)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return nil
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
 	}
-	return err
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN group_deployment_enabled INTEGER NOT NULL DEFAULT 0`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
+	}
+	return nil
 }

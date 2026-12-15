@@ -41,6 +41,8 @@ func ActiveMenuForPath(p string) string {
 		return "dsc_settings"
 	case p == "/web/admin/groups" || strings.HasPrefix(p, "/web/admin/groups/"):
 		return "groups"
+	case p == "/web/admin/rollout":
+		return "rollout"
 	}
 	return ""
 }

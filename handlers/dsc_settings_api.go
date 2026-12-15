@@ -28,6 +28,7 @@ type DscSettingsDTO struct {
 	DriftAlertRepeatMinutes     *int    `json:"drift_alert_repeat_minutes"`
 	DriftMaxResourcesPerReport  *int    `json:"drift_max_resources_per_report"`
 	RegistrationValidationMode  string  `json:"registration_validation_mode"`
+	GroupDeploymentEnabled      bool    `json:"group_deployment_enabled"`
 }
 
 // normalizePersistentRegex validates the "persistent" name rule (#2). Returns the
@@ -99,6 +100,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			DriftAlertRepeatMinutes:     settings.DriftAlertRepeatMinutes,
 			DriftMaxResourcesPerReport:  settings.DriftMaxResourcesPerReport,
 			RegistrationValidationMode:  settings.RegistrationValidationMode,
+			GroupDeploymentEnabled:      settings.GroupDeploymentEnabled,
 		})
 
 	case http.MethodPut:
@@ -175,6 +177,7 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			DriftAlertRepeatMinutes:     req.DriftAlertRepeatMinutes,
 			DriftMaxResourcesPerReport:  req.DriftMaxResourcesPerReport,
 			RegistrationValidationMode:  req.RegistrationValidationMode,
+			GroupDeploymentEnabled:      req.GroupDeploymentEnabled,
 			LegacyImported:              true,
 		}); err != nil {
 			http.Error(w, "Failed to save DSC settings", http.StatusInternalServerError)

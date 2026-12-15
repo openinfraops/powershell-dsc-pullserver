@@ -139,6 +139,10 @@ func renderMetrics(w http.ResponseWriter, dbConn *sql.DB) {
 	if rcErr != nil {
 		dbUp = false
 	}
+	rolloutMetrics, rmErr := internaldb.GatherRolloutMetrics(dbConn)
+	if rmErr != nil {
+		dbUp = false
+	}
 
 	// Error group metrics (derived from error_groups / error_occurrences).
 	// Gathered here, before any emission, so a DB failure is reflected in
@@ -236,6 +240,27 @@ func renderMetrics(w http.ResponseWriter, dbConn *sql.DB) {
 		writeSample(&b, "dsc_update_available", "", float64(updateAvailable))
 		writeMetricHeader(&b, "dsc_release_check_ok", "Whether the last release check succeeded (1=yes).", "gauge")
 		writeSample(&b, "dsc_release_check_ok", "", float64(releaseOK))
+
+		// Progressive rollout metrics (deployment rings / gate).
+		rolloutEnabled := 0
+		if rolloutMetrics.Enabled {
+			rolloutEnabled = 1
+		}
+		writeMetricHeader(&b, "dsc_rollout_enabled", "Whether the global deploy-by-group master switch is on (1=yes).", "gauge")
+		writeSample(&b, "dsc_rollout_enabled", "", float64(rolloutEnabled))
+		writeMetricHeader(&b, "dsc_rollout_gates", "Number of deployment rings by gate state.", "gauge")
+		gateStates := make([]string, 0, len(rolloutMetrics.GatesByState))
+		for st := range rolloutMetrics.GatesByState {
+			gateStates = append(gateStates, st)
+		}
+		sort.Strings(gateStates)
+		for _, st := range gateStates {
+			writeSample(&b, "dsc_rollout_gates", "state="+promEscape(st), float64(rolloutMetrics.GatesByState[st]))
+		}
+		writeMetricHeader(&b, "dsc_rollout_nodes_total", "Total active nodes across gated deployment rings.", "gauge")
+		writeSample(&b, "dsc_rollout_nodes_total", "", float64(rolloutMetrics.NodesTotal))
+		writeMetricHeader(&b, "dsc_rollout_nodes_validated", "Total nodes validated (applied and Success) across gated rings.", "gauge")
+		writeSample(&b, "dsc_rollout_nodes_validated", "", float64(rolloutMetrics.NodesValidated))
 
 		// Error group metrics.
 		writeMetricHeader(&b, "dsc_error_groups", "Number of distinct error groups by status.", "gauge")

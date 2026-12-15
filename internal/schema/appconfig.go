@@ -39,18 +39,18 @@ type HTTPConfig struct {
 	// (it is SHA-256 derived). When a repository credential is configured the
 	// application refuses to start if this key is missing or invalid. Rotate it
 	// with the --rotate-credential-key subcommand.
-	CredentialEncryptionKey string `json:"credential_encryption_key"`
-	RegistrationKey         string `json:"registrationKey"`
-	SharedAccessSecret      string `json:"shared_secret"`
-	EnableReportAutoCleanup     bool   `json:"enable_report_auto_cleanup"`
-	ReportRetentionDays         int    `json:"report_retention_days"`
-	ReportCleanupIntervalMins   int    `json:"report_cleanup_interval_mins"`
-	EnableReleaseCheck          bool   `json:"enable_release_check"`
-	ReleaseCheckIntervalMins    int    `json:"release_check_interval_mins"`
-	EnableLogRotation           bool   `json:"enable_log_rotation"`
-	LogRotateMaxSizeMB          int    `json:"log_rotate_max_size_mb"`
-	LogRotateMaxBackups         int    `json:"log_rotate_max_backups"`
-	LogRotateMaxAgeDays         int    `json:"log_rotate_max_age_days"`
+	CredentialEncryptionKey   string `json:"credential_encryption_key"`
+	RegistrationKey           string `json:"registrationKey"`
+	SharedAccessSecret        string `json:"shared_secret"`
+	EnableReportAutoCleanup   bool   `json:"enable_report_auto_cleanup"`
+	ReportRetentionDays       int    `json:"report_retention_days"`
+	ReportCleanupIntervalMins int    `json:"report_cleanup_interval_mins"`
+	EnableReleaseCheck        bool   `json:"enable_release_check"`
+	ReleaseCheckIntervalMins  int    `json:"release_check_interval_mins"`
+	EnableLogRotation         bool   `json:"enable_log_rotation"`
+	LogRotateMaxSizeMB        int    `json:"log_rotate_max_size_mb"`
+	LogRotateMaxBackups       int    `json:"log_rotate_max_backups"`
+	LogRotateMaxAgeDays       int    `json:"log_rotate_max_age_days"`
 	// DisableCategoryLogs disables writing the per-category log files
 	// (dsc-pull-server-{ui,dsc,scheduler,core}.log) in addition to the combined
 	// dsc-pull-server.log. Absent/false (default) => per-category files active.
@@ -170,6 +170,12 @@ type HTTPConfig struct {
 	// DriftRetentionIntervalMins is the frequency (in minutes) of the drift-event
 	// retention task. 0/absent -> default 1440 (1x/day).
 	DriftRetentionIntervalMins int `json:"drift_retention_interval_mins"`
+	// RolloutMonitorIntervalMins is the frequency (in minutes) of the progressive
+	// rollout monitor task. It recomputes each deployment ring's gate state,
+	// drives promotion and raises a tray alert when a ring is blocked or frozen.
+	// 0/absent -> default 1. The task only does work when the global
+	// "deploy by group" master switch (dsc_settings.group_deployment_enabled) is on.
+	RolloutMonitorIntervalMins int `json:"rollout_monitor_interval_mins"`
 	// EnableIndexMaintenance enables the scheduled index-optimization task (and,
 	// if IndexMaintenanceVacuum is true, the SQLite file compaction). Opt-in:
 	// disabled by default. 0/absent -> disabled.

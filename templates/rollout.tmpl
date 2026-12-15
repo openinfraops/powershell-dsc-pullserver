@@ -1,0 +1,98 @@
+{{define "content"}}
+<div class="container-fluid mt-4 px-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="mb-0">Deployment rollout</h2>
+        <div>
+            <span id="rollout-master-badge" class="badge badge-secondary mr-2" style="font-size:0.95em;"></span>
+            <button id="rollout-refresh" class="btn btn-outline-primary btn-sm" type="button">Refresh</button>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-body p-0">
+            <table id="rollout-table" class="display table table-bordered table-sm mb-0" style="width:100%">
+                <thead>
+                    <tr>
+                        <th>Ring</th>
+                        <th>Gate state</th>
+                        <th>Validated</th>
+                        <th>Promotion</th>
+                        <th>Blocking reason</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="rollout-detail" class="card mb-3" style="display:none;">
+        <div class="card-header">
+            <h5 class="card-title mb-0">Ring details <span class="text-muted" id="rollout-detail-name"></span></h5>
+            <span class="float-right">
+                <button id="rollout-detail-close" class="btn btn-outline-secondary btn-sm" type="button">Close</button>
+            </span>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <h6>Gate</h6>
+                    <dl class="mb-0" id="rollout-detail-gate"></dl>
+                    <h6 class="mt-3">Policy</h6>
+                    <div id="rollout-policy-form" class="mb-3">
+                        <div class="form-row">
+                            <div class="form-group col-4">
+                                <label for="rp-mode">Mode</label>
+                                <select id="rp-mode" class="form-control form-control-sm">
+                                    <option value="automatic">Automatic</option>
+                                    <option value="manual">Manual</option>
+                                </select>
+                            </div>
+                            <div class="form-group col-4">
+                                <label for="rp-percent">Promotion %</label>
+                                <input id="rp-percent" type="number" class="form-control form-control-sm" min="0" max="100" step="1">
+                            </div>
+                            <div class="form-group col-4">
+                                <label for="rp-tolerance">Failure tolerance %</label>
+                                <input id="rp-tolerance" type="number" class="form-control form-control-sm" min="0" max="100" step="1">
+                            </div>
+                        </div>
+                        <div class="form-check">
+                            <input id="rp-gate-enabled" type="checkbox" class="form-check-input">
+                            <label for="rp-gate-enabled" class="form-check-label">Gate enabled</label>
+                        </div>
+                        <div class="mt-2 d-flex align-items-center">
+                            <button id="rp-save" class="btn btn-primary btn-sm" type="button">Save policy</button>
+                            <input id="rp-reason" type="text" class="form-control form-control-sm ml-2" placeholder="Justification" style="max-width:280px;">
+                        </div>
+                    </div>
+                    <div id="rollout-policy-note" class="text-muted small"></div>
+                </div>
+                <div class="col-md-6">
+                    <h6>Dependencies</h6>
+                    <ul id="rollout-deps" class="mb-2"></ul>
+                    <div id="rollout-deps-add" class="d-flex align-items-center">
+                        <select id="rollout-deps-select" class="form-control form-control-sm mr-2" style="max-width:220px;"></select>
+                        <button id="rollout-deps-add-btn" class="btn btn-outline-primary btn-sm" type="button">Add</button>
+                    </div>
+                    <h6 class="mt-3">Actions</h6>
+                    <div id="rollout-actions">
+                        <button id="rollout-force-btn" class="btn btn-warning btn-sm" type="button">Force open</button>
+                        <button id="rollout-freeze-btn" class="btn btn-danger btn-sm" type="button">Freeze</button>
+                        <button id="rollout-unfreeze-btn" class="btn btn-success btn-sm" type="button">Unfreeze</button>
+                        <input id="rollout-action-reason" type="text" class="form-control form-control-sm ml-2" placeholder="Justification" style="max-width:280px;display:inline-block;width:auto;vertical-align:middle;">
+                    </div>
+                </div>
+            </div>
+            <h6 class="mt-3">Gate history</h6>
+            <table id="rollout-events" class="table table-sm table-striped" style="width:100%">
+                <thead>
+                    <tr><th>Action</th><th>Version</th><th>Percent</th><th>Actor</th><th>Reason</th><th>At</th></tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+<script src="{{asset "/web/rollout.js"}}"></script>
+{{end}}

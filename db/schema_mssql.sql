@@ -272,6 +272,7 @@ CREATE TABLE dsc_settings (
     drift_alert_repeat_minutes INT NULL,
     drift_max_resources_per_report INT NULL,
     registration_validation_mode NVARCHAR(20) NOT NULL DEFAULT 'strict',
+    group_deployment_enabled BIT NOT NULL DEFAULT 0,
     updated_at DATETIME NOT NULL DEFAULT GETUTCDATE()
 );
 IF NOT EXISTS (SELECT 1 FROM dsc_settings WHERE id = 1)
@@ -326,7 +327,12 @@ CREATE TABLE agents (
     reregistration_window_until DATETIME NULL,
     maintenance BIT NOT NULL DEFAULT 0,
     maintenance_reason NVARCHAR(500) NULL,
-    maintenance_since DATETIME NULL
+    maintenance_since DATETIME NULL,
+    served_config_name NVARCHAR(255) NULL,
+    served_config_checksum NVARCHAR(128) NULL,
+    applied_config_name NVARCHAR(255) NULL,
+    applied_config_checksum NVARCHAR(128) NULL,
+    applied_at DATETIME NULL
 );
 
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='agent_configurations' AND xtype='U')
@@ -393,9 +399,75 @@ CREATE TABLE deployment_groups (
     name NVARCHAR(128) NOT NULL UNIQUE,
     description NVARCHAR(MAX) NULL,
     position INT NOT NULL DEFAULT 0,
+    gate_enabled BIT NOT NULL DEFAULT 1,
     created_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
     updated_at DATETIME2 NOT NULL DEFAULT SYSDATETIME()
 );
+
+-- Progressive rollout: dependency DAG between deployment rings.
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='group_dependencies' AND xtype='U')
+CREATE TABLE group_dependencies (
+    id BIGINT IDENTITY(1,1) PRIMARY KEY,
+    group_id BIGINT NOT NULL,
+    depends_on_group_id BIGINT NOT NULL,
+    created_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+    CONSTRAINT uq_group_dependencies UNIQUE (group_id, depends_on_group_id),
+    CONSTRAINT fk_group_dependencies_group FOREIGN KEY (group_id) REFERENCES deployment_groups(id),
+    CONSTRAINT fk_group_dependencies_dep FOREIGN KEY (depends_on_group_id) REFERENCES deployment_groups(id)
+);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_group_dependencies_group' AND object_id = OBJECT_ID('group_dependencies'))
+CREATE INDEX idx_group_dependencies_group ON group_dependencies(group_id);
+
+-- Progressive rollout: per-group rollout policy (promotion mode/threshold, safety).
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='group_rollout_policy' AND xtype='U')
+CREATE TABLE group_rollout_policy (
+    group_id BIGINT PRIMARY KEY,
+    gate_enabled BIT NOT NULL DEFAULT 1,
+    promotion_mode NVARCHAR(20) NOT NULL DEFAULT 'automatic',
+    promotion_percent FLOAT NOT NULL DEFAULT 100,
+    failure_tolerance_percent FLOAT NOT NULL DEFAULT 10,
+    observation_minutes INT NOT NULL DEFAULT 0,
+    updated_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+    CONSTRAINT fk_group_rollout_policy_group FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
+);
+
+-- Progressive rollout: materialized gate state per group.
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='group_gate' AND xtype='U')
+CREATE TABLE group_gate (
+    group_id BIGINT PRIMARY KEY,
+    state NVARCHAR(32) NOT NULL DEFAULT 'open',
+    version NVARCHAR(128) NULL,
+    percent FLOAT NOT NULL DEFAULT 100,
+    applied_members INT NOT NULL DEFAULT 0,
+    validated_members INT NOT NULL DEFAULT 0,
+    total_members INT NOT NULL DEFAULT 0,
+    blocking_group_id BIGINT NULL,
+    blocking_reason NVARCHAR(MAX) NULL,
+    missing_nodes NVARCHAR(MAX) NULL,
+    forced_version NVARCHAR(128) NULL,
+    forced_by NVARCHAR(255) NULL,
+    forced_reason NVARCHAR(MAX) NULL,
+    forced_at DATETIME NULL,
+    frozen_manually BIT NOT NULL DEFAULT 0,
+    updated_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+    CONSTRAINT fk_group_gate_group FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
+);
+
+-- Progressive rollout: append-only gate event history.
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='group_gate_events' AND xtype='U')
+CREATE TABLE group_gate_events (
+    id BIGINT IDENTITY(1,1) PRIMARY KEY,
+    group_id BIGINT NOT NULL,
+    action NVARCHAR(64) NOT NULL,
+    reason NVARCHAR(MAX) NULL,
+    actor NVARCHAR(255) NULL,
+    version NVARCHAR(128) NULL,
+    percent FLOAT NULL,
+    created_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+    CONSTRAINT fk_group_gate_events_group FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
+);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_group_gate_events_group' AND object_id = OBJECT_ID('group_gate_events'))
+CREATE INDEX idx_group_gate_events_group ON group_gate_events(group_id, created_at);
 
 -- A membership rule assigns nodes to a group based on a node-name regex, a tag
 -- (key/value), or both. The first enabled matching rule (by priority) wins.

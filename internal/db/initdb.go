@@ -1,21 +1,19 @@
-
 package db
 
 import (
-    "database/sql"
-    "os"
-    "strconv"
-    "strings"
-    "time"
-    "github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo"
-    "github.com/openinfraops/powershell-dsc-pullserver/internal/global"
-    "github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
-    "github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-    "io/ioutil"
-    "path/filepath"
-    "github.com/openinfraops/powershell-dsc-pullserver/utils"
+	"database/sql"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/buildinfo"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/utils"
+	"io/ioutil"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 )
-
 
 // readDBVersion returns the stored database version (dsc_infra_info.db_version),
 // or "" when it cannot be read (fresh database, or the table/row does not exist
@@ -68,47 +66,46 @@ func versionIsOlder(dbVersion, appVersion string) bool {
 	return false
 }
 
-
 // InitDB initializes the database from the SQL schema (CREATE IF NOT EXISTS).
 func InitDB(cfg *schema.DBConfig) {
-    database, err := OpenDB(cfg)
-    if err != nil {
-        logs.WriteLogFile("ERROR [INITDB] Failed to open DB: " + err.Error())
-        os.Exit(1)
-    }
-    defer database.Close()
+	database, err := OpenDB(cfg)
+	if err != nil {
+		logs.WriteLogFile("ERROR [INITDB] Failed to open DB: " + err.Error())
+		os.Exit(1)
+	}
+	defer database.Close()
 
-    // Record the stored database version BEFORE the schema is run: the schema
-    // file re-stamps db_version to the current app version on every startup, so
-    // reading it afterwards would never reveal that this is an upgrade.
-    origDBVersion := readDBVersion(database)
+	// Record the stored database version BEFORE the schema is run: the schema
+	// file re-stamps db_version to the current app version on every startup, so
+	// reading it afterwards would never reveal that this is an upgrade.
+	origDBVersion := readDBVersion(database)
 
-    exeDir, err := utils.ExePath()
-    if err != nil {
-        logs.WriteLogFile("ERROR [INITDB] Failed to get executable path: " + err.Error())
-        os.Exit(1)
-    }
-    var schemaFile string
-    switch cfg.Driver {
-    case "sqlite":
-        schemaFile = "schema_sqlite.sql"
-    case "mssql", "sqlserver":
-        schemaFile = "schema_mssql.sql"
-    default:
-        schemaFile = "schema_sqlite.sql" // fallback
-    }
-    schemaPath := filepath.Join(filepath.Dir(exeDir), "db", schemaFile)
-    schema, err := ioutil.ReadFile(schemaPath)
-    if err != nil {
-        logs.WriteLogFile("ERROR [INITDB] Failed to read " + schemaFile + ": " + err.Error())
-        os.Exit(1)
-    }
+	exeDir, err := utils.ExePath()
+	if err != nil {
+		logs.WriteLogFile("ERROR [INITDB] Failed to get executable path: " + err.Error())
+		os.Exit(1)
+	}
+	var schemaFile string
+	switch cfg.Driver {
+	case "sqlite":
+		schemaFile = "schema_sqlite.sql"
+	case "mssql", "sqlserver":
+		schemaFile = "schema_mssql.sql"
+	default:
+		schemaFile = "schema_sqlite.sql" // fallback
+	}
+	schemaPath := filepath.Join(filepath.Dir(exeDir), "db", schemaFile)
+	schema, err := ioutil.ReadFile(schemaPath)
+	if err != nil {
+		logs.WriteLogFile("ERROR [INITDB] Failed to read " + schemaFile + ": " + err.Error())
+		os.Exit(1)
+	}
 
-    _, err = database.Exec(string(schema))
-    if err != nil {
-        logs.WriteLogFile("ERROR [INITDB] Failed to execute SQL schema: " + err.Error())
-        os.Exit(1)
-    }
+	_, err = database.Exec(string(schema))
+	if err != nil {
+		logs.WriteLogFile("ERROR [INITDB] Failed to execute SQL schema: " + err.Error())
+		os.Exit(1)
+	}
 
 	if err := EnsureAuditSchema(database, cfg.Driver); err != nil {
 		logs.WriteLogFile("ERROR [INITDB] Failed to ensure audit schema columns/triggers: " + err.Error())
@@ -142,6 +139,11 @@ func InitDB(cfg *schema.DBConfig) {
 
 	if err := EnsureAPITokenSchema(database, cfg.Driver); err != nil {
 		logs.WriteLogFile("ERROR [INITDB] Failed to ensure user_api_tokens schema columns: " + err.Error())
+		os.Exit(1)
+	}
+
+	if err := EnsureRolloutSchema(database, cfg.Driver); err != nil {
+		logs.WriteLogFile("ERROR [INITDB] Failed to ensure rollout schema columns/tables: " + err.Error())
 		os.Exit(1)
 	}
 
@@ -201,7 +203,7 @@ func InitDB(cfg *schema.DBConfig) {
 		}
 	}
 
-    logs.WriteLogFile("INFO [INITDB] DB schema checked/created.")
+	logs.WriteLogFile("INFO [INITDB] DB schema checked/created.")
 }
 
 // describeLegacyAPITokens builds the target, actor and details fields for the

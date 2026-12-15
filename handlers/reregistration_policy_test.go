@@ -91,6 +91,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 			drift_alert_repeat_minutes INTEGER NULL,
 			drift_max_resources_per_report INTEGER NULL,
 			registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
+			group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE TABLE audit (

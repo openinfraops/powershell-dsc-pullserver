@@ -13,18 +13,21 @@ import (
 
 // Security notification status values.
 const (
-	NotificationStatusOpen        = "open"
+	NotificationStatusOpen         = "open"
 	NotificationStatusAcknowledged = "acknowledged"
 )
 
 // Sensitive audit actions that materialize a reviewable security notification,
 // and their severity.
 var securityNotificationSeverity = map[string]string{
-	"agent.overwrite":  "high",
-	"agent.collision":  "high",
-	"agent.identity_merge": "high",
-	"agent.reregistration": "medium",
-	"login.failed":         "medium",
+	"agent.overwrite":          "high",
+	"agent.collision":          "high",
+	"agent.identity_merge":     "high",
+	"agent.reregistration":     "medium",
+	"login.failed":             "medium",
+	"rollout.gate.blocked":     "medium",
+	"rollout.gate.auto_frozen": "high",
+	"rollout.gate.force":       "medium",
 }
 
 // SecurityNotification is one reviewable security event derived from a

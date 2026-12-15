@@ -95,6 +95,7 @@ func setupDscSettingsDB(database *sql.DB, enabled bool) error {
 		drift_alert_repeat_minutes INTEGER NULL,
 		drift_max_resources_per_report INTEGER NULL,
 		registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
+		group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		return err
 	}

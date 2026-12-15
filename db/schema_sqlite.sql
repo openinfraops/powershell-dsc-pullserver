@@ -15,9 +15,69 @@ CREATE TABLE IF NOT EXISTS deployment_groups (
     name TEXT NOT NULL UNIQUE,
     description TEXT,
     position INTEGER DEFAULT 0,
+    gate_enabled INTEGER NOT NULL DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Progressive rollout: dependency DAG between deployment rings.
+CREATE TABLE IF NOT EXISTS group_dependencies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    depends_on_group_id INTEGER NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (group_id, depends_on_group_id),
+    FOREIGN KEY (group_id) REFERENCES deployment_groups(id),
+    FOREIGN KEY (depends_on_group_id) REFERENCES deployment_groups(id)
+);
+CREATE INDEX IF NOT EXISTS idx_group_dependencies_group ON group_dependencies(group_id);
+
+-- Progressive rollout: per-group rollout policy (promotion mode/threshold, safety).
+CREATE TABLE IF NOT EXISTS group_rollout_policy (
+    group_id INTEGER PRIMARY KEY,
+    gate_enabled INTEGER NOT NULL DEFAULT 1,
+    promotion_mode TEXT NOT NULL DEFAULT 'automatic',
+    promotion_percent REAL NOT NULL DEFAULT 100,
+    failure_tolerance_percent REAL NOT NULL DEFAULT 10,
+    observation_minutes INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
+);
+
+-- Progressive rollout: materialized gate state per group.
+CREATE TABLE IF NOT EXISTS group_gate (
+    group_id INTEGER PRIMARY KEY,
+    state TEXT NOT NULL DEFAULT 'open',
+    version TEXT,
+    percent REAL NOT NULL DEFAULT 100,
+    applied_members INTEGER NOT NULL DEFAULT 0,
+    validated_members INTEGER NOT NULL DEFAULT 0,
+    total_members INTEGER NOT NULL DEFAULT 0,
+    blocking_group_id INTEGER,
+    blocking_reason TEXT,
+    missing_nodes TEXT,
+    forced_version TEXT,
+    forced_by TEXT,
+    forced_reason TEXT,
+    forced_at TIMESTAMP,
+    frozen_manually INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
+);
+
+-- Progressive rollout: append-only gate event history (who forced/froze when and why).
+CREATE TABLE IF NOT EXISTS group_gate_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    reason TEXT,
+    actor TEXT,
+    version TEXT,
+    percent REAL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
+);
+CREATE INDEX IF NOT EXISTS idx_group_gate_events_group ON group_gate_events(group_id, created_at);
 
 -- A membership rule assigns nodes to a group based on a node-name regex, a tag
 -- (key/value), or both. The first enabled matching rule (by priority) wins.
@@ -218,6 +278,7 @@ CREATE TABLE IF NOT EXISTS dsc_settings (
     drift_alert_repeat_minutes INTEGER NULL,
     drift_max_resources_per_report INTEGER NULL,
     registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
+    group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported) VALUES (1, 0, 30, 1);
@@ -266,7 +327,12 @@ CREATE TABLE IF NOT EXISTS agents (
     reregistration_window_until TIMESTAMP NULL,
     maintenance INTEGER DEFAULT 0,
     maintenance_reason TEXT NULL,
-    maintenance_since TIMESTAMP NULL
+    maintenance_since TIMESTAMP NULL,
+    served_config_name TEXT NULL,
+    served_config_checksum TEXT NULL,
+    applied_config_name TEXT NULL,
+    applied_config_checksum TEXT NULL,
+    applied_at TIMESTAMP NULL
 );
 -- Index on the certificate thumbprint: the DSC middleware compares
 -- certificate_thumbprint = ? (thumbprint already lowercased) on each request;

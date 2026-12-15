@@ -233,6 +233,12 @@ func appendLogLine(logPath, logLine string) error {
 	if err := rotateLogIfNeeded(logPath); err != nil {
 		return err
 	}
+	// SAST (Aikido #nosec): "file inclusion" below is NOT applicable. logPath is
+	// always a server-determined path: filepath.Join(dir(ExePath()), fixed
+	// name) from currentLogPath/errorLogPath/categoryLogPath. ExePath is
+	// os.Executable() (the running binary), so the path never comes from
+	// attacker input. Kept as documentational suppression; see Aikido.
+	// nosec
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return fmt.Errorf("[LOG] Unable to open the log file: %v", err)
@@ -291,6 +297,11 @@ func rotateAndCleanupIfNeeded(logPath string) (int, error) {
 		rotationReason = "age,size"
 	}
 	now := time.Now().Format("2006-01-02 15:04:05")
+	// SAST (Aikido #nosec): "file inclusion" below is NOT applicable. logPath is
+	// a server-determined path (ExePath() dir + fixed log filename) used only
+	// to write a rotation notice into the server's own log; it never comes from
+	// attacker input. Kept as documentational suppression; see Aikido.
+	// nosec
 	if f, openErr := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644); openErr == nil {
 		_, _ = f.WriteString(fmt.Sprintf("[%s] INFO [LOG ROTATION] Rotation initiated. previous_file=%s reason=%s\n", now, filepath.Base(rotatedPath), rotationReason))
 		_ = f.Close()
@@ -439,6 +450,11 @@ func SanitizeLogMessage(s string) string {
 }
 
 func firstLogEntryTimestamp(logPath string) (time.Time, error) {
+	// SAST (Aikido #nosec): "file inclusion" below is NOT applicable. logPath is
+	// a server-determined path (ExePath() dir + fixed log filename) read only to
+	// timestamp rotation; it never comes from attacker input. Kept as
+	// documentational suppression; see Aikido.
+	// nosec
 	f, err := os.Open(logPath)
 	if err != nil {
 		return time.Time{}, err

@@ -1,5 +1,7 @@
 // web/dsc_settings.js
 // Loads and saves global DSC settings via the admin API /api/v1/dsc/settings.
+// The settings page is organized as tabs, but all fields live in a single form,
+// so one Save persists the whole settings row (main fields + drift knobs).
 $(function() {
     const $status = $('#dsc-settings-status');
 
@@ -15,6 +17,7 @@ $(function() {
             reregistration_mode: c.reregistration_mode || 'deny',
             ephemeral_reregistration_mode: c.ephemeral_reregistration_mode || 'approval',
             registration_validation_mode: c.registration_validation_mode || 'strict',
+            group_deployment_enabled: !!c.group_deployment_enabled,
             default_persistent: !!c.default_persistent,
             persistent_name_regex: c.persistent_name_regex || '',
             non_persistent_name_regex: c.non_persistent_name_regex || '',
@@ -34,6 +37,7 @@ $(function() {
                 $('#reregistration_mode').val(cfg.reregistration_mode);
                 $('#ephemeral_reregistration_mode').val(cfg.ephemeral_reregistration_mode);
                 $('#registration_validation_mode').val(cfg.registration_validation_mode);
+                $('#group_deployment_enabled').prop('checked', cfg.group_deployment_enabled);
                 $('#certificate_rotation_enabled').prop('checked', cfg.certificate_rotation_enabled);
                 $('#certificate_renewal_days').val(cfg.certificate_renewal_days);
                 $('#default_persistent').prop('checked', cfg.default_persistent);
@@ -51,12 +55,14 @@ $(function() {
             });
     }
 
-    $('#dsc-settings-form').on('submit', function(e) {
-        e.preventDefault();
+    // Builds the full payload from the current form fields. Drift knobs are
+    // omitted when left blank, so the server keeps them NULL (inherit from
+    // config.json / the read-time default).
+    function buildPayload() {
         const renewDays = parseInt($('#certificate_renewal_days').val(), 10);
         if (!renewDays || renewDays <= 0) {
             showStatus('Certificate renewal window must be > 0.', 'red');
-            return;
+            return null;
         }
         const payload = {
             certificate_rotation_enabled: $('#certificate_rotation_enabled').prop('checked'),
@@ -64,10 +70,27 @@ $(function() {
             reregistration_mode: $('#reregistration_mode').val(),
             ephemeral_reregistration_mode: $('#ephemeral_reregistration_mode').val(),
             registration_validation_mode: $('#registration_validation_mode').val(),
+            group_deployment_enabled: $('#group_deployment_enabled').prop('checked'),
             default_persistent: $('#default_persistent').prop('checked'),
             persistent_name_regex: $('#persistent_name_regex').val().trim(),
             non_persistent_name_regex: $('#non_persistent_name_regex').val().trim()
         };
+        const sel = $('#drift_enabled').val();
+        if (sel === 'true') payload.drift_enabled = true;
+        else if (sel === 'false') payload.drift_enabled = false;
+        ['drift_detection_interval_mins', 'drift_transition_threshold', 'drift_period_hours', 'drift_alert_repeat_minutes', 'drift_max_resources_per_report'].forEach(function(id) {
+            const v = $('#' + id).val().trim();
+            if (v !== '') payload[id] = parseInt(v, 10);
+        });
+        return payload;
+    }
+
+    $('#dsc-settings-form').on('submit', function(e) {
+        e.preventDefault();
+        const payload = buildPayload();
+        if (!payload) {
+            return;
+        }
         $.ajax({
             url: '/api/v1/dsc/settings',
             method: 'PUT',
@@ -81,50 +104,6 @@ $(function() {
             .fail(function(xhr) {
                 const msg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Failed to save settings.';
                 showStatus(msg, 'red');
-            });
-    });
-
-    $('#dsc-settings-drift-form').on('submit', function(e) {
-        e.preventDefault();
-        const $statusDrift = $('#dsc-settings-status-drift');
-        function showDriftStatus(text, color) { $statusDrift.text(text).css('color', color); }
-        // PUT replaces the whole settings row, so merge the drift values with the
-        // current non-drift values of the main form.
-        const renewDays = parseInt($('#certificate_renewal_days').val(), 10);
-        if (!renewDays || renewDays <= 0) {
-            showDriftStatus('Certificate renewal window must be > 0.', 'red');
-            return;
-        }
-        const payload = {
-            certificate_rotation_enabled: $('#certificate_rotation_enabled').prop('checked'),
-            certificate_renewal_days: renewDays,
-            reregistration_mode: $('#reregistration_mode').val(),
-            ephemeral_reregistration_mode: $('#ephemeral_reregistration_mode').val(),
-            registration_validation_mode: $('#registration_validation_mode').val(),
-            default_persistent: $('#default_persistent').prop('checked'),
-            persistent_name_regex: $('#persistent_name_regex').val().trim(),
-            non_persistent_name_regex: $('#non_persistent_name_regex').val().trim()
-        };
-        const sel = $('#drift_enabled').val();
-        if (sel === 'true') payload.drift_enabled = true;
-        else if (sel === 'false') payload.drift_enabled = false;
-        ['drift_detection_interval_mins', 'drift_transition_threshold', 'drift_period_hours', 'drift_alert_repeat_minutes', 'drift_max_resources_per_report'].forEach(function(id) {
-            const v = $('#' + id).val().trim();
-            if (v !== '') payload[id] = parseInt(v, 10);
-        });
-        $.ajax({
-            url: '/api/v1/dsc/settings',
-            method: 'PUT',
-            contentType: 'application/json',
-            data: JSON.stringify(payload)
-        })
-            .done(function() {
-                showDriftStatus('Drift settings saved.', 'green');
-                loadSettings();
-            })
-            .fail(function(xhr) {
-                const msg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Failed to save drift settings.';
-                showDriftStatus(msg, 'red');
             });
     });
 

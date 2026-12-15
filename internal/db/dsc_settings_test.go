@@ -33,6 +33,7 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 		drift_alert_repeat_minutes INTEGER NULL,
 		drift_max_resources_per_report INTEGER NULL,
 		registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
+		group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +74,64 @@ func TestDscSettingsSaveAndGet(t *testing.T) {
 	}
 }
 
+// TestDscSettingsGroupDeploymentEnabled verifies the "deploy by group" master
+// switch (group_deployment_enabled): the default is OFF (legacy behavior, no
+// gating) and the value round-trips through Save/Get.
+func TestDscSettingsGroupDeploymentEnabled(t *testing.T) {
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	database.SetMaxOpenConns(1)
+	if _, err := database.Exec(`CREATE TABLE dsc_settings (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		certificate_rotation_enabled INTEGER NOT NULL DEFAULT 0,
+		certificate_renewal_days INTEGER NOT NULL DEFAULT 30,
+		legacy_imported INTEGER NOT NULL DEFAULT 0,
+		reregistration_mode TEXT NOT NULL DEFAULT 'deny',
+		ephemeral_reregistration_mode TEXT NOT NULL DEFAULT 'approval',
+		default_persistent INTEGER NOT NULL DEFAULT 1,
+		persistent_name_regex TEXT NULL,
+		non_persistent_name_regex TEXT NULL,
+		drift_enabled INTEGER NULL,
+		drift_detection_interval_mins INTEGER NULL,
+		drift_transition_threshold INTEGER NULL,
+		drift_period_hours INTEGER NULL,
+		drift_alert_repeat_minutes INTEGER NULL,
+		drift_max_resources_per_report INTEGER NULL,
+		registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
+		group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`INSERT INTO dsc_settings (id) VALUES (1)`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default: the master switch is OFF (no gating, legacy behavior).
+	settings, err := GetDscSettings(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.GroupDeploymentEnabled {
+		t.Fatalf("fresh default group_deployment_enabled = true, want false (off)")
+	}
+
+	// Turn it on and round-trip.
+	settings.GroupDeploymentEnabled = true
+	if err := SaveDscSettings(database, "sqlite", settings); err != nil {
+		t.Fatal(err)
+	}
+	got, err := GetDscSettings(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.GroupDeploymentEnabled {
+		t.Fatalf("group_deployment_enabled was not persisted: %+v", got)
+	}
+}
+
 // TestDscSettingsPersistentNameRegex verifies the round-trip (Get/Save) of the
 // "persistent" name rule (#2): nil (no rule) → value → nil.
 func TestDscSettingsPersistentNameRegex(t *testing.T) {
@@ -99,6 +158,7 @@ func TestDscSettingsPersistentNameRegex(t *testing.T) {
 		drift_alert_repeat_minutes INTEGER NULL,
 		drift_max_resources_per_report INTEGER NULL,
 		registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
+		group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +228,7 @@ func TestDscSettingsNonPersistentNameRegex(t *testing.T) {
 		drift_alert_repeat_minutes INTEGER NULL,
 		drift_max_resources_per_report INTEGER NULL,
 		registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
+		group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
@@ -389,6 +450,7 @@ func importDriftTestDB(t *testing.T) *sql.DB {
 		drift_alert_repeat_minutes INTEGER NULL,
 		drift_max_resources_per_report INTEGER NULL,
 		registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
+		group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 	)`); err != nil {
 		t.Fatal(err)
@@ -563,6 +625,7 @@ func TestDscSettingsEphemeralReregistrationDefault(t *testing.T) {
 		drift_alert_repeat_minutes INTEGER NULL,
 		drift_max_resources_per_report INTEGER NULL,
 		registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
+		group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
@@ -638,6 +701,7 @@ func TestDscSettingsRegistrationValidationDefault(t *testing.T) {
 		drift_alert_repeat_minutes INTEGER NULL,
 		drift_max_resources_per_report INTEGER NULL,
 		registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
+		group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
 		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
