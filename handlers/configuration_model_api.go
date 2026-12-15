@@ -474,7 +474,31 @@ func DownloadConfigurationModelHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.mof\"", cm.Name))
-	w.Header().Set("Content-Type", "text/plain")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.mof\"", sanitizeDownloadFilename(cm.Name)))
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Write(cm.MofFile)
+}
+
+// sanitizeDownloadFilename strips characters that are unsafe inside a quoted
+// HTTP Content-Disposition filename: line breaks and other control characters
+// (which would enable header/response splitting), quotes, backslashes and path
+// separators. It falls back to a safe default when nothing usable remains.
+func sanitizeDownloadFilename(name string) string {
+	if name == "" {
+		return "configuration"
+	}
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r == '"' || r == '\\' || r == '/' || r < 0x20:
+			// drop unsafe characters
+		default:
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "configuration"
+	}
+	return b.String()
 }
