@@ -1,0 +1,44 @@
+{{define "content"}}
+<div class="container-fluid mt-4 px-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="mb-0">Deployment groups</h2>
+        <div>
+            <button id="groups-refresh" class="btn btn-outline-primary btn-sm" type="button">Refresh</button>
+            <a href="/web/admin/groups/new" class="btn btn-primary btn-sm">New group</a>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <h5 class="card-title mb-0">Deployment flow</h5>
+            <span class="float-right">
+                <button id="map-refresh" class="btn btn-outline-primary btn-sm" type="button">Refresh</button>
+            </span>
+        </div>
+        <div class="card-body">
+            <div id="groups-map" class="w-100" style="min-height:220px;"></div>
+            <div id="groups-map-empty" class="text-muted small" style="display:none;">No groups yet. Create a group to see the deployment flow.</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body p-0">
+            <table id="groups-table" class="display table table-bordered table-sm mb-0" style="width:100%">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Position</th>
+                        <th>Members</th>
+                        <th>Rules</th>
+                        <th>Description</th>
+                        <th></th>
+                    </tr>
+                </thead>
+            </table>
+        </div>
+    </div>
+</div>
+<script src="{{asset "/web/vendor/vis/vis-network.min.js"}}"></script>
+<script src="{{asset "/web/vendor/d3/d3.v7.min.js"}}"></script>
+<script src="{{asset "/web/groups.js"}}"></script>
+{{end}}

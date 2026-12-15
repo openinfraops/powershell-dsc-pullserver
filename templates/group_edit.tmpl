@@ -1,0 +1,158 @@
+{{define "content"}}
+<div class="container-fluid mt-4 px-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="mb-0"><span id="page-title">Deployment group</span></h2>
+        <div>
+            <a href="/web/admin/groups" class="btn btn-outline-secondary btn-sm">&larr; Back to groups</a>
+        </div>
+    </div>
+
+    <!-- Group details -->
+    <div class="card mb-3">
+        <div class="card-header"><h5 class="card-title mb-0">Details</h5></div>
+        <div class="card-body">
+            <div class="form-row">
+                <div class="form-group col-md-6 mb-2">
+                    <label for="group-name" class="mb-1">Name</label>
+                    <input id="group-name" class="form-control form-control-sm" placeholder="e.g. canary">
+                </div>
+                <div class="form-group col-md-3 mb-2">
+                    <label for="group-position" class="mb-1">Position (order)</label>
+                    <input id="group-position" type="number" class="form-control form-control-sm" placeholder="e.g. 1">
+                </div>
+            </div>
+            <div class="form-group mb-2">
+                <label for="group-description" class="mb-1">Description</label>
+                <textarea id="group-description" class="form-control form-control-sm" rows="2"></textarea>
+            </div>
+            <div id="group-meta" class="text-muted small mb-2"></div>
+            <div class="form-row align-items-center">
+                <div class="col-auto">
+                    <button id="group-save" class="btn btn-primary btn-sm" type="button">Save</button>
+                </div>
+                <div class="col-auto" id="group-delete-col" style="display:none;">
+                    <button id="group-delete" class="btn btn-danger btn-sm" type="button">Delete</button>
+                </div>
+            </div>
+            <div id="group-form-msg" class="text-muted small mt-2"></div>
+        </div>
+    </div>
+
+    <!-- Rules -->
+    <div class="card mb-3">
+        <div class="card-header"><h5 class="card-title mb-0">Membership rules</h5></div>
+        <div class="card-body">
+            <div class="form-row">
+                <div class="form-group col-md-3 mb-2">
+                    <label for="rule-match-on" class="mb-1">Match on</label>
+                    <select id="rule-match-on" class="form-control form-control-sm">
+                        <option value="name">Node name (regex)</option>
+                        <option value="tag">Tag (key/value)</option>
+                        <option value="both">Both (name AND tag)</option>
+                    </select>
+                </div>
+                <div class="form-group col-md-3 mb-2">
+                    <label for="rule-name-pattern" class="mb-1">Name regex</label>
+                    <input id="rule-name-pattern" class="form-control form-control-sm" placeholder="e.g. ^SRV-PROD-">
+                </div>
+                <div class="form-group col-md-2 mb-2">
+                    <label for="rule-tag-key" class="mb-1">Tag key</label>
+                    <input id="rule-tag-key" class="form-control form-control-sm" placeholder="e.g. env">
+                </div>
+                <div class="form-group col-md-2 mb-2">
+                    <label for="rule-tag-value" class="mb-1">Tag value</label>
+                    <input id="rule-tag-value" class="form-control form-control-sm" placeholder="e.g. prod">
+                </div>
+                <div class="form-group col-md-1 mb-2">
+                    <label for="rule-priority" class="mb-1">Priority</label>
+                    <input id="rule-priority" type="number" class="form-control form-control-sm" value="0">
+                </div>
+                <div class="form-group col-md-1 mb-2">
+                    <label for="rule-enabled" class="mb-1">Enabled</label>
+                    <select id="rule-enabled" class="form-control form-control-sm">
+                        <option value="1">Yes</option>
+                        <option value="0">No</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row align-items-end">
+                <div class="col-auto">
+                    <button id="rule-add" class="btn btn-primary btn-sm" type="button">Add rule</button>
+                </div>
+            </div>
+            <table id="rules-table" class="display table table-bordered table-sm mb-0 mt-2" style="width:100%">
+                <thead>
+                    <tr>
+                        <th>Priority</th>
+                        <th>Match</th>
+                        <th>Pattern</th>
+                        <th>Tag</th>
+                        <th>Enabled</th>
+                        <th></th>
+                    </tr>
+                </thead>
+            </table>
+        </div>
+    </div>
+
+    <!-- Members -->
+    <div class="card">
+        <div class="card-header">
+            <h5 class="card-title mb-0">Linked nodes</h5>
+            <span class="float-right">
+                <button id="group-sync" class="btn btn-outline-primary btn-sm" type="button">Sync (recompile)</button>
+            </span>
+        </div>
+        <div class="card-body">
+            <div class="form-row align-items-end">
+                <div class="form-group col-md-5 mb-2">
+                    <label for="member-agent-id" class="mb-1">Agent ID</label>
+                    <input id="member-agent-id" class="form-control form-control-sm" placeholder="e.g. 7CF1E423-...">
+                </div>
+                <div class="form-group col-md-4 mb-2">
+                    <label for="member-reason" class="mb-1">Reason (force)</label>
+                    <input id="member-reason" class="form-control form-control-sm">
+                </div>
+                <div class="form-group col-md-3 mb-2 text-right">
+                    <button id="member-force" class="btn btn-primary btn-sm" type="button">Force in group</button>
+                </div>
+            </div>
+            <table id="members-table" class="display table table-bordered table-sm mb-0" style="width:100%">
+                <thead>
+                    <tr>
+                        <th>Node</th>
+                        <th>Type</th>
+                        <th>Reason</th>
+                        <th></th>
+                    </tr>
+                </thead>
+            </table>
+        </div>
+    </div>
+    <!-- Delete confirmation modal (requires typing the group name) -->
+    <div class="modal fade" id="group-delete-modal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete deployment group</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="modal-body">
+                    <p>This permanently deletes the group <strong id="group-delete-name"></strong>, its membership rules
+                    and the forced assignments of its nodes. This cannot be undone.</p>
+                    <div class="form-group">
+                        <label for="group-delete-confirm" class="mb-1">Type the group name to confirm</label>
+                        <input id="group-delete-confirm" class="form-control" autocomplete="off" placeholder="Group name">
+                    </div>
+                    <div id="group-delete-msg" class="text-danger small"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                    <button id="group-delete-confirm-btn" class="btn btn-danger btn-sm" type="button" disabled>Delete group</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="{{asset "/web/group_edit.js"}}"></script>
+{{end}}

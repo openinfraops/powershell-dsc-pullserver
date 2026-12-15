@@ -120,6 +120,20 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("PUT /api/v1/dsc/settings", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.DscSettingsAPIHandler))))
 	mux.Handle("POST /api/v1/dsc/settings/persistent-rule/apply", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.PersistentRuleApplyHandler))))
 	mux.Handle("POST /api/v1/dsc/settings/non-persistent-rule/apply", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.NonPersistentRuleApplyHandler))))
+	// Deployment groups (rings) — admin only.
+	mux.Handle("GET /api/v1/groups", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupListHandler))))
+	mux.Handle("POST /api/v1/groups", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupCreateHandler))))
+	mux.Handle("GET /api/v1/groups/{id}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupGetHandler))))
+	mux.Handle("POST /api/v1/groups/{id}/sync", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupSyncHandler))))
+	mux.Handle("PUT /api/v1/groups/{id}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupUpdateHandler))))
+	mux.Handle("DELETE /api/v1/groups/{id}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupDeleteHandler))))
+	mux.Handle("GET /api/v1/groups/{id}/rules", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupRulesListHandler))))
+	mux.Handle("POST /api/v1/groups/{id}/rules", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupRuleCreateHandler))))
+	mux.Handle("PUT /api/v1/groups/rules/{ruleId}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupRuleUpdateHandler))))
+	mux.Handle("DELETE /api/v1/groups/rules/{ruleId}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupRuleDeleteHandler))))
+	mux.Handle("GET /api/v1/groups/{id}/members", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupMembersListHandler))))
+	mux.Handle("GET /api/v1/agents/{id}/group", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentGroupGetHandler))))
+	mux.Handle("PUT /api/v1/agents/{id}/group", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentGroupSetHandler))))
 	// Scheduler tasks and history are read-only and visible to any authenticated
 	// user; execution (POST .../run) and configuration (GET/PUT .../config, which
 	// may contain secrets) stay admin-only.
@@ -137,6 +151,8 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("GET /web/saml_config", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebSAMLConfigHandler))))
 	mux.Handle("GET /web/scheduler", handlers.WebJWTAuthMiddleware(http.HandlerFunc(handlers.WebSchedulerConfigHandler)))
 	mux.Handle("GET /web/admin/dsc_settings", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebDscSettingsHandler))))
+	mux.Handle("GET /web/admin/groups", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebGroupsHandler))))
+	mux.Handle("GET /web/admin/groups/{id}", handlers.WebJWTAuthMiddleware(middleware.WebAdminOnly(dbConn, renderDenied)(http.HandlerFunc(handlers.WebGroupEditHandler))))
 	// SAML endpoints dispatch through the LIVE runtime middleware (see
 	// auth.CurrentSamlMiddleware). Disabling SAML or rotating IdP trust at
 	// runtime therefore takes effect immediately: when SAML is disabled these

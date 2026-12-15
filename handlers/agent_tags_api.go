@@ -49,6 +49,9 @@ func AgentTagsSetHandler(w http.ResponseWriter, r *http.Request) {
 	// Capture the previous values of this tag key so the audit records the
 	// before/after state, with emphasis on the "environment" tag.
 	prev := tagValuesForAudit(database, agentId, req.Key)
+	// Resolve the node's current group before the change, so a group move
+	// triggered by the tag change can be detected afterwards.
+	before, _ := db.ResolveAgentGroup(database, agentId)
 	if err := db.SetAgentTag(database, global.AppConfig.Database.Driver, agentId, req.Key, req.Value); err != nil {
 		logs.WriteLogFile("AgentTagsSetHandler: DB update error: " + err.Error())
 		http.Error(w, "DB update error: "+err.Error(), http.StatusInternalServerError)
@@ -60,6 +63,7 @@ func AgentTagsSetHandler(w http.ResponseWriter, r *http.Request) {
 		"tag.set", "agent",
 		fmt.Sprintf("Set tag %s=%s on agent %s (previous: %s)", req.Key, req.Value, agentId, prev),
 		prev, req.Value, auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+	detectAgentGroupMove(database, agentId, currentUserEmail(r, database), auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies), "tag.set", before)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -96,6 +100,7 @@ func AgentTagsDeleteHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		prev := tagValuesForAudit(database, agentId, key)
+		before, _ := db.ResolveAgentGroup(database, agentId)
 		if err := db.DeleteAgentTag(database, agentId, key, value); err != nil {
 			logs.WriteLogFile("AgentTagsDeleteHandler: DB delete error: " + err.Error())
 			http.Error(w, "DB update error: "+err.Error(), http.StatusInternalServerError)
@@ -106,8 +111,10 @@ func AgentTagsDeleteHandler(w http.ResponseWriter, r *http.Request) {
 			"tag.delete", "agent",
 			fmt.Sprintf("Delete tag %s=%s on agent %s (previous: %s)", key, value, agentId, prev),
 			prev, "(removed)", auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+		detectAgentGroupMove(database, agentId, currentUserEmail(r, database), auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies), "tag.delete", before)
 	} else {
 		prev := allTagsForAudit(database, agentId)
+		before, _ := db.ResolveAgentGroup(database, agentId)
 		if err := db.DeleteAllAgentTags(database, agentId); err != nil {
 			logs.WriteLogFile("AgentTagsDeleteHandler: DB delete-all error: " + err.Error())
 			http.Error(w, "DB update error: "+err.Error(), http.StatusInternalServerError)
@@ -118,6 +125,7 @@ func AgentTagsDeleteHandler(w http.ResponseWriter, r *http.Request) {
 			"tag.delete", "agent",
 			fmt.Sprintf("Delete all tags on agent %s (previous: %s)", agentId, prev),
 			prev, "(removed)", auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+		detectAgentGroupMove(database, agentId, currentUserEmail(r, database), auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies), "tag.delete", before)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

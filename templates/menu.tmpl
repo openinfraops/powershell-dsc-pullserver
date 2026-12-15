@@ -76,7 +76,7 @@
     </a>
     <div class="sidebar">
         <nav class="mt-2">
-            {{$admin := or (eq .ActiveMenu "users") (eq .ActiveMenu "saml_config") (eq .ActiveMenu "audit") (eq .ActiveMenu "notifications") (eq .ActiveMenu "dsc_settings")}}
+            {{$admin := or (eq .ActiveMenu "users") (eq .ActiveMenu "saml_config") (eq .ActiveMenu "audit") (eq .ActiveMenu "notifications") (eq .ActiveMenu "dsc_settings") (eq .ActiveMenu "groups")}}
             <ul class="nav nav-pills nav-sidebar flex-column" data-widget="treeview" role="menu">
                 <li class="nav-item">
                     <a href="/web" class="nav-link{{if eq .ActiveMenu "dashboard"}} active{{end}}">
@@ -151,6 +151,12 @@
                             <a href="/web/admin/dsc_settings" class="nav-link{{if eq .ActiveMenu "dsc_settings"}} active{{end}}">
                                 <i class="fas fa-sliders-h nav-icon"></i>
                                 <p>DSC settings</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="/web/admin/groups" class="nav-link{{if eq .ActiveMenu "groups"}} active{{end}}">
+                                <i class="fas fa-layer-group nav-icon"></i>
+                                <p>Deployment groups</p>
                             </a>
                         </li>
                     </ul>

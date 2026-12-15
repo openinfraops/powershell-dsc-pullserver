@@ -211,6 +211,9 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 			if tagErr == nil && len(tags) > 0 {
 				a.Tags = tags
 			}
+			if g, gErr := db.ResolveAgentGroup(database, a.AgentId); gErr == nil && g != nil {
+				a.Group = g
+			}
 			a.State = state
 			agents = append(agents, a)
 		} else {

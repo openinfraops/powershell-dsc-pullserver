@@ -380,6 +380,49 @@ CREATE TABLE agent_tags (
     FOREIGN KEY (agent_id) REFERENCES agents(agent_id)
 );
 
+-- Deployment groups (rings). A managed node belongs to exactly one effective
+-- group: a forced assignment (agent_group_assignments) if set, otherwise the
+-- first matching membership rule (group_rules).
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='deployment_groups' AND xtype='U')
+CREATE TABLE deployment_groups (
+    id BIGINT IDENTITY(1,1) PRIMARY KEY,
+    name NVARCHAR(128) NOT NULL UNIQUE,
+    description NVARCHAR(MAX) NULL,
+    position INT NOT NULL DEFAULT 0,
+    created_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+    updated_at DATETIME2 NOT NULL DEFAULT SYSDATETIME()
+);
+
+-- A membership rule assigns nodes to a group based on a node-name regex, a tag
+-- (key/value), or both. The first enabled matching rule (by priority) wins.
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='group_rules' AND xtype='U')
+CREATE TABLE group_rules (
+    id BIGINT IDENTITY(1,1) PRIMARY KEY,
+    group_id BIGINT NOT NULL,
+    match_on NVARCHAR(16) NOT NULL DEFAULT 'name',
+    name_pattern NVARCHAR(512) NULL,
+    tag_key NVARCHAR(128) NULL,
+    tag_value NVARCHAR(255) NULL,
+    priority INT NOT NULL DEFAULT 0,
+    enabled BIT NOT NULL DEFAULT 1,
+    created_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+    updated_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+    FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
+);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_group_rules_group' AND object_id = OBJECT_ID('group_rules'))
+    CREATE INDEX idx_group_rules_group ON group_rules(group_id);
+
+-- A forced assignment pins a node to a group, bypassing the auto-calculation.
+IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='agent_group_assignments' AND xtype='U')
+CREATE TABLE agent_group_assignments (
+    agent_id NVARCHAR(128) PRIMARY KEY,
+    group_id BIGINT NOT NULL,
+    reason NVARCHAR(512) NULL,
+    forced_by NVARCHAR(256) NULL,
+    forced_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+    FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
+);
+
 
 -- Recommended indexes for performance
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_configuration_model_name' AND object_id = OBJECT_ID('configuration_model'))

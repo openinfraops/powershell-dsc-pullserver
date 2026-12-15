@@ -3,6 +3,9 @@ package schema
 type Agent struct {
 	AgentId               string              `json:"agent_id"`
 	NodeName              string              `json:"node_name"`
+	// Group is the node's effective deployment group (forced or rule-derived),
+	// nil when the node is not in any group.
+	Group *ResolvedGroup `json:"group,omitempty"`
 	LCMVersion            *string             `json:"lcm_version,omitempty"`
 	RegistrationType      *string             `json:"registration_type,omitempty"`
 	CertificateThumbprint *string             `json:"certificate_thumbprint,omitempty"`

@@ -7,6 +7,45 @@ CREATE TABLE IF NOT EXISTS agent_tags (
     FOREIGN KEY (agent_id) REFERENCES agents(agent_id)
 );
 
+-- Deployment groups (rings). A managed node belongs to exactly one effective
+-- group: a forced assignment (agent_group_assignments) if set, otherwise the
+-- first matching membership rule (group_rules).
+CREATE TABLE IF NOT EXISTS deployment_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    description TEXT,
+    position INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- A membership rule assigns nodes to a group based on a node-name regex, a tag
+-- (key/value), or both. The first enabled matching rule (by priority) wins.
+CREATE TABLE IF NOT EXISTS group_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    match_on TEXT NOT NULL DEFAULT 'name',
+    name_pattern TEXT,
+    tag_key TEXT,
+    tag_value TEXT,
+    priority INTEGER DEFAULT 0,
+    enabled INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
+);
+CREATE INDEX IF NOT EXISTS idx_group_rules_group ON group_rules(group_id);
+
+-- A forced assignment pins a node to a group, bypassing the auto-calculation.
+CREATE TABLE IF NOT EXISTS agent_group_assignments (
+    agent_id TEXT PRIMARY KEY,
+    group_id INTEGER NOT NULL,
+    reason TEXT,
+    forced_by TEXT,
+    forced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
+);
+
 -- Table for user API tokens
 CREATE TABLE IF NOT EXISTS user_api_tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

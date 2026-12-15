@@ -39,6 +39,8 @@ func ActiveMenuForPath(p string) string {
 		return "notifications"
 	case p == "/web/admin/dsc_settings":
 		return "dsc_settings"
+	case p == "/web/admin/groups" || strings.HasPrefix(p, "/web/admin/groups/"):
+		return "groups"
 	}
 	return ""
 }
