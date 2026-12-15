@@ -2,6 +2,10 @@
 // readable by any authenticated user; force/freeze/unfreeze, policy editing and
 // dependency management are only shown/executed for admins (the API also refuses
 // them for non-admin — defense in depth).
+//
+// All dynamic content is inserted via createElement/textContent (never via
+// innerHTML with user data) so a group/event/policy value cannot be injected as
+// markup.
 (function () {
     'use strict';
 
@@ -22,18 +26,22 @@
         });
     }
 
-    function stateBadge(s) {
+    // stateBadge returns a DOM <span> badge for a gate state (no markup string).
+    function stateBadge(state) {
         const map = {
             open: 'success', closed: 'warning', frozen: 'danger',
             forced_open: 'info', manual_wait: 'secondary'
         };
-        return '<span class="badge badge-' + (map[s] || 'secondary') + '">' + escapeHtml(s) + '</span>';
+        const badge = document.createElement('span');
+        badge.className = 'badge badge-' + (map[state] || 'secondary');
+        badge.textContent = String(state == null ? '' : state);
+        return badge;
     }
 
-    function escapeHtml(v) {
-        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
-            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-        });
+    function cell(text) {
+        const td = document.createElement('td');
+        td.textContent = String(text == null ? '' : text);
+        return td;
     }
 
     function renderMasterBadge() {
@@ -50,25 +58,49 @@
     function renderTable() {
         const tbody = document.querySelector('#rollout-table tbody');
         if (!tbody) { return; }
-        tbody.innerHTML = '';
+        tbody.replaceChildren();
         state.groups.forEach(function (g) {
             const tr = document.createElement('tr');
             tr.style.cursor = 'pointer';
             const gate = g.gate || {};
             const prog = g.progress || {};
             const promo = (g.policy && g.policy.promotion_mode) || 'automatic';
-            tr.innerHTML =
-                '<td>' + escapeHtml(g.name) + (g.orphaned ? ' <span class="badge badge-light">virtual</span>' : '') + '</td>' +
-                '<td>' + stateBadge(gate.state) + '</td>' +
-                '<td>' + (prog.validated || 0) + '/' + (prog.total || 0) + '</td>' +
-                '<td>' + escapeHtml(promo) + '</td>' +
-                '<td>' + escapeHtml(gate.blocking_reason || '') + '</td>' +
-                '<td class="text-right">' +
-                    (isAdmin ? '<button class="btn btn-outline-secondary btn-xs rollout-select" data-id="' + g.id + '">Details</button>' : '<span class="text-muted small">view</span>') +
-                '</td>';
+
+            const nameCell = cell(g.name);
+            if (g.orphaned) {
+                const virt = document.createElement('span');
+                virt.className = 'badge badge-light';
+                virt.textContent = 'virtual';
+                nameCell.appendChild(virt);
+            }
+            tr.appendChild(nameCell);
+
+            const stateCell = document.createElement('td');
+            stateCell.appendChild(stateBadge(gate.state));
+            tr.appendChild(stateCell);
+
+            tr.appendChild(cell((prog.validated || 0) + '/' + (prog.total || 0)));
+            tr.appendChild(cell(promo));
+            tr.appendChild(cell(gate.blocking_reason || ''));
+
+            const actionCell = document.createElement('td');
+            actionCell.className = 'text-right';
+            if (isAdmin) {
+                const btn = document.createElement('button');
+                btn.className = 'btn btn-outline-secondary btn-xs rollout-select';
+                btn.setAttribute('data-id', String(g.id));
+                btn.textContent = 'Details';
+                btn.addEventListener('click', function (e) { e.stopPropagation(); selectGroup(g.id); });
+                actionCell.appendChild(btn);
+            } else {
+                const span = document.createElement('span');
+                span.className = 'text-muted small';
+                span.textContent = 'view';
+                actionCell.appendChild(span);
+            }
+            tr.appendChild(actionCell);
+
             tr.addEventListener('click', function () { selectGroup(g.id); });
-            const selBtn = tr.querySelector('.rollout-select');
-            if (selBtn) { selBtn.addEventListener('click', function (e) { e.stopPropagation(); selectGroup(g.id); }); }
             tbody.appendChild(tr);
         });
     }
@@ -94,15 +126,38 @@
         loadEvents(id);
     }
 
+    function renderDt(dl, label, valueNode) {
+        const dt = document.createElement('dt');
+        dt.textContent = label;
+        dl.appendChild(dt);
+        const dd = document.createElement('dd');
+        if (typeof valueNode === 'string') {
+            dd.textContent = valueNode;
+        } else if (valueNode) {
+            dd.appendChild(valueNode);
+        }
+        dl.appendChild(dd);
+        return dd;
+    }
+
     function renderGate(g) {
         const gate = g.gate || {};
         const dl = document.getElementById('rollout-detail-gate');
-        dl.innerHTML =
-            '<dt>State</dt><dd>' + stateBadge(gate.state) + ' <span class="text-muted small">' + escapeHtml(gate.version || '') + '</span></dd>' +
-            '<dt>Members</dt><dd>' + (gate.applied_members || 0) + ' applied / ' + (gate.validated_members || 0) + ' validated / ' + (gate.total_members || 0) + ' total</dd>' +
-            '<dt>Percent</dt><dd>' + (gate.percent == null ? '-' : (gate.percent + '%')) + '</dd>' +
-            '<dt>Blocking</dt><dd>' + escapeHtml(gate.blocking_reason || 'none') + '</dd>' +
-            '<dt>Forced</dt><dd>' + (gate.forced_by ? escapeHtml(gate.forced_by) + ' (' + escapeHtml(gate.forced_reason || '') + ')' : 'no') + '</dd>';
+        dl.replaceChildren();
+
+        const stateWrap = document.createElement('span');
+        stateWrap.appendChild(stateBadge(gate.state));
+        if (gate.version) {
+            const v = document.createElement('span');
+            v.className = 'text-muted small';
+            v.textContent = ' ' + gate.version;
+            stateWrap.appendChild(v);
+        }
+        renderDt(dl, 'State', stateWrap);
+        renderDt(dl, 'Members', (gate.applied_members || 0) + ' applied / ' + (gate.validated_members || 0) + ' validated / ' + (gate.total_members || 0) + ' total');
+        renderDt(dl, 'Percent', gate.percent == null ? '-' : (gate.percent + '%'));
+        renderDt(dl, 'Blocking', gate.blocking_reason || 'none');
+        renderDt(dl, 'Forced', gate.forced_by ? (gate.forced_by + ' (' + (gate.forced_reason || '') + ')') : 'no');
     }
 
     function renderPolicyForm(g) {
@@ -120,30 +175,40 @@
     function renderDeps(g) {
         const ul = document.getElementById('rollout-deps');
         const deps = (g.dependencies || []).map(Number);
-        ul.innerHTML = '';
+        ul.replaceChildren();
         state.groups.filter(function (x) { return !x.orphaned; }).forEach(function (x) {
             const li = document.createElement('li');
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = x.name;
+            li.appendChild(nameSpan);
             const has = deps.indexOf(Number(x.id)) !== -1;
-            li.textContent = x.name;
-            if (has) {
-                li.innerHTML = escapeHtml(x.name) + (isAdmin ? ' <button class="btn btn-outline-danger btn-xs dep-remove" data-id="' + x.id + '">remove</button>' : '');
+            if (has && isAdmin) {
+                const btn = document.createElement('button');
+                btn.className = 'btn btn-outline-danger btn-xs dep-remove';
+                btn.setAttribute('data-id', String(x.id));
+                btn.textContent = 'remove';
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    removeDep(g.id, Number(btn.getAttribute('data-id')));
+                });
+                li.appendChild(btn);
             }
             ul.appendChild(li);
         });
-        if (ul.children.length === 0) { ul.innerHTML = '<li class="text-muted small">No upstream dependencies.</li>'; }
-        ul.querySelectorAll('.dep-remove').forEach(function (btn) {
-            btn.addEventListener('click', function (e) {
-                e.stopPropagation();
-                removeDep(g.id, Number(btn.getAttribute('data-id')));
-            });
-        });
+        if (ul.children.length === 0) {
+            const li = document.createElement('li');
+            li.className = 'text-muted small';
+            li.textContent = 'No upstream dependencies.';
+            ul.appendChild(li);
+        }
         // populate add selector
         const sel = document.getElementById('rollout-deps-select');
-        sel.innerHTML = '';
+        sel.replaceChildren();
         state.groups.filter(function (x) { return !x.orphaned && Number(x.id) !== Number(g.id) && deps.indexOf(Number(x.id)) === -1; })
             .forEach(function (x) {
                 const opt = document.createElement('option');
-                opt.value = x.id; opt.textContent = x.name;
+                opt.value = String(x.id);
+                opt.textContent = x.name;
                 sel.appendChild(opt);
             });
         document.getElementById('rollout-deps-add').style.display = isAdmin ? '' : 'none';
@@ -151,7 +216,14 @@
 
     function renderActions(g) {
         const box = document.getElementById('rollout-actions');
-        if (!isAdmin) { box.innerHTML = '<span class="text-muted small">Force/freeze requires an administrator.</span>'; return; }
+        if (!isAdmin) {
+            box.replaceChildren();
+            const span = document.createElement('span');
+            span.className = 'text-muted small';
+            span.textContent = 'Force/freeze requires an administrator.';
+            box.appendChild(span);
+            return;
+        }
         box.style.display = '';
         // hide the unfreeze button unless the gate is frozen
         const frozen = g.gate && (g.gate.state === 'frozen' || g.gate.frozen_manually);
@@ -161,10 +233,15 @@
     function loadEvents(id) {
         req('GET', '/api/v1/rollout/gates/' + id + '/events?limit=50').then(function (events) {
             const tbody = document.querySelector('#rollout-events tbody');
-            tbody.innerHTML = '';
+            tbody.replaceChildren();
             (events || []).forEach(function (e) {
                 const tr = document.createElement('tr');
-                tr.innerHTML = '<td>' + escapeHtml(e.action) + '</td><td>' + escapeHtml(e.version || '') + '</td><td>' + (e.percent || 0) + '</td><td>' + escapeHtml(e.actor || '') + '</td><td>' + escapeHtml(e.reason || '') + '</td><td>' + escapeHtml(e.created_at || '') + '</td>';
+                tr.appendChild(cell(e.action));
+                tr.appendChild(cell(e.version || ''));
+                tr.appendChild(cell(e.percent || 0));
+                tr.appendChild(cell(e.actor || ''));
+                tr.appendChild(cell(e.reason || ''));
+                tr.appendChild(cell(e.created_at || ''));
                 tbody.appendChild(tr);
             });
         }).catch(function (err) { console.error('load events', err); });
