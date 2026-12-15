@@ -8,7 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"time"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 )
 
 // maxActiveAPITokensPerUser bounds the number of active API tokens a single
@@ -40,11 +40,15 @@ func StoreAPIToken(db *sql.DB, userId int64, plainToken, label string) error {
 	// CheckAPIToken. The legacy bcrypt token_hash column has been dropped: the
 	// bcrypt verification path was retired and the hash was never read, so it is
 	// no longer computed (removing a per-creation bcrypt cost) nor stored.
-	// The creation timestamp is bound as a UTC parameter (consistent for both
-	// drivers and never concatenated into the query string).
+	// The creation timestamp is bound as a parameter (never concatenated);
+	// NowValue keeps the driver's historical on-disk format.
+	driver := "sqlite"
+	if global.AppConfig != nil && global.AppConfig.Database.Driver != "" {
+		driver = global.AppConfig.Database.Driver
+	}
 	sha := sha256Hex(plainToken)
 	_, err := db.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, label, is_active, created_at) VALUES (?, ?, ?, 1, ?)`,
-		userId, sha, label, time.Now().UTC())
+		userId, sha, label, NowValue(driver))
 	return err
 }
 
@@ -110,7 +114,7 @@ type LegacyAPIToken struct {
 // not already revoked, so re-running it on every startup revokes nothing. It
 // returns the number of tokens revoked and the details of each one (label and
 // owning user email) so the caller can surface exactly which tokens are affected.
-func RevokeLegacyAPITokens(db *sql.DB, _ string) (int, []LegacyAPIToken, error) {
+func RevokeLegacyAPITokens(db *sql.DB, driver string) (int, []LegacyAPIToken, error) {
 	// Collect the affected tokens (with their owner email) before revoking so the
 	// caller can identify them. InitDB runs before the server accepts traffic, so
 	// there is no concurrent write that could change the set between this SELECT
@@ -136,9 +140,10 @@ func RevokeLegacyAPITokens(db *sql.DB, _ string) (int, []LegacyAPIToken, error) 
 	}
 	rows.Close()
 
-	// Bind the revocation timestamp as a parameter (never concatenated).
+	// Bind the revocation timestamp as a parameter (never concatenated);
+	// NowValue keeps the driver's historical on-disk format.
 	res, err := db.Exec(`UPDATE user_api_tokens SET is_active = 0, revoked_at = ?
-		WHERE token_sha256 IS NULL AND is_active = 1 AND revoked_at IS NULL`, time.Now().UTC())
+		WHERE token_sha256 IS NULL AND is_active = 1 AND revoked_at IS NULL`, NowValue(driver))
 	if err != nil {
 		return 0, nil, err
 	}

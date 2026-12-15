@@ -11,24 +11,13 @@ import (
 // every login and would make the binding useless (and break login on the next
 // assertion). See IsStableSAMLNameIDFormat in internal/auth.
 const (
-	samlSubjectFormatClaim    = "urn:openinfraops:saml:subject:claim"
-	samlSubjectFormatEntity   = "urn:oasis:names:tc:saml:2.0:nameid-format:entity"
-	samlSubjectFormatTransient = "urn:oasis:names:tc:saml:2.0:nameid-format:transient"
+	// samlSubjectFormatClaim is the binding format recorded when the federated
+	// identity is resolved from a configured, stable SAML claim
+	// (user_mapping.subject) rather than the assertion Subject/NameID. It is not
+	// a NameID format; it marks the binding as stable and claim-derived. It must
+	// equal handlers.samlSubjectFormatClaim.
+	samlSubjectFormatClaim = "urn:openinfraops:saml:subject:claim"
 )
-
-// IsUnstableSAMLBindingFormat reports whether a stored federated binding format
-// is one whose subject value cannot be relied on as an immutable identity: a
-// transient/entity NameID (re-issued on every login) or an unknown/legacy value
-// (NULL, recorded before the format was stored). Only such accounts may be
-// re-bound by e-mail during the one-time migration, so an account that is
-// already bound to a *stable* identity can never be hijacked by e-mail.
-func IsUnstableSAMLBindingFormat(format string) bool {
-	format = strings.TrimSpace(strings.ToLower(format))
-	if format == "" {
-		return true // legacy row: format unknown
-	}
-	return format == samlSubjectFormatTransient || format == samlSubjectFormatEntity
-}
 
 // EnsureSAMLUsersSchema adds the immutable federated-identity columns
 // (saml_issuer, saml_subject), their binding format (saml_subject_format) and
@@ -38,9 +27,10 @@ func IsUnstableSAMLBindingFormat(format string) bool {
 // idempotent: the error is ignored if the column/index already exists (SQLite
 // "duplicate column name" / guarded T-SQL).
 //
-// Existing rows keep a NULL saml_issuer/saml_subject until their first SAML
-// login after upgrade, at which point the handler binds the federated identity
-// to the legacy SAML account (see GetBindinglessSamlUserByEmail).
+// Existing rows keep a NULL saml_issuer/saml_subject. After this change the SAML
+// login handler no longer auto-binds such legacy rows by e-mail (that was the
+// mutable-email account-takeover surface); they must be reconciled by an
+// administrator-reviewed migration.
 func EnsureSAMLUsersSchema(database *sql.DB, driver string) error {
 	for _, stmt := range samlUsersSchemaStatements(driver) {
 		if _, err := database.Exec(stmt); err != nil {
@@ -92,38 +82,6 @@ func GetSamlUserByFederation(db *sql.DB, issuer, subject string) (int, bool, err
 	return id, isActive, err
 }
 
-// GetBindinglessSamlUserByEmail returns the id of a legacy SAML account whose
-// e-mail matches but which has no federated identity bound yet (saml_subject is
-// NULL/empty). It is the one-time bridge used after upgrade to attach the
-// immutable federated identity to an existing SAML account. It is scoped to
-// source='saml' and to unbound rows, so it can never match a local account nor
-// an already-bound account (which would re-open the mutable e-mail binding).
-func GetBindinglessSamlUserByEmail(db *sql.DB, email string) (int, error) {
-	var id int
-	err := db.QueryRow("SELECT id FROM users WHERE email = ? AND source = 'saml' AND (saml_subject IS NULL OR saml_subject = '')", email).Scan(&id)
-	return id, err
-}
-
-// GetUnstableSamlUserByEmail returns the id of an existing SAML account whose
-// e-mail matches but whose federated binding is *unstable* (a transient/entity
-// NameID re-issued on every login, or an unknown/legacy format). Such a binding
-// cannot act as an identity, so the account can safely be re-bound to the now
-// stable federated identity without opening a properly-bound account to an
-// e-mail-takeover. It never matches a local account nor an account bound to a
-// stable format.
-func GetUnstableSamlUserByEmail(db *sql.DB, email string) (int, error) {
-	var id int
-	var format sql.NullString
-	err := db.QueryRow(`SELECT id, saml_subject_format FROM users WHERE email = ? AND source = 'saml' AND saml_subject IS NOT NULL AND saml_subject != ''`, email).Scan(&id, &format)
-	if err != nil {
-		return 0, err
-	}
-	if !IsUnstableSAMLBindingFormat(format.String) {
-		return 0, sql.ErrNoRows
-	}
-	return id, nil
-}
-
 // CreateSamlUser inserts a new SAML account bound to its immutable federated
 // identity. The e-mail is stored as mutable profile data; if another account
 // (local, or any source) already owns that e-mail the UNIQUE constraint makes
@@ -153,40 +111,4 @@ func UpdateSamlUserProfile(db *sql.DB, userID interface{}, email, firstName, las
 	return err
 }
 
-// BindSamlUserFederation attaches the immutable federated identity to a legacy
-// SAML account (one-time migration) and refreshes its mutable profile and
-// last_logon_date. After this call the account is resolved purely by
-// saml_issuer/saml_subject.
-func BindSamlUserFederation(db *sql.DB, userID interface{}, issuer, subject, subjectFormat, email, firstName, lastName, role string) error {
-	// last_logon_date is bound as a parameter (computed in Go as UTC, consistent
-	// with the rest of the system) so nothing dynamic is concatenated into the
-	// SQL, removing the SQL-injection surface the SAST flagged.
-	_, err := db.Exec(`UPDATE users SET first_name=?, last_name=?, email=?, role=?, saml_issuer=?, saml_subject=?, saml_subject_format=?, last_logon_date=? WHERE id=? AND (saml_subject IS NULL OR saml_subject = '')`,
-		firstName, lastName, email, role, issuer, subject, subjectFormat, time.Now().UTC().Format("2006-01-02 15:04:05"), userID)
-	return err
-}
 
-// RebindUnstableSamlUser re-binds a SAML account whose existing federated
-// binding is unstable (a transient/entity NameID, or a legacy row with an
-// unknown format) to the now stable federated identity, identified by e-mail.
-// It only updates a source='saml' row whose binding format is unstable, so a
-// local account and an account already bound to a stable identity can never be
-// hijacked by e-mail. Returns the re-bound user id, or sql.ErrNoRows when no
-// eligible account matches.
-func RebindUnstableSamlUser(db *sql.DB, email, issuer, subject, subjectFormat, firstName, lastName, role string) (int64, error) {
-	id, err := GetUnstableSamlUserByEmail(db, email)
-	if err != nil {
-		return 0, err
-	}
-	// The last_logon_date timestamp and the transient/entity formats are bound
-	// as parameters (not concatenated into the SQL), so no dynamic fragment is
-	// interpolated into the statement and the SQL-injection surface the SAST
-	// reported is removed. The timestamp is stored as UTC, consistent with the
-	// rest of the system (the web console parses timestamps as UTC).
-	_, bindErr := db.Exec(`UPDATE users SET first_name=?, last_name=?, email=?, role=?, saml_issuer=?, saml_subject=?, saml_subject_format=?, last_logon_date=? WHERE id=? AND (saml_subject_format IS NULL OR LOWER(saml_subject_format) IN (?, ?))`,
-		firstName, lastName, email, role, issuer, subject, subjectFormat, time.Now().UTC().Format("2006-01-02 15:04:05"), id, samlSubjectFormatTransient, samlSubjectFormatEntity)
-	if bindErr != nil {
-		return 0, bindErr
-	}
-	return int64(id), nil
-}

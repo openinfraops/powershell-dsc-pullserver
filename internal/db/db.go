@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
-	"time"
 )
 
 // InsertAudit inserts an audit entry (generic, without structured before/after
@@ -30,7 +29,7 @@ func InsertAudit(db *sql.DB, driverName string, userEmail, action, target, detai
 func InsertAuditBeforeAfter(db *sql.DB, driverName string, userEmail, action, target, details, before, after, ip string) error {
 	var err error
 	_, err = db.Exec("INSERT INTO audit (user_email, action, target, details, before_value, after_value, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-		userEmail, action, target, details, before, after, ip, time.Now().UTC())
+		userEmail, action, target, details, before, after, ip, NowValue(driverName))
 	// Forwards the audit event to syslog (if enabled) as a separate
 	// stream, regardless of the result of the database write.
 	logs.WriteAudit(userEmail, action, target, details, ip)
@@ -52,7 +51,7 @@ func UpdateLastLogon(db *sql.DB, userId interface{}) error {
 		return err
 	}
 	driverName := appCfg.Database.Driver
-	_, err = db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", time.Now().UTC(), userId)
+	_, err = db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", NowValue(driverName), userId)
 	if err != nil {
 		return err
 	}
@@ -67,7 +66,12 @@ func UpdateLastLogon(db *sql.DB, userId interface{}) error {
 // TouchLastLogon updates last_logon_date without creating an audit entry.
 // Useful for token-based auth where this path may be called frequently.
 func TouchLastLogon(db *sql.DB, userId interface{}) error {
-	_, err := db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", time.Now().UTC(), userId)
+	appCfg, err := internal.LoadAppConfig("config.json")
+	if err != nil {
+		log.Printf("[ERROR] Could not load app config: %v", err)
+		return err
+	}
+	_, err = db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", NowValue(appCfg.Database.Driver), userId)
 	return err
 }
 

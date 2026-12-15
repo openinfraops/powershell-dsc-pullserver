@@ -235,10 +235,12 @@ func TestSAMLLogin_RefusesWhenDisabledAtRuntime(t *testing.T) {
 	}
 }
 
-// TestSAMLLogin_MigratesLegacyBindinglessAccount verifies the one-time migration
-// bridge: an existing SAML account (no federated binding yet) is bound to the
-// incoming immutable identity on its next login, and email is refreshed.
-func TestSAMLLogin_MigratesLegacyBindinglessAccount(t *testing.T) {
+// TestSAMLLogin_DeniesLegacyBindinglessAccount verifies the fix for the
+// mutable-email account-takeover: an existing SAML account that still has no
+// immutable federated binding is NOT auto-bound by the asserted e-mail on
+// login. The principal is denied and the account is left unbound so it can be
+// reconciled by an administrator-reviewed migration.
+func TestSAMLLogin_DeniesLegacyBindinglessAccount(t *testing.T) {
 	samlTestConfig(t)
 	database := newSAMLLoginTestDB(t)
 
@@ -248,18 +250,23 @@ func TestSAMLLogin_MigratesLegacyBindinglessAccount(t *testing.T) {
 		t.Fatalf("seed legacy saml account: %v", err)
 	}
 
-	// The same Subject, hoping to migrate the legacy account.
+	// A principal presents the same e-mail. It must be denied, never migrated to
+	// the account by e-mail.
 	rr := runSAMLLoginNameID(t, database, "legacy@example.test", "subject-legacy", "dsc-user")
 	if rr.Code != http.StatusFound {
-		t.Fatalf("expected legacy migration login to succeed, got %d", rr.Code)
+		t.Fatalf("expected 302 deny redirect, got %d", rr.Code)
+	}
+	if !strings.Contains(rr.Header().Get("Location"), "error=deny") {
+		t.Fatalf("expected deny for a legacy unbound account, got Location=%q", rr.Header().Get("Location"))
 	}
 
-	var subject, source string
-	if err := database.QueryRow(`SELECT saml_subject, source FROM users WHERE email = ?`, "legacy@example.test").Scan(&subject, &source); err != nil {
-		t.Fatalf("read back migrated account: %v", err)
+	// The account must stay unbound (no automatic e-mail binding).
+	var subject sql.NullString
+	if err := database.QueryRow(`SELECT saml_subject FROM users WHERE email = ?`, "legacy@example.test").Scan(&subject); err != nil {
+		t.Fatalf("read back account: %v", err)
 	}
-	if subject != "subject-legacy" || source != "saml" {
-		t.Fatalf("expected the legacy account to be bound to subject-legacy (source saml), got subject=%q source=%q", subject, source)
+	if subject.Valid && subject.String != "" {
+		t.Fatalf("legacy account must not be auto-bound by e-mail, got subject=%q", subject.String)
 	}
 }
 
@@ -520,11 +527,12 @@ func TestSAMLLogin_RejectsTransientNameID(t *testing.T) {
 	}
 }
 
-// TestSAMLLogin_SubjectClaimRepairsTransientBoundAccount is the regression test
-// for the transient->stable migration: an account that was bound to a transient
-// NameID (by the pre-fix code) must be re-bound to the configured stable claim
-// (objectidentifier) on login, and no new account is created.
-func TestSAMLLogin_SubjectClaimRepairsTransientBoundAccount(t *testing.T) {
+// TestSAMLLogin_DeniesTransientBoundAccount verifies the removal of the
+// automatic transient->stable re-bind by e-mail: an account whose only binding
+// is an unstable (transient) identity is NOT re-bound by the asserted e-mail.
+// The principal is denied and the account is left for an administrator-reviewed
+// migration, so a different principal cannot take it over by e-mail.
+func TestSAMLLogin_DeniesTransientBoundAccount(t *testing.T) {
 	samlTestConfig(t)
 	// The operator configures a stable identity claim (Azure objectidentifier).
 	global.AppConfig.SAML.UserMapping.Subject = "http://schemas.microsoft.com/identity/claims/objectidentifier"
@@ -536,7 +544,8 @@ func TestSAMLLogin_SubjectClaimRepairsTransientBoundAccount(t *testing.T) {
 		t.Fatalf("seed transient-bound account: %v", err)
 	}
 
-	// Login: subject comes from the objectidentifier claim (not the NameID).
+	// Login via a stable claim: no federation match for (issuer, subject), and
+	// the e-mail is owned by the transient-bound account -> deny, no auto-rebind.
 	rr := runSAMLLoginFull(t, database, "azure@example.test", "transient--NEW",
 		"urn:oasis:names:tc:SAML:2.0:nameid-format:transient",
 		map[string]string{
@@ -546,29 +555,24 @@ func TestSAMLLogin_SubjectClaimRepairsTransientBoundAccount(t *testing.T) {
 			"http://schemas.microsoft.com/identity/claims/objectidentifier": "object-id-123",
 		}, "dsc-admin")
 
-	if !strings.Contains(rr.Header().Get("Location"), "/web") {
-		t.Fatalf("expected redirect to /web after re-bind, got %q status=%d", rr.Header().Get("Location"), rr.Code)
+	if !strings.Contains(rr.Header().Get("Location"), "error=deny") {
+		t.Fatalf("expected deny (no auto-rebind), got Location=%q status=%d", rr.Header().Get("Location"), rr.Code)
 	}
 
-	var subject, format, role string
-	var n int
-	if err := database.QueryRow(`SELECT saml_subject, saml_subject_format, role FROM users WHERE email = ?`, "azure@example.test").Scan(&subject, &format, &role); err != nil {
+	// The account must not have been re-bound; it stays on the old transient value.
+	var subject string
+	if err := database.QueryRow(`SELECT saml_subject FROM users WHERE email = ?`, "azure@example.test").Scan(&subject); err != nil {
 		t.Fatalf("read back account: %v", err)
 	}
-	if subject != "object-id-123" {
-		t.Errorf("expected the account to be re-bound to the stable claim, got subject=%q", subject)
+	if subject != "transient--old" {
+		t.Fatalf("account must not be re-bound by e-mail, got subject=%q", subject)
 	}
-	if format != samlSubjectFormatClaim {
-		t.Errorf("expected the claim binding format, got %q", format)
-	}
-	if role != "admin" {
-		t.Errorf("expected role refreshed to admin, got %q", role)
-	}
+	var n int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM users WHERE email = ?`, "azure@example.test").Scan(&n); err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if n != 1 {
-		t.Errorf("expected exactly one account, got %d", n)
+		t.Fatalf("expected exactly one account, got %d", n)
 	}
 }
 

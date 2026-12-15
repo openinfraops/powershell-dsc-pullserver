@@ -159,7 +159,7 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 					string(additionalDataJson),
 					mofApplied,
 					string(reportBody),
-					time.Now().UTC(),
+					db.NowValue(global.AppConfig.Database.Driver),
 				)
 				if err != nil {
 					log.Printf("[SENDREPORT] Error inserting report in database: %v", err)
@@ -169,9 +169,9 @@ func SendReportHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			// Always update the agent heartbeat. The frontend assumes a storage in
-			// UTC (parseUtc adds 'Z'), so the timestamp is bound as time.Now().UTC()
-			// rather than a DB-local CURRENT_TIMESTAMP.
-			_, err = tx.Exec("UPDATE agents SET last_communication = ? WHERE agent_id = ?", time.Now().UTC(), agentId)
+			// UTC (parseUtc adds 'Z'), so the timestamp is bound via NowValue
+			// (driver-aware format) rather than a DB-local CURRENT_TIMESTAMP.
+			_, err = tx.Exec("UPDATE agents SET last_communication = ? WHERE agent_id = ?", db.NowValue(global.AppConfig.Database.Driver), agentId)
 			if err != nil {
 				log.Printf("[SENDREPORT] Error updating last_communication: %v", err)
 				txFailed = true

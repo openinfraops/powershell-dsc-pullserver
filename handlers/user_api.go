@@ -167,9 +167,9 @@ func RevokeUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		// Bind the revocation timestamp as a parameter regardless of driver; the
-		// column is stored in UTC.
-		_, err := db.Exec("UPDATE user_api_tokens SET is_active=0, revoked_at=? WHERE id=?", time.Now().UTC(), tokenId)
+		// Bind the revocation timestamp as a parameter; NowValue keeps the
+		// driver's historical on-disk format.
+		_, err := db.Exec("UPDATE user_api_tokens SET is_active=0, revoked_at=? WHERE id=?", internaldb.NowValue(global.AppConfig.Database.Driver), tokenId)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

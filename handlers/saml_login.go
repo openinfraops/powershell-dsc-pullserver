@@ -153,71 +153,35 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 		driverName := appCfg.Database.Driver
 		userId, isActiveBool, err := db.GetSamlUserByFederation(dbConn, issuer, subject)
 		if err == sql.ErrNoRows {
-			// No SAML account bound to this federated identity. First try the
-			// one-time migration bridge: a legacy SAML account (created before
-			// the immutable binding existed) that holds this e-mail and has no
-			// binding yet is migrated by attaching the identity to it. The
-			// bridge is scoped to source='saml' AND unbound rows, so it can
-			// never match a local account nor an already-bound account.
-			legacyId, lerr := db.GetBindinglessSamlUserByEmail(dbConn, email)
-			if lerr == nil {
-				log.Printf("[SAML] Binding federated identity to legacy SAML account id=%d for %s", legacyId, email)
-				if err := db.BindSamlUserFederation(dbConn, legacyId, issuer, subject, subjectFormat, email, firstName, lastName, role); err != nil {
-					log.Printf("[SAML] Error binding federated identity: %v", err)
-					http.Error(w, "DB error", http.StatusInternalServerError)
-					return
-				}
-				userId = legacyId
-				if err := db.UpdateLastLogon(dbConn, userId); err != nil {
-					log.Printf("[SAML] Error updating last_logon_date: %v", err)
-				}
-			} else if lerr == sql.ErrNoRows {
-				// No legacy account to migrate. Repair: a SAML account whose only
-				// binding is an *unstable* one (a transient/entity NameID recorded
-				// before this fix, re-issued on every login) cannot match the new
-				// stable identity, so re-bind it by e-mail. This is gated on a
-				// configured user_mapping.subject (the operator's assertion that
-				// the identity claim and the e-mail key are trustworthy) and only
-				// ever re-binds an account whose binding format is unstable — a
-				// local account or an account already bound to a stable identity
-				// can never be hijacked by e-mail.
-				reboundId, rerr := db.RebindUnstableSamlUser(dbConn, email, issuer, subject, subjectFormat, firstName, lastName, role)
-				switch {
-				case rerr == nil:
-					log.Printf("[SAML] Re-bound unstable SAML binding to stable identity for %s", email)
-					userId = int(reboundId)
-					if err := db.UpdateLastLogon(dbConn, userId); err != nil {
-						log.Printf("[SAML] Error updating last_logon_date: %v", err)
-					}
-				case rerr == sql.ErrNoRows:
-					// No unstable-bound account to repair. Create a new one. If
-					// the e-mail is already owned by another account (local, or a
-					// differently bound SAML account) the UNIQUE constraint on
-					// users.email makes the INSERT fail — we must NOT fall back to
-					// that account, so we deny access instead.
-					log.Printf("[SAML] Creating new user: %s %s <%s> (role: %s)", firstName, lastName, email, role)
-					newId, cerr := db.CreateSamlUser(dbConn, issuer, subject, subjectFormat, email, firstName, lastName, role)
-					if cerr != nil {
-						log.Printf("[SAML] Denied: e-mail %s already belongs to another account: %v", email, cerr)
-						http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
-						return
-					}
-					userId = int(newId)
-					// Audit: a SAML auto-provisioned account is a documented
-					// "create user" event. Attribute it to the federated user's
-					// own e-mail (self-service creation) and record non-secret
-					// details — there is no password/hash in this flow.
-					_ = db.InsertAudit(dbConn, driverName, email, "create", "user", "Created SAML user: "+email+" (role: "+role+", issuer: "+issuer+")", r.RemoteAddr)
-				default:
-					log.Printf("[SAML] DB error: %v", rerr)
-					http.Error(w, "DB error", http.StatusInternalServerError)
-					return
-				}
-			} else {
-				log.Printf("[SAML] DB error: %v", lerr)
-				http.Error(w, "DB error", http.StatusInternalServerError)
+			// No account is bound to this immutable federated identity. We must
+			// NOT fall back to selecting an existing account by the mutable
+			// e-mail: that would let a different principal reuse a former
+			// principal's account when the IdP reassigns an e-mail or lets a user
+			// control that claim (mutable-email binding / account takeover).
+			// Auto-provision a new SAML account ONLY when the e-mail is not
+			// already owned by any account. If another account owns it (local, an
+			// already-bound SAML account, or a legacy/unbound SAML account that
+			// needs migrating), we deny rather than re-bind by e-mail; those
+			// accounts must be reconciled by an explicit, administrator-reviewed
+			// migration, never automatically.
+			log.Printf("[SAML] No account bound to federated identity (issuer=%q subject=%q); creating new user: %s %s <%s> (role: %s)", issuer, subject, firstName, lastName, email, role)
+			newId, cerr := db.CreateSamlUser(dbConn, issuer, subject, subjectFormat, email, firstName, lastName, role)
+			if cerr != nil {
+				// The UNIQUE constraint on users.email makes a create fail when
+				// the e-mail is already owned (local, or a differently bound /
+				// unbound SAML account) — fail closed rather than open a session
+				// on that account or touch its role. Any other create error is
+				// also fail-closed (no session is minted).
+				log.Printf("[SAML] Denied: e-mail %s already belongs to another account (or create failed): %v", email, cerr)
+				http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
 				return
 			}
+			userId = int(newId)
+			// Audit: a SAML auto-provisioned account is a documented "create
+			// user" event. Attribute it to the federated user's own e-mail
+			// (self-service creation) and record non-secret details — there is no
+			// password/hash in this flow.
+			_ = db.InsertAudit(dbConn, driverName, email, "create", "user", "Created SAML user: "+email+" (role: "+role+", issuer: "+issuer+")", r.RemoteAddr)
 		} else if err != nil {
 			log.Printf("[SAML] DB error: %v", err)
 			http.Error(w, "DB error", http.StatusInternalServerError)

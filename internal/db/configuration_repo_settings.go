@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/cryptosecret"
 )
@@ -89,7 +88,7 @@ func GetConfigurationRepoSettings(database *sql.DB) (ConfigurationRepoSettings, 
 }
 
 func SaveConfigurationRepoSettings(database *sql.DB, driver string, settings ConfigurationRepoSettings) error {
-	now := time.Now().UTC()
+	now := NowValue(driver)
 	// Encrypt the credential at rest before it touches the database. An empty
 	// value is left empty; an already-encrypted value is not double-encrypted.
 	password, passErr := encryptAtRest(settings.RepositoryPassword)

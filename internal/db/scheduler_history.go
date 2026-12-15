@@ -67,7 +67,7 @@ func UpsertSchedulerTask(db *sql.DB, driver, taskName, displayName string, nextR
 	if nextRunAt != nil {
 		nextAny = formatTS(*nextRunAt)
 	}
-	now := time.Now().UTC()
+	now := NowValue(driver)
 	if driver == "mssql" || driver == "sqlserver" {
 		_, err := db.Exec(`
 IF EXISTS (SELECT 1 FROM scheduler_tasks WHERE task_name = ?)
@@ -99,7 +99,7 @@ func BeginSchedulerTaskRun(db *sql.DB, driver, taskName, displayName, triggerSou
 	if nextRunAt != nil {
 		nextAny = formatTS(*nextRunAt)
 	}
-	now := time.Now().UTC()
+	now := NowValue(driver)
 	if driver == "mssql" || driver == "sqlserver" {
 		if _, err := db.Exec(`UPDATE scheduler_tasks SET last_run_at = ?, next_run_at = ?, last_status = 'running', last_message = NULL, updated_at = ? WHERE task_name = ?`, started, nextAny, now, taskName); err != nil {
 			return err
@@ -116,7 +116,7 @@ func BeginSchedulerTaskRun(db *sql.DB, driver, taskName, displayName, triggerSou
 
 func CompleteSchedulerTaskRun(db *sql.DB, driver, taskName, status, message string, finishedAt time.Time, nextRunAt *time.Time) error {
 	finished := formatTS(finishedAt)
-	now := time.Now().UTC()
+	now := NowValue(driver)
 	var nextAny interface{}
 	if nextRunAt != nil {
 		nextAny = formatTS(*nextRunAt)
@@ -273,7 +273,7 @@ func CancelRunningSchedulerTasks(db *sql.DB, driver string, cancelledAt time.Tim
 
 	finished := formatTS(cancelledAt)
 	finishedMSSQL := cancelledAt.UTC()
-	now := time.Now().UTC()
+	now := NowValue(driver)
 	driver = strings.ToLower(driver)
 
 	var result sql.Result
