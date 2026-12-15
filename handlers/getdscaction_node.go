@@ -185,6 +185,11 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 					log.Printf("[GETDSCACTION-NODE] Config=%s, Hash sent=%s, Hash computed=%s", logs.SanitizeLogMessage(configName), logs.SanitizeLogMessage(cs.Checksum), hash)
 					_, err := database.Exec("UPDATE configuration_model SET last_usage = "+db.NowExpr(global.AppConfig.Database.Driver)+" WHERE LOWER(name) = LOWER(?)", configName)
 					log.Printf("[GETDSCACTION-NODE] Updating last_usage for configName='%s', err=%v", logs.SanitizeLogMessage(configName), err)
+					// Progressive rollout: record the configuration version we
+					// served to this node (the optimistic "in flight" value); the
+					// gate's validated computation is driven by the report-derived
+					// applied_config_checksum via SendReport.
+					_ = db.SetAgentServedConfig(database, agentId, configName, hash)
 					if hash != "" && strings.EqualFold(hash, cs.Checksum) {
 						status = "OK"
 						if err != nil {
