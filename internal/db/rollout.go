@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -267,7 +268,7 @@ func GetRolloutPolicy(database *sql.DB, groupID int64) (RolloutPolicy, error) {
 
 // SaveRolloutPolicy upserts a group's rollout policy.
 func SaveRolloutPolicy(database *sql.DB, driver string, p RolloutPolicy) error {
-	now := NowExpr(driver)
+	now := time.Now().UTC()
 	gateEnabled := 0
 	if p.GateEnabled {
 		gateEnabled = 1
@@ -279,9 +280,9 @@ func SaveRolloutPolicy(database *sql.DB, driver string, p RolloutPolicy) error {
 		p.PromotionPercent = 100
 	}
 	_, err := database.Exec(`INSERT INTO group_rollout_policy (group_id, gate_enabled, promotion_mode, promotion_percent, failure_tolerance_percent, observation_minutes, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, `+now+`)
-ON CONFLICT(group_id) DO UPDATE SET gate_enabled = excluded.gate_enabled, promotion_mode = excluded.promotion_mode, promotion_percent = excluded.promotion_percent, failure_tolerance_percent = excluded.failure_tolerance_percent, observation_minutes = excluded.observation_minutes, updated_at = `+now,
-		p.GroupID, gateEnabled, p.PromotionMode, p.PromotionPercent, p.FailureTolerancePct, p.ObservationMinutes)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(group_id) DO UPDATE SET gate_enabled = excluded.gate_enabled, promotion_mode = excluded.promotion_mode, promotion_percent = excluded.promotion_percent, failure_tolerance_percent = excluded.failure_tolerance_percent, observation_minutes = excluded.observation_minutes, updated_at = ?`,
+		p.GroupID, gateEnabled, p.PromotionMode, p.PromotionPercent, p.FailureTolerancePct, p.ObservationMinutes, now, now)
 	return err
 }
 
@@ -304,12 +305,12 @@ func GetGroupGate(database *sql.DB, groupID int64) (GroupGate, error) {
 
 // setGroupGateState upserts the materialized gate row.
 func setGroupGateState(database *sql.DB, driver string, g GroupGate) error {
-	now := NowExpr(driver)
+	now := time.Now().UTC()
 	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, version, percent, applied_members, validated_members, total_members, blocking_group_id, blocking_reason, missing_nodes, forced_version, forced_by, forced_reason, forced_at, frozen_manually, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+now+`)
-ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, percent = excluded.percent, applied_members = excluded.applied_members, validated_members = excluded.validated_members, total_members = excluded.total_members, blocking_group_id = excluded.blocking_group_id, blocking_reason = excluded.blocking_reason, missing_nodes = excluded.missing_nodes, forced_version = excluded.forced_version, forced_by = excluded.forced_by, forced_reason = excluded.forced_reason, forced_at = excluded.forced_at, frozen_manually = excluded.frozen_manually, updated_at = `+now,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, percent = excluded.percent, applied_members = excluded.applied_members, validated_members = excluded.validated_members, total_members = excluded.total_members, blocking_group_id = excluded.blocking_group_id, blocking_reason = excluded.blocking_reason, missing_nodes = excluded.missing_nodes, forced_version = excluded.forced_version, forced_by = excluded.forced_by, forced_reason = excluded.forced_reason, forced_at = excluded.forced_at, frozen_manually = excluded.frozen_manually, updated_at = ?`,
 		g.GroupID, g.State, g.Version, g.Percent, g.AppliedMembers, g.ValidatedMembers, g.TotalMembers,
-		g.BlockingGroupID, g.BlockingReason, g.MissingNodes, g.ForcedVersion, g.ForcedBy, g.ForcedReason, g.ForcedAt, g.FrozenManually)
+		g.BlockingGroupID, g.BlockingReason, g.MissingNodes, g.ForcedVersion, g.ForcedBy, g.ForcedReason, g.ForcedAt, g.FrozenManually, now, now)
 	return err
 }
 
@@ -323,16 +324,16 @@ func SetAgentServedConfig(database *sql.DB, agentID, configName, checksum string
 // SetAgentAppliedConfig promotes a node's served configuration to the confirmed
 // "applied" state (the node consumed the served version).
 func SetAgentAppliedConfig(database *sql.DB, driver, agentID, configName, checksum string) error {
-	now := NowExpr(driver)
-	_, err := database.Exec(`UPDATE agents SET applied_config_name = ?, applied_config_checksum = ?, applied_at = `+now+` WHERE agent_id = ?`, nullIfEmpty(configName), nullIfEmpty(checksum), agentID)
+	now := time.Now().UTC()
+	_, err := database.Exec(`UPDATE agents SET applied_config_name = ?, applied_config_checksum = ?, applied_at = ? WHERE agent_id = ?`, nullIfEmpty(configName), nullIfEmpty(checksum), now, agentID)
 	return err
 }
 
 // SetAgentAppliedConfigTx is SetAgentAppliedConfig scoped to an existing report
 // transaction, so the applied promotion commits atomically with the report.
 func SetAgentAppliedConfigTx(tx *sql.Tx, driver, agentID, configName, checksum string) error {
-	now := NowExpr(driver)
-	_, err := tx.Exec(`UPDATE agents SET applied_config_name = ?, applied_config_checksum = ?, applied_at = `+now+` WHERE agent_id = ?`, nullIfEmpty(configName), nullIfEmpty(checksum), agentID)
+	now := time.Now().UTC()
+	_, err := tx.Exec(`UPDATE agents SET applied_config_name = ?, applied_config_checksum = ?, applied_at = ? WHERE agent_id = ?`, nullIfEmpty(configName), nullIfEmpty(checksum), now, agentID)
 	return err
 }
 
@@ -567,11 +568,11 @@ func ForceGroupGateOpen(database *sql.DB, driver string, groupID int64, actor, r
 		return fmt.Errorf("a justification is required to force the gate open")
 	}
 	version := currentGroupVersion(database, groupID)
-	now := NowExpr(driver)
+	now := time.Now().UTC()
 	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, version, forced_version, forced_by, forced_reason, forced_at, frozen_manually, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, `+now+`, 0, `+now+`)
-ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, forced_version = excluded.forced_version, forced_by = excluded.forced_by, forced_reason = excluded.forced_reason, forced_at = excluded.forced_at, frozen_manually = 0, updated_at = `+now,
-		groupID, GateStateForcedOpen, version, version, nullIfEmpty(actor), nullIfEmpty(reason))
+VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, forced_version = excluded.forced_version, forced_by = excluded.forced_by, forced_reason = excluded.forced_reason, forced_at = excluded.forced_at, frozen_manually = 0, updated_at = ?`,
+		groupID, GateStateForcedOpen, version, version, nullIfEmpty(actor), nullIfEmpty(reason), now, now, now)
 	if err != nil {
 		return err
 	}
@@ -592,10 +593,10 @@ func FreezeGroupGate(database *sql.DB, driver string, groupID int64, actor, reas
 	if strings.TrimSpace(reason) == "" {
 		return fmt.Errorf("a justification is required to freeze the gate")
 	}
-	now := NowExpr(driver)
-	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, frozen_manually, updated_at) VALUES (?, ?, 1, `+now+`)
-ON CONFLICT(group_id) DO UPDATE SET state = ?, frozen_manually = 1, updated_at = `+now,
-		groupID, GateStateFrozen, GateStateFrozen)
+	now := time.Now().UTC()
+	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, frozen_manually, updated_at) VALUES (?, ?, 1, ?)
+ON CONFLICT(group_id) DO UPDATE SET state = ?, frozen_manually = 1, updated_at = ?`,
+		groupID, GateStateFrozen, now, GateStateFrozen, now)
 	if err != nil {
 		return err
 	}
@@ -608,10 +609,10 @@ ON CONFLICT(group_id) DO UPDATE SET state = ?, frozen_manually = 1, updated_at =
 // UnfreezeGroupGate clears a manual freeze, returning the gate to automatic
 // evaluation.
 func UnfreezeGroupGate(database *sql.DB, driver string, groupID int64, actor, reason string) error {
-	now := NowExpr(driver)
-	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, updated_at) VALUES (?, ?, `+now+`)
-ON CONFLICT(group_id) DO UPDATE SET state = ?, forced_version = NULL, forced_by = NULL, forced_reason = NULL, forced_at = NULL, frozen_manually = 0, updated_at = `+now,
-		groupID, GateStateOpen, GateStateOpen)
+	now := time.Now().UTC()
+	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, updated_at) VALUES (?, ?, ?)
+ON CONFLICT(group_id) DO UPDATE SET state = ?, forced_version = NULL, forced_by = NULL, forced_reason = NULL, forced_at = NULL, frozen_manually = 0, updated_at = ?`,
+		groupID, GateStateOpen, now, GateStateOpen, now)
 	if err != nil {
 		return err
 	}
@@ -621,9 +622,9 @@ ON CONFLICT(group_id) DO UPDATE SET state = ?, forced_version = NULL, forced_by 
 
 // RecordGateEvent appends a gate event to the append-only history.
 func RecordGateEvent(database *sql.DB, driver string, groupID int64, action, reason, actor, version string, percent float64) error {
-	now := NowExpr(driver)
-	_, err := database.Exec(`INSERT INTO group_gate_events (group_id, action, reason, actor, version, percent, created_at) VALUES (?, ?, ?, ?, ?, ?, `+now+`)`,
-		groupID, action, nullIfEmpty(reason), nullIfEmpty(actor), nullIfEmpty(version), percent)
+	now := time.Now().UTC()
+	_, err := database.Exec(`INSERT INTO group_gate_events (group_id, action, reason, actor, version, percent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		groupID, action, nullIfEmpty(reason), nullIfEmpty(actor), nullIfEmpty(version), percent, now)
 	return err
 }
 
