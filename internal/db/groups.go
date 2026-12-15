@@ -12,6 +12,12 @@ import (
 // Groups (deployment rings)
 // ---------------------------------------------------------------------------
 
+// OrphanedGroupName is the name of the built-in, virtual "Orphaned" group
+// (id=0): it holds every node whose effective group is nil (no forced
+// assignment and no enabled matching rule). It is not stored in the
+// database and cannot be deleted or edited.
+const OrphanedGroupName = "Orphaned"
+
 // CreateGroup inserts a group and returns its id.
 func CreateGroup(database *sql.DB, name, description string, position int) (int64, error) {
 	res, err := database.Exec(`INSERT INTO deployment_groups (name, description, position) VALUES (?, ?, ?)`, name, description, position)
@@ -75,23 +81,38 @@ func ListGroups(database *sql.DB) ([]schema.Group, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
 	var groups []schema.Group
 	for rows.Next() {
 		var g schema.Group
 		if err := rows.Scan(&g.ID, &g.Name, &g.Description, &g.Position); err != nil {
+			rows.Close()
 			return nil, err
-		}
-		if rc, err := CountGroupRules(database, g.ID); err == nil {
-			g.RuleCount = rc
-		}
-		if mc, err := CountGroupMembers(database, g.ID); err == nil {
-			g.MemberCount = mc
 		}
 		groups = append(groups, g)
 	}
-	return groups, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+
+	// Count rules/members after the result set is closed, so the counts can run
+	// their own queries even on a single-connection pool.
+	for i := range groups {
+		if rc, err := CountGroupRules(database, groups[i].ID); err == nil {
+			groups[i].RuleCount = rc
+		}
+		if mc, err := CountGroupMembers(database, groups[i].ID); err == nil {
+			groups[i].MemberCount = mc
+		}
+	}
+
+	// Append the built-in, non-deletable "Orphaned" group: every node whose
+	// effective group is nil. It sorts last (id=0, virtual).
+	if og, err := OrphanedGroup(database); err == nil {
+		groups = append(groups, og)
+	}
+	return groups, nil
 }
 
 // CountGroupRules returns the number of membership rules for a group.
@@ -317,6 +338,78 @@ func groupNameFor(database *sql.DB, groupID int64) string {
 	var name string
 	_ = database.QueryRow(`SELECT COALESCE(name, '') FROM deployment_groups WHERE id = ?`, groupID).Scan(&name)
 	return name
+}
+
+// ---------------------------------------------------------------------------
+// Orphaned group (nodes with no effective group)
+// ---------------------------------------------------------------------------
+
+// IsAgentOrphaned reports whether an agent has no effective group (no forced
+// assignment and no enabled matching rule).
+func IsAgentOrphaned(database *sql.DB, agentID string) bool {
+	res, err := ResolveAgentGroup(database, agentID)
+	return err == nil && res == nil
+}
+
+// ListOrphanedAgentIDs returns the agent_ids whose effective group is nil.
+func ListOrphanedAgentIDs(database *sql.DB) ([]string, error) {
+	ids, err := ListAgentIDs(database)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, id := range ids {
+		if IsAgentOrphaned(database, id) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// CountOrphanedAgents returns the number of nodes with no effective group.
+func CountOrphanedAgents(database *sql.DB) (int, error) {
+	ids, err := ListAgentIDs(database)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, id := range ids {
+		if IsAgentOrphaned(database, id) {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// OrphanedGroup returns the virtual "Orphaned" group (id=0). It is not stored
+// in deployment_groups: MemberCount is computed live from the nodes whose
+// effective group is nil.
+func OrphanedGroup(database *sql.DB) (schema.Group, error) {
+	count, err := CountOrphanedAgents(database)
+	if err != nil {
+		return schema.Group{}, err
+	}
+	return schema.Group{ID: 0, Name: OrphanedGroupName, Orphaned: true, Position: 1 << 30, MemberCount: count}, nil
+}
+
+// ListOrphanedAgents returns the nodes that belong to the built-in "Orphaned"
+// group (no effective group), with the same membership shape as a normal group.
+func ListOrphanedAgents(database *sql.DB) ([]schema.GroupAssignment, error) {
+	ids, err := ListAgentIDs(database)
+	if err != nil {
+		return nil, err
+	}
+	var out []schema.GroupAssignment
+	for _, id := range ids {
+		if !IsAgentOrphaned(database, id) {
+			continue
+		}
+		var nodeName, state string
+		var needsRecompile int
+		_ = database.QueryRow(`SELECT COALESCE(node_name, ''), COALESCE(state, ''), COALESCE(needs_recompile, 0) FROM agents WHERE agent_id = ?`, id).Scan(&nodeName, &state, &needsRecompile)
+		out = append(out, schema.GroupAssignment{AgentID: id, NodeName: nodeName, GroupName: OrphanedGroupName, Status: agentConfigStatus(needsRecompile, state)})
+	}
+	return out, nil
 }
 
 // ---------------------------------------------------------------------------

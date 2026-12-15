@@ -2,6 +2,7 @@ $(document).ready(function() {
     var viewMode = 'active'; // 'active' | 'deleted' (trash)
     var staleFilter = false; // "silent nodes" filter
     var certFilter = false;  // "at-risk certificates" filter
+    var orphanFilter = false; // "orphaned (group)" filter
     var tagFilter = { key: '', value: '' };
     var selected = {}; // agent_id -> true, persisted across pages
     var STALE_DAYS = 7;
@@ -208,6 +209,15 @@ $(document).ready(function() {
         $('#cert-filter-btn').addClass('active');
     }
 
+    // Automatically enables the "Orphaned" filter if the URL contains
+    // ?group=orphaned (link from the groups page). Must be set before the
+    // DataTable initialization so its first ajax request carries the filter.
+    if (/[?&]group=orphaned\b/.test(window.location.search)) {
+        orphanFilter = true;
+        $('#orphan-filter-indicator').show();
+        $('#orphan-filter-btn').addClass('active');
+    }
+
     var dataTable = $('#agents-table').DataTable({
         processing: true,
         serverSide: true,
@@ -223,6 +233,7 @@ $(document).ready(function() {
             if (viewMode === 'deleted') params.deleted = 'true';
             if (staleFilter) params.stale = 'true';
             if (certFilter) params['cert_at_risk'] = 'true';
+            if (orphanFilter) params['group'] = 'orphaned';
             if (tagFilter.key && tagFilter.value) params['tag'] = tagFilter.key + ':' + tagFilter.value;
             $.ajax({
                 url: agentsEndpoint(),
@@ -254,6 +265,14 @@ $(document).ready(function() {
                 render: function(data) { return data ? esc(data) : ''; }
             },
             { data: 'has_error_last_report', title: 'Status', className: 'text-center', render: statusRender },
+            {
+                data: 'group_name', title: 'Group', orderable: false, className: 'text-center',
+                render: function(data) {
+                    if (!data) return '';
+                    if (data === 'Orphaned') return '<span class="badge bg-secondary" title="Node is not in any group">Orphaned</span>';
+                    return esc(data);
+                }
+            },
             {
                 data: 'certificate_notafter', title: 'Certificates', className: 'text-center',
                 render: certRender
@@ -325,6 +344,14 @@ $(document).ready(function() {
         $('#cert-filter-indicator').toggle(certFilter);
         $(this).toggleClass('active', certFilter);
         syncCertFilterUrl(certFilter);
+        dataTable.ajax.reload(null, false);
+    });
+
+    // "Orphaned" filter (nodes not in any group)
+    $('#orphan-filter-btn').click(function() {
+        orphanFilter = !orphanFilter;
+        $('#orphan-filter-indicator').toggle(orphanFilter);
+        $(this).toggleClass('active', orphanFilter);
         dataTable.ajax.reload(null, false);
     });
 

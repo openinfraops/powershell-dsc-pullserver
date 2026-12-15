@@ -12,6 +12,10 @@ type Group struct {
 	RuleCount int `json:"rule_count,omitempty"`
 	// MemberCount is the number of nodes currently resolved into the group.
 	MemberCount int `json:"member_count,omitempty"`
+	// Orphaned marks the built-in, virtual "Orphaned" group (id=0) that holds
+	// every node whose effective group is nil. It is never stored and cannot be
+	// deleted or edited.
+	Orphaned bool `json:"orphaned,omitempty"`
 }
 
 // GroupRule is a membership rule that assigns nodes to a group based on the

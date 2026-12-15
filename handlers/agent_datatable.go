@@ -30,6 +30,7 @@ type agentDTRow struct {
 	RebootLoop            bool    `json:"reboot_loop"`
 	RebootRequestCount    int     `json:"reboot_request_count"`
 	Persistent            bool    `json:"persistent"`
+	GroupName             string  `json:"group_name"`
 	DeletedAt             *string `json:"deleted_at,omitempty"`
 	DeletedBy             *string `json:"deleted_by,omitempty"`
 }
@@ -111,9 +112,9 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 		orderCol = "certificate_thumbprint"
 	case 4:
 		orderCol = "state"
-	case 5:
-		orderCol = "certificate_notafter"
 	case 6:
+		orderCol = "certificate_notafter"
+	case 7:
 		orderCol = "agent_id"
 	}
 	orderDir := "asc"
@@ -195,6 +196,23 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 		args = append(args, cutoff)
 	}
 
+	// Group filter: ?group=orphaned shows only the nodes whose effective group
+	// is nil (the built-in "Orphaned" group). The resolution is rule-based (not
+	// expressible in SQL), so we compute the orphaned agent_ids in Go.
+	if r.URL.Query().Get("group") == "orphaned" {
+		orphaned, _ := db.ListOrphanedAgentIDs(database)
+		if len(orphaned) == 0 {
+			where += " AND 1 = 0"
+		} else {
+			placeholders := strings.Repeat("?,", len(orphaned))
+			placeholders = placeholders[:len(placeholders)-1]
+			where += " AND agent_id IN (" + placeholders + ")"
+			for _, id := range orphaned {
+				args = append(args, id)
+			}
+		}
+	}
+
 	if search != "" {
 		pattern := "%" + search + "%"
 		where += " AND (node_name LIKE ? OR agent_id LIKE ? OR COALESCE(certificate_thumbprint, '') LIKE ? OR COALESCE(state, '') LIKE ?)"
@@ -270,6 +288,13 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 		row.Persistent = persistent
 		row.DeletedAt = deletedAt
 		row.DeletedBy = deletedBy
+		// Effective group of the node: its resolved group name, or "Orphaned"
+		// when the node has no group.
+		if g, gErr := db.ResolveAgentGroup(database, row.AgentID); gErr == nil && g != nil {
+			row.GroupName = g.Name
+		} else {
+			row.GroupName = db.OrphanedGroupName
+		}
 		data = append(data, row)
 	}
 	if err := rows.Err(); err != nil {

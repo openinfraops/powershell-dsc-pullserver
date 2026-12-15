@@ -307,3 +307,69 @@ func mustExecGroups(t *testing.T, database *sql.DB, query string, args ...interf
 		t.Fatal(err)
 	}
 }
+
+// TestOrphanedAgents verifies the built-in "Orphaned" group: a node whose
+// effective group is nil (no matching rule, no forced assignment) is orphaned,
+// while a node matched by a rule or pinned by a forced assignment is not.
+func TestOrphanedAgents(t *testing.T) {
+	database := setupGroupsDB(t)
+	gid, _ := CreateGroup(database, "canary", "", 1)
+	if _, err := CreateGroupRule(database, gid, "name", "^SRV-", "", "", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	insertAgent(t, database, "a1", "SRV-01") // matched by rule -> not orphaned
+	insertAgent(t, database, "a2", "db-01")  // no group -> orphaned
+	insertAgent(t, database, "a3", "SRV-02") // pinned -> not orphaned
+	if err := SetAgentGroup(database, "a3", gid, "pinned", "admin"); err != nil {
+		t.Fatal(err)
+	}
+
+	orphaned, err := ListOrphanedAgentIDs(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(orphaned) != 1 || orphaned[0] != "a2" {
+		t.Fatalf("expected orphaned [a2], got %v", orphaned)
+	}
+	if n, err := CountOrphanedAgents(database); err != nil || n != 1 {
+		t.Fatalf("CountOrphanedAgents = %d, %v; want 1", n, err)
+	}
+
+	members, err := ListOrphanedAgents(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(members) != 1 || members[0].AgentID != "a2" || members[0].GroupName != OrphanedGroupName {
+		t.Fatalf("expected orphaned member [a2] in group %q, got %+v", OrphanedGroupName, members)
+	}
+}
+
+// TestListGroups_IncludesOrphaned verifies that ListGroups appends the built-in
+// virtual "Orphaned" group last, with the correct member count of nodes that
+// have no effective group. It is marked Orphaned=true and has id 0.
+func TestListGroups_IncludesOrphaned(t *testing.T) {
+	database := setupGroupsDB(t)
+	gid, _ := CreateGroup(database, "canary", "", 1)
+	if _, err := CreateGroupRule(database, gid, "name", "^SRV-", "", "", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	insertAgent(t, database, "a1", "SRV-01") // in canary
+	insertAgent(t, database, "a2", "db-01")  // orphaned
+	insertAgent(t, database, "a3", "db-02")  // orphaned
+
+	groups, err := ListGroups(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := groups[len(groups)-1]
+	if !last.Orphaned || last.ID != 0 || last.Name != OrphanedGroupName {
+		t.Fatalf("expected last group to be the virtual Orphaned group, got %+v", last)
+	}
+	if last.MemberCount != 2 {
+		t.Fatalf("expected Orphaned member count 2, got %d", last.MemberCount)
+	}
+	// The real group is still first and not marked orphaned.
+	if groups[0].Orphaned || groups[0].Name != "canary" || groups[0].MemberCount != 1 {
+		t.Fatalf("unexpected real group: %+v", groups[0])
+	}
+}

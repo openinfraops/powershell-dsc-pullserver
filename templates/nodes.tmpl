@@ -19,6 +19,9 @@
                 <button id="cert-filter-btn" class="btn btn-outline-danger btn-sm mr-2" title="Show only nodes with an expired or soon-expiring certificate">
                     <i class="fas fa-certificate"></i> At-risk certificates <span id="cert-filter-indicator" class="badge badge-danger ml-1" style="display:none;">ON</span>
                 </button>
+                <button id="orphan-filter-btn" class="btn btn-outline-secondary btn-sm mr-2" title="Show only nodes that are not in any group">
+                    <i class="fas fa-user-slash"></i> Orphaned <span id="orphan-filter-indicator" class="badge badge-secondary ml-1" style="display:none;">ON</span>
+                </button>
                 <div class="form-inline">
                     <label class="mr-1">Tag:</label>
                     <select id="tag-filter-key" class="form-control form-control-sm mr-1" style="width:160px;">
@@ -64,6 +67,7 @@
                             <th>Last Communication</th>
                             <th>Thumbprint</th>
                             <th>Status</th>
+                            <th>Group</th>
                             <th>Certificates</th>
                             <th>Detail</th>
                         </tr>

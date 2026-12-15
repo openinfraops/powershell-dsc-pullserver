@@ -33,16 +33,29 @@ $(document).ready(function() {
 
         var nodes = [];
         var edges = [];
-        sorted.forEach(function(g, i) {
+        var flow = sorted.filter(function(g) { return !g.orphaned; });
+        flow.forEach(function(g, i) {
             nodes.push({
                 id: g.id,
                 label: g.name + (g.member_count ? '\n(' + g.member_count + ' nodes)' : ''),
                 title: g.description || g.name,
                 level: i
             });
-            if (i < sorted.length - 1) {
-                edges.push({ from: g.id, to: sorted[i + 1].id, arrows: 'to' });
+            if (i < flow.length - 1) {
+                edges.push({ from: g.id, to: flow[i + 1].id, arrows: 'to' });
             }
+        });
+        // Built-in "Orphaned" group: standalone grey node(s), not part of the
+        // deployment flow chain.
+        sorted.filter(function(g) { return g.orphaned; }).forEach(function(g) {
+            nodes.push({
+                id: g.id,
+                label: g.name + (g.member_count ? '\n(' + g.member_count + ' nodes)' : ''),
+                title: 'Nodes not in any group (non-deletable, default group)',
+                level: flow.length,
+                color: { background: '#e9ecef', border: '#868e96' },
+                font: { color: '#40474f' }
+            });
         });
 
         var data = {
@@ -83,6 +96,17 @@ $(document).ready(function() {
         $.get('/api/v1/groups').done(function(groups) {
             table.clear();
             (groups || []).forEach(function(g) {
+                if (g.orphaned) {
+                    table.row.add([
+                        '<span class="badge bg-secondary">Orphaned</span> <span class="text-muted small">(default)</span>',
+                        '<span class="text-muted">-</span>',
+                        esc(g.member_count),
+                        '<span class="text-muted">-</span>',
+                        esc('Nodes not assigned to any group (built-in, non-deletable)'),
+                        '<a href="/web/nodes?group=orphaned" class="btn btn-outline-secondary btn-xs">View</a>'
+                    ]);
+                    return;
+                }
                 table.row.add([
                     esc(g.name),
                     esc(g.position),

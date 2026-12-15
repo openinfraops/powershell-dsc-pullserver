@@ -224,6 +224,43 @@ func GroupMembersListHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, members)
 }
 
+// OrphanedGroupGetHandler returns the built-in, virtual "Orphaned" group
+// (id=0). It holds every node whose effective group is nil and is not
+// deletable/editable.
+// GET /api/v1/groups/orphaned (admin only)
+func OrphanedGroupGetHandler(w http.ResponseWriter, r *http.Request) {
+	database := db.Shared()
+	if !auth.IsAdmin(r, database) {
+		http.Error(w, "Forbidden: admin only", http.StatusForbidden)
+		return
+	}
+	g, err := db.OrphanedGroup(database)
+	if err != nil {
+		logs.WriteLogFile("OrphanedGroupGetHandler: DB query error: " + err.Error())
+		http.Error(w, "DB query error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, g)
+}
+
+// OrphanedMembersListHandler lists the nodes whose effective group is nil
+// (members of the built-in "Orphaned" group).
+// GET /api/v1/groups/orphaned/members (admin only)
+func OrphanedMembersListHandler(w http.ResponseWriter, r *http.Request) {
+	database := db.Shared()
+	if !auth.IsAdmin(r, database) {
+		http.Error(w, "Forbidden: admin only", http.StatusForbidden)
+		return
+	}
+	members, err := db.ListOrphanedAgents(database)
+	if err != nil {
+		logs.WriteLogFile("OrphanedMembersListHandler: DB query error: " + err.Error())
+		http.Error(w, "DB query error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, members)
+}
+
 // ---------------------------------------------------------------------------
 // Group rules
 // ---------------------------------------------------------------------------

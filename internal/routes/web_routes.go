@@ -132,6 +132,8 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	mux.Handle("PUT /api/v1/groups/rules/{ruleId}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupRuleUpdateHandler))))
 	mux.Handle("DELETE /api/v1/groups/rules/{ruleId}", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupRuleDeleteHandler))))
 	mux.Handle("GET /api/v1/groups/{id}/members", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.GroupMembersListHandler))))
+	mux.Handle("GET /api/v1/groups/orphaned", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.OrphanedGroupGetHandler))))
+	mux.Handle("GET /api/v1/groups/orphaned/members", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.OrphanedMembersListHandler))))
 	mux.Handle("GET /api/v1/agents/{id}/group", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentGroupGetHandler))))
 	mux.Handle("PUT /api/v1/agents/{id}/group", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.AgentGroupSetHandler))))
 	// Scheduler tasks and history are read-only and visible to any authenticated
