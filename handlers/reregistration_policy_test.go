@@ -197,7 +197,7 @@ func TestReregPolicy_DefaultDeny(t *testing.T) {
 // certificate thumbprint is the same identity — e.g. the companion ReportServer
 // registration when ConfigurationManager==reportserver, or an LCM restart —
 // regardless of RegistrationMessageType. It is accepted (audited as
-// deny_same_cert).
+// allowed_same_identity).
 func TestReregPolicy_DenySameThumbprintAllowed(t *testing.T) {
 	database := setupReregDB(t)
 	seedPersistentAgent(t, database, "agent-1", "node-1", "AAA", "compliant", true, nil)
@@ -209,14 +209,14 @@ func TestReregPolicy_DenySameThumbprintAllowed(t *testing.T) {
 	if dec.action != reregAllow {
 		t.Fatalf("expected allow (same thumbprint) in deny mode, got %v", dec.action)
 	}
-	if dec.mode != "deny" || dec.outcome != "deny_same_cert" {
-		t.Fatalf("expected mode=deny outcome=deny_same_cert, got %s/%s", dec.mode, dec.outcome)
+	if dec.mode != "deny" || dec.outcome != "allowed_same_identity" {
+		t.Fatalf("expected mode=deny outcome=allowed_same_identity, got %s/%s", dec.mode, dec.outcome)
 	}
 	if n := countAuditAction(t, database, "agent.reregistration"); n != 1 {
 		t.Fatalf("expected 1 reregistration audit, got %d", n)
 	}
-	if !strings.Contains(lastAuditDetails(t, database, "agent.reregistration"), "outcome=deny_same_cert") {
-		t.Fatalf("expected deny_same_cert outcome in audit, got %q", lastAuditDetails(t, database, "agent.reregistration"))
+	if !strings.Contains(lastAuditDetails(t, database, "agent.reregistration"), "outcome=allowed_same_identity") {
+		t.Fatalf("expected allowed_same_identity outcome in audit, got %q", lastAuditDetails(t, database, "agent.reregistration"))
 	}
 }
 
@@ -235,8 +235,8 @@ func TestReregPolicy_DenySameThumbprintIgnoresRegType(t *testing.T) {
 	if dec.action != reregAllow {
 		t.Fatalf("expected allow (same thumbprint, different reg type) in deny mode, got %v", dec.action)
 	}
-	if dec.outcome != "deny_same_cert" {
-		t.Fatalf("expected outcome=deny_same_cert, got %s", dec.outcome)
+	if dec.outcome != "allowed_same_identity" {
+		t.Fatalf("expected outcome=allowed_same_identity, got %s", dec.outcome)
 	}
 }
 
@@ -251,8 +251,8 @@ func TestReregPolicy_DenySameThumbprintNoRegType(t *testing.T) {
 	if dec.action != reregAllow {
 		t.Fatalf("expected allow (same thumbprint, empty reg type) in deny mode, got %v", dec.action)
 	}
-	if dec.outcome != "deny_same_cert" {
-		t.Fatalf("expected outcome=deny_same_cert, got %s", dec.outcome)
+	if dec.outcome != "allowed_same_identity" {
+		t.Fatalf("expected outcome=allowed_same_identity, got %s", dec.outcome)
 	}
 }
 

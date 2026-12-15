@@ -166,7 +166,7 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 		// thumbprint is the same identity — the node re-registering with the same
 		// certificate, e.g. the companion ReportServerWeb registration when
 		// ConfigurationManager==reportserver, or an LCM restart. It is not an
-		// identity change, so we accept it (audited as deny_same_cert).
+		// identity change, so we accept it (audited as allowed_same_identity).
 		//
 		// The thumbprint is the ONLY reliable identity signal. The
 		// RegistrationMessageType and the source IP do NOT distinguish the two
@@ -175,7 +175,7 @@ func applyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 		// them to decide.
 		if oldThumb != "" && strings.EqualFold(strings.TrimSpace(newThumb), strings.TrimSpace(oldThumb)) {
 			dec.action = reregAllow
-			dec.outcome = "deny_same_cert"
+			dec.outcome = "allowed_same_identity"
 		} else {
 			dec.action = reregReject
 			dec.outcome = "denied"
