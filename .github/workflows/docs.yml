@@ -16,6 +16,10 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Read-only checkout (link checker only, never pushes commits); do
+          # not persist GITHUB_TOKEN to guard against credential theft.
+          persist-credentials: false
 
       - name: Check relative Markdown links
         shell: pwsh
