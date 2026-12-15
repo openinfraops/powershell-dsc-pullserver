@@ -95,6 +95,11 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Module download by node                            | `module.download`                      | `module`             |
 | Forced certificate rotation (admin)                | `agent.cert_rotation`                  | `agent`              |
 | Node-initiated certificate rotation (node, #4)      | `agent.certificate_rotation`           | `agent`              |
+| Registration field validation (lax mode only, v1.17) | `agent.register_validation`          | `agent`              |
+| Rollout gate forced (admin, v1.17)                  | `rollout.gate.force`                   | `group`              |
+| Rollout gate frozen manually (admin, v1.17)         | `rollout.gate.manual_freeze`           | `group`              |
+| Rollout gate auto-frozen (system, v1.17)            | `rollout.gate.auto_frozen`             | `group`              |
+| Rollout ring blocked (system, v1.17)                | `rollout.gate.blocked`                 | `group`              |
 
 ---
 

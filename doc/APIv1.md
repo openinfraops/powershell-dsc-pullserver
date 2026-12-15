@@ -193,13 +193,14 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 
 ### GET `/api/v1/dsc/settings`
 - **Admin only.** Read the current DSC settings stored in the `dsc_settings` table (single row `id=1`).
-- Response: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "ephemeral_reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string|null }`.
+- Response: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "ephemeral_reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string|null, "non_persistent_name_regex": string|null, "drift_enabled": boolean|null, "drift_detection_interval_mins": int|null, "drift_transition_threshold": int|null, "drift_period_hours": int|null, "drift_alert_repeat_minutes": int|null, "drift_max_resources_per_report": int|null, "registration_validation_mode": string, "group_deployment_enabled": boolean }`.
 
 ### PUT `/api/v1/dsc/settings`
 - **Admin only.** Update the DSC settings.
-- Body: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "ephemeral_reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string }`.
+- Body: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "ephemeral_reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string, "non_persistent_name_regex": string, "drift_enabled": boolean|null, "drift_detection_interval_mins": int|null, "drift_transition_threshold": int|null, "drift_period_hours": int|null, "drift_alert_repeat_minutes": int|null, "drift_max_resources_per_report": int|null, "registration_validation_mode": string, "group_deployment_enabled": boolean }`.
 - `certificate_renewal_days` must be `> 0` (otherwise `400`).
 - `reregistration_mode` and `ephemeral_reregistration_mode` must each be one of `deny`, `approval`, `proof`, `window`, `allow` (otherwise `400`).
+- `registration_validation_mode` must be one of `lax`, `strict` (otherwise `400`).
 - Stored in the database — **no service restart required**.
 - `default_persistent` (`true` by default) controls whether a **newly registered** node is created persistent (subject to `reregistration_mode`). Existing nodes keep their current value unless overridden per node.
 - `persistent_name_regex` (optional, default `""`/`null`) is a RE2 regex applied to `node_name` that **marks** matching nodes persistent (see below). Empty/`null` disables the rule; a non-empty value must be a valid regex (otherwise `400`). Matching is done in Go (RE2, linear-time — no ReDoS).
@@ -211,7 +212,62 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - Returns `400` when no rule is configured (neither stored nor provided) or the provided regex is invalid.
 - Audited (actor, source IP) with the `agent.persistent_rule_apply` action (only when `dry_run` is `false` and at least one node is applied).
 
-> **Scope:** these settings control server-initiated certificate rotation and the re-registration policy. `certificate_rotation_enabled` (default `false`) turns on the `DSC-certificateRotation: True` response header for nodes whose certificate is inside the renewal window; `certificate_renewal_days` (default `30`) is that window in days before `certificate_notafter`. `reregistration_mode` (default `deny`) gates re-registration of **persistent** nodes (#87), and `ephemeral_reregistration_mode` (default `approval`) gates re-registration of **non-persistent** (ephemeral) nodes. `default_persistent` (default `true`) makes a **newly registered** node persistent by default, and `persistent_name_regex` (optional) marks matching nodes persistent by name. See [Re-registration policy](dscpull/security.md#re-registration-policy) and [Configuration](dscpull/configuration.md).
+> **Scope:** these settings control server-initiated certificate rotation, the re-registration policy, registration validation and the progressive rollout. `certificate_rotation_enabled` (default `false`) turns on the `DSC-certificateRotation: True` response header for nodes whose certificate is inside the renewal window; `certificate_renewal_days` (default `30`) is that window in days before `certificate_notafter`. `reregistration_mode` (default `deny`) gates re-registration of **persistent** nodes (#87), and `ephemeral_reregistration_mode` (default `approval`) gates re-registration of **non-persistent** (ephemeral) nodes. `default_persistent` (default `true`) makes a **newly registered** node persistent by default, and `persistent_name_regex` (optional) marks matching nodes persistent by name. `registration_validation_mode` (default `strict`) rejects a malformed `AgentId`/empty `NodeName` at registration (`lax` accepts but audits). `group_deployment_enabled` (default `false`) turns on gated deployment by group (progressive rollout). See [Re-registration policy](dscpull/security.md#re-registration-policy) and [Configuration](dscpull/configuration.md).
+
+---
+
+## Progressive rollout
+
+The progressive rollout (deployment rings / gate) is enabled by the global
+`group_deployment_enabled` setting (**off** by default), so existing fleets are
+unaffected until an administrator turns it on. When enabled, a node's
+configuration pull is evaluated against its deployment ring's gate; a closed
+gate keeps the node on its current configuration. The tracking endpoints below
+are readable by **any authenticated user**; every mutating endpoint is
+**admin only**.
+
+### GET `/api/v1/rollout`
+- Readable by any authenticated user. Returns the master-switch state and, per
+  ring, the gate state, the rollout policy and the applied/validated/total
+  progress.
+
+### GET `/api/v1/rollout/gates/{id}/events`
+- Readable by any authenticated user. Returns the gate event history for a ring,
+  newest first (`limit` query param, default `100`, max `500`).
+
+### GET `/api/v1/rollout/groups/{id}/dependencies`
+- Readable by any authenticated user. Returns the upstream dependency ring IDs
+  of a group.
+
+### POST `/api/v1/rollout/gates/{id}/force`
+- **Admin only.** Opens a group's gate for the current version with a mandatory
+  non-empty `reason` (`400` otherwise). Version-scoped: when the group moves to
+  a newer version the force no longer applies and the gate re-evaluates.
+- Body: `{ "reason": string }`.
+- Audited (`rollout.gate.force`) and historized in `group_gate_events`.
+
+### POST `/api/v1/rollout/gates/{id}/freeze`
+- **Admin only.** Freezes a group's gate (rollback / stop) — its nodes stop
+  receiving the config until unfrozen. Mandatory non-empty `reason`.
+- Body: `{ "reason": string }`.
+- Audited (`rollout.gate.manual_freeze`) and historized.
+
+### POST `/api/v1/rollout/gates/{id}/unfreeze`
+- **Admin only.** Clears a manual freeze, returning the gate to automatic
+  evaluation. Mandatory non-empty `reason`.
+- Body: `{ "reason": string }`.
+
+### PUT `/api/v1/rollout/groups/{id}/policy`
+- **Admin only.** Updates a ring's gate policy.
+- Body: `{ "promotion_mode": "automatic"|"manual", "promotion_percent": number, "failure_tolerance_percent": number, "gate_enabled": boolean }`.
+
+### POST `/api/v1/rollout/groups/{id}/dependencies`
+- **Admin only.** Adds an upstream dependency edge.
+- Body: `{ "depends_on_group_id": int }`.
+- A self-dependency or an edge that would create a cycle is rejected with `400`.
+
+### DELETE `/api/v1/rollout/groups/{id}/dependencies/{depId}`
+- **Admin only.** Removes an upstream dependency edge.
 
 ---
 

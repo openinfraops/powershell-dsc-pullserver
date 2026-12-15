@@ -1,6 +1,6 @@
 # Roadmap
 
-This roadmap describes what go-dsc-pull has delivered so far and what is proposed for the next releases. It reflects the state of the project at **v1.16.0** (December 2026).
+This roadmap describes what go-dsc-pull has delivered so far and what is proposed for the next releases. It reflects the state of the project at **v1.17.0** (December 2026).
 
 > **Status:** the sections marked *Proposed* are suggestions, not commitments. Scope and order may change. Sizes are rough estimates (S: up to about a week, M: two to three weeks, L: a month or more).
 
@@ -18,29 +18,32 @@ This roadmap describes what go-dsc-pull has delivered so far and what is propose
 | 19 November to 2 December | v1.4 to v1.11 | Pre-enrollment and per-node compilation, node trash and purge, server-side pagination, configuration diff and rollback, bulk actions, certificate rotation, re-registration policy, per-node secret encryption, append-only audit trail, syslog forwarding, grouped error reports |
 | 7 to 12 December | v1.12 to v1.15.1 | Security hardening release series: mTLS enabled by default, indexed API tokens, SAML accounts bound to the identity provider, CSRF protection, encrypted repository credentials, protected installation tree, configuration drift detection, `govulncheck` in CI, pinned CI actions |
 | 13 December | v1.16.0 | Hardening release: HTTP security headers on every response, offline-vendored client libraries, content-hash immutable asset caching, log-line injection fixes and SAST cleanup, audit for user/SAML/certificate-rotation operations, drift hardening (per-report resource cap + drift-event retention), legacy API-token path retired, full MS-DSCPM protocol mapped into the docs |
+| 15 December | v1.17.0 | Progressive rollout step 1 (deployment rings + gate, force/freeze, dependencies, orphan last ring, rollout screen), strict registration validation, SAST/CSP follow-up (`{{asset}}` auto-escaped, all SQL fully parameterised, `persist-credentials: false` on checkout) |
 
 See the `doc/release_v*.md` notes for the details of each version.
 
-## Next: v1.17.0 (Proposed, size L)
+## Delivered in v1.17.0
 
-The v1.16.0 hardening items are delivered (see the Delivered table). The v1.17.0
-release carries the first step of the progressive rollout plus the strict
-registration enforcement deferred from v1.16.
+The v1.17.0 items are delivered (see the Delivered table). The release carried
+the first step of the progressive rollout, the strict registration enforcement
+deferred from v1.16, and the SAST/CSP follow-up:
 
-### Evolutions planned for v1.17.0
-
-- [ ] **Strict registration validation** — enforce the `NodeName` / `AgentId`
-  allow-list at registration. v1.16 shipped the log-only mode
-  (`agent.register_validation` audit entry still accepts the registration);
-  v1.17 turns it into strict enforcement (reject malformed `AgentId` and
-  empty/whitespace `NodeName`).
-- [ ] **Progressive rollout — step 1** (see *Progressive rollout* below): groups
-  defined by tags, dependencies at 100 %, gate state, exclusions and
-  maintenance, audit of gate decisions, follow-up screen.
-- [ ] **SAST/CSP hardening follow-up** — the `{{asset}}` template function now
+- [x] **Strict registration validation** — `registration_validation_mode`
+  (default `strict`) rejects a malformed `AgentId` and an empty/whitespace
+  `NodeName` at registration; `lax` keeps the v1.16 log-only behavior.
+- [x] **Progressive rollout — step 1** (see *Progressive rollout* below): groups
+  defined by tags, dependencies, gate state, exclusions and maintenance, audit
+  of gate decisions, follow-up screen.
+- [x] **SAST/CSP hardening follow-up** — the `{{asset}}` template function
   returns an auto-escaped string instead of `template.URL`, removing the last
   `template.URL` XSS finding on the static-asset builder (defense in depth with
   the existing strict `Content-Security-Policy`).
+
+> **Scope note.** Delivering the rollout pulled forward part of the v1.18
+> plan: `promotion_percent` (a configurable minimum, not just 100 %),
+> `observation_minutes`, `failure_tolerance_percent` and the automatic freeze on
+> a failure ratio are already in v1.17.0. What remains for v1.18 is the
+> role-oriented dependency model. See the steps table below.
 
 ### Release conditions
 
@@ -78,11 +81,11 @@ A version V is released to group B when, among the **active** nodes of each grou
 
 ### Planned in three steps
 
-| Release | Size | Scope |
-| --- | --- | --- |
-| v1.17.0 | L | Groups by tag, dependencies at 100 %, gate state, exclusions and maintenance, audit, follow-up screen |
-| v1.18 | M | Minimum percentage, observation time, automatic freeze on failure rate, role dependencies (database before application) |
-| v1.19 | M | Waves inside a group (for example 10 %, 50 %, 100 % selected by a stable hash of the node id), dependency graph view, API and Terraform support, notifications |
+| Release | Size | Scope | Status |
+| --- | --- | --- | --- |
+| v1.17.0 | L | Groups by tag, gate state, dependencies, exclusions and maintenance, audit, follow-up screen; **plus** configurable `promotion_percent`, observation time and automatic freeze on failure rate (absorbed from v1.18) | Delivered |
+| v1.18 | M | Role dependencies (database before application) | Planned |
+| v1.19 | M | Waves inside a group (for example 10 %, 50 %, 100 % selected by a stable hash of the node id), dependency graph view, API and Terraform support, notifications | Planned |
 
 ### Open questions
 
