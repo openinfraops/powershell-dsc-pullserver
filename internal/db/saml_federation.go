@@ -172,28 +172,35 @@ func ListMigratableSamlAccounts(db *sql.DB) ([]MigratableSamlAccount, error) {
 // whose e-mail matches, or sql.ErrNoRows when none (or when the account is local
 // or already bound to a stable identity).
 func GetMigratableSamlAccountByEmail(db *sql.DB, email string) (MigratableSamlAccount, error) {
-	return getMigratableSamlAccount(db, "email = ?", email)
+	var a MigratableSamlAccount
+	// The predicate is a literal column with a bound value; no SQL is built by
+	// concatenation, so the query string is constant and only values are bound.
+	err := db.QueryRow(`SELECT id, email, COALESCE(saml_subject,''), COALESCE(saml_subject_format,''),
+		       COALESCE(saml_subject_pending,''), COALESCE(saml_subject_pending_format,'')
+		FROM users
+		WHERE source = 'saml' AND email = ?
+		  AND (saml_subject IS NULL OR saml_subject = ''
+		       OR saml_subject_format IS NULL
+		       OR LOWER(saml_subject_format) IN (?, ?))`,
+		email, samlSubjectFormatTransient, samlSubjectFormatEntity).Scan(
+		&a.ID, &a.Email, &a.CurrentSubject, &a.CurrentFormat, &a.PendingSubject, &a.PendingFormat)
+	return a, err
 }
 
 // GetMigratableSamlAccountByID returns a migration-eligible SAML account by id,
 // or sql.ErrNoRows when none (or when the account is local or already bound).
 func GetMigratableSamlAccountByID(db *sql.DB, id int64) (MigratableSamlAccount, error) {
-	return getMigratableSamlAccount(db, "id = ?", id)
-}
-
-// getMigratableSamlAccount loads a single migration-eligible SAML account. The
-// where fragment is a trusted internal constant ("email = ?" / "id = ?"), never
-// user input; only the arg value is bound as a parameter.
-func getMigratableSamlAccount(db *sql.DB, where string, arg interface{}) (MigratableSamlAccount, error) {
 	var a MigratableSamlAccount
+	// The predicate is a literal column with a bound value; no SQL is built by
+	// concatenation, so the query string is constant and only values are bound.
 	err := db.QueryRow(`SELECT id, email, COALESCE(saml_subject,''), COALESCE(saml_subject_format,''),
 		       COALESCE(saml_subject_pending,''), COALESCE(saml_subject_pending_format,'')
 		FROM users
-		WHERE source = 'saml' AND `+where+`
+		WHERE source = 'saml' AND id = ?
 		  AND (saml_subject IS NULL OR saml_subject = ''
 		       OR saml_subject_format IS NULL
 		       OR LOWER(saml_subject_format) IN (?, ?))`,
-		arg, samlSubjectFormatTransient, samlSubjectFormatEntity).Scan(
+		id, samlSubjectFormatTransient, samlSubjectFormatEntity).Scan(
 		&a.ID, &a.Email, &a.CurrentSubject, &a.CurrentFormat, &a.PendingSubject, &a.PendingFormat)
 	return a, err
 }
