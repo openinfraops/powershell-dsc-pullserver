@@ -10,7 +10,7 @@
     'use strict';
 
     const isAdmin = !!(window.currentUser && window.currentUser.role === 'admin');
-    let state = { groups: [], enabled: false, selectedId: null };
+    let state = { groups: [], enabled: false, paused: false, selectedId: null };
 
     function apiUrl(path) { return path; }
 
@@ -30,7 +30,8 @@
     function stateBadge(state) {
         const map = {
             open: 'success', closed: 'warning', frozen: 'danger',
-            forced_open: 'info', manual_wait: 'secondary'
+            forced_open: 'info', manual_wait: 'secondary',
+            error: 'danger', paused: 'warning'
         };
         const badge = document.createElement('span');
         badge.className = 'badge badge-' + (map[state] || 'secondary');
@@ -52,6 +53,49 @@
         } else {
             b.className = 'badge badge-secondary';
             b.textContent = 'Deploy by group: OFF (legacy)';
+        }
+        renderStatusBanner();
+        renderPauseButton();
+    }
+
+    // renderStatusBanner shows a global banner for the deployment state: paused
+    // (global pause active) or a plain status when enabled/off. It is kept
+    // separate from the per-ring gate badges so an operator sees the global
+    // state even when a ring is open.
+    function renderStatusBanner() {
+        const banner = document.getElementById('rollout-status-banner');
+        if (!banner) { return; }
+        if (state.paused) {
+            banner.style.display = '';
+            banner.className = 'alert alert-warning mb-3';
+            banner.textContent = 'Deployment is globally PAUSED. Rings are suspended until resumed; the gate state shown reflects the real (un-paused) evaluation.';
+        } else if (state.enabled) {
+            banner.style.display = '';
+            banner.className = 'alert alert-info mb-3';
+            banner.textContent = 'Deploy by group is ON. Rings are evaluated by the rollout monitor.';
+        } else {
+            banner.style.display = '';
+            banner.className = 'alert alert-secondary mb-3';
+            banner.textContent = 'Deploy by group is OFF (legacy): every node is served its configuration without gating.';
+        }
+    }
+
+    // renderPauseButton labels the global Pause/Resume button for the current
+    // state and hides it for non-admins.
+    function renderPauseButton() {
+        const btn = document.getElementById('rollout-pause-btn');
+        if (!btn) { return; }
+        if (!isAdmin) { btn.style.display = 'none'; return; }
+        btn.style.display = '';
+        if (state.enabled) {
+            btn.className = state.paused
+                ? 'btn btn-outline-success btn-sm mr-2'
+                : 'btn btn-outline-danger btn-sm mr-2';
+            btn.textContent = state.paused ? 'Resume' : 'Pause';
+        } else {
+            // A global pause has no visible effect when the master switch is off;
+            // hide the control to avoid confusion.
+            btn.style.display = 'none';
         }
     }
 
@@ -158,6 +202,8 @@
         renderDt(dl, 'Percent', gate.percent == null ? '-' : (gate.percent + '%'));
         renderDt(dl, 'Blocking', gate.blocking_reason || 'none');
         renderDt(dl, 'Forced', gate.forced_by ? (gate.forced_by + ' (' + (gate.forced_reason || '') + ')') : 'no');
+        // Partie B.1: an open version-scoped deployment window (stable denominator).
+        renderDt(dl, 'Deploying window', gate.deploying_version ? ('version ' + gate.deploying_version + ' (members pinned)') : 'closed (live membership)');
     }
 
     function renderPolicyForm(g) {
@@ -251,6 +297,7 @@
         req('GET', apiUrl('/api/v1/rollout')).then(function (data) {
             state.groups = (data.groups || []).sort(function (a, b) { return (a.id === 0 ? 1 : 0) - (b.id === 0 ? 1 : 0) || (a.id - b.id); });
             state.enabled = !!data.enabled;
+            state.paused = !!data.paused;
             renderMasterBadge();
             renderTable();
             if (state.selectedId != null) { const g = findGroup(state.selectedId); if (g) { selectGroup(state.selectedId); } }
@@ -277,6 +324,11 @@
             state.selectedId = null;
         });
         if (!isAdmin) { return; }
+        // Global pause / resume (Partie B.2): a clean stop for every ring.
+        document.getElementById('rollout-pause-btn').addEventListener('click', function () {
+            const paused = !state.paused;
+            req('PUT', '/api/v1/rollout/pause', { paused: paused }).then(function () { load(); }).catch(function (err) { alert(err.message); });
+        });
         document.getElementById('rollout-force-btn').addEventListener('click', function () {
             doAction('/api/v1/rollout/gates/' + state.selectedId + '/force', document.getElementById('rollout-action-reason').value, 'forced');
         });
