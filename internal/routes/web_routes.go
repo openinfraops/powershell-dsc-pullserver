@@ -142,6 +142,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	// in the main nav to non-admin roles); force/freeze/policy/dependency
 	// mutations are admin only, enforced both by the route middleware and in the
 	// handler (defense in depth).
+	mux.Handle("PUT /api/v1/rollout/pause", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RolloutPauseHandler))))
 	mux.Handle("GET /api/v1/rollout", jwtAuthMiddleware(http.HandlerFunc(handlers.RolloutOverviewHandler)))
 	mux.Handle("GET /api/v1/rollout/gates/{id}/events", jwtAuthMiddleware(http.HandlerFunc(handlers.RolloutGateEventsHandler)))
 	mux.Handle("POST /api/v1/rollout/gates/{id}/force", jwtAuthMiddleware(adminOnly(http.HandlerFunc(handlers.RolloutGateForceHandler))))

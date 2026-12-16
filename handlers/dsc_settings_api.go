@@ -29,6 +29,13 @@ type DscSettingsDTO struct {
 	DriftMaxResourcesPerReport  *int    `json:"drift_max_resources_per_report"`
 	RegistrationValidationMode  string  `json:"registration_validation_mode"`
 	GroupDeploymentEnabled      bool    `json:"group_deployment_enabled"`
+	// GroupDeploymentPaused is the global deploy-by-group pause (Partie B.2): when
+	// true the rollout is suspended for every ring (a clean stop) without opening
+	// the gate.
+	GroupDeploymentPaused bool `json:"group_deployment_paused"`
+	// RolloutMembershipRefreshBatch is the per-tick membership cache batch the
+	// rollout monitor re-resolves (Partie B.2 config, stored in the database).
+	RolloutMembershipRefreshBatch int `json:"rollout_membership_refresh_batch"`
 }
 
 // normalizePersistentRegex validates the "persistent" name rule (#2). Returns the
@@ -101,6 +108,8 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			DriftMaxResourcesPerReport:  settings.DriftMaxResourcesPerReport,
 			RegistrationValidationMode:  settings.RegistrationValidationMode,
 			GroupDeploymentEnabled:      settings.GroupDeploymentEnabled,
+			GroupDeploymentPaused:       db.GroupDeploymentPaused(database),
+			RolloutMembershipRefreshBatch: db.RolloutMembershipRefreshBatch(database),
 		})
 
 	case http.MethodPut:
@@ -161,6 +170,10 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "drift_max_resources_per_report must be > 0", http.StatusBadRequest)
 			return
 		}
+		if req.RolloutMembershipRefreshBatch < 0 {
+			http.Error(w, "rollout_membership_refresh_batch must be >= 0", http.StatusBadRequest)
+			return
+		}
 		driver := global.AppConfig.Database.Driver
 		if err := db.SaveDscSettings(database, driver, db.DscSettings{
 			CertificateRotationEnabled:  req.CertificateRotationEnabled,
@@ -181,6 +194,17 @@ func DscSettingsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			LegacyImported:              true,
 		}); err != nil {
 			http.Error(w, "Failed to save DSC settings", http.StatusInternalServerError)
+			return
+		}
+		// Partie B.2: persist the global pause and the membership refresh batch
+		// directly (they are NOT part of the DscSettings struct/column list, so
+		// they are updated via their own dedicated setters).
+		if err := db.SetGroupDeploymentPaused(database, driver, req.GroupDeploymentPaused); err != nil {
+			http.Error(w, "Failed to save rollout pause", http.StatusInternalServerError)
+			return
+		}
+		if err := db.SetRolloutMembershipRefreshBatch(database, driver, req.RolloutMembershipRefreshBatch); err != nil {
+			http.Error(w, "Failed to save membership refresh batch", http.StatusInternalServerError)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(req)

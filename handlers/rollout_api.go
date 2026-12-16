@@ -30,6 +30,7 @@ func RolloutOverviewHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enabled := db.RolloutEnabled(database)
+	paused := db.GroupDeploymentPaused(database)
 	out := []map[string]interface{}{}
 	for _, g := range groups {
 		gate, _ := db.GetGroupGate(database, g.ID)
@@ -64,6 +65,9 @@ func RolloutOverviewHandler(w http.ResponseWriter, r *http.Request) {
 				"forced_reason":     gate.ForcedReason,
 				"forced_at":         gate.ForcedAt,
 				"frozen_manually":   gate.FrozenManually,
+				// Version-scoped deployment window (Partie B.1): the version whose
+				// member set is currently pinned. Empty = no open window.
+				"deploying_version": gate.DeployingVersion,
 			},
 			"progress": map[string]interface{}{
 				"total":     progress.Total,
@@ -81,7 +85,39 @@ func RolloutOverviewHandler(w http.ResponseWriter, r *http.Request) {
 			"dependents":   dependents,
 		})
 	}
-	writeJSON(w, map[string]interface{}{"enabled": enabled, "groups": out})
+	writeJSON(w, map[string]interface{}{"enabled": enabled, "paused": paused, "groups": out})
+}
+
+// RolloutPauseHandler sets or clears the global deploy-by-group pause (Partie
+// B.2). When paused, the rollout is suspended for every ring (a clean stop)
+// without opening the gate or clearing the membership. Admin only.
+// PUT /api/v1/rollout/pause, body {"paused": true|false}
+func RolloutPauseHandler(w http.ResponseWriter, r *http.Request) {
+	database := db.Shared()
+	if !auth.IsAdmin(r, database) {
+		http.Error(w, "Forbidden: admin only", http.StatusForbidden)
+		return
+	}
+	var req struct {
+		Paused bool `json:"paused"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid payload", http.StatusBadRequest)
+		return
+	}
+	if err := db.SetGroupDeploymentPaused(database, global.AppConfig.Database.Driver, req.Paused); err != nil {
+		http.Error(w, "Failed to set rollout pause: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	actor := currentUserEmail(r, database)
+	action := "rollout.pause"
+	if !req.Paused {
+		action = "rollout.resume"
+	}
+	_ = db.InsertAudit(database, global.AppConfig.Database.Driver, actor, action, "deployment",
+		fmt.Sprintf("Global rollout pause set to %v", req.Paused),
+		auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+	writeJSON(w, map[string]interface{}{"paused": req.Paused})
 }
 
 // RolloutGateEventsHandler returns the append-only gate history for a group.
