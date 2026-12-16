@@ -1,17 +1,17 @@
 package handlers
 
 import (
-	"net/http"
-	"log"
-	"strings"
-	"time"
 	"database/sql"
+	samlsp "github.com/crewjam/saml/samlsp"
+	jwt "github.com/golang-jwt/jwt/v5"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-	samlsp "github.com/crewjam/saml/samlsp"
-	jwt "github.com/golang-jwt/jwt/v5"
+	"log"
+	"net/http"
+	"strings"
+	"time"
 )
 
 // samlSubjectFormatClaim is the binding format recorded when the federated
@@ -61,17 +61,16 @@ func firstAttr(attrMap samlsp.Attributes, key string) string {
 	return ""
 }
 
-
 // SAMLLoginHandler handles SAML login, user mapping, and JWT issuance
 func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		   attributesIface := samlsp.SessionFromContext(r.Context())
-		   appCfg := global.AppConfig
-		   if appCfg == nil {
-			   log.Printf("[REGISTER][CONFIG] Error loading config: global.AppConfig is nil")
-			   http.Error(w, "Server configuration error: unable to load config", http.StatusInternalServerError)
-			   return
-		   }
+		attributesIface := samlsp.SessionFromContext(r.Context())
+		appCfg := global.AppConfig
+		if appCfg == nil {
+			log.Printf("[REGISTER][CONFIG] Error loading config: global.AppConfig is nil")
+			http.Error(w, "Server configuration error: unable to load config", http.StatusInternalServerError)
+			return
+		}
 		//log.Printf("[SAML] SAML session attributes: %+v", attributesIface[])
 		var email, firstName, lastName, role string
 		if attributesIface == nil {
@@ -283,17 +282,17 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			return
 		}
 
-	secretValue := auth.ResolveJWTSecret(appCfg)
-	if secretValue == "" {
-		log.Printf("[SAML] Missing shared_secret in config")
-		http.Error(w, "Server configuration error: missing shared_secret", http.StatusInternalServerError)
-		return
-	}
-	secret := []byte(secretValue)
-	expiresAt := time.Now().Add(60 * time.Minute).Unix()
+		secretValue := auth.ResolveJWTSecret(appCfg)
+		if secretValue == "" {
+			log.Printf("[SAML] Missing shared_secret in config")
+			http.Error(w, "Server configuration error: missing shared_secret", http.StatusInternalServerError)
+			return
+		}
+		secret := []byte(secretValue)
+		expiresAt := time.Now().Add(60 * time.Minute).Unix()
 		claims := jwt.MapClaims{
-			"sub": email,
-			"exp": expiresAt,
+			"sub":  email,
+			"exp":  expiresAt,
 			"role": role,
 			// Mark the session as SAML-derived and record the IdP issuer it was
 			// minted under, so that disabling SAML or rotating the IdP trust can
@@ -301,14 +300,14 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			"src":         "saml",
 			"saml_issuer": issuer,
 		}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signed, err := token.SignedString(secret)
-	if err != nil {
-		log.Printf("[SAML] Error generating JWT: %v", err)
-		http.Error(w, "JWT error", http.StatusInternalServerError)
-		return
-	}
-	setJWTCookie(w, signed, time.Unix(expiresAt, 0))
-	http.Redirect(w, r, "/web", http.StatusFound)
+		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+		signed, err := token.SignedString(secret)
+		if err != nil {
+			log.Printf("[SAML] Error generating JWT: %v", err)
+			http.Error(w, "JWT error", http.StatusInternalServerError)
+			return
+		}
+		setJWTCookie(w, signed, time.Unix(expiresAt, 0))
+		http.Redirect(w, r, "/web", http.StatusFound)
 	}
 }

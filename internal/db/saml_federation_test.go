@@ -211,5 +211,3 @@ func TestPromoteSamlBinding_FailsClosedOnStableBinding(t *testing.T) {
 		t.Fatalf("expected the stable account to be untouched")
 	}
 }
-
-

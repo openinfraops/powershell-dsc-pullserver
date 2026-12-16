@@ -25,9 +25,9 @@ const testSamlIdPIssuer = "https://idp.example.test/metadata"
 // NameID, so a SAML login handler can read them via SessionWithAttributes and
 // SessionWithSAMLNameID (as a real JWTSessionClaims does).
 type mockSAMLSession struct {
-	attrs         samlsp.Attributes
-	nameID        string
-	nameIDFormat  string
+	attrs        samlsp.Attributes
+	nameID       string
+	nameIDFormat string
 }
 
 func (m mockSAMLSession) GetAttributes() samlsp.Attributes { return m.attrs }
@@ -96,7 +96,7 @@ func samlTestConfig(t *testing.T) {
 	global.AppConfig = &schema.AppConfig{
 		Database: schema.DBConfig{Driver: "sqlite"},
 		SAML: schema.SAMLConfig{
-			Enabled:  true,
+			Enabled: true,
 			UserMapping: schema.SAMLAttributeMapping{
 				Email:     "email",
 				GivenName: "givenname",

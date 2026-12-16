@@ -34,6 +34,18 @@ it to keep the icons working.
 > files and referenced through `{{asset "/web/vendor/vis/vis-network.min.js"}}`
 > and `{{asset "/web/vendor/d3/d3.v7.min.js"}}`.
 
+> `vis-network` is vendored from the upstream `standalone/umd` build of the
+> `vis-network@9.1.9` npm distribution: the shipped
+> `web/vendor/vis/vis-network.min.js` is **byte-for-byte identical** to
+> `https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js`
+> (688911 bytes), it is not modified in any way.
+> - **Version**: `9.1.9`
+> - **Scope**: JS (single `standalone/umd` UMD build)
+> - **License**: Dual — Apache License 2.0 / MIT (same as upstream)
+> - **Source**: `https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js`
+>   (upstream project: `https://visjs.github.io/vis-network/`)
+> - **SHA-256**: `f53f833ddb9bf97efe856bb0637d4fe88f39e39999c7e94a4b8afc8de8a1a2e5`
+
 The static `/web/` handler serves these files from disk
 (`internal/routes/web_routes.go`), so they are packaged into the release zip
 via the `xcopy web release\web /E /I` step in `.github/workflows/release.yml`.

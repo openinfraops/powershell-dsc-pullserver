@@ -36,6 +36,33 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # Fail the job when any Go file changed in this change set is not gofmt-clean.
+      # Scoped to the changed .go files (against the base branch) rather than the
+      # whole tree, so a pre-existing unformatted file does not block unrelated
+      # PRs; a newly-added or edited file must be gofmt-clean on merge.
+      - name: Check formatting (gofmt, changed files)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="HEAD~1"
+          fi
+          CHANGED_GO=$(git diff --name-only --diff-filter=d "$BASE" -- '*.go' || true)
+          if [ -z "$CHANGED_GO" ]; then
+            echo "No changed .go files to check."
+            exit 0
+          fi
+          UNFORMATTED=$(gofmt -l ${CHANGED_GO})
+          if [ -n "$UNFORMATTED" ]; then
+            echo "::error::The following changed Go files are not gofmt-clean:"
+            echo "${UNFORMATTED}"
+            echo "Run 'gofmt -w <files>' and amend the commit."
+            exit 1
+          fi
+          echo "All changed .go files are gofmt-clean."
+
       # Fail the job when the release version markers drift apart. build/version.json
       # is the single source of truth for the app/tag version; the stored database
       # version (db_version in the SQLite/MSSQL schema files and the per-release

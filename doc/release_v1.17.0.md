@@ -159,6 +159,63 @@ for fresh installs:
 (guarded, re-runnable) and is also the manual upgrade path for an operator who
 does not start the application.
 
+## Upgrade
+
+The upgrade is **non-destructive** and **additive**: no existing column,
+table, index or constraint is dropped or renamed, and the new schema is created
+idempotently (guarded, so each step can be re-run safely). There are two ways to
+land it, and choosing one is enough:
+
+1. **Start the new application** — on first run the program applies every
+   addition automatically (`EnsureAgentSchema`, `EnsureDscSettingsSchema` and
+   `EnsureRolloutSchema`), so no manual step is needed for a normal rollout.
+   The stored `db_version` is stamped to `1.17.0` so you can confirm the upgrade
+   landed.
+2. **Manual migration on MSSQL (no application start)** — apply
+   `db/migration_v1.17.0.sql` to the SQL Server database **before** (or without)
+   starting the new binary, e.g. with `sqlcmd`:
+
+   ```powershell
+   sqlcmd -S <server> -d <database> -U <user> -P <password> -i db\migration_v1.17.0.sql
+   ```
+
+   The script is **MSSQL-specific** (it uses `NVARCHAR`/`DATETIME2`/`BIT` and
+   `INFORMATION_SCHEMA` / `sysobjects` guards) and is written to be **re-runnable**:
+   each `ALTER`/`CREATE` is guarded so re-applying it is a no-op. After it runs,
+   confirm the stored version:
+
+   ```sql
+   SELECT db_version FROM dsc_infra_info WHERE id = 1;
+   ```
+
+   > For **SQLite** there is no manual migration file: the schema is recreated
+   > automatically at startup, so starting the new binary (option 1) is the
+   > supported upgrade path. The manual script is only for SQL Server.
+
+### New tables (v1.17.0)
+
+- **`group_dependencies`** — acyclic dependency edges between deployment rings
+  (`group_id` → `depends_on_group_id`), with a unique constraint on the pair, a
+  `created_at` timestamp, foreign keys to `deployment_groups` and an index on
+  `group_id`.
+- **`group_rollout_policy`** — per-ring gate policy: `gate_enabled`,
+  `promotion_mode`, `promotion_percent`, `failure_tolerance_percent`,
+  `observation_minutes`, `empty_dependency` (how an empty upstream ring is
+  treated) and `updated_at`, keyed by `group_id`.
+- **`group_gate`** — the **materialized** gate state per ring: `state`,
+  `version`, `percent`, `applied_members`/`validated_members`/`total_members`,
+  `blocking_group_id`/`blocking_reason`, `missing_nodes`, the `forced_version`/
+  `forced_by`/`forced_reason`/`forced_at` force fields, `frozen_manually` and
+  `updated_at`, keyed by `group_id`.
+- **`group_gate_events`** — append-only gate event history (`action`, `reason`,
+  `actor`, `version`, `percent`, `created_at`) with an index on
+  `(group_id, created_at)`.
+
+The rollout also adds columns to existing tables (see the Database section):
+`agents` (`maintenance*`, `served_config_*`, `applied_config_*`, `applied_at`),
+`deployment_groups` (`gate_enabled`) and `dsc_settings`
+(`registration_validation_mode`, `group_deployment_enabled`).
+
 ## Impacted files
 
 - `main.go`, `main_tasks.go`
