@@ -293,6 +293,19 @@ type SAMLConfig struct {
 	SPCertFile     string               `json:"sp_cert_file"`
 	UserMapping    SAMLAttributeMapping `json:"user_mapping"`
 	GroupMapping   SAMLGroupMapping     `json:"group_mapping"`
+	// LaxMode, when true, permits the login handler to auto-bind an ELIGIBLE
+	// legacy SAML account (one not yet bound to a stable identity) to the stable
+	// subject seen on the current assertion, instead of failing closed. It only
+	// ever switches accounts that are not yet hard-bound; an account already
+	// bound to a stable identity is never switched (that would re-open the
+	// mutable-email binding / account takeover). OFF by default (fail-closed).
+	//
+	// WARNING: enabling this re-opens the low-privilege email-reassignment vector
+	// for the accounts it switches (a different principal that now owns the e-mail
+	// would be bound to that account). Use it only while migrating legacy
+	// accounts, and prefer the explicit, audited `migrate-saml-account` command
+	// for a controlled transition. Every switch is audited.
+	LaxMode bool `json:"lax_mode"`
 }
 
 type SAMLAttributeMapping struct {

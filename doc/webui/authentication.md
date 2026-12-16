@@ -22,6 +22,7 @@ SAML Single Sign-On (SSO) allows integration with enterprise identity providers 
 - `sn`: SAML attribute for surname (last name).
 - `givenName`: SAML attribute for given name (first name).
 - `subject`: **Stable identity** SAML attribute used as the immutable federated identity instead of the assertion Subject/NameID. Set this when your IdP issues a transient or entity NameID (an opaque value re-issued on every login, e.g. Azure AD); otherwise login will be refused. Example: `"http://schemas.microsoft.com/identity/claims/objectidentifier"`.
+- `lax_mode` (**boolean, default `false`**): when `true`, the login handler **auto-binds** a legacy SAML account that is **not yet bound to a stable identity** to the stable subject of the current assertion, instead of failing closed. It only ever switches **eligible** accounts (unbound / transient / entity binding) — an account **already bound to a stable identity is never switched** (that would re-open the mutable-email binding / account takeover). Every switch is audited (`saml.migration.switched`); a startup warning is logged when enabled. **⚠️ Risky:** it re-opens the low-privilege e-mail-reassignment vector for the accounts it switches (a different principal that now owns the e-mail would be bound to that account). Prefer the explicit, audited `migrate-saml-account` command; leave `lax_mode` off (default) unless you need the automatic switch during a migration.
 - `group_mapping::attribute`: SAML attribute containing group or role attributes value(s).
 - `admin_value`: Value identifying admin group(s).
 - `user_value`: Value identifying user group(s).
@@ -46,6 +47,41 @@ SAML Single Sign-On (SSO) allows integration with enterprise identity providers 
 ### Security Notes
 
 - All SAML login attempts and errors are logged for auditing.
+
+### Account identity (immutable federated binding)
+
+A SAML account is bound to its **immutable federated identity** — the IdP issuer
+(`saml_issuer`) + a **stable** subject (`saml_subject`, from the configured
+`subject` claim or a stable NameID) — **never to the mutable e-mail**. The e-mail
+is only mutable profile data. This prevents a different principal from reusing a
+former principal's account when the IdP reassigns an e-mail or lets a user
+control that claim. If no stable subject can be resolved (a transient/entity
+NameID with no `subject` claim), login is **refused** (fail-closed).
+
+An account that is not yet bound to a stable identity — a legacy account with an
+empty/unbound `saml_issuer`/`saml_subject`, or one bound to a transient/entity
+NameID (re-issued on every login) — cannot be resolved by the immutable identity
+and its login is **denied** (never auto-bound by e-mail). To migrate such an
+account, an administrator promotes a **verified** stable subject once:
+
+1. When the user attempts to log in, the server **captures** the stable subject
+   into the non-authoritative `saml_subject_pending` columns (no admin action
+   needed to consolidate the data). The login is still denied until promoted.
+2. List the accounts awaiting migration and their captured subject:
+   ```
+   .\DSC-Admin-Console.exe list-saml-migratable
+   ```
+3. Seal the migration with the verified subject (use `--subject` to override the
+   captured value; `--issuer` defaults to the IdP entity ID the server resolves,
+   or pass it explicitly):
+   ```
+   .\DSC-Admin-Console.exe migrate-saml-account --email <email>
+   .\DSC-Admin-Console.exe migrate-saml-account --email <email> --subject <stable-subject>
+   ```
+   The command only ever promotes an account that is not yet bound to a stable
+   identity (fail-closed: a local account or an already-bound account is refused)
+   and writes an audit entry (`saml.migration.promoted`). After promotion the
+   account resolves by `(saml_issuer, saml_subject)` and the user logs in normally.
 
 ### Example Configuration for Entra (config.json)
 

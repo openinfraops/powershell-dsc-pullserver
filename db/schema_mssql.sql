@@ -24,7 +24,9 @@ CREATE TABLE users (
     source NVARCHAR(50) DEFAULT 'local',
     saml_issuer NVARCHAR(512) NULL,
     saml_subject NVARCHAR(512) NULL,
-    saml_subject_format NVARCHAR(128) NULL
+    saml_subject_format NVARCHAR(128) NULL,
+    saml_subject_pending NVARCHAR(512) NULL,
+    saml_subject_pending_format NVARCHAR(128) NULL
 );
 -- A SAML account is bound to its immutable federated identity (IdP issuer +
 -- assertion Subject/NameID), never to the mutable e-mail. The filtered unique

@@ -133,6 +133,21 @@ func main() {
 		os.Exit(runRotateCredentialKey())
 	}
 
+	// CLI mode: list SAML accounts that are eligible for the explicit federated
+	// identity migration (not yet bound to a stable identity). Admin-reviewed,
+	// operated offline; it never authorizes a login.
+	if hasSubcommand(os.Args, "list-saml-migratable") {
+		os.Exit(runListSamlMigratable())
+	}
+
+	// CLI mode: seal the explicit migration for ONE SAML account by attaching a
+	// verified immutable federated identity (issuer + stable subject). It only
+	// ever promotes an account that is not yet bound to a stable identity, so a
+	// local account or an already-bound account can never be overwritten.
+	if hasSubcommand(os.Args, "migrate-saml-account") {
+		os.Exit(runMigrateSamlAccount())
+	}
+
 	runApp := func(ctx context.Context) error {
 		logs.WriteLogFile(fmt.Sprintf("INFO [BUILD] %s", buildinfo.Short()))
 		// Dynamically resolves the cert/key paths if necessary
@@ -303,6 +318,9 @@ func main() {
 
 		if global.AppConfig.SAML.Enabled {
 			logs.WriteLogFile(fmt.Sprintf("INFO [SAML] SAML Authentication activated (EntityID: %s)", global.AppConfig.SAML.EntityID))
+			if global.AppConfig.SAML.LaxMode {
+				logs.WriteLogFile("WARN [SAML][LAX] saml.lax_mode is ENABLED: legacy SAML accounts not yet bound to a stable identity will be auto-bound to the subject of the current assertion at login (audited). This re-opens the low-privilege email-reassignment vector for the switched accounts. Prefer the explicit, audited migrate-saml-account transition; disable lax_mode (default) unless you need the automatic switch.")
+			}
 		} else {
 			logs.WriteLogFile("INFO [SAML] SAML Authentication deactivated (local auth)")
 		}

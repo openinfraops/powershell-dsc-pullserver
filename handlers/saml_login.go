@@ -158,30 +158,93 @@ func SAMLLoginHandler(dbConn *sql.DB) http.HandlerFunc {
 			// e-mail: that would let a different principal reuse a former
 			// principal's account when the IdP reassigns an e-mail or lets a user
 			// control that claim (mutable-email binding / account takeover).
-			// Auto-provision a new SAML account ONLY when the e-mail is not
-			// already owned by any account. If another account owns it (local, an
-			// already-bound SAML account, or a legacy/unbound SAML account that
-			// needs migrating), we deny rather than re-bind by e-mail; those
-			// accounts must be reconciled by an explicit, administrator-reviewed
-			// migration, never automatically.
-			log.Printf("[SAML] No account bound to federated identity (issuer=%q subject=%q); creating new user: %s %s <%s> (role: %s)", issuer, subject, firstName, lastName, email, role)
-			newId, cerr := db.CreateSamlUser(dbConn, issuer, subject, subjectFormat, email, firstName, lastName, role)
-			if cerr != nil {
-				// The UNIQUE constraint on users.email makes a create fail when
-				// the e-mail is already owned (local, or a differently bound /
-				// unbound SAML account) — fail closed rather than open a session
-				// on that account or touch its role. Any other create error is
-				// also fail-closed (no session is minted).
-				log.Printf("[SAML] Denied: e-mail %s already belongs to another account (or create failed): %v", email, cerr)
-				http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+			//
+			// If a legacy SAML account (source='saml', not yet bound to a stable
+			// identity) owns this e-mail, we fail closed (deny, never bind by
+			// e-mail) but we CAPTURE the stable subject we just resolved into the
+			// non-authoritative pending columns. This consolidates the identity
+			// data with no admin action; an administrator then promotes the
+			// verified subject once via the explicit migration command, after
+			// which the account resolves by (issuer, subject) as usual.
+			// legacySwitched marks that the lax mode already re-bound an ELIGIBLE
+			// legacy account to the current stable identity, so the auto-provision
+			// block below must be skipped (a switched account is not a new user).
+			legacySwitched := false
+			if legacyId, lerr := db.GetLegacySamlUserByEmail(dbConn, email); lerr == nil {
+				if appCfg.SAML.LaxMode {
+					// LAX MODE (opt-in, saml.lax_mode=true): instead of failing
+					// closed, auto-bind this ELIGIBLE legacy account (not yet bound
+					// to a stable identity) to the current stable federated identity
+					// and let the session proceed. It automates what
+					// migrate-saml-account does, scoped to eligible accounts ONLY:
+					// an account already bound to a stable identity is never switched
+					// (that would re-open the mutable-email binding / account
+					// takeover). Every switch is audited.
+					if perr := db.PromoteSamlBinding(dbConn, int64(legacyId), issuer, subject, subjectFormat); perr != nil {
+						log.Printf("[SAML][LAX] Failed to auto-bind legacy account id=%d: %v; denying", legacyId, perr)
+						_ = db.InsertAudit(dbConn, driverName, email, "saml.migration.switch_failed", "user",
+							"Lax mode auto-bind failed for legacy SAML account (issuer: "+issuer+")", r.RemoteAddr)
+						http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+						return
+					}
+					userId = legacyId
+					legacySwitched = true
+					// Refresh the mutable profile and last-logon (as for any bound
+					// account) and audit the switch plus any role change.
+					var prevRole string
+					prevRoleErr := dbConn.QueryRow(`SELECT role FROM users WHERE id = ?`, userId).Scan(&prevRole)
+					if uerr := db.UpdateSamlUserProfile(dbConn, userId, email, firstName, lastName, role); uerr != nil {
+						log.Printf("[SAML][LAX] Error updating profile after switch: %v", uerr)
+					} else if prevRoleErr == nil && prevRole != role {
+						_ = db.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role (lax switch): "+prevRole+" -> "+role, r.RemoteAddr)
+					}
+					if lognErr := db.UpdateLastLogon(dbConn, userId); lognErr != nil {
+						log.Printf("[SAML][LAX] Error updating last_logon_date: %v", lognErr)
+					}
+					_ = db.InsertAudit(dbConn, driverName, email, "saml.migration.switched", "user",
+						"Lax mode auto-bound legacy SAML account to immutable identity (issuer: "+issuer+", subject: "+subject+")", r.RemoteAddr)
+					log.Printf("[SAML][LAX] Legacy SAML account id=%d (email=%s) auto-bound to subject=%q; session allowed", legacyId, email, subject)
+				} else {
+					// Fail-closed (default): never bind by e-mail. Consolidate the
+					// stable subject into the pending columns and deny; an admin
+					// promotes it once via migrate-saml-account.
+					if capErr := db.CaptureSamlPendingSubject(dbConn, legacyId, subject, subjectFormat); capErr != nil {
+						log.Printf("[SAML][MIGRATE] Error capturing pending subject for legacy account id=%d: %v", legacyId, capErr)
+					} else {
+						_ = db.InsertAudit(dbConn, driverName, email, "saml.migration.captured", "user",
+							"Captured stable SAML subject for legacy account (issuer: "+issuer+"); login denied pending admin migration", r.RemoteAddr)
+					}
+					log.Printf("[SAML] Legacy SAML account id=%d owns e-mail %s and is not bound to a stable identity; denying login pending admin migration", legacyId, email)
+					http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+					return
+				}
+			} else if lerr != sql.ErrNoRows {
+				log.Printf("[SAML] DB error: %v", lerr)
+				http.Error(w, "DB error", http.StatusInternalServerError)
 				return
 			}
-			userId = int(newId)
-			// Audit: a SAML auto-provisioned account is a documented "create
-			// user" event. Attribute it to the federated user's own e-mail
-			// (self-service creation) and record non-secret details — there is no
-			// password/hash in this flow.
-			_ = db.InsertAudit(dbConn, driverName, email, "create", "user", "Created SAML user: "+email+" (role: "+role+", issuer: "+issuer+")", r.RemoteAddr)
+			// No legacy account owns the e-mail: auto-provision a NEW SAML
+			// account. If another account owns the e-mail (local, or a
+			// differently bound SAML account) the UNIQUE constraint makes the
+			// INSERT fail — fail closed rather than open a session on that
+			// account or touch its role. Any other create error is also
+			// fail-closed (no session is minted). Skipped when lax mode already
+			// switched an eligible legacy account above.
+			if !legacySwitched {
+				log.Printf("[SAML] No account bound to federated identity (issuer=%q subject=%q); creating new user: %s %s <%s> (role: %s)", issuer, subject, firstName, lastName, email, role)
+				newId, cerr := db.CreateSamlUser(dbConn, issuer, subject, subjectFormat, email, firstName, lastName, role)
+				if cerr != nil {
+					log.Printf("[SAML] Denied: e-mail %s already belongs to another account (or create failed): %v", email, cerr)
+					http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+					return
+				}
+				userId = int(newId)
+				// Audit: a SAML auto-provisioned account is a documented "create
+				// user" event. Attribute it to the federated user's own e-mail
+				// (self-service creation) and record non-secret details — there is no
+				// password/hash in this flow.
+				_ = db.InsertAudit(dbConn, driverName, email, "create", "user", "Created SAML user: "+email+" (role: "+role+", issuer: "+issuer+")", r.RemoteAddr)
+			}
 		} else if err != nil {
 			log.Printf("[SAML] DB error: %v", err)
 			http.Error(w, "DB error", http.StatusInternalServerError)

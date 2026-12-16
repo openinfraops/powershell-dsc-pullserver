@@ -17,7 +17,27 @@ const (
 	// a NameID format; it marks the binding as stable and claim-derived. It must
 	// equal handlers.samlSubjectFormatClaim.
 	samlSubjectFormatClaim = "urn:openinfraops:saml:subject:claim"
+	// samlSubjectFormatEntity / samlSubjectFormatTransient are NameID formats
+	// whose subject value is re-issued on every login, so a binding made with
+	// them cannot act as an immutable identity. They identify accounts that are
+	// eligible for an explicit migration (see IsMigrationEligibleSAMLBinding).
+	samlSubjectFormatEntity    = "urn:oasis:names:tc:saml:2.0:nameid-format:entity"
+	samlSubjectFormatTransient = "urn:oasis:names:tc:saml:2.0:nameid-format:transient"
 )
+
+// IsMigrationEligibleSAMLBinding reports whether a stored federated binding is
+// NOT a reliable immutable identity, so the account is eligible for the explicit
+// administrator-reviewed migration. An account that is already bound to a stable
+// identity is never eligible (it resolves normally and must not be re-bound, or
+// the mutable-email account-takeover would re-open). Empty/unknown format
+// (legacy rows) and the transient/entity formats are eligible.
+func IsMigrationEligibleSAMLBinding(format string) bool {
+	f := strings.TrimSpace(strings.ToLower(format))
+	if f == "" {
+		return true // legacy row: format unknown
+	}
+	return f == samlSubjectFormatTransient || f == samlSubjectFormatEntity
+}
 
 // EnsureSAMLUsersSchema adds the immutable federated-identity columns
 // (saml_issuer, saml_subject), their binding format (saml_subject_format) and
@@ -57,6 +77,8 @@ func samlUsersSchemaStatements(driver string) []string {
 			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'users' AND COLUMN_NAME = 'saml_issuer') ALTER TABLE users ADD saml_issuer NVARCHAR(512) NULL`,
 			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'users' AND COLUMN_NAME = 'saml_subject') ALTER TABLE users ADD saml_subject NVARCHAR(512) NULL`,
 			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'users' AND COLUMN_NAME = 'saml_subject_format') ALTER TABLE users ADD saml_subject_format NVARCHAR(128) NULL`,
+			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'users' AND COLUMN_NAME = 'saml_subject_pending') ALTER TABLE users ADD saml_subject_pending NVARCHAR(512) NULL`,
+			`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'users' AND COLUMN_NAME = 'saml_subject_pending_format') ALTER TABLE users ADD saml_subject_pending_format NVARCHAR(128) NULL`,
 			`IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_users_saml_federation' AND object_id = OBJECT_ID('users')) CREATE UNIQUE INDEX idx_users_saml_federation ON users(saml_issuer, saml_subject) WHERE saml_issuer IS NOT NULL AND saml_subject IS NOT NULL`,
 		}
 	}
@@ -67,6 +89,8 @@ func samlUsersSchemaStatements(driver string) []string {
 		`ALTER TABLE users ADD COLUMN saml_issuer TEXT NULL`,
 		`ALTER TABLE users ADD COLUMN saml_subject TEXT NULL`,
 		`ALTER TABLE users ADD COLUMN saml_subject_format TEXT NULL`,
+		`ALTER TABLE users ADD COLUMN saml_subject_pending TEXT NULL`,
+		`ALTER TABLE users ADD COLUMN saml_subject_pending_format TEXT NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_saml_federation ON users(saml_issuer, saml_subject)`,
 	}
 }
@@ -96,6 +120,139 @@ func CreateSamlUser(db *sql.DB, issuer, subject, subjectFormat, email, firstName
 		return 0, err
 	}
 	return result.LastInsertId()
+}
+
+// MigratableSamlAccount describes a SAML account that is eligible for the
+// explicit, administrator-reviewed federated-identity migration: it has no
+// reliable immutable binding yet (unbound, or bound to a transient/entity NameID
+// re-issued on every login). Such an account cannot be resolved by
+// GetSamlUserByFederation, and (per the mutable-email account-takeover fix) the
+// login handler must NOT bind it by e-mail. An administrator promotes it using a
+// verified stable subject.
+type MigratableSamlAccount struct {
+	ID             int64
+	Email          string
+	CurrentSubject string
+	CurrentFormat  string
+	PendingSubject string
+	PendingFormat  string
+}
+
+// ListMigratableSamlAccounts returns the SAML accounts that are eligible for the
+// explicit migration (source='saml' AND not bound to a stable identity), so an
+// administrator can review them before promoting a verified subject.
+func ListMigratableSamlAccounts(db *sql.DB) ([]MigratableSamlAccount, error) {
+	rows, err := db.Query(`
+		SELECT id, email, COALESCE(saml_subject,''), COALESCE(saml_subject_format,''),
+		       COALESCE(saml_subject_pending,''), COALESCE(saml_subject_pending_format,'')
+		FROM users
+		WHERE source = 'saml'
+		  AND (saml_subject IS NULL OR saml_subject = ''
+		       OR saml_subject_format IS NULL
+		       OR LOWER(saml_subject_format) IN (?, ?))
+		ORDER BY id`,
+		samlSubjectFormatTransient, samlSubjectFormatEntity)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MigratableSamlAccount
+	for rows.Next() {
+		var a MigratableSamlAccount
+		if err := rows.Scan(&a.ID, &a.Email, &a.CurrentSubject, &a.CurrentFormat,
+			&a.PendingSubject, &a.PendingFormat); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// GetMigratableSamlAccountByEmail returns a migration-eligible SAML account
+// whose e-mail matches, or sql.ErrNoRows when none (or when the account is local
+// or already bound to a stable identity).
+func GetMigratableSamlAccountByEmail(db *sql.DB, email string) (MigratableSamlAccount, error) {
+	return getMigratableSamlAccount(db, "email = ?", email)
+}
+
+// GetMigratableSamlAccountByID returns a migration-eligible SAML account by id,
+// or sql.ErrNoRows when none (or when the account is local or already bound).
+func GetMigratableSamlAccountByID(db *sql.DB, id int64) (MigratableSamlAccount, error) {
+	return getMigratableSamlAccount(db, "id = ?", id)
+}
+
+// getMigratableSamlAccount loads a single migration-eligible SAML account. The
+// where fragment is a trusted internal constant ("email = ?" / "id = ?"), never
+// user input; only the arg value is bound as a parameter.
+func getMigratableSamlAccount(db *sql.DB, where string, arg interface{}) (MigratableSamlAccount, error) {
+	var a MigratableSamlAccount
+	err := db.QueryRow(`SELECT id, email, COALESCE(saml_subject,''), COALESCE(saml_subject_format,''),
+		       COALESCE(saml_subject_pending,''), COALESCE(saml_subject_pending_format,'')
+		FROM users
+		WHERE source = 'saml' AND `+where+`
+		  AND (saml_subject IS NULL OR saml_subject = ''
+		       OR saml_subject_format IS NULL
+		       OR LOWER(saml_subject_format) IN (?, ?))`,
+		arg, samlSubjectFormatTransient, samlSubjectFormatEntity).Scan(
+		&a.ID, &a.Email, &a.CurrentSubject, &a.CurrentFormat, &a.PendingSubject, &a.PendingFormat)
+	return a, err
+}
+
+// GetLegacySamlUserByEmail returns the id of a migration-eligible SAML account
+// whose e-mail matches. It is scoped to source='saml' and to accounts NOT bound
+// to a stable identity, so it can never match a local account nor an account
+// already reliably bound (which would re-open the mutable-email binding). It is
+// used only to record a pending subject; it is never used to authorize a login.
+func GetLegacySamlUserByEmail(db *sql.DB, email string) (int, error) {
+	var id int
+	err := db.QueryRow(`SELECT id FROM users
+		WHERE email = ? AND source = 'saml'
+		  AND (saml_subject IS NULL OR saml_subject = ''
+		       OR saml_subject_format IS NULL
+		       OR LOWER(saml_subject_format) IN (?, ?))`,
+		email, samlSubjectFormatTransient, samlSubjectFormatEntity).Scan(&id)
+	return id, err
+}
+
+// CaptureSamlPendingSubject records the stable federated subject seen during a
+// login attempt into the non-authoritative pending columns. It never changes the
+// authoritative binding; it only consolidates the data so an administrator can
+// promote the correct subject without looking it up. The caller decides whether
+// to authorize the login (it must not, for a legacy account).
+func CaptureSamlPendingSubject(db *sql.DB, id int, subject, subjectFormat string) error {
+	_, err := db.Exec(`UPDATE users SET saml_subject_pending = ?, saml_subject_pending_format = ? WHERE id = ?`,
+		subject, subjectFormat, id)
+	return err
+}
+
+// PromoteSamlBinding seals the explicit migration: it attaches the verified
+// immutable federated identity (issuer + stable subject) to an existing SAML
+// account that is still migration-eligible, and clears the pending value. The
+// WHERE clause bounds it to source='saml' AND an account whose binding is not
+// (yet) stable, so a local account or an account already reliably bound can
+// never be overwritten. Returns sql.ErrNoRows when the account is not eligible
+// (already bound to a stable identity / not a SAML account / not found).
+func PromoteSamlBinding(db *sql.DB, id int64, issuer, subject, subjectFormat string) error {
+	res, err := db.Exec(`UPDATE users
+		SET saml_issuer = ?, saml_subject = ?, saml_subject_format = ?,
+		    saml_subject_pending = NULL, saml_subject_pending_format = NULL
+		WHERE id = ?
+		  AND source = 'saml'
+		  AND (saml_subject IS NULL OR saml_subject = ''
+		       OR saml_subject_format IS NULL
+		       OR LOWER(saml_subject_format) IN (?, ?))`,
+		issuer, subject, subjectFormat, id, samlSubjectFormatTransient, samlSubjectFormatEntity)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // UpdateSamlUserProfile refreshes the mutable profile (first/last name, e-mail,

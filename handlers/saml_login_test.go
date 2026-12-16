@@ -66,7 +66,9 @@ func newSAMLLoginTestDB(t *testing.T) *sql.DB {
 		source TEXT DEFAULT 'local',
 		saml_issuer TEXT,
 		saml_subject TEXT,
-		saml_subject_format TEXT
+		saml_subject_format TEXT,
+		saml_subject_pending TEXT,
+		saml_subject_pending_format TEXT
 	)`); err != nil {
 		t.Fatalf("create users: %v", err)
 	}
@@ -267,6 +269,90 @@ func TestSAMLLogin_DeniesLegacyBindinglessAccount(t *testing.T) {
 	}
 	if subject.Valid && subject.String != "" {
 		t.Fatalf("legacy account must not be auto-bound by e-mail, got subject=%q", subject.String)
+	}
+	// The stable subject IS captured (non-authoritative) for the admin migration.
+	var pending sql.NullString
+	if err := database.QueryRow(`SELECT saml_subject_pending FROM users WHERE email = ?`, "legacy@example.test").Scan(&pending); err != nil {
+		t.Fatalf("read back pending subject: %v", err)
+	}
+	if !pending.Valid || pending.String != "subject-legacy" {
+		t.Fatalf("expected the stable subject to be captured as pending, got %q", pending.String)
+	}
+}
+
+// TestSAMLLogin_LaxModeAutoSwitchesEligibleAccount verifies the opt-in lax mode
+// (saml.lax_mode=true): a legacy account NOT yet bound to a stable identity is
+// auto-bound to the current stable subject and the session is allowed, instead
+// of failing closed. The switch MUST be audited.
+func TestSAMLLogin_LaxModeAutoSwitchesEligibleAccount(t *testing.T) {
+	samlTestConfig(t)
+	global.AppConfig.SAML.LaxMode = true
+	database := newSAMLLoginTestDB(t)
+
+	if _, err := database.Exec(`INSERT INTO users (first_name, last_name, email, password_hash, role, source) VALUES (?, ?, ?, '', 'user', 'saml')`,
+		"Legacy", "Lax", "lax@example.test"); err != nil {
+		t.Fatalf("seed legacy saml account: %v", err)
+	}
+
+	// The login is ALLOWED (session minted) and the account is auto-bound.
+	rr := runSAMLLoginNameID(t, database, "lax@example.test", "subject-lax", "dsc-user")
+	if rr.Code != http.StatusFound {
+		t.Fatalf("expected a session redirect in lax mode, got %d", rr.Code)
+	}
+	if strings.Contains(rr.Header().Get("Location"), "error=deny") {
+		t.Fatalf("lax mode must NOT deny an eligible account, got Location=%q", rr.Header().Get("Location"))
+	}
+
+	// The account is now bound to the stable subject, pending cleared.
+	var subject string
+	var pending sql.NullString
+	if err := database.QueryRow(`SELECT saml_subject, saml_subject_pending FROM users WHERE email = ?`, "lax@example.test").Scan(&subject, &pending); err != nil {
+		t.Fatalf("read back account: %v", err)
+	}
+	if subject != "subject-lax" {
+		t.Fatalf("expected the account to be auto-bound to subject-lax, got %q", subject)
+	}
+	if pending.Valid && pending.String != "" {
+		t.Fatalf("expected pending to be cleared after switch, got %q", pending.String)
+	}
+
+	// The switch is audited.
+	var n int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'saml.migration.switched' AND user_email = ?`, "lax@example.test").Scan(&n); err != nil {
+		t.Fatalf("query audit: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("expected exactly one lax switch audit, got %d", n)
+	}
+}
+
+// TestSAMLLogin_LaxModeNeverSwitchesStableBoundAccount verifies the safe
+// boundary of lax mode: even with saml.lax_mode=true, an account already bound
+// to a STABLE identity is NEVER switched by a different subject presenting the
+// same e-mail (that would re-open the mutable-email binding / account takeover).
+func TestSAMLLogin_LaxModeNeverSwitchesStableBoundAccount(t *testing.T) {
+	samlTestConfig(t)
+	global.AppConfig.SAML.LaxMode = true
+	database := newSAMLLoginTestDB(t)
+
+	// Account A bound to a stable identity.
+	if rr := runSAMLLoginNameID(t, database, "stable@example.test", "subject-a", "dsc-user"); rr.Code != http.StatusFound {
+		t.Fatalf("first login should bind, got %d", rr.Code)
+	}
+
+	// Principal B (different subject, same e-mail) in lax mode must still be denied.
+	rr := runSAMLLoginNameID(t, database, "stable@example.test", "subject-b", "dsc-user")
+	if !strings.Contains(rr.Header().Get("Location"), "error=deny") {
+		t.Fatalf("lax mode must NOT switch a stable-bound account, got Location=%q", rr.Header().Get("Location"))
+	}
+
+	// A's account is untouched.
+	var subject string
+	if err := database.QueryRow(`SELECT saml_subject FROM users WHERE email = ?`, "stable@example.test").Scan(&subject); err != nil {
+		t.Fatalf("read back A's account: %v", err)
+	}
+	if subject != "subject-a" {
+		t.Fatalf("A's stable binding was modified: got subject=%q", subject)
 	}
 }
 
@@ -566,6 +652,17 @@ func TestSAMLLogin_DeniesTransientBoundAccount(t *testing.T) {
 	}
 	if subject != "transient--old" {
 		t.Fatalf("account must not be re-bound by e-mail, got subject=%q", subject)
+	}
+	// The stable claim subject IS captured (non-authoritative) for the migration.
+	var pending, pendingFmt sql.NullString
+	if err := database.QueryRow(`SELECT saml_subject_pending, saml_subject_pending_format FROM users WHERE email = ?`, "azure@example.test").Scan(&pending, &pendingFmt); err != nil {
+		t.Fatalf("read back pending subject: %v", err)
+	}
+	if !pending.Valid || pending.String != "object-id-123" {
+		t.Fatalf("expected the stable claim to be captured as pending, got %q", pending.String)
+	}
+	if !pendingFmt.Valid || pendingFmt.String != samlSubjectFormatClaim {
+		t.Fatalf("expected the claim binding format as pending, got %q", pendingFmt.String)
 	}
 	var n int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM users WHERE email = ?`, "azure@example.test").Scan(&n); err != nil {
