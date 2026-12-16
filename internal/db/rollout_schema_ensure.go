@@ -33,10 +33,18 @@ func ensureRolloutSchemaSQLite(database *sql.DB) error {
 		{"applied_config_name", `ALTER TABLE agents ADD COLUMN applied_config_name TEXT NULL`},
 		{"applied_config_checksum", `ALTER TABLE agents ADD COLUMN applied_config_checksum TEXT NULL`},
 		{"applied_at", `ALTER TABLE agents ADD COLUMN applied_at TIMESTAMP NULL`},
+		// Cached effective group (deployment ring) of an agent, resolved from the
+		// membership rules. NULL = no effective group (orphan). It lets the pull
+		// path read the group as a single column read instead of re-evaluating
+		// every rule / recompiling every name regex on each pull.
+		{"effective_group_id", `ALTER TABLE agents ADD COLUMN effective_group_id INTEGER NULL`},
 	} {
 		if err := addColumnSQLite(database, "agents", col.name, col.ddl); err != nil {
 			return err
 		}
+	}
+	if _, err := database.Exec(`CREATE INDEX IF NOT EXISTS idx_agents_effective_group ON agents(effective_group_id)`); err != nil {
+		return err
 	}
 	if err := addColumnSQLite(database, "deployment_groups", "gate_enabled", `ALTER TABLE deployment_groups ADD COLUMN gate_enabled INTEGER NOT NULL DEFAULT 1`); err != nil {
 		return err
@@ -95,6 +103,19 @@ func ensureRolloutSchemaSQLite(database *sql.DB) error {
 			FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_group_gate_events_group ON group_gate_events(group_id, created_at)`,
+		// Partie B.1 — version-scoped deployment window: the pinned set of ring
+		// members recorded when a ring starts deploying a new version, giving a
+		// stable denominator for the promotion ratio (a node added/removed during
+		// the roll does not change it).
+		`CREATE TABLE IF NOT EXISTS ring_deployment_members (
+			group_id INTEGER NOT NULL,
+			version TEXT NOT NULL,
+			agent_id TEXT NOT NULL,
+			PRIMARY KEY (group_id, version, agent_id),
+			FOREIGN KEY (group_id) REFERENCES deployment_groups(id),
+			FOREIGN KEY (agent_id) REFERENCES agents(agent_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_ring_deployment_members_group ON ring_deployment_members(group_id, version)`,
 	} {
 		if _, err := database.Exec(stmt); err != nil {
 			return err
@@ -109,6 +130,11 @@ func ensureRolloutSchemaSQLite(database *sql.DB) error {
 	if err := addColumnSQLite(database, "group_rollout_policy", "empty_dependency", `ALTER TABLE group_rollout_policy ADD COLUMN empty_dependency TEXT NOT NULL DEFAULT 'block'`); err != nil {
 		return err
 	}
+	// Partie B.1 — group_gate carries the version of the deployment window
+	// currently pinned (see ring_deployment_members). NULL = no open window.
+	if err := addColumnSQLite(database, "group_gate", "deploying_version", `ALTER TABLE group_gate ADD COLUMN deploying_version TEXT NULL`); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -121,11 +147,15 @@ func ensureRolloutSchemaMSSQL(database *sql.DB) error {
 		{"applied_config_name", `IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'applied_config_name') ALTER TABLE agents ADD applied_config_name NVARCHAR(255) NULL`},
 		{"applied_config_checksum", `IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'applied_config_checksum') ALTER TABLE agents ADD applied_config_checksum NVARCHAR(128) NULL`},
 		{"applied_at", `IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'applied_at') ALTER TABLE agents ADD applied_at DATETIME NULL`},
+		{"effective_group_id", `IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'effective_group_id') ALTER TABLE agents ADD effective_group_id INT NULL`},
 		{"gate_enabled", `IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'deployment_groups' AND COLUMN_NAME = 'gate_enabled') ALTER TABLE deployment_groups ADD gate_enabled BIT NOT NULL DEFAULT 1`},
 	} {
 		if _, err := database.Exec(col.guard); err != nil {
 			return err
 		}
+	}
+	if _, err := database.Exec(`IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_agents_effective_group' AND object_id = OBJECT_ID('agents')) CREATE INDEX idx_agents_effective_group ON agents(effective_group_id)`); err != nil {
+		return err
 	}
 
 	for _, stmt := range []string{
@@ -181,6 +211,16 @@ func ensureRolloutSchemaMSSQL(database *sql.DB) error {
 			CONSTRAINT fk_group_gate_events_group FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
 		)`,
 		`IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_group_gate_events_group' AND object_id = OBJECT_ID('group_gate_events')) CREATE INDEX idx_group_gate_events_group ON group_gate_events(group_id, created_at)`,
+		// Partie B.1 — version-scoped deployment window (see the SQLite remark).
+		`IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='ring_deployment_members' AND xtype='U') CREATE TABLE ring_deployment_members (
+			group_id INT NOT NULL,
+			version NVARCHAR(128) NOT NULL,
+			agent_id NVARCHAR(255) NOT NULL,
+			CONSTRAINT pk_ring_deployment_members PRIMARY KEY (group_id, version, agent_id),
+			CONSTRAINT fk_ring_deployment_members_group FOREIGN KEY (group_id) REFERENCES deployment_groups(id),
+			CONSTRAINT fk_ring_deployment_members_agent FOREIGN KEY (agent_id) REFERENCES agents(agent_id)
+		)`,
+		`IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_ring_deployment_members_group' AND object_id = OBJECT_ID('ring_deployment_members')) CREATE INDEX idx_ring_deployment_members_group ON ring_deployment_members(group_id, version)`,
 	} {
 		if _, err := database.Exec(stmt); err != nil {
 			return err
@@ -190,6 +230,9 @@ func ensureRolloutSchemaMSSQL(database *sql.DB) error {
 		return err
 	}
 	if _, err := database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'group_rollout_policy' AND COLUMN_NAME = 'empty_dependency') ALTER TABLE group_rollout_policy ADD empty_dependency NVARCHAR(10) NOT NULL DEFAULT 'block'`); err != nil {
+		return err
+	}
+	if _, err := database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'group_gate' AND COLUMN_NAME = 'deploying_version') ALTER TABLE group_gate ADD deploying_version NVARCHAR(128) NULL`); err != nil {
 		return err
 	}
 	return nil

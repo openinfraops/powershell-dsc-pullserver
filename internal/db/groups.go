@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
@@ -537,15 +538,26 @@ func CountAgentsMatchingGroupRule(database *sql.DB, matchOn, namePattern, tagKey
 	return count, nil
 }
 
+// compiledNameRegex caches the compiled "(?i)"+pattern regex per pattern string,
+// so a name rule is compiled once per pattern rather than on every membership
+// resolution / pull. Keyed by the pattern string, so editing a pattern simply
+// produces a new key (a freshly compiled regex) with no invalidation needed.
+var compiledNameRegex sync.Map // pattern string -> *regexp.Regexp
+
 // nameMatchesRule tests a node name against a (case-insensitive) regex.
 func nameMatchesRule(nodeName, pattern string) bool {
 	if pattern == "" {
 		return false
 	}
-	re, err := regexp.Compile("(?i)" + pattern)
+	full := "(?i)" + pattern
+	if v, ok := compiledNameRegex.Load(full); ok {
+		return v.(*regexp.Regexp).MatchString(nodeName)
+	}
+	re, err := regexp.Compile(full)
 	if err != nil {
 		return false
 	}
+	compiledNameRegex.Store(full, re)
 	return re.MatchString(nodeName)
 }
 

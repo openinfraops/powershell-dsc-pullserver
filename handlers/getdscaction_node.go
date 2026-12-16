@@ -139,7 +139,7 @@ func GetDscActionNodeHandlerWithId(w http.ResponseWriter, r *http.Request, agent
 	// maintenance: it keeps its currently applied configuration but is not
 	// assigned a new/updated one. We answer OK so the LCM stops pulling. The
 	// heartbeat is still refreshed so the node does not appear stale.
-	if decision, err := db.EvaluateGate(database, agentId); err == nil && decision.Blocked {
+	if decision, err := db.PullGateDecision(database, agentId); err == nil && decision.Blocked {
 		log.Printf("[GETDSCACTION-NODE] agentId=%q gated by rollout (group=%q, state=%s): %s", agentId, decision.GroupName, decision.State, decision.Reason)
 		_, _ = database.Exec("UPDATE agents SET last_communication = ? WHERE agent_id = ?", db.NowValue(global.AppConfig.Database.Driver), agentId)
 		for _, name := range configNames {

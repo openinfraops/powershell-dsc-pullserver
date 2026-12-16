@@ -145,6 +145,12 @@ func assignAgent(t *testing.T, database *sql.DB, agentID string, groupID int64) 
 	if _, err := database.Exec(`INSERT INTO agent_group_assignments (agent_id, group_id) VALUES (?, ?)`, agentID, groupID); err != nil {
 		t.Fatalf("assign %s -> %d: %v", agentID, groupID, err)
 	}
+	// Populate the cached effective group too, mirroring the monitor's
+	// refreshMembershipCache, so the aggregated progress query (which resolves
+	// membership from effective_group_id) sees the member.
+	if _, err := database.Exec(`UPDATE agents SET effective_group_id = ? WHERE agent_id = ?`, groupID, agentID); err != nil {
+		t.Fatalf("set effective_group for %s: %v", agentID, err)
+	}
 }
 
 func TestEvaluateGate_MasterOffAlwaysOpen(t *testing.T) {

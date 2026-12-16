@@ -62,6 +62,20 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 			return err
 		}
 		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'group_deployment_enabled') ALTER TABLE dsc_settings ADD group_deployment_enabled BIT NOT NULL DEFAULT 0`)
+		if err != nil {
+			return err
+		}
+		// Progressive rollout (Partite B): how many agents the monitor re-resolves
+		// per tick (batch of the cached membership refresh), stored in the database
+		// so an operator can tune it without redeploying. NULL = use the default.
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'rollout_membership_refresh_batch') ALTER TABLE dsc_settings ADD rollout_membership_refresh_batch INT NULL`)
+		if err != nil {
+			return err
+		}
+		// Progressive rollout (Partite B): global deployment pause. When 1 the
+		// rollout is suspended for every ring (a clean stop) without opening the
+		// gate or clearing the membership. NULL/0 = not paused.
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'group_deployment_paused') ALTER TABLE dsc_settings ADD group_deployment_paused BIT NOT NULL DEFAULT 0`)
 		return err
 	}
 	_, err := database.Exec(`ALTER TABLE dsc_settings ADD COLUMN reregistration_mode TEXT NOT NULL DEFAULT 'deny'`)
@@ -140,6 +154,22 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 		return err
 	}
 	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN group_deployment_enabled INTEGER NOT NULL DEFAULT 0`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
+	}
+	// Progressive rollout (Partie B): membership refresh batch per tick. NULL =
+	// use the default (1000). Stored in the database so it can be tuned live.
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN rollout_membership_refresh_batch INTEGER NULL`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
+	}
+	// Progressive rollout (Partie B): global deployment pause. 1 = suspended for
+	// every ring (clean stop, gate stays, membership stays). NULL/0 = not paused.
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN group_deployment_paused INTEGER NOT NULL DEFAULT 0`)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		// Column already present: move on to the next one.
 	} else if err != nil {

@@ -23,6 +23,10 @@ const (
 	GateStateFrozen     = "frozen"
 	GateStateManualWait = "manual_wait"
 	GateStateError      = "error"
+	// GateStatePaused is not persisted: it is the pull-time decision a global
+	// pause yields (B.2). The monitor keeps computing the real state; the pull
+	// applies pause on top, so the UI can display the real state too.
+	GateStatePaused = "paused"
 )
 
 const (
@@ -79,6 +83,9 @@ type GroupGate struct {
 	ForcedReason     string
 	ForcedAt         string
 	FrozenManually   bool
+	// DeployingVersion is the version of the deployment window currently pinned
+	// (Partie B.1). Empty = no open window (live membership is used).
+	DeployingVersion string
 	UpdatedAt        string
 }
 
@@ -187,31 +194,102 @@ type GroupProgress struct {
 // computeGroupProgress evaluates how far a group has rolled out. "applied"
 // means the member has consumed the current version (applied_config_checksum ==
 // current); "validated" additionally requires the last report to be Success.
+//
+// It uses the aggregated per-ring query over the cached membership
+// (agents.effective_group_id), so progress is one query per ring plus one
+// checksum per distinct configuration (instead of the former per-member N+1).
+// The cached membership is maintained by the monitor (refreshMembershipCache).
 func computeGroupProgress(database *sql.DB, groupID int64) (GroupProgress, error) {
+	return computeGroupProgressAggregated(database, groupID)
+}
+
+// computeGroupProgressAggregated computes a ring's progress with a single query
+// over the cached membership, aggregating in Go (the current checksum is computed
+// once per distinct configuration). It reproduces computeGroupProgress semantics:
+// active (non-deleted, not-maintenance) members only; "applied" means the applied
+// checksum equals the current one; "validated" additionally needs the last report
+// Success; a member without a configuration is reported as missing.
+//
+// When a version-scoped deployment window (Partie B.1) is open for the ring's
+// current version, the denominator is the pinned member set
+// (ring_deployment_members), so a node added/removed during the roll does not
+// change the promotion ratio. Otherwise it uses the live cached membership
+// (agents.effective_group_id).
+func computeGroupProgressAggregated(database *sql.DB, groupID int64) (GroupProgress, error) {
 	var p GroupProgress
-	members, err := activeGroupMembers(database, groupID)
+	version, pinned, err := deploymentWindowActive(database, groupID)
 	if err != nil {
 		return p, err
 	}
+	query := `
+		SELECT a.agent_id, a.node_name,
+		       COALESCE(ac.configuration_name, ''),
+		       COALESCE(a.applied_config_checksum, ''),
+		       COALESCE(a.state, '')
+		FROM agents a
+		LEFT JOIN agent_configurations ac ON ac.agent_id = a.agent_id
+			AND ac.configuration_name = (SELECT MIN(ac2.configuration_name) FROM agent_configurations ac2 WHERE ac2.agent_id = a.agent_id)
+		WHERE a.deleted_at IS NULL AND COALESCE(a.maintenance, 0) = 0`
+	args := []interface{}{}
+	if pinned {
+		query += ` AND a.agent_id IN (SELECT agent_id FROM ring_deployment_members WHERE group_id = ? AND version = ?)`
+		args = append(args, groupID, version)
+	} else {
+		query += ` AND a.effective_group_id = ?`
+		args = append(args, groupID)
+	}
+	rows, err := database.Query(query, args...)
+	if err != nil {
+		return p, err
+	}
+	// Collect the rows first and close the cursor before running any nested query
+	// (the checksum lookup below), so a single-connection pool never deadlocks.
+	type memberInput struct {
+		agentID, nodeName, configName, appliedChecksum, state string
+	}
+	var members []memberInput
+	for rows.Next() {
+		var m memberInput
+		if err := rows.Scan(&m.agentID, &m.nodeName, &m.configName, &m.appliedChecksum, &m.state); err != nil {
+			rows.Close()
+			return p, err
+		}
+		members = append(members, m)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return p, err
+	}
+	rows.Close()
+
+	// current cache per config name, computed once per distinct configuration.
+	current := map[string]string{}
 	for _, m := range members {
-		configName := agentConfigName(database, m.AgentID)
-		current := currentChecksumForConfig(database, configName)
-		var appliedChecksum string
-		var state string
-		_ = database.QueryRow(`SELECT COALESCE(applied_config_checksum, ''), COALESCE(state, '') FROM agents WHERE agent_id = ?`, m.AgentID).Scan(&appliedChecksum, &state)
+		nodeName, configName, appliedChecksum, state := m.nodeName, m.configName, m.appliedChecksum, m.state
 		p.Total++
-		if current == "" {
+		// agentConfigName falls back to the node name when no configuration is
+		// linked; mirror that here.
+		if strings.TrimSpace(configName) == "" {
+			configName = nodeName
+		}
+		cs, ok := current[configName]
+		if !ok {
+			cs = currentChecksumForConfig(database, configName)
+			current[configName] = cs
+		}
+		if cs == "" {
 			// No configuration exists yet: the node cannot be validated.
-			p.Missing = append(p.Missing, m.NodeName)
+			p.Missing = append(p.Missing, nodeName)
 			continue
 		}
-		if appliedChecksum != "" && strings.EqualFold(appliedChecksum, current) {
+		applied := appliedChecksum != "" && strings.EqualFold(appliedChecksum, cs)
+		if applied {
 			p.Applied++
 		}
-		if strings.EqualFold(appliedChecksum, current) && strings.EqualFold(state, "Success") {
+		if applied && strings.EqualFold(state, "Success") {
 			p.Validated++
 		} else {
-			p.Missing = append(p.Missing, m.NodeName)
+			p.Missing = append(p.Missing, nodeName)
 		}
 		if strings.EqualFold(state, "Failure") {
 			p.Failed++
@@ -277,6 +355,84 @@ func RolloutEnabled(database *sql.DB) bool {
 		return false
 	}
 	return enabled
+}
+
+// defaultMembershipRefreshBatch is the per-tick membership cache batch used when
+// dsc_settings.rollout_membership_refresh_batch is NULL (legacy database) or
+// invalid. Stored in the database so an operator can tune it live without a
+// redeploy; the default keeps a large fleet bounded per monitor tick.
+const defaultMembershipRefreshBatch = 1000
+
+// RolloutMembershipRefreshBatch returns the per-tick membership refresh batch
+// (dsc_settings.rollout_membership_refresh_batch), falling back to
+// defaultMembershipRefreshBatch when the value is NULL/<=0 or the column does not
+// exist (a legacy database).
+func RolloutMembershipRefreshBatch(database *sql.DB) int {
+	var batch sql.NullInt64
+	err := database.QueryRow(`SELECT rollout_membership_refresh_batch FROM dsc_settings WHERE id = 1`).Scan(&batch)
+	if err != nil {
+		return defaultMembershipRefreshBatch
+	}
+	if !batch.Valid || batch.Int64 <= 0 {
+		return defaultMembershipRefreshBatch
+	}
+	return int(batch.Int64)
+}
+
+// SetRolloutMembershipRefreshBatch stores the per-tick membership refresh batch.
+// It is best-effort on a legacy database that does not yet have the column.
+func SetRolloutMembershipRefreshBatch(database *sql.DB, driver string, batch int) error {
+	if batch <= 0 {
+		batch = defaultMembershipRefreshBatch
+	}
+	_, err := database.Exec(`UPDATE dsc_settings SET rollout_membership_refresh_batch = ? WHERE id = 1`, batch)
+	if err != nil && isMissingColumn(err) {
+		return nil
+	}
+	return err
+}
+
+// groupDeploymentPaused reads the global deploy-by-group pause flag. It reports
+// false on a missing column/row (legacy database) rather than a hard error, so a
+// legacy DB is never accidentally treated as paused.
+func groupDeploymentPaused(database *sql.DB) (bool, error) {
+	var paused bool
+	err := database.QueryRow(`SELECT COALESCE(group_deployment_paused, 0) FROM dsc_settings WHERE id = 1`).Scan(&paused)
+	if err != nil {
+		if isMissingColumn(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return paused, nil
+}
+
+// GroupDeploymentPaused reports whether the global deploy-by-group pause is on.
+// Exported for the handlers / UI. On a read error it returns false (a transient
+// failure must not silently pause the rollout).
+func GroupDeploymentPaused(database *sql.DB) bool {
+	paused, err := groupDeploymentPaused(database)
+	if err != nil {
+		return false
+	}
+	return paused
+}
+
+// SetGroupDeploymentPaused sets the global deploy-by-group pause flag. When
+// paused, the rollout is suspended for every ring (a clean stop) without opening
+// the gate or clearing the membership.
+func SetGroupDeploymentPaused(database *sql.DB, driver string, paused bool) error {
+	v := 0
+	if paused {
+		v = 1
+	}
+	_, err := database.Exec(`UPDATE dsc_settings SET group_deployment_paused = ? WHERE id = 1`, v)
+	if err != nil && isMissingColumn(err) {
+		// Legacy database without the pause column yet: best-effort (the rollout
+		// feature is not provisioned there).
+		return nil
+	}
+	return err
 }
 
 // ReportChecksum returns the first CurrentChecksum found across a DSC report's
@@ -360,10 +516,10 @@ ON CONFLICT(group_id) DO UPDATE SET gate_enabled = excluded.gate_enabled, promot
 // no row exists yet.
 func GetGroupGate(database *sql.DB, groupID int64) (GroupGate, error) {
 	var g GroupGate
-	err := database.QueryRow(`SELECT group_id, state, COALESCE(version, ''), COALESCE(percent, 100), COALESCE(applied_members, 0), COALESCE(validated_members, 0), COALESCE(total_members, 0), blocking_group_id, COALESCE(blocking_reason, ''), COALESCE(missing_nodes, ''), COALESCE(forced_version, ''), COALESCE(forced_by, ''), COALESCE(forced_reason, ''), COALESCE(forced_at, ''), COALESCE(frozen_manually, 0), COALESCE(updated_at, '')
+	err := database.QueryRow(`SELECT group_id, state, COALESCE(version, ''), COALESCE(percent, 100), COALESCE(applied_members, 0), COALESCE(validated_members, 0), COALESCE(total_members, 0), blocking_group_id, COALESCE(blocking_reason, ''), COALESCE(missing_nodes, ''), COALESCE(forced_version, ''), COALESCE(forced_by, ''), COALESCE(forced_reason, ''), COALESCE(forced_at, ''), COALESCE(frozen_manually, 0), COALESCE(deploying_version, ''), COALESCE(updated_at, '')
 		FROM group_gate WHERE group_id = ?`, groupID).Scan(
 		&g.GroupID, &g.State, &g.Version, &g.Percent, &g.AppliedMembers, &g.ValidatedMembers, &g.TotalMembers,
-		&g.BlockingGroupID, &g.BlockingReason, &g.MissingNodes, &g.ForcedVersion, &g.ForcedBy, &g.ForcedReason, &g.ForcedAt, &g.FrozenManually, &g.UpdatedAt)
+		&g.BlockingGroupID, &g.BlockingReason, &g.MissingNodes, &g.ForcedVersion, &g.ForcedBy, &g.ForcedReason, &g.ForcedAt, &g.FrozenManually, &g.DeployingVersion, &g.UpdatedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return GroupGate{GroupID: groupID, State: GateStateOpen, Percent: 100}, nil
@@ -376,11 +532,11 @@ func GetGroupGate(database *sql.DB, groupID int64) (GroupGate, error) {
 // setGroupGateState upserts the materialized gate row.
 func setGroupGateState(database *sql.DB, driver string, g GroupGate) error {
 	now := NowValue(driver)
-	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, version, percent, applied_members, validated_members, total_members, blocking_group_id, blocking_reason, missing_nodes, forced_version, forced_by, forced_reason, forced_at, frozen_manually, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, percent = excluded.percent, applied_members = excluded.applied_members, validated_members = excluded.validated_members, total_members = excluded.total_members, blocking_group_id = excluded.blocking_group_id, blocking_reason = excluded.blocking_reason, missing_nodes = excluded.missing_nodes, forced_version = excluded.forced_version, forced_by = excluded.forced_by, forced_reason = excluded.forced_reason, forced_at = excluded.forced_at, frozen_manually = excluded.frozen_manually, updated_at = ?`,
+	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, version, percent, applied_members, validated_members, total_members, blocking_group_id, blocking_reason, missing_nodes, forced_version, forced_by, forced_reason, forced_at, frozen_manually, deploying_version, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, percent = excluded.percent, applied_members = excluded.applied_members, validated_members = excluded.validated_members, total_members = excluded.total_members, blocking_group_id = excluded.blocking_group_id, blocking_reason = excluded.blocking_reason, missing_nodes = excluded.missing_nodes, forced_version = excluded.forced_version, forced_by = excluded.forced_by, forced_reason = excluded.forced_reason, forced_at = excluded.forced_at, frozen_manually = excluded.frozen_manually, deploying_version = excluded.deploying_version, updated_at = ?`,
 		g.GroupID, g.State, g.Version, g.Percent, g.AppliedMembers, g.ValidatedMembers, g.TotalMembers,
-		g.BlockingGroupID, g.BlockingReason, g.MissingNodes, g.ForcedVersion, g.ForcedBy, g.ForcedReason, g.ForcedAt, g.FrozenManually, now, now)
+		g.BlockingGroupID, g.BlockingReason, g.MissingNodes, g.ForcedVersion, g.ForcedBy, g.ForcedReason, g.ForcedAt, g.FrozenManually, nullIfEmpty(g.DeployingVersion), now, now)
 	return err
 }
 
@@ -524,6 +680,137 @@ func EvaluateGate(database *sql.DB, agentID string) (GateDecision, error) {
 	return evaluateGroupGate(database, resolved.ID, resolved.Name)
 }
 
+// PullGateDecision is the hot-path gate decision used by the GetDscAction pull.
+// Unlike EvaluateGate (which recomputes the gate by loading every membership rule
+// and computing per-member progress on each call), PullGateDecision is a READ: it
+// reads the persisted gate decision (group_gate) that the rollout monitor already
+// computes and persists, plus the cached membership (agents.effective_group_id).
+// This keeps the per-pull database cost constant regardless of ring size or the
+// number of dependencies, and removes the N+1 progress queries from the pull path.
+//
+// It fails CLOSED on any error or when no persisted decision exists (a safety gate
+// must never release a version just because data is missing).
+func PullGateDecision(database *sql.DB, agentID string) (GateDecision, error) {
+	enabled, err := rolloutEnabled(database)
+	if err != nil {
+		return gateErrorDecision("", "rollout master switch", err), nil
+	}
+	if !enabled {
+		return GateDecision{Blocked: false, State: GateStateOpen}, nil
+	}
+	resolved, err := resolveAgentGroupCached(database, agentID)
+	if err != nil {
+		return gateErrorDecision("", "resolve agent group", err), nil
+	}
+	if resolved == nil {
+		// Global pause also holds back the orphan ring (there is no per-ring
+		// force/freeze on orphans, so pause applies unconditionally).
+		paused, perr := groupDeploymentPaused(database)
+		if perr != nil {
+			return gateErrorDecision("Orphaned", "rollout pause", perr), nil
+		}
+		if paused {
+			return GateDecision{Blocked: true, State: GateStatePaused, GroupName: "Orphaned",
+				Reason: "orphans wait while the deployment is globally paused"}, nil
+		}
+		return pullOrphanGate(database)
+	}
+	policy, err := GetRolloutPolicy(database, resolved.ID)
+	if err != nil {
+		return gateErrorDecision(resolved.Name, "rollout policy", err), nil
+	}
+	// A ring whose gate is disabled runs open (legacy behaviour); it must not be
+	// held back by a stale persisted gate state.
+	if !policy.GateEnabled {
+		return GateDecision{Blocked: false, State: GateStateOpen, GroupName: resolved.Name}, nil
+	}
+	dec, err := readPersistedGate(database, resolved.ID, resolved.Name)
+	if err != nil {
+		return dec, err
+	}
+	// Global pause (B.2): a clean stop that suspends every ring without opening
+	// the gate. Precedence is force > per-ring freeze > pause > gate state, so a
+	// forced-open or manually frozen ring is NOT overridden by the pause (an
+	// explicit admin action wins over the global pause).
+	if !isBlockedGateState(dec.State) && dec.State != GateStateForcedOpen {
+		paused, perr := groupDeploymentPaused(database)
+		if perr != nil {
+			return gateErrorDecision(resolved.Name, "rollout pause", perr), nil
+		}
+		if paused {
+			return GateDecision{Blocked: true, State: GateStatePaused, GroupName: resolved.Name,
+				Reason: fmt.Sprintf("group %q is globally paused", resolved.Name)}, nil
+		}
+	}
+	return dec, nil
+}
+
+// readPersistedGate returns the gate decision from the materialized group_gate
+// row. It fails closed when the row is missing (the monitor has not persisted a
+// decision yet) or on a read error.
+func readPersistedGate(database *sql.DB, groupID int64, groupName string) (GateDecision, error) {
+	var state, version, blockingReason, missingNodes, forcedVersion, forcedBy, forcedReason, forcedAt, updatedAt string
+	var percent float64
+	var applied, validated, total, frozenManually int
+	var blockingGroupID sql.NullInt64
+	err := database.QueryRow(`SELECT group_id, state, COALESCE(version, ''), COALESCE(percent, 100),
+		COALESCE(applied_members, 0), COALESCE(validated_members, 0), COALESCE(total_members, 0),
+		blocking_group_id, COALESCE(blocking_reason, ''), COALESCE(missing_nodes, ''),
+		COALESCE(forced_version, ''), COALESCE(forced_by, ''), COALESCE(forced_reason, ''),
+		COALESCE(forced_at, ''), COALESCE(frozen_manually, 0), COALESCE(updated_at, '')
+		FROM group_gate WHERE group_id = ?`, groupID).Scan(
+		&groupID, &state, &version, &percent, &applied, &validated, &total,
+		&blockingGroupID, &blockingReason, &missingNodes, &forcedVersion, &forcedBy,
+		&forcedReason, &forcedAt, &frozenManually, &updatedAt)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return gateErrorDecision(groupName, "no persisted gate decision", err), nil
+		}
+		return gateErrorDecision(groupName, "read group gate", err), nil
+	}
+	return GateDecision{
+		Blocked:   isBlockedGateState(state),
+		State:     state,
+		Reason:    blockingReason,
+		GroupName: groupName,
+		Percent:   percent,
+	}, nil
+}
+
+// pullOrphanGate opens the orphan ring only when every real (non-orphaned) gated
+// group's persisted decision is open. It reads the materialized gate states (the
+// monitor already computes them) instead of recomputing each ring's progress, so
+// it stays a single read. A gated ring with no persisted decision is treated as
+// blocking (fail closed).
+func pullOrphanGate(database *sql.DB) (GateDecision, error) {
+	rows, err := database.Query(`
+		SELECT g.state
+		FROM deployment_groups d
+		LEFT JOIN group_rollout_policy p ON p.group_id = d.id
+		LEFT JOIN group_gate g ON g.group_id = d.id
+		WHERE p.group_id IS NULL OR p.gate_enabled = 1`)
+	if err != nil {
+		return gateErrorDecision("Orphaned", "list group gates", err), nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var state sql.NullString
+		if err := rows.Scan(&state); err != nil {
+			return gateErrorDecision("Orphaned", "read group gate", err), nil
+		}
+		// A gated ring with no persisted gate row (monitor not yet run) must not
+		// be silently treated as open: that would release to the orphan ring.
+		if !state.Valid || isBlockedGateState(state.String) {
+			return GateDecision{Blocked: true, State: GateStateClosed, GroupName: "Orphaned",
+				Reason: "orphans wait for a gated deployment ring"}, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return gateErrorDecision("Orphaned", "list group gates", err), nil
+	}
+	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: "Orphaned"}, nil
+}
+
 // evaluateGroupGate computes the gate decision for a group.
 func evaluateGroupGate(database *sql.DB, groupID int64, groupName string) (GateDecision, error) {
 	policy, err := GetRolloutPolicy(database, groupID)
@@ -658,6 +945,132 @@ func currentGroupVersion(database *sql.DB, groupID int64) string {
 }
 
 // ---------------------------------------------------------------------------
+// Version-scoped deployment window (Partie B.1)
+// ---------------------------------------------------------------------------
+
+// windowMemberIDs returns the active agent ids of a ring from the cached
+// membership (agents.effective_group_id), used to pin the deployment window. It
+// excludes deleted and maintenance nodes, matching the progress semantics.
+func windowMemberIDs(database *sql.DB, groupID int64) ([]string, error) {
+	rows, err := database.Query(`SELECT agent_id FROM agents WHERE effective_group_id = ? AND deleted_at IS NULL AND COALESCE(maintenance, 0) = 0`, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// deploymentWindowActive reports whether a version-scoped deployment window is
+// open for a ring, and the pinned version. A window is active when group_gate
+// carries a deploying_version AND the snapshot has at least one member row.
+func deploymentWindowActive(database *sql.DB, groupID int64) (string, bool, error) {
+	var version string
+	err := database.QueryRow(`SELECT COALESCE(deploying_version, '') FROM group_gate WHERE group_id = ?`, groupID).Scan(&version)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if version == "" {
+		return "", false, nil
+	}
+	var n int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM ring_deployment_members WHERE group_id = ? AND version = ?`, groupID, version).Scan(&n); err != nil {
+		return "", false, err
+	}
+	return version, n > 0, nil
+}
+
+// snapshotDeploymentWindow pins the current active members of a ring for a given
+// version into ring_deployment_members (replacing any prior window for the ring),
+// and records the version on the group_gate row. It is called only when the ring
+// starts deploying a new version, so its cost is per version change, not per tick.
+func snapshotDeploymentWindow(database *sql.DB, driver string, groupID int64, version string) error {
+	ids, err := windowMemberIDs(database, groupID)
+	if err != nil {
+		return err
+	}
+	if _, err := database.Exec(`DELETE FROM ring_deployment_members WHERE group_id = ?`, groupID); err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		// No active members: nothing to pin; clear the marker.
+		_, err = database.Exec(`UPDATE group_gate SET deploying_version = NULL WHERE group_id = ?`, groupID)
+		return err
+	}
+	for _, id := range ids {
+		if _, err := database.Exec(`INSERT INTO ring_deployment_members (group_id, version, agent_id) VALUES (?, ?, ?)`, groupID, version, id); err != nil {
+			return err
+		}
+	}
+	// Upsert the deploying_version marker (the row may not exist yet on the first
+	// tick of a version), without disturbing state/percent.
+	_, err = database.Exec(`INSERT INTO group_gate (group_id, deploying_version) VALUES (?, ?)
+ON CONFLICT(group_id) DO UPDATE SET deploying_version = excluded.deploying_version`, groupID, version)
+	return err
+}
+
+// clearDeploymentWindow removes the pinned window for a ring and its marker.
+func clearDeploymentWindow(database *sql.DB, driver string, groupID int64) error {
+	if _, err := database.Exec(`DELETE FROM ring_deployment_members WHERE group_id = ?`, groupID); err != nil {
+		return err
+	}
+	_, err := database.Exec(`UPDATE group_gate SET deploying_version = NULL WHERE group_id = ?`, groupID)
+	return err
+}
+
+// reconcileDeploymentWindow opens a fresh version-scoped window when a ring starts
+// deploying a version it is not currently pinning, and closes it when the
+// deployment reaches its target (open / forced-open) or is frozen / abandoned.
+// It keeps the monitor deterministic: the promotion denominator is stable for the
+// whole roll, independent of membership changes.
+func reconcileDeploymentWindow(database *sql.DB, driver string, groupID int64, currentVersion string, gate GroupGate) error {
+	if currentVersion == "" {
+		// No members / no configuration: nothing to pin.
+		return clearDeploymentWindow(database, driver, groupID)
+	}
+	// A gate with no persisted row has not been evaluated yet (the very first
+	// tick): it is in progress, so open a window rather than treat the default
+	// open sentinel as "target reached".
+	rowExists, err := groupGateRowExists(database, groupID)
+	if err != nil {
+		return err
+	}
+	if rowExists && (gate.State == GateStateOpen || gate.State == GateStateForcedOpen) {
+		// This version reached its target (or was force-opened): close the window.
+		return clearDeploymentWindow(database, driver, groupID)
+	}
+	if rowExists && gate.FrozenManually {
+		// A manual freeze abandons the current roll: close the window.
+		return clearDeploymentWindow(database, driver, groupID)
+	}
+	if gate.DeployingVersion != currentVersion {
+		// A version change while the deployment is in progress (or the first tick
+		// of a version): pin the current members for a stable denominator.
+		return snapshotDeploymentWindow(database, driver, groupID, currentVersion)
+	}
+	return nil
+}
+
+// groupGateRowExists reports whether a group_gate row is persisted for a group.
+func groupGateRowExists(database *sql.DB, groupID int64) (bool, error) {
+	var n int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM group_gate WHERE group_id = ?`, groupID).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// ---------------------------------------------------------------------------
 // Force / freeze (admin actions, audited + historized)
 // ---------------------------------------------------------------------------
 
@@ -778,7 +1191,7 @@ func ensureGroupGateRefreshed(database *sql.DB, driver string, groupID int64, gr
 // (so nodes are frozen) as opposed to open / forced-open.
 func isBlockedGateState(state string) bool {
 	switch state {
-	case GateStateClosed, GateStateFrozen, GateStateManualWait, GateStateError:
+	case GateStateClosed, GateStateFrozen, GateStateManualWait, GateStateError, GateStatePaused:
 		return true
 	}
 	return false
@@ -843,6 +1256,13 @@ func GatherRolloutMetrics(database *sql.DB) (RolloutMetrics, error) {
 // are deduplicated on the gate state transition: a ring that stays blocked
 // across ticks does not re-alert on every tick (the security-notification
 // bumping still coalesces same-fingerprint open notifications).
+// membershipRefreshBatch bounds how many agents the monitor re-resolves per tick,
+// so the cached membership (agents.effective_group_id) stays fresh without the
+// monitor blocking on a large fleet. The actual value is read from the database
+// (dsc_settings.rollout_membership_refresh_batch); this constant is the built-in
+// default and the load-test fallback.
+const membershipRefreshBatch = defaultMembershipRefreshBatch
+
 func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	enabled, err := rolloutEnabled(database)
 	if err != nil {
@@ -851,6 +1271,9 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	if !enabled {
 		return "Rollout monitor: global deploy-by-group switch is off, skipping", nil
 	}
+	// Keep the cached membership (used by the pull path) in sync with the live
+	// rules, bounded to a batch per tick (tunable via the database settings).
+	_, _ = refreshMembershipCache(database, RolloutMembershipRefreshBatch(database))
 	groups, err := ListGroups(database)
 	if err != nil {
 		return "", err
@@ -866,6 +1289,12 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 			continue
 		}
 		prev, _ := GetGroupGate(database, g.ID)
+		// Partie B.1: reconcile the version-scoped deployment window (open on a
+		// version change, close on target/freeze) so the promotion denominator is
+		// stable for the whole roll. currentGroupVersion is O(ring), computed once
+		// per ring per tick.
+		curVersion := currentGroupVersion(database, g.ID)
+		_ = reconcileDeploymentWindow(database, driver, g.ID, curVersion, prev)
 		dec, err := evaluateGroupGate(database, g.ID, g.Name)
 		if err != nil {
 			return "", err
