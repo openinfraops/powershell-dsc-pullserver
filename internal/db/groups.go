@@ -500,6 +500,43 @@ func ruleMatchesNode(matchOn, namePattern, tagKey, tagValue, nodeName string, ta
 	return false
 }
 
+// CountAgentsMatchingGroupRule returns how many (non-deleted) agents a
+// membership rule would match. It is used to warn an operator when a rule
+// matches no node (a name-pattern typo, or a rule for a ring that has no nodes),
+// which would otherwise silently leave the ring empty and (with
+// empty_dependency=block) block every downstream ring.
+func CountAgentsMatchingGroupRule(database *sql.DB, matchOn, namePattern, tagKey, tagValue string) (int, error) {
+	rows, err := database.Query(`SELECT agent_id FROM agents WHERE deleted_at IS NULL`)
+	if err != nil {
+		return 0, err
+	}
+	// Collect the ids first and close the cursor before running any nested query
+	// (a held cursor combined with a single-connection pool would deadlock).
+	var ids []string
+	for rows.Next() {
+		var agentID string
+		if err := rows.Scan(&agentID); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ids = append(ids, agentID)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, agentID := range ids {
+		var nodeName string
+		_ = database.QueryRow(`SELECT COALESCE(node_name, '') FROM agents WHERE agent_id = ?`, agentID).Scan(&nodeName)
+		tags, _ := GetAgentTags(database, agentID)
+		if ruleMatchesNode(matchOn, namePattern, tagKey, tagValue, nodeName, tags) {
+			count++
+		}
+	}
+	return count, nil
+}
+
 // nameMatchesRule tests a node name against a (case-insensitive) regex.
 func nameMatchesRule(nodeName, pattern string) bool {
 	if pattern == "" {

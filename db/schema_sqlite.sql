@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS group_rollout_policy (
     promotion_percent REAL NOT NULL DEFAULT 100,
     failure_tolerance_percent REAL NOT NULL DEFAULT 10,
     observation_minutes INTEGER NOT NULL DEFAULT 0,
+    empty_dependency TEXT NOT NULL DEFAULT 'block',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
 );

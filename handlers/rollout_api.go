@@ -48,6 +48,7 @@ func RolloutOverviewHandler(w http.ResponseWriter, r *http.Request) {
 				"promotion_percent":         policy.PromotionPercent,
 				"failure_tolerance_percent": policy.FailureTolerancePct,
 				"observation_minutes":       policy.ObservationMinutes,
+				"empty_dependency":          policy.EmptyDependency,
 			},
 			"gate": map[string]interface{}{
 				"state":             gate.State,
@@ -71,6 +72,11 @@ func RolloutOverviewHandler(w http.ResponseWriter, r *http.Request) {
 				"failed":    progress.Failed,
 				"missing":   progress.Missing,
 			},
+			// Empty flags a ring that currently has NO active member (all nodes
+			// in maintenance/trash, or a rule that matches nothing). The tracking
+			// screen shows it so an operator does not mistake it for a satisfied
+			// ring; a downstream ring is still blocked by it (see empty_dependency).
+			"empty":        progress.Total == 0,
 			"dependencies": deps,
 			"dependents":   dependents,
 		})
@@ -202,6 +208,7 @@ func RolloutPolicyHandler(w http.ResponseWriter, r *http.Request) {
 		PromotionPercent    *float64 `json:"promotion_percent"`
 		FailureTolerancePct *float64 `json:"failure_tolerance_percent"`
 		ObservationMinutes  *int     `json:"observation_minutes"`
+		EmptyDependency     *string  `json:"empty_dependency"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid payload", http.StatusBadRequest)
@@ -228,12 +235,19 @@ func RolloutPolicyHandler(w http.ResponseWriter, r *http.Request) {
 	if req.ObservationMinutes != nil {
 		policy.ObservationMinutes = *req.ObservationMinutes
 	}
+	if req.EmptyDependency != nil {
+		if *req.EmptyDependency != "block" && *req.EmptyDependency != "open" {
+			http.Error(w, "empty_dependency must be 'block' or 'open'", http.StatusBadRequest)
+			return
+		}
+		policy.EmptyDependency = *req.EmptyDependency
+	}
 	if err := db.SaveRolloutPolicy(database, global.AppConfig.Database.Driver, policy); err != nil {
 		http.Error(w, "Failed to save policy: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	_ = db.InsertAudit(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
-		"rollout.policy.update", "group", fmt.Sprintf("Updated rollout policy for ring id=%d (mode=%s, promotion=%.0f%%)", id, policy.PromotionMode, policy.PromotionPercent),
+		"rollout.policy.update", "group", fmt.Sprintf("Updated rollout policy for ring id=%d (mode=%s, promotion=%.0f%%, empty_dependency=%s)", id, policy.PromotionMode, policy.PromotionPercent, policy.EmptyDependency),
 		auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
 	writeJSON(w, map[string]interface{}{"status": "updated"})
 }

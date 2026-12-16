@@ -83,6 +83,7 @@ CREATE TABLE group_rollout_policy (
     promotion_percent FLOAT NOT NULL DEFAULT 100,
     failure_tolerance_percent FLOAT NOT NULL DEFAULT 10,
     observation_minutes INT NOT NULL DEFAULT 0,
+    empty_dependency NVARCHAR(10) NOT NULL DEFAULT 'block',
     updated_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
     CONSTRAINT fk_group_rollout_policy_group FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
 );

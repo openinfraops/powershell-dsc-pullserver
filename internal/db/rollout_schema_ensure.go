@@ -60,6 +60,7 @@ func ensureRolloutSchemaSQLite(database *sql.DB) error {
 			promotion_percent REAL NOT NULL DEFAULT 100,
 			failure_tolerance_percent REAL NOT NULL DEFAULT 10,
 			observation_minutes INTEGER NOT NULL DEFAULT 0,
+			empty_dependency TEXT NOT NULL DEFAULT 'block',
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
 		)`,
@@ -104,6 +105,10 @@ func ensureRolloutSchemaSQLite(database *sql.DB) error {
 	if err := addColumnSQLite(database, "group_gate", "frozen_manually", `ALTER TABLE group_gate ADD COLUMN frozen_manually INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	// group_rollout_policy predates the empty_dependency policy; add it.
+	if err := addColumnSQLite(database, "group_rollout_policy", "empty_dependency", `ALTER TABLE group_rollout_policy ADD COLUMN empty_dependency TEXT NOT NULL DEFAULT 'block'`); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -141,6 +146,7 @@ func ensureRolloutSchemaMSSQL(database *sql.DB) error {
 			promotion_percent FLOAT NOT NULL DEFAULT 100,
 			failure_tolerance_percent FLOAT NOT NULL DEFAULT 10,
 			observation_minutes INT NOT NULL DEFAULT 0,
+			empty_dependency NVARCHAR(10) NOT NULL DEFAULT 'block',
 			updated_at DATETIME DEFAULT GETUTCDATE(),
 			CONSTRAINT fk_group_rollout_policy_group FOREIGN KEY (group_id) REFERENCES deployment_groups(id)
 		)`,
@@ -181,6 +187,9 @@ func ensureRolloutSchemaMSSQL(database *sql.DB) error {
 		}
 	}
 	if _, err := database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'group_gate' AND COLUMN_NAME = 'frozen_manually') ALTER TABLE group_gate ADD frozen_manually BIT NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if _, err := database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'group_rollout_policy' AND COLUMN_NAME = 'empty_dependency') ALTER TABLE group_rollout_policy ADD empty_dependency NVARCHAR(10) NOT NULL DEFAULT 'block'`); err != nil {
 		return err
 	}
 	return nil

@@ -453,6 +453,234 @@ func TestReportChecksum(t *testing.T) {
 	}
 }
 
+// assertGateError asserts a decision is fail-closed with the dedicated error
+// state: a safety gate must never open on an evaluation error.
+func assertGateError(t *testing.T, dec GateDecision) {
+	t.Helper()
+	if !dec.Blocked {
+		t.Fatalf("expected a fail-closed (blocked) decision, got open: %s", dec.Reason)
+	}
+	if dec.State != GateStateError {
+		t.Fatalf("expected gate state %q, got %q (reason: %s)", GateStateError, dec.State, dec.Reason)
+	}
+	if dec.Reason == "" {
+		t.Fatalf("expected a reason on the error decision")
+	}
+}
+
+// TestEvaluateGate_FailsClosedOnClosedDatabase forces a database error (closed
+// pool) and asserts the gate is blocked in the error state, not opened.
+func TestEvaluateGate_FailsClosedOnClosedDatabase(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	assignAgent(t, database, "a1", 1)
+	database.Close()
+
+	dec, err := EvaluateGate(database, "a1")
+	if err != nil {
+		t.Fatalf("EvaluateGate should not surface the error as a Go error: %v", err)
+	}
+	assertGateError(t, dec)
+}
+
+// TestEvaluateGate_FailsClosedOnPolicyError drops the rollout policy table so
+// GetRolloutPolicy fails, and asserts the gate is blocked (not open).
+func TestEvaluateGate_FailsClosedOnPolicyError(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	assignAgent(t, database, "a1", 1)
+	if _, err := database.Exec(`DROP TABLE group_rollout_policy`); err != nil {
+		t.Fatalf("drop policy table: %v", err)
+	}
+
+	dec, err := EvaluateGate(database, "a1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	assertGateError(t, dec)
+}
+
+// TestEvaluateGate_FailsClosedOnProgressError drops the agents table so
+// computeGroupProgress (used both for a ring's own auto-freeze and for its
+// dependencies) fails. The upstream ring must be blocked, not opened: on an
+// evaluation error the dependency must not be treated as satisfied.
+func TestEvaluateGate_FailsClosedOnProgressError(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	seedGroup(t, database, 2, "B")
+	seedConfig(t, database, "cfg", "mof-content")
+	assignAgent(t, database, "b1", 2)
+	if err := AddGroupDependency(database, 2, 1); err != nil {
+		t.Fatalf("dep: %v", err)
+	}
+	// B (current) has no member (Total=0, no error); A (the dependency) has a
+	// member whose agents row is gone, forcing A's progress to fail. Dropping
+	// agents makes B's own progress also fail on the dependency path — either
+	// way the gate must be blocked, not treated as "dependency satisfied".
+	if _, err := database.Exec(`DROP TABLE agents`); err != nil {
+		t.Fatalf("drop agents table: %v", err)
+	}
+
+	dec, err := EvaluateGate(database, "b1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	assertGateError(t, dec)
+}
+
+// TestEvaluateGate_FailsClosedOnResolveError forces ResolveAgentGroup to fail
+// (drop the group/assignment tables) and asserts a blocked, error decision.
+func TestEvaluateGate_FailsClosedOnResolveError(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	if _, err := database.Exec(`DROP TABLE agent_group_assignments`); err != nil {
+		t.Fatalf("drop assignments: %v", err)
+	}
+	if _, err := database.Exec(`DROP TABLE group_rules`); err != nil {
+		t.Fatalf("drop rules: %v", err)
+	}
+
+	// With no assignment/rule tables, ResolveAgentGroup fails (not "no effective
+	// group") and must be treated as an evaluation error, not as an orphan.
+	dec, err := EvaluateGate(database, "a1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	assertGateError(t, dec)
+}
+
+// TestRolloutEnabled_ClosedDBFailsClosed asserts the master-switch read does not
+// conflate a real database error with "feature off".
+func TestRolloutEnabled_ClosedDBFailsClosed(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	database.Close()
+
+	enabled, err := rolloutEnabled(database)
+	if err == nil {
+		t.Fatalf("expected a real error from a closed database, got nil (enabled=%v)", enabled)
+	}
+}
+
+// TestCountAgentsMatchingGroupRule verifies the helper used to warn when a rule
+// matches no node (which would leave the ring empty and block downstream rings).
+func TestCountAgentsMatchingGroupRule(t *testing.T) {
+	database := setupRolloutDB(t)
+	rolloutSeedAgent(t, database, "a1", "WEB-01", "", "", "")
+	rolloutSeedAgent(t, database, "a2", "WEB-02", "", "", "")
+	rolloutSeedAgent(t, database, "a3", "DB-01", "", "", "")
+
+	n, err := CountAgentsMatchingGroupRule(database, "name", "^WEB-", "", "")
+	if err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("expected 2 matches, got %d", n)
+	}
+	n, err = CountAgentsMatchingGroupRule(database, "name", "^NOPE-", "", "")
+	if err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("expected 0 matches for a rule that matches nothing, got %d", n)
+	}
+}
+
+// TestEvaluateGate_EmptyUpstreamRingBlocksByDefault is the R2 regression test:
+// an upstream ring with NO active member must NOT be silently treated as
+// satisfied. The dependent ring is blocked (default empty_dependency=block).
+func TestEvaluateGate_EmptyUpstreamRingBlocksByDefault(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A") // upstream, empty: no member
+	seedGroup(t, database, 2, "B") // downstream
+	if err := AddGroupDependency(database, 2, 1); err != nil {
+		t.Fatalf("dep 2->1: %v", err)
+	}
+	seedConfig(t, database, "cfg", "mof-content")
+	ck := seedConfig(t, database, "cfg", "mof-content")
+	// B has a member that is fully validated; B is otherwise eligible.
+	rolloutSeedAgent(t, database, "b1", "NODE-B", "cfg", ck, "Success")
+	assignAgent(t, database, "b1", 2)
+
+	dec, err := EvaluateGate(database, "b1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	if !dec.Blocked {
+		t.Fatalf("expected B blocked by the empty upstream ring A, got open: %s", dec.Reason)
+	}
+	if strings.Contains(dec.Reason, "empty") != true {
+		t.Fatalf("expected a reason about the empty ring, got %q", dec.Reason)
+	}
+}
+
+// TestEvaluateGate_EmptyUpstreamRingOpensWhenConfigured verifies the explicit
+// opt-out: empty_dependency=open treats an empty upstream ring as satisfied.
+func TestEvaluateGate_EmptyUpstreamRingOpensWhenConfigured(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A") // upstream, empty
+	seedGroup(t, database, 2, "B") // downstream
+	if err := AddGroupDependency(database, 2, 1); err != nil {
+		t.Fatalf("dep 2->1: %v", err)
+	}
+	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 2, GateEnabled: true, PromotionMode: "automatic", PromotionPercent: 100, EmptyDependency: EmptyDependencyOpen}); err != nil {
+		t.Fatalf("save policy: %v", err)
+	}
+	seedConfig(t, database, "cfg", "mof-content")
+	ck := seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "b1", "NODE-B", "cfg", ck, "Success")
+	assignAgent(t, database, "b1", 2)
+
+	dec, err := EvaluateGate(database, "b1")
+	if err != nil {
+		t.Fatalf("EvaluateGate: %v", err)
+	}
+	if dec.Blocked {
+		t.Fatalf("expected B open with empty_dependency=open, got blocked: %s", dec.Reason)
+	}
+}
+
+// TestRolloutPolicy_EmptyDependencyRoundtrip verifies the empty_dependency
+// policy field persists, defaults to "block" when absent, and normalizes an
+// invalid value back to "block".
+func TestRolloutPolicy_EmptyDependencyRoundtrip(t *testing.T) {
+	database := setupRolloutDB(t)
+	seedGroup(t, database, 1, "A")
+	seedGroup(t, database, 2, "B")
+
+	// No row yet: default is "block".
+	p, err := GetRolloutPolicy(database, 1)
+	if err != nil {
+		t.Fatalf("get default: %v", err)
+	}
+	if p.EmptyDependency != EmptyDependencyDefault {
+		t.Fatalf("expected default %q, got %q", EmptyDependencyDefault, p.EmptyDependency)
+	}
+
+	// Persist "open".
+	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "automatic", PromotionPercent: 100, EmptyDependency: EmptyDependencyOpen}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	p, _ = GetRolloutPolicy(database, 1)
+	if p.EmptyDependency != EmptyDependencyOpen {
+		t.Fatalf("expected %q, got %q", EmptyDependencyOpen, p.EmptyDependency)
+	}
+
+	// An invalid value is normalized to the safe default.
+	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "automatic", PromotionPercent: 100, EmptyDependency: "bogus"}); err != nil {
+		t.Fatalf("save invalid: %v", err)
+	}
+	p, _ = GetRolloutPolicy(database, 1)
+	if p.EmptyDependency != EmptyDependencyDefault {
+		t.Fatalf("expected invalid to normalize to %q, got %q", EmptyDependencyDefault, p.EmptyDependency)
+	}
+}
+
 func TestSetAgentServedApplied(t *testing.T) {
 	database := setupRolloutDB(t)
 	rolloutSeedAgent(t, database, "a1", "NODE-A", "cfg", "", "Success")

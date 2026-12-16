@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -311,7 +312,32 @@ func GroupRuleCreateHandler(w http.ResponseWriter, r *http.Request) {
 	_ = db.InsertAudit(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
 		"group.rule.create", "group", fmt.Sprintf("Created rule id=%d for group id=%d", ruleID, id),
 		auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
-	writeJSON(w, map[string]interface{}{"id": ruleID})
+	resp := map[string]interface{}{"id": ruleID}
+	warnEmptyRule(database, r, rule.MatchOn, rule.NamePattern, rule.TagKey, rule.TagValue, rule.Enabled, resp)
+	writeJSON(w, resp)
+}
+
+// warnEmptyRule alerts the operator when an enabled membership rule matches no
+// current node: the ring is then empty, which (with empty_dependency=block)
+// blocks every dependent ring. It logs a warning and, when the caller passes a
+// response object, adds a "warning" field so the tracking screen can surface it.
+// It never fails the request.
+func warnEmptyRule(database *sql.DB, r *http.Request, matchOn, namePattern, tagKey, tagValue string, enabled bool, resp map[string]interface{}) {
+	if !enabled {
+		return
+	}
+	n, err := db.CountAgentsMatchingGroupRule(database, matchOn, namePattern, tagKey, tagValue)
+	if err != nil {
+		logs.WriteLogFile("GroupRule: failed to count matching nodes: " + err.Error())
+		return
+	}
+	if n == 0 {
+		msg := fmt.Sprintf("membership rule (match_on=%s, name_pattern=%q) matches no node; the ring will be empty and block downstream rings", matchOn, namePattern)
+		logs.WriteLogFile("WARN [GROUPS] " + msg)
+		if resp != nil {
+			resp["warning"] = "rule matches no node; the ring will be empty and block every dependent ring (empty_dependency=block)"
+		}
+	}
 }
 
 // GroupRuleUpdateHandler updates a membership rule.
@@ -338,6 +364,7 @@ func GroupRuleUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	_ = db.InsertAudit(database, global.AppConfig.Database.Driver, currentUserEmail(r, database),
 		"group.rule.update", "group", fmt.Sprintf("Updated rule id=%d", ruleID),
 		auth.ClientIP(r, global.AppConfig.WebUI.TrustedProxies))
+	warnEmptyRule(database, r, rule.MatchOn, rule.NamePattern, rule.TagKey, rule.TagValue, rule.Enabled, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 

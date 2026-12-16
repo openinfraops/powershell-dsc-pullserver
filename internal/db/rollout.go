@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 )
 
 // ---------------------------------------------------------------------------
@@ -20,6 +22,7 @@ const (
 	GateStateForcedOpen = "forced_open"
 	GateStateFrozen     = "frozen"
 	GateStateManualWait = "manual_wait"
+	GateStateError      = "error"
 )
 
 const (
@@ -31,6 +34,16 @@ const (
 	GateEventManualOpen = "manual_open"
 )
 
+// EmptyDependency policy values (group_rollout_policy.empty_dependency).
+const (
+	// EmptyDependencyDefault blocks the dependent ring when an upstream ring has
+	// no active member (an empty ring is never silently considered satisfied).
+	EmptyDependencyDefault = "block"
+	// EmptyDependencyOpen treats an empty upstream ring as satisfied (opt-out for
+	// operators who deliberately use an empty ring).
+	EmptyDependencyOpen = "open"
+)
+
 // RolloutPolicy is the per-group rollout configuration (group_rollout_policy).
 // A missing row yields the defaults.
 type RolloutPolicy struct {
@@ -40,6 +53,13 @@ type RolloutPolicy struct {
 	PromotionPercent    float64
 	FailureTolerancePct float64
 	ObservationMinutes  int
+	// EmptyDependency controls how a dependency (upstream ring) with NO active
+	// member is treated. "block" (default) closes the dependent ring until the
+	// upstream ring actually has an active, validated member (an empty ring is
+	// never silently considered satisfied — a rule typo or all-maintenance ring
+	// must not release a version); "open" treats an empty upstream ring as
+	// satisfied (opt-out for operators who deliberately use an empty ring).
+	EmptyDependency string // "block" | "open"
 }
 
 // GroupGate is the materialized gate state for a group (group_gate).
@@ -207,18 +227,57 @@ func ComputeGroupProgress(database *sql.DB, groupID int64) (GroupProgress, error
 }
 
 // rolloutEnabled reports whether the global "deploy by group" master switch
-// (dsc_settings.group_deployment_enabled) is on.
-func rolloutEnabled(database *sql.DB) bool {
+// (dsc_settings.group_deployment_enabled) is on. It distinguishes a schema that
+// does not yet have the rollout feature (missing table/column, i.e. a legacy
+// database) from a real evaluation error (connectivity, deadlock, pool
+// exhaustion): the former is "off" (legacy behaviour), the latter is surfaced so
+// a safety gate can fail CLOSED instead of releasing a new version.
+func rolloutEnabled(database *sql.DB) (bool, error) {
 	var enabled bool
-	if err := database.QueryRow(`SELECT COALESCE(group_deployment_enabled, 0) FROM dsc_settings WHERE id = 1`).Scan(&enabled); err != nil {
+	err := database.QueryRow(`SELECT COALESCE(group_deployment_enabled, 0) FROM dsc_settings WHERE id = 1`).Scan(&enabled)
+	if err != nil {
+		if isMissingTable(err) || isMissingColumn(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return enabled, nil
+}
+
+// isMissingColumn reports whether err is the "column does not exist" error from
+// the embedded database (SQLite "no such column", MSSQL "invalid column name"),
+// i.e. a schema that predates the column/feature rather than a runtime failure.
+func isMissingColumn(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no such column") || strings.Contains(msg, "invalid column name")
+}
+
+// gateErrorDecision builds a FAIL-CLOSED decision for a gate evaluation error.
+// A safety gate must never open on an evaluation error: a transient database
+// failure (timeout, deadlock, pool exhaustion) must not release a new version to
+// a ring that should still be waiting. It returns Blocked with the dedicated
+// "error" state and a reason, and logs the error. The rolling monitor raises a
+// single tray alert per ring on the transition into this state (never per pull).
+func gateErrorDecision(groupName, context string, err error) GateDecision {
+	_ = logs.WriteLogFile(fmt.Sprintf("WARN [ROLLOUT] Gate evaluation error for group %q (%s): %v", groupName, context, err))
+	return GateDecision{Blocked: true, State: GateStateError, GroupName: groupName,
+		Reason: fmt.Sprintf("gate evaluation error (%s): %v", context, err)}
+}
+
+// RolloutEnabled reports whether the global "deploy by group" master switch is
+// on. Exported wrapper for the handlers. On a real evaluation error it returns
+// false (the callers must not treat a failure to read the switch as "off").
+func RolloutEnabled(database *sql.DB) bool {
+	enabled, err := rolloutEnabled(database)
+	if err != nil {
+		_ = logs.WriteLogFile(fmt.Sprintf("WARN [ROLLOUT] Failed to read rollout master switch: %v", err))
 		return false
 	}
 	return enabled
 }
-
-// RolloutEnabled reports whether the global "deploy by group" master switch is
-// on. Exported wrapper for the handlers.
-func RolloutEnabled(database *sql.DB) bool { return rolloutEnabled(database) }
 
 // ReportChecksum returns the first CurrentChecksum found across a DSC report's
 // StatusData entries. This is the configuration version the node reports as
@@ -239,12 +298,13 @@ func ReportChecksum(statusData []string) string {
 // GetRolloutPolicy reads the rollout policy for a group, returning defaults when
 // no row exists (or the group is not gated at all).
 func GetRolloutPolicy(database *sql.DB, groupID int64) (RolloutPolicy, error) {
-	p := RolloutPolicy{GroupID: groupID, GateEnabled: true, PromotionMode: "automatic", PromotionPercent: 100, FailureTolerancePct: 10}
+	p := RolloutPolicy{GroupID: groupID, GateEnabled: true, PromotionMode: "automatic", PromotionPercent: 100, FailureTolerancePct: 10, EmptyDependency: EmptyDependencyDefault}
 	var gateEnabled int
-	var mode string
+	var mode, emptyDep string
 	var promoPct, failPct float64
 	var obs int
-	err := database.QueryRow(`SELECT gate_enabled, promotion_mode, promotion_percent, failure_tolerance_percent, observation_minutes FROM group_rollout_policy WHERE group_id = ?`, groupID).Scan(&gateEnabled, &mode, &promoPct, &failPct, &obs)
+	err := database.QueryRow(`SELECT gate_enabled, promotion_mode, promotion_percent, failure_tolerance_percent, observation_minutes, COALESCE(empty_dependency, ?) FROM group_rollout_policy WHERE group_id = ?`,
+		EmptyDependencyDefault, groupID).Scan(&gateEnabled, &mode, &promoPct, &failPct, &obs, &emptyDep)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return p, nil
@@ -262,7 +322,17 @@ func GetRolloutPolicy(database *sql.DB, groupID int64) (RolloutPolicy, error) {
 		p.FailureTolerancePct = failPct
 	}
 	p.ObservationMinutes = obs
+	p.EmptyDependency = normalizeEmptyDependency(emptyDep)
 	return p, nil
+}
+
+func normalizeEmptyDependency(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "open":
+		return EmptyDependencyOpen
+	default:
+		return EmptyDependencyDefault
+	}
 }
 
 // SaveRolloutPolicy upserts a group's rollout policy.
@@ -278,10 +348,11 @@ func SaveRolloutPolicy(database *sql.DB, driver string, p RolloutPolicy) error {
 	if p.PromotionPercent <= 0 || p.PromotionPercent > 100 {
 		p.PromotionPercent = 100
 	}
-	_, err := database.Exec(`INSERT INTO group_rollout_policy (group_id, gate_enabled, promotion_mode, promotion_percent, failure_tolerance_percent, observation_minutes, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(group_id) DO UPDATE SET gate_enabled = excluded.gate_enabled, promotion_mode = excluded.promotion_mode, promotion_percent = excluded.promotion_percent, failure_tolerance_percent = excluded.failure_tolerance_percent, observation_minutes = excluded.observation_minutes, updated_at = ?`,
-		p.GroupID, gateEnabled, p.PromotionMode, p.PromotionPercent, p.FailureTolerancePct, p.ObservationMinutes, now, now)
+	p.EmptyDependency = normalizeEmptyDependency(p.EmptyDependency)
+	_, err := database.Exec(`INSERT INTO group_rollout_policy (group_id, gate_enabled, promotion_mode, promotion_percent, failure_tolerance_percent, observation_minutes, empty_dependency, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(group_id) DO UPDATE SET gate_enabled = excluded.gate_enabled, promotion_mode = excluded.promotion_mode, promotion_percent = excluded.promotion_percent, failure_tolerance_percent = excluded.failure_tolerance_percent, observation_minutes = excluded.observation_minutes, empty_dependency = excluded.empty_dependency, updated_at = ?`,
+		p.GroupID, gateEnabled, p.PromotionMode, p.PromotionPercent, p.FailureTolerancePct, p.ObservationMinutes, p.EmptyDependency, now, now)
 	return err
 }
 
@@ -436,12 +507,16 @@ func ensureNoCycleFrom(database *sql.DB, groupID, dependsOn int64) error {
 // Orphaned nodes (no effective group) are the last ring: they open only once
 // every other gated group is open.
 func EvaluateGate(database *sql.DB, agentID string) (GateDecision, error) {
-	if !rolloutEnabled(database) {
+	enabled, err := rolloutEnabled(database)
+	if err != nil {
+		return gateErrorDecision("", "rollout master switch", err), nil
+	}
+	if !enabled {
 		return GateDecision{Blocked: false, State: GateStateOpen}, nil
 	}
 	resolved, err := ResolveAgentGroup(database, agentID)
 	if err != nil {
-		return GateDecision{Blocked: false, State: GateStateOpen}, nil
+		return gateErrorDecision("", "resolve agent group", err), nil
 	}
 	if resolved == nil {
 		return evaluateOrphanGate(database)
@@ -453,12 +528,15 @@ func EvaluateGate(database *sql.DB, agentID string) (GateDecision, error) {
 func evaluateGroupGate(database *sql.DB, groupID int64, groupName string) (GateDecision, error) {
 	policy, err := GetRolloutPolicy(database, groupID)
 	if err != nil {
-		return GateDecision{Blocked: false, State: GateStateOpen}, nil
+		return gateErrorDecision(groupName, "rollout policy", err), nil
 	}
 	if !policy.GateEnabled {
 		return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}, nil
 	}
-	cur, _ := GetGroupGate(database, groupID)
+	cur, err := GetGroupGate(database, groupID)
+	if err != nil {
+		return gateErrorDecision(groupName, "group gate", err), nil
+	}
 	// A durable manual freeze (FreezeGroupGate) keeps the ring closed until an
 	// admin unfreezes it. Distinct from the auto-freeze derived from a failure
 	// ratio (recomputed on every evaluation), so a manual freeze is never
@@ -473,7 +551,10 @@ func evaluateGroupGate(database *sql.DB, groupID int64, groupName string) (GateD
 	}
 	// Auto-freeze: this ring's own failure ratio exceeds the tolerance.
 	progress, err := computeGroupProgress(database, groupID)
-	if err == nil && progress.Total > 0 && policy.FailureTolerancePct >= 0 {
+	if err != nil {
+		return gateErrorDecision(groupName, "group progress", err), nil
+	}
+	if progress.Total > 0 && policy.FailureTolerancePct >= 0 {
 		failedRatio := float64(progress.Failed) / float64(progress.Total) * 100
 		if failedRatio > policy.FailureTolerancePct {
 			return GateDecision{Blocked: true, State: GateStateFrozen, GroupName: groupName,
@@ -483,15 +564,27 @@ func evaluateGroupGate(database *sql.DB, groupID int64, groupName string) (GateD
 	// Dependencies must be satisfied at promotion_percent.
 	deps, err := ListGroupDependencies(database, groupID)
 	if err != nil {
-		return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}, nil
+		return gateErrorDecision(groupName, "list dependencies", err), nil
 	}
 	for _, depID := range deps {
 		depName := groupNameFor(database, depID)
-		depProgress, _ := computeGroupProgress(database, depID)
-		percent := float64(100)
-		if depProgress.Total > 0 {
-			percent = float64(depProgress.Validated) / float64(depProgress.Total) * 100
+		depProgress, err := computeGroupProgress(database, depID)
+		if err != nil {
+			return gateErrorDecision(groupName, "dependency "+depName+" progress", err), nil
 		}
+		if depProgress.Total == 0 {
+			// An upstream ring with no active member (all nodes in maintenance /
+			// trash, or no matching rule — e.g. a name-pattern typo) must NOT be
+			// silently treated as satisfied: that would release the version to the
+			// dependent ring. Close it (default) unless the policy explicitly opts
+			// into treating an empty ring as open.
+			if policy.EmptyDependency == EmptyDependencyOpen {
+				continue
+			}
+			return GateDecision{Blocked: true, State: GateStateClosed, GroupName: groupName,
+				Reason: fmt.Sprintf("blocked by empty group %q: no active member (empty_dependency=%s)", depName, EmptyDependencyDefault)}, nil
+		}
+		percent := float64(depProgress.Validated) / float64(depProgress.Total) * 100
 		if percent < policy.PromotionPercent {
 			reason := fmt.Sprintf("blocked by %q: %.0f%% validated (%d/%d) < %.0f%%", depName, percent, depProgress.Validated, depProgress.Total, policy.PromotionPercent)
 			if len(depProgress.Missing) > 0 {
@@ -514,23 +607,33 @@ func evaluateGroupGate(database *sql.DB, groupID int64, groupName string) (GateD
 func evaluateOrphanGate(database *sql.DB) (GateDecision, error) {
 	groups, err := ListGroups(database)
 	if err != nil {
-		return GateDecision{Blocked: false, State: GateStateOpen}, nil
+		return gateErrorDecision("Orphaned", "list groups", err), nil
 	}
 	for _, g := range groups {
 		if g.Orphaned {
 			continue
 		}
-		policy, _ := GetRolloutPolicy(database, g.ID)
+		policy, err := GetRolloutPolicy(database, g.ID)
+		if err != nil {
+			return gateErrorDecision("Orphaned", "rollout policy for group "+g.Name, err), nil
+		}
 		if !policy.GateEnabled {
 			continue
 		}
-		progress, _ := computeGroupProgress(database, g.ID)
+		progress, err := computeGroupProgress(database, g.ID)
+		if err != nil {
+			return gateErrorDecision("Orphaned", "progress for group "+g.Name, err), nil
+		}
 		if progress.Total == 0 {
 			continue
 		}
 		dec, _ := evaluateGroupGate(database, g.ID, g.Name)
 		if dec.Blocked {
-			return GateDecision{Blocked: true, State: GateStateClosed, GroupName: "Orphaned",
+			state := GateStateClosed
+			if dec.State == GateStateError {
+				state = GateStateError
+			}
+			return GateDecision{Blocked: true, State: state, GroupName: "Orphaned",
 				Reason: fmt.Sprintf("orphans wait for %q (%s)", g.Name, dec.Reason)}, nil
 		}
 	}
@@ -675,7 +778,7 @@ func ensureGroupGateRefreshed(database *sql.DB, driver string, groupID int64, gr
 // (so nodes are frozen) as opposed to open / forced-open.
 func isBlockedGateState(state string) bool {
 	switch state {
-	case GateStateClosed, GateStateFrozen, GateStateManualWait:
+	case GateStateClosed, GateStateFrozen, GateStateManualWait, GateStateError:
 		return true
 	}
 	return false
@@ -697,7 +800,15 @@ type RolloutMetrics struct {
 // marking the database as down: the /metrics db_up gauge must reflect a real
 // connectivity problem, not a missing optional feature schema.
 func GatherRolloutMetrics(database *sql.DB) (RolloutMetrics, error) {
-	m := RolloutMetrics{Enabled: rolloutEnabled(database), GatesByState: map[string]int{}}
+	m := RolloutMetrics{GatesByState: map[string]int{}}
+	enabled, err := rolloutEnabled(database)
+	if err != nil {
+		if isMissingTable(err) || isMissingColumn(err) {
+			return m, nil
+		}
+		return m, err
+	}
+	m.Enabled = enabled
 	groups, err := ListGroups(database)
 	if err != nil {
 		if isMissingTable(err) {
@@ -733,7 +844,11 @@ func GatherRolloutMetrics(database *sql.DB) (RolloutMetrics, error) {
 // across ticks does not re-alert on every tick (the security-notification
 // bumping still coalesces same-fingerprint open notifications).
 func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
-	if !rolloutEnabled(database) {
+	enabled, err := rolloutEnabled(database)
+	if err != nil {
+		return "", err
+	}
+	if !enabled {
 		return "Rollout monitor: global deploy-by-group switch is off, skipping", nil
 	}
 	groups, err := ListGroups(database)
