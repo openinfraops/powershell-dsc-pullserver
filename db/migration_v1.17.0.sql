@@ -94,6 +94,7 @@ CREATE TABLE group_gate (
     group_id BIGINT PRIMARY KEY,
     state NVARCHAR(32) NOT NULL DEFAULT 'open',
     version NVARCHAR(128) NULL,
+    config_revision INT NOT NULL DEFAULT 0,
     percent FLOAT NOT NULL DEFAULT 100,
     applied_members INT NOT NULL DEFAULT 0,
     validated_members INT NOT NULL DEFAULT 0,
@@ -125,3 +126,14 @@ CREATE TABLE group_gate_events (
 );
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_group_gate_events_group' AND object_id = OBJECT_ID('group_gate_events'))
 CREATE INDEX idx_group_gate_events_group ON group_gate_events(group_id, created_at);
+
+-- 4g. R10: global configuration revision counter + per-gate revision stamp.
+--     Bumped on every configuration publish so the pull path can reject a
+--     persisted gate decision that predates a publish at O(1) cost, instead of
+--     recomputing the ring's version per pull (R10). Both columns default to 0,
+--     and are also created automatically at startup by EnsureDscSettingsSchema /
+--     EnsureRolloutSchema for existing databases.
+IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'config_revision')
+    ALTER TABLE dsc_settings ADD config_revision INT NOT NULL DEFAULT 0;
+IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'group_gate' AND COLUMN_NAME = 'config_revision')
+    ALTER TABLE group_gate ADD config_revision INT NOT NULL DEFAULT 0;

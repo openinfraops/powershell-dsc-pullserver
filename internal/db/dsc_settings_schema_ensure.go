@@ -76,6 +76,11 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 		// rollout is suspended for every ring (a clean stop) without opening the
 		// gate or clearing the membership. NULL/0 = not paused.
 		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'group_deployment_paused') ALTER TABLE dsc_settings ADD group_deployment_paused BIT NOT NULL DEFAULT 0`)
+		if err != nil {
+			return err
+		}
+		// R10 — global configuration revision counter (see the SQLite remark).
+		_, err = database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'dsc_settings' AND COLUMN_NAME = 'config_revision') ALTER TABLE dsc_settings ADD config_revision INT NOT NULL DEFAULT 0`)
 		return err
 	}
 	_, err := database.Exec(`ALTER TABLE dsc_settings ADD COLUMN reregistration_mode TEXT NOT NULL DEFAULT 'deny'`)
@@ -170,6 +175,16 @@ func EnsureDscSettingsSchema(database *sql.DB, driver string) error {
 	// Progressive rollout (Partie B): global deployment pause. 1 = suspended for
 	// every ring (clean stop, gate stays, membership stays). NULL/0 = not paused.
 	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN group_deployment_paused INTEGER NOT NULL DEFAULT 0`)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		// Column already present: move on to the next one.
+	} else if err != nil {
+		return err
+	}
+	// R10 — global configuration revision counter. Bumped on every configuration
+	// publish so the pull path can detect (at O(1) cost) that a persisted gate
+	// decision predates a publish, instead of recomputing the ring version per
+	// pull. Legacy rows default to 0.
+	_, err = database.Exec(`ALTER TABLE dsc_settings ADD COLUMN config_revision INTEGER NOT NULL DEFAULT 0`)
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		// Column already present: move on to the next one.
 	} else if err != nil {

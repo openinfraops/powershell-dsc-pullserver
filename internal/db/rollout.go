@@ -73,6 +73,12 @@ type GroupGate struct {
 	GroupID          int64
 	State            string
 	Version          string
+	// ConfigRevision is the global configuration revision (dsc_settings
+	// .config_revision) at which this decision was computed. The pull path
+	// compares it to the current revision to reject a decision that predates a
+	// published configuration version (R10) at O(1) cost, instead of recomputing
+	// the ring's version per pull.
+	ConfigRevision   int64
 	Percent          float64
 	AppliedMembers   int
 	ValidatedMembers int
@@ -518,9 +524,9 @@ ON CONFLICT(group_id) DO UPDATE SET gate_enabled = excluded.gate_enabled, promot
 // no row exists yet.
 func GetGroupGate(database *sql.DB, groupID int64) (GroupGate, error) {
 	var g GroupGate
-	err := database.QueryRow(`SELECT group_id, state, COALESCE(version, ''), COALESCE(percent, 100), COALESCE(applied_members, 0), COALESCE(validated_members, 0), COALESCE(total_members, 0), blocking_group_id, COALESCE(blocking_reason, ''), COALESCE(missing_nodes, ''), COALESCE(forced_version, ''), COALESCE(forced_by, ''), COALESCE(forced_reason, ''), COALESCE(forced_at, ''), COALESCE(frozen_manually, 0), COALESCE(deploying_version, ''), COALESCE(updated_at, '')
+	err := database.QueryRow(`SELECT group_id, state, COALESCE(version, ''), COALESCE(config_revision, 0), COALESCE(percent, 100), COALESCE(applied_members, 0), COALESCE(validated_members, 0), COALESCE(total_members, 0), blocking_group_id, COALESCE(blocking_reason, ''), COALESCE(missing_nodes, ''), COALESCE(forced_version, ''), COALESCE(forced_by, ''), COALESCE(forced_reason, ''), COALESCE(forced_at, ''), COALESCE(frozen_manually, 0), COALESCE(deploying_version, ''), COALESCE(updated_at, '')
 		FROM group_gate WHERE group_id = ?`, groupID).Scan(
-		&g.GroupID, &g.State, &g.Version, &g.Percent, &g.AppliedMembers, &g.ValidatedMembers, &g.TotalMembers,
+		&g.GroupID, &g.State, &g.Version, &g.ConfigRevision, &g.Percent, &g.AppliedMembers, &g.ValidatedMembers, &g.TotalMembers,
 		&g.BlockingGroupID, &g.BlockingReason, &g.MissingNodes, &g.ForcedVersion, &g.ForcedBy, &g.ForcedReason, &g.ForcedAt, &g.FrozenManually, &g.DeployingVersion, &g.UpdatedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -534,10 +540,10 @@ func GetGroupGate(database *sql.DB, groupID int64) (GroupGate, error) {
 // setGroupGateState upserts the materialized gate row.
 func setGroupGateState(database *sql.DB, driver string, g GroupGate) error {
 	now := NowValue(driver)
-	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, version, percent, applied_members, validated_members, total_members, blocking_group_id, blocking_reason, missing_nodes, forced_version, forced_by, forced_reason, forced_at, frozen_manually, deploying_version, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, percent = excluded.percent, applied_members = excluded.applied_members, validated_members = excluded.validated_members, total_members = excluded.total_members, blocking_group_id = excluded.blocking_group_id, blocking_reason = excluded.blocking_reason, missing_nodes = excluded.missing_nodes, forced_version = excluded.forced_version, forced_by = excluded.forced_by, forced_reason = excluded.forced_reason, forced_at = excluded.forced_at, frozen_manually = excluded.frozen_manually, deploying_version = excluded.deploying_version, updated_at = ?`,
-		g.GroupID, g.State, g.Version, g.Percent, g.AppliedMembers, g.ValidatedMembers, g.TotalMembers,
+	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, version, config_revision, percent, applied_members, validated_members, total_members, blocking_group_id, blocking_reason, missing_nodes, forced_version, forced_by, forced_reason, forced_at, frozen_manually, deploying_version, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, config_revision = excluded.config_revision, percent = excluded.percent, applied_members = excluded.applied_members, validated_members = excluded.validated_members, total_members = excluded.total_members, blocking_group_id = excluded.blocking_group_id, blocking_reason = excluded.blocking_reason, missing_nodes = excluded.missing_nodes, forced_version = excluded.forced_version, forced_by = excluded.forced_by, forced_reason = excluded.forced_reason, forced_at = excluded.forced_at, frozen_manually = excluded.frozen_manually, deploying_version = excluded.deploying_version, updated_at = ?`,
+		g.GroupID, g.State, nullIfEmpty(g.Version), g.ConfigRevision, g.Percent, g.AppliedMembers, g.ValidatedMembers, g.TotalMembers,
 		g.BlockingGroupID, g.BlockingReason, g.MissingNodes, g.ForcedVersion, g.ForcedBy, g.ForcedReason, g.ForcedAt, g.FrozenManually, nullIfEmpty(g.DeployingVersion), now, now)
 	return err
 }
@@ -747,6 +753,69 @@ func PullGateDecision(database *sql.DB, agentID string) (GateDecision, error) {
 	return dec, nil
 }
 
+// currentConfigRevision returns the global configuration revision counter
+// (dsc_settings.config_revision). It is bumped on every configuration publish,
+// and the rollout monitor stamps each persisted gate decision with the revision
+// it saw, so the pull path can reject a decision that predates a publish (R10)
+// at O(1) cost — independent of ring size. A missing column / row (a legacy DB
+// before the counter, or a test without the column) yields 0.
+func currentConfigRevision(database *sql.DB) int64 {
+	var rev int64
+	if err := database.QueryRow(`SELECT config_revision FROM dsc_settings WHERE id = 1`).Scan(&rev); err != nil {
+		// Fail open on the counter itself is safe: when the counter does not
+		// exist it stays 0, so a decision stamped 0 is never wrongly rejected.
+		return 0
+	}
+	return rev
+}
+
+// bumpConfigRevision increments the global configuration revision counter and
+// returns the new value. It is called on every configuration publish so the pull
+// path can detect (at O(1) cost) that a persisted gate decision predates the
+// publish (R10). When the row is missing it initializes the counter to 1.
+func bumpConfigRevision(database *sql.DB) (int64, error) {
+	tx, err := database.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	rev, err := bumpConfigRevisionTx(tx)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return rev, nil
+}
+
+// bumpConfigRevisionTx is bumpConfigRevision scoped to an existing transaction,
+// so a configuration publication and its revision bump commit atomically.
+func bumpConfigRevisionTx(tx *sql.Tx) (int64, error) {
+	res, err := tx.Exec(`UPDATE dsc_settings SET config_revision = config_revision + 1 WHERE id = 1`)
+	if err != nil {
+		// No counter yet (a legacy or minimal DB without the dsc_settings table /
+		// column): no-op. The counter stays 0, so no persisted decision is ever
+		// rejected on revision grounds, and the next schema ensure adds it.
+		if isMissingColumn(err) || isMissingTable(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		// Settings row missing (defensive): initialize the counter to 1.
+		if _, err := tx.Exec(`INSERT INTO dsc_settings (id, config_revision) VALUES (1, 1)`); err != nil {
+			return 0, err
+		}
+		return 1, nil
+	}
+	var rev int64
+	if err := tx.QueryRow(`SELECT config_revision FROM dsc_settings WHERE id = 1`).Scan(&rev); err != nil {
+		return 0, err
+	}
+	return rev, nil
+}
+
 // rolloutGateStaleBound is how old a persisted gate decision may be before it is
 // no longer trusted (fail closed). It is twice the configured monitor interval,
 // clamped to a hard ceiling, so a stalled monitor (or a very long interval)
@@ -772,26 +841,30 @@ func rolloutGateStaleBound() time.Duration {
 // persistedGateFreshness reports whether a persisted gate decision can still be
 // trusted, with a human reason when it cannot (R10). A decision must not release
 // a ring when it is stale (the monitor may be stuck, or a long interval) or when
-// it was computed for a different configuration version than the ring's current
-// one (a new version was published but the monitor has not re-evaluated yet).
-// Callers must fail closed (blocked) when it returns ok=false.
+// it was computed for a different configuration version than the current one (a
+// new version was published but the monitor has not re-evaluated yet). Callers
+// must fail closed (blocked) when it returns ok=false.
 //
-// The version comparison only applies to a release decision (open/forced_open),
+// The revision comparison only applies to a release decision (open/forced_open),
 // where staleness would actually release a version; a closed/frozen/error
 // decision is always safe to keep. The staleness bound always applies.
-func persistedGateFreshness(database *sql.DB, groupID int64, state, version, updatedAt string) (bool, string) {
+//
+// currentRevision is the global configuration revision read once by the caller
+// (currentConfigRevision) and configRevision is the revision stamped on the
+// persisted decision. Comparing the two is O(1) — it never recomputes the ring's
+// version per member, which is what keeps the pull path constant regardless of
+// ring size (R10 perf regression fix).
+func persistedGateFreshness(currentRevision int64, state string, configRevision int64, updatedAt string) (bool, string) {
 	// Bounded staleness: a decision older than the bound is no longer trusted.
 	if ts, ok := parseDBTimeString(updatedAt); !ok || time.Since(ts) > rolloutGateStaleBound() {
 		return false, "persisted decision is stale (monitor may be delayed or stopped)"
 	}
-	// Version freshness: for a release decision, the decision must be for the
-	// ring's current configuration version. A legacy row with no stored version
-	// relies on the staleness bound above; a mismatch is what we detect here.
-	if !isBlockedGateState(state) && version != "" {
-		cur := currentGroupVersion(database, groupID)
-		if version != cur {
-			return false, "persisted decision is for a different configuration version"
-		}
+	// Revision freshness: for a release decision, the decision must have been
+	// computed for the current configuration revision. A legacy row stamped 0
+	// (before the counter) matches a counter that is still 0; a mismatch means a
+	// publish happened and the monitor has not re-evaluated the ring yet.
+	if !isBlockedGateState(state) && configRevision != currentRevision {
+		return false, "persisted decision is for a different configuration version"
 	}
 	return true, ""
 }
@@ -803,14 +876,16 @@ func readPersistedGate(database *sql.DB, groupID int64, groupName string) (GateD
 	var state, version, blockingReason, missingNodes, forcedVersion, forcedBy, forcedReason, forcedAt, updatedAt string
 	var percent float64
 	var applied, validated, total, frozenManually int
+	var configRevision int64
 	var blockingGroupID sql.NullInt64
-	err := database.QueryRow(`SELECT group_id, state, COALESCE(version, ''), COALESCE(percent, 100),
+	rev := currentConfigRevision(database)
+	err := database.QueryRow(`SELECT group_id, state, COALESCE(version, ''), COALESCE(config_revision, 0), COALESCE(percent, 100),
 		COALESCE(applied_members, 0), COALESCE(validated_members, 0), COALESCE(total_members, 0),
 		blocking_group_id, COALESCE(blocking_reason, ''), COALESCE(missing_nodes, ''),
 		COALESCE(forced_version, ''), COALESCE(forced_by, ''), COALESCE(forced_reason, ''),
 		COALESCE(forced_at, ''), COALESCE(frozen_manually, 0), COALESCE(updated_at, '')
 		FROM group_gate WHERE group_id = ?`, groupID).Scan(
-		&groupID, &state, &version, &percent, &applied, &validated, &total,
+		&groupID, &state, &version, &configRevision, &percent, &applied, &validated, &total,
 		&blockingGroupID, &blockingReason, &missingNodes, &forcedVersion, &forcedBy,
 		&forcedReason, &forcedAt, &frozenManually, &updatedAt)
 	if err != nil {
@@ -820,9 +895,9 @@ func readPersistedGate(database *sql.DB, groupID int64, groupName string) (GateD
 		return gateErrorDecision(groupName, "read group gate", err), nil
 	}
 	// A persisted decision that is stale (older than the bound) or computed for a
-	// different configuration version must not release the ring (R10): fail closed
-	// and let the monitor refresh it.
-	if ok, reason := persistedGateFreshness(database, groupID, state, version, updatedAt); !ok {
+	// different configuration revision must not release the ring (R10): fail closed
+	// and let the monitor refresh it. The revision is compared at O(1) cost.
+	if ok, reason := persistedGateFreshness(rev, state, configRevision, updatedAt); !ok {
 		return GateDecision{Blocked: true, State: GateStateError, GroupName: groupName,
 			Reason: fmt.Sprintf("group %q: %s", groupName, reason)}, nil
 	}
@@ -841,8 +916,9 @@ func readPersistedGate(database *sql.DB, groupID int64, groupName string) (GateD
 // it stays a single read. A gated ring with no persisted decision is treated as
 // blocking (fail closed).
 func pullOrphanGate(database *sql.DB) (GateDecision, error) {
+	rev := currentConfigRevision(database)
 	rows, err := database.Query(`
-		SELECT d.id, g.state, COALESCE(g.version, ''), COALESCE(g.updated_at, '')
+		SELECT d.id, g.state, COALESCE(g.config_revision, 0), COALESCE(g.updated_at, '')
 		FROM deployment_groups d
 		LEFT JOIN group_rollout_policy p ON p.group_id = d.id
 		LEFT JOIN group_gate g ON g.group_id = d.id
@@ -854,8 +930,9 @@ func pullOrphanGate(database *sql.DB) (GateDecision, error) {
 	for rows.Next() {
 		var groupID int64
 		var state sql.NullString
-		var version, updatedAt string
-		if err := rows.Scan(&groupID, &state, &version, &updatedAt); err != nil {
+		var configRevision int64
+		var updatedAt string
+		if err := rows.Scan(&groupID, &state, &configRevision, &updatedAt); err != nil {
 			return gateErrorDecision("Orphaned", "read group gate", err), nil
 		}
 		// A gated ring with no persisted gate row (monitor not yet run) must not
@@ -864,9 +941,9 @@ func pullOrphanGate(database *sql.DB) (GateDecision, error) {
 			return GateDecision{Blocked: true, State: GateStateClosed, GroupName: "Orphaned",
 				Reason: "orphans wait for a gated deployment ring"}, nil
 		}
-		// A gated ring persisted open but stale / for a different version must not
+		// A gated ring persisted open but stale / for a different revision must not
 		// open the orphan ring (R10): fail closed.
-		if ok, reason := persistedGateFreshness(database, groupID, state.String, version, updatedAt); !ok {
+		if ok, reason := persistedGateFreshness(rev, state.String, configRevision, updatedAt); !ok {
 			return GateDecision{Blocked: true, State: GateStateClosed, GroupName: "Orphaned",
 				Reason: fmt.Sprintf("orphans wait: gated ring id=%d %s", groupID, reason)}, nil
 		}
@@ -1149,11 +1226,15 @@ func ForceGroupGateOpen(database *sql.DB, driver string, groupID int64, actor, r
 		return fmt.Errorf("a justification is required to force the gate open")
 	}
 	version := currentGroupVersion(database, groupID)
+	// Stamp the current global configuration revision too, so the forced-open
+	// decision is not rejected by the pull path as "for a different version" (R10)
+	// until the next publish actually invalidates it.
+	revision := currentConfigRevision(database)
 	now := NowValue(driver)
-	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, version, forced_version, forced_by, forced_reason, forced_at, frozen_manually, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, forced_version = excluded.forced_version, forced_by = excluded.forced_by, forced_reason = excluded.forced_reason, forced_at = excluded.forced_at, frozen_manually = 0, updated_at = ?`,
-		groupID, GateStateForcedOpen, version, version, nullIfEmpty(actor), nullIfEmpty(reason), now, now, now)
+	_, err := database.Exec(`INSERT INTO group_gate (group_id, state, version, config_revision, forced_version, forced_by, forced_reason, forced_at, frozen_manually, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, config_revision = excluded.config_revision, forced_version = excluded.forced_version, forced_by = excluded.forced_by, forced_reason = excluded.forced_reason, forced_at = excluded.forced_at, frozen_manually = 0, updated_at = ?`,
+		groupID, GateStateForcedOpen, version, revision, version, nullIfEmpty(actor), nullIfEmpty(reason), now, now, now)
 	if err != nil {
 		return err
 	}
@@ -1233,9 +1314,12 @@ func ListGroupGateEvents(database *sql.DB, groupID int64, limit int) ([]GateEven
 // ensureGroupGateRefreshed recomputes and persists a group's gate state. It is
 // used by the rollout monitor to drive promotion and alerts without a node pull.
 // The version argument is the configuration version the decision was computed
-// for (currentGroupVersion for that ring); it is persisted so the pull path can
-// reject a decision that predates a published version (R10).
-func ensureGroupGateRefreshed(database *sql.DB, driver string, groupID int64, groupName, version string) (GateDecision, error) {
+// for (currentGroupVersion for that ring); it is persisted so the forced-open
+// path can scope a force to a specific release. The revision argument is the
+// current global configuration revision (currentConfigRevision), persisted so the
+// pull path can reject a decision that predates a published version (R10) at
+// O(1) cost.
+func ensureGroupGateRefreshed(database *sql.DB, driver string, groupID int64, groupName, version string, revision int64) (GateDecision, error) {
 	dec, err := evaluateGroupGate(database, groupID, groupName)
 	if err != nil {
 		return dec, err
@@ -1244,6 +1328,7 @@ func ensureGroupGateRefreshed(database *sql.DB, driver string, groupID int64, gr
 	g.State = dec.State
 	g.GroupID = groupID
 	g.Version = version
+	g.ConfigRevision = revision
 	if dec.State == GateStateOpen || dec.State == GateStateForcedOpen {
 		g.Percent = 100
 		g.BlockingReason = ""
@@ -1348,6 +1433,10 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// The global configuration revision is read once per tick (O(1)) and stamped
+	// on every ring's persisted decision, so a later publish invalidates them all
+	// (R10) at O(1) cost on the pull path.
+	revision := currentConfigRevision(database)
 	blocked := 0
 	autoFrozen := 0
 	evalErrors := 0
@@ -1363,7 +1452,8 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 		// Partie B.1: reconcile the version-scoped deployment window (open on a
 		// version change, close on target/freeze) so the promotion denominator is
 		// stable for the whole roll. currentGroupVersion is O(ring), computed once
-		// per ring per tick.
+		// per ring per tick (the monitor is allowed to be O(ring); the pull path
+		// must not be).
 		curVersion := currentGroupVersion(database, g.ID)
 		_ = reconcileDeploymentWindow(database, driver, g.ID, curVersion, prev)
 		dec, err := evaluateGroupGate(database, g.ID, g.Name)
@@ -1376,7 +1466,7 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 		}
 		// Persist the live decision so the tracking screen / API are consistent
 		// even when no node is currently pulling.
-		_, _ = ensureGroupGateRefreshed(database, driver, g.ID, g.Name, curVersion)
+		_, _ = ensureGroupGateRefreshed(database, driver, g.ID, g.Name, curVersion, revision)
 
 		if !dec.Blocked {
 			continue

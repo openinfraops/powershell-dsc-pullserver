@@ -80,6 +80,15 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 			}
 		}
 	}
+	if changed > 0 {
+		// A compiled-configuration publish invalidates every persisted gate
+		// decision (R10), so bump the global configuration revision atomically
+		// with the content change. This lets the pull path reject a decision that
+		// predates the publish at O(1) cost.
+		if _, err := bumpConfigRevisionTx(tx); err != nil {
+			return 0, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}

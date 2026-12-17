@@ -275,6 +275,7 @@ CREATE TABLE dsc_settings (
     drift_max_resources_per_report INT NULL,
     registration_validation_mode NVARCHAR(20) NOT NULL DEFAULT 'strict',
     group_deployment_enabled BIT NOT NULL DEFAULT 0,
+    config_revision INT NOT NULL DEFAULT 0,
     updated_at DATETIME NOT NULL DEFAULT GETUTCDATE()
 );
 IF NOT EXISTS (SELECT 1 FROM dsc_settings WHERE id = 1)
@@ -440,6 +441,7 @@ CREATE TABLE group_gate (
     group_id BIGINT PRIMARY KEY,
     state NVARCHAR(32) NOT NULL DEFAULT 'open',
     version NVARCHAR(128) NULL,
+    config_revision INT NOT NULL DEFAULT 0,
     percent FLOAT NOT NULL DEFAULT 100,
     applied_members INT NOT NULL DEFAULT 0,
     validated_members INT NOT NULL DEFAULT 0,

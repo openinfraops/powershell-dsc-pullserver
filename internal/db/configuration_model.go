@@ -12,8 +12,21 @@ import (
 // mofFile: content of the MOF file (BLOB).
 // uploadDate: upload date.
 func CreateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) error {
-	_, err := db.Exec(`INSERT INTO configuration_model (name, uploaded_by, mof_file, original_name) VALUES (?, ?, ?, ?)`, cm.Name, cm.UploadedBy, cm.MofFile, cm.OriginalName)
-	return err
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Bump the global configuration revision so the rollout gate pull path can
+	// detect (at O(1) cost) that a persisted gate decision predates this publish
+	// (R10). It commits atomically with the insert.
+	if _, err := bumpConfigRevisionTx(tx); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO configuration_model (name, uploaded_by, mof_file, original_name) VALUES (?, ?, ?, ?)`, cm.Name, cm.UploadedBy, cm.MofFile, cm.OriginalName); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func GetConfigurationModel(db *sql.DB, id int64) (*schema.ConfigurationModel, error) {
@@ -87,8 +100,21 @@ func ListConfigurationModels(db *sql.DB) ([]schema.ConfigurationModel, error) {
 }
 
 func UpdateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) error {
-	_, err := db.Exec(`UPDATE configuration_model SET name = ?, uploaded_by = ?, mof_file = ? WHERE id = ?`, cm.Name, cm.UploadedBy, cm.MofFile, cm.ID)
-	return err
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Bump the global configuration revision so the rollout gate pull path can
+	// detect (at O(1) cost) that a persisted gate decision predates this publish
+	// (R10). It commits atomically with the update.
+	if _, err := bumpConfigRevisionTx(tx); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE configuration_model SET name = ?, uploaded_by = ?, mof_file = ? WHERE id = ?`, cm.Name, cm.UploadedBy, cm.MofFile, cm.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func DeleteConfigurationModel(db *sql.DB, id int64) error {

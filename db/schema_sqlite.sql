@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS group_gate (
     group_id INTEGER PRIMARY KEY,
     state TEXT NOT NULL DEFAULT 'open',
     version TEXT,
+    config_revision INTEGER NOT NULL DEFAULT 0,
     percent REAL NOT NULL DEFAULT 100,
     applied_members INTEGER NOT NULL DEFAULT 0,
     validated_members INTEGER NOT NULL DEFAULT 0,
@@ -280,6 +281,7 @@ CREATE TABLE IF NOT EXISTS dsc_settings (
     drift_max_resources_per_report INTEGER NULL,
     registration_validation_mode TEXT NOT NULL DEFAULT 'strict',
     group_deployment_enabled INTEGER NOT NULL DEFAULT 0,
+    config_revision INTEGER NOT NULL DEFAULT 0,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 INSERT OR IGNORE INTO dsc_settings (id, certificate_rotation_enabled, certificate_renewal_days, legacy_imported) VALUES (1, 0, 30, 1);

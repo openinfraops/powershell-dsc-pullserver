@@ -76,6 +76,7 @@ func ensureRolloutSchemaSQLite(database *sql.DB) error {
 			group_id INTEGER PRIMARY KEY,
 			state TEXT NOT NULL DEFAULT 'open',
 			version TEXT,
+			config_revision INTEGER NOT NULL DEFAULT 0,
 			percent REAL NOT NULL DEFAULT 100,
 			applied_members INTEGER NOT NULL DEFAULT 0,
 			validated_members INTEGER NOT NULL DEFAULT 0,
@@ -135,6 +136,13 @@ func ensureRolloutSchemaSQLite(database *sql.DB) error {
 	if err := addColumnSQLite(database, "group_gate", "deploying_version", `ALTER TABLE group_gate ADD COLUMN deploying_version TEXT NULL`); err != nil {
 		return err
 	}
+	// R10 — group_gate stamps the global configuration revision the decision was
+	// computed for, so the pull path can reject a decision that predates a
+	// published version at O(1) cost (instead of recomputing the ring version per
+	// pull). Legacy rows get the default 0.
+	if err := addColumnSQLite(database, "group_gate", "config_revision", `ALTER TABLE group_gate ADD COLUMN config_revision INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -184,6 +192,7 @@ func ensureRolloutSchemaMSSQL(database *sql.DB) error {
 			group_id INT PRIMARY KEY,
 			state NVARCHAR(32) NOT NULL DEFAULT 'open',
 			version NVARCHAR(128) NULL,
+			config_revision INT NOT NULL DEFAULT 0,
 			percent FLOAT NOT NULL DEFAULT 100,
 			applied_members INT NOT NULL DEFAULT 0,
 			validated_members INT NOT NULL DEFAULT 0,
@@ -233,6 +242,9 @@ func ensureRolloutSchemaMSSQL(database *sql.DB) error {
 		return err
 	}
 	if _, err := database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'group_gate' AND COLUMN_NAME = 'deploying_version') ALTER TABLE group_gate ADD deploying_version NVARCHAR(128) NULL`); err != nil {
+		return err
+	}
+	if _, err := database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'group_gate' AND COLUMN_NAME = 'config_revision') ALTER TABLE group_gate ADD config_revision INT NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
 	return nil
