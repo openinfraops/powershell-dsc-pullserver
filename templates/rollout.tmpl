@@ -63,6 +63,10 @@
                         <div class="form-check">
                             <input id="rp-gate-enabled" type="checkbox" class="form-check-input">
                             <label for="rp-gate-enabled" class="form-check-label">Gate enabled</label>
+                            <span class="rollout-help" tabindex="0">
+                                <i class="fas fa-info-circle text-muted"></i>
+                                <span class="rollout-help-text">Si activé (défaut), ce ring est modéré par la porte de déploiement : ses nœuds ne reçoivent la nouvelle configuration qu'après validation par le monitor (promotion % atteint, tolérance d'échec, dépendances respectées). Si désactivé, il repasse en legacy : chaque nœud est servi immédiatement, sans modération ni attente, même si le master switch est ON.</span>
+                            </span>
                         </div>
                         <div class="mt-2 d-flex align-items-center">
                             <button id="rp-save" class="btn btn-primary btn-sm" type="button">Save policy</button>
@@ -97,5 +101,42 @@
         </div>
     </div>
 </div>
+<style>
+    /* Tooltip d'aide (Gate enabled): CSS pur, instantané et sans dépendance JS.
+       Il s'affiche au survol ou au focus (tabindex=0) du bouton "?" et flèche
+       vers le haut. pointer-events:none sur la bulle évite le clignotement. */
+    .rollout-help { position: relative; display: inline-block; margin-left: .25rem; cursor: help; vertical-align: middle; }
+    .rollout-help .rollout-help-text {
+        visibility: hidden; opacity: 0;
+        width: 340px; max-width: 60vw;
+        background: #212529; color: #fff;
+        border-radius: 4px; padding: 8px 10px;
+        font-size: .8rem; font-weight: 400; line-height: 1.4; text-align: left;
+        white-space: normal; z-index: 2000;
+        position: absolute; bottom: calc(100% + 8px); left: 50%;
+        transform: translateX(-50%);
+        transition: opacity 0.15s ease, visibility 0.15s;
+        pointer-events: none;
+        box-shadow: 0 2px 8px rgba(0,0,0,.2);
+    }
+    .rollout-help .rollout-help-text::after {
+        content: ""; position: absolute; top: 100%; left: 50%;
+        transform: translateX(-50%);
+        border: 6px solid transparent; border-top-color: #212529;
+    }
+    .rollout-help:hover .rollout-help-text,
+    .rollout-help:focus .rollout-help-text { visibility: visible; opacity: 1; }
+    /* Encadré rouge affichant la raison de blocage d'un gate (tableau + détail).
+       Il n'apparaît que lorsqu'un gate est bloqué (reason non vide). */
+    .rollout-blocking-badge {
+        display: inline-block;
+        color: #842029; background: #f8d7da;
+        border: 1px solid #f1aeb5;
+        border-radius: 4px;
+        padding: 2px 8px;
+        font-size: .85rem; font-weight: 600;
+        line-height: 1.3;
+    }
+</style>
 <script src="{{asset "/web/rollout.js"}}"></script>
 {{end}}

@@ -49,6 +49,18 @@
         return td;
     }
 
+    // blockingCell returns a <td> for the "Blocking reason" table column. When a
+    // gate is blocked (a non-empty reason) the reason is drawn as a red, framed
+    // box so the operator sees it immediately; otherwise the cell is empty.
+    function blockingCell(reason) {
+        const td = document.createElement('td');
+        if (reason) {
+            td.className = 'rollout-blocking-badge';
+            td.textContent = reason;
+        }
+        return td;
+    }
+
     function renderMasterBadge() {
         const b = document.getElementById('rollout-master-badge');
         if (state.enabled) {
@@ -129,7 +141,7 @@
 
             tr.appendChild(cell((prog.validated || 0) + '/' + (prog.total || 0)));
             tr.appendChild(cell(promo));
-            tr.appendChild(cell(gate.blocking_reason || ''));
+            tr.appendChild(blockingCell(gate.blocking_reason));
 
             const actionCell = document.createElement('td');
             actionCell.className = 'text-right';
@@ -204,7 +216,14 @@
         renderDt(dl, 'State', stateWrap);
         renderDt(dl, 'Members', (gate.applied_members || 0) + ' applied / ' + (gate.validated_members || 0) + ' validated / ' + (gate.total_members || 0) + ' total');
         renderDt(dl, 'Percent', gate.percent == null ? '-' : (gate.percent + '%'));
-        renderDt(dl, 'Blocking', gate.blocking_reason || 'none');
+        if (gate.blocking_reason) {
+            const box = document.createElement('span');
+            box.className = 'rollout-blocking-badge';
+            box.textContent = gate.blocking_reason;
+            renderDt(dl, 'Blocking', box);
+        } else {
+            renderDt(dl, 'Blocking', 'none');
+        }
         renderDt(dl, 'Forced', gate.forced_by ? (gate.forced_by + ' (' + (gate.forced_reason || '') + ')') : 'no');
         // Partie B.1: an open version-scoped deployment window (stable denominator).
         renderDt(dl, 'Deploying window', gate.deploying_version ? ('version ' + gate.deploying_version + ' (members pinned)') : 'closed (live membership)');
