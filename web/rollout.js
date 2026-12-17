@@ -9,7 +9,11 @@
 (function () {
     'use strict';
 
-    const isAdmin = !!(window.currentUser && window.currentUser.role === 'admin');
+    // The admin role is populated asynchronously by user_session.js (fetch of
+    // /api/v1/my), which dispatches 'userReady' once window.currentUser is set.
+    // We therefore must NOT snapshot isAdmin at script load: it is false at that
+    // point for everyone. We re-evaluate it on 'userReady' (see below).
+    let isAdmin = false;
     let state = { groups: [], enabled: false, paused: false, selectedId: null };
 
     function apiUrl(path) { return path; }
@@ -222,32 +226,36 @@
         const ul = document.getElementById('rollout-deps');
         const deps = (g.dependencies || []).map(Number);
         ul.replaceChildren();
-        state.groups.filter(function (x) { return !x.orphaned; }).forEach(function (x) {
-            const li = document.createElement('li');
-            const nameSpan = document.createElement('span');
-            nameSpan.textContent = x.name;
-            li.appendChild(nameSpan);
-            const has = deps.indexOf(Number(x.id)) !== -1;
-            if (has && isAdmin) {
-                const btn = document.createElement('button');
-                btn.className = 'btn btn-outline-danger btn-xs dep-remove';
-                btn.setAttribute('data-id', String(x.id));
-                btn.textContent = 'remove';
-                btn.addEventListener('click', function (e) {
-                    e.stopPropagation();
-                    removeDep(g.id, Number(btn.getAttribute('data-id')));
-                });
-                li.appendChild(btn);
-            }
-            ul.appendChild(li);
-        });
-        if (ul.children.length === 0) {
+        // Only list REAL upstream dependencies (not every ring). Each real
+        // dependency gets a "remove" button for admins.
+        if (deps.length === 0) {
             const li = document.createElement('li');
             li.className = 'text-muted small';
             li.textContent = 'No upstream dependencies.';
             ul.appendChild(li);
+        } else {
+            deps.forEach(function (depId) {
+                const x = state.groups.find(function (gr) { return Number(gr.id) === Number(depId); });
+                if (!x) { return; }
+                const li = document.createElement('li');
+                const nameSpan = document.createElement('span');
+                nameSpan.textContent = x.name;
+                li.appendChild(nameSpan);
+                if (isAdmin) {
+                    const btn = document.createElement('button');
+                    btn.className = 'btn btn-outline-danger btn-xs dep-remove';
+                    btn.setAttribute('data-id', String(x.id));
+                    btn.textContent = 'remove';
+                    btn.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        removeDep(g.id, Number(btn.getAttribute('data-id')));
+                    });
+                    li.appendChild(btn);
+                }
+                ul.appendChild(li);
+            });
         }
-        // populate add selector
+        // populate add selector (exclude self and already-added dependencies)
         const sel = document.getElementById('rollout-deps-select');
         sel.replaceChildren();
         state.groups.filter(function (x) { return !x.orphaned && Number(x.id) !== Number(g.id) && deps.indexOf(Number(x.id)) === -1; })
@@ -323,9 +331,15 @@
             document.getElementById('rollout-detail').style.display = 'none';
             state.selectedId = null;
         });
-        if (!isAdmin) { return; }
+        // Bind the admin-only controls unconditionally: they are hidden for
+        // non-admins by the render functions, and each handler re-checks
+        // isAdmin at click time as defense in depth (matching the server). This
+        // avoids a race where isAdmin is still false when bindButtons first runs
+        // (before userReady), which would leave these controls permanently inert
+        // for admins too.
         // Global pause / resume (Partie B.2): a clean stop for every ring.
         document.getElementById('rollout-pause-btn').addEventListener('click', function () {
+            if (!isAdmin) { return; }
             const paused = !state.paused;
             req('PUT', '/api/v1/rollout/pause', { paused: paused }).then(function () { load(); }).catch(function (err) { alert(err.message); });
         });
@@ -339,6 +353,7 @@
             doAction('/api/v1/rollout/gates/' + state.selectedId + '/unfreeze', document.getElementById('rollout-action-reason').value, 'unfrozen');
         });
         document.getElementById('rp-save').addEventListener('click', function () {
+            if (!isAdmin) { return; }
             const g = findGroup(state.selectedId);
             if (!g) { return; }
             const reason = document.getElementById('rp-reason').value;
@@ -352,6 +367,7 @@
             req('PUT', '/api/v1/rollout/groups/' + state.selectedId + '/policy', body).then(function () { load(); }).catch(function (err) { alert(err.message); });
         });
         document.getElementById('rollout-deps-add-btn').addEventListener('click', function () {
+            if (!isAdmin) { return; }
             const sel = document.getElementById('rollout-deps-select');
             if (!sel.value) { return; }
             req('POST', '/api/v1/rollout/groups/' + state.selectedId + '/dependencies', { depends_on_group_id: Number(sel.value) })
@@ -360,11 +376,20 @@
     }
 
     function removeDep(groupId, depId) {
+        if (!isAdmin) { return; }
         req('DELETE', '/api/v1/rollout/groups/' + groupId + '/dependencies/' + depId).then(function () { load(); }).catch(function (err) { alert(err.message); });
     }
 
     document.addEventListener('DOMContentLoaded', function () {
         bindButtons();
+        load();
+    });
+    // Re-evaluate the admin role once the current user is available. bindButtons
+    // already ran on DOMContentLoaded with isAdmin=false (the role is only
+    // fetched asynchronously), so the admin-only controls are bound but hidden.
+    // Re-render now so an admin sees and can use them.
+    window.addEventListener('userReady', function () {
+        isAdmin = !!(window.currentUser && window.currentUser.role === 'admin');
         load();
     });
 })();
