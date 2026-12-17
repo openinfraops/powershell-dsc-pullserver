@@ -16,19 +16,23 @@
 
     <div class="card">
         <div class="card-body">
-            <!-- Recap: état / membres / % de complétion -->
-            <div class="row text-center mb-2">
-                <div class="col-4">
-                    <div class="small text-muted">State</div>
-                    <div id="rd-state" class="mt-1"></div>
+            <!-- Recap (vertical, compact): état / membres / % complétion / forced -->
+            <div class="recap mb-3">
+                <div class="recap-row">
+                    <span class="recap-label">State</span>
+                    <span class="recap-value" id="rd-state"></span>
                 </div>
-                <div class="col-4">
-                    <div class="small text-muted">Members</div>
-                    <div id="rd-members" class="h6 mb-0 mt-2"></div>
+                <div class="recap-row">
+                    <span class="recap-label">Members</span>
+                    <span class="recap-value" id="rd-members"></span>
                 </div>
-                <div class="col-4">
-                    <div class="small text-muted">Validated</div>
-                    <div id="rd-percent" class="h6 mb-0 mt-2"></div>
+                <div class="recap-row">
+                    <span class="recap-label">Validated</span>
+                    <span class="recap-value" id="rd-percent"></span>
+                </div>
+                <div class="recap-row">
+                    <span class="recap-label">Forced</span>
+                    <span class="recap-value" id="rd-forced"></span>
                 </div>
             </div>
 
@@ -36,7 +40,7 @@
             <div id="rd-blocking" style="display:none;"></div>
 
             <!-- Paramètres généraux du ring -->
-            <h6 class="mt-3">Ring parameters</h6>
+            <h6 class="section-title">Ring parameters</h6>
             <div id="rollout-policy-form" class="mb-3">
                 <div class="form-row">
                     <div class="form-group col-3">
@@ -72,10 +76,7 @@
             </div>
             <div id="rollout-policy-note" class="text-muted small"></div>
 
-            <!-- Détails secondaires du gate -->
-            <dl id="rollout-detail-gate" class="small mb-0"></dl>
-
-            <h6 class="mt-4">Dependencies</h6>
+            <h6 class="section-title">Dependencies</h6>
             <ul id="rollout-deps" class="mb-2"></ul>
             <div id="rollout-deps-add" class="d-flex align-items-center">
                 <select id="rollout-deps-select" class="form-control form-control-sm mr-2" style="max-width:220px;"></select>
@@ -83,7 +84,7 @@
             </div>
             <div id="rollout-deps-note" class="text-muted small" style="display:none;"></div>
 
-            <h6 class="mt-4">Actions</h6>
+            <h6 class="section-title">Actions</h6>
             <div id="rollout-actions">
                 <button id="rollout-force-btn" class="btn btn-warning btn-sm" type="button">Force open</button>
                 <button id="rollout-freeze-btn" class="btn btn-danger btn-sm" type="button">Freeze</button>
@@ -91,7 +92,7 @@
                 <input id="rollout-action-reason" type="text" class="form-control form-control-sm ml-2" placeholder="Justification" style="max-width:280px;display:inline-block;width:auto;vertical-align:middle;">
             </div>
 
-            <h6 class="mt-4">Gate history</h6>
+            <h6 class="section-title">Gate history</h6>
             <table id="rollout-events" class="table table-sm table-striped" style="width:100%">
                 <thead>
                     <tr><th>Action</th><th>Version</th><th>Percent</th><th>Actor</th><th>Reason</th><th>At</th></tr>
@@ -102,6 +103,28 @@
     </div>
 </div>
 <style>
+    /* Recap (état / membres / % complétion / forced) : liste verticale compacte. */
+    .recap { font-size: .85rem; }
+    .recap-row {
+        display: flex; justify-content: space-between; align-items: center;
+        padding: .3rem 0; border-bottom: 1px solid #f0f2f5;
+    }
+    .recap-row:last-child { border-bottom: none; }
+    .recap-label { color: #6c757d; }
+    .recap-value { text-align: right; font-weight: 500; }
+
+    /* Titre de section (Ring parameters / Dependencies / Actions / Gate history):
+       libellé en petites capitales suivi d'un filet qui s'étire à droite. */
+    .section-title {
+        display: flex; align-items: center;
+        color: #495057; font-weight: 600;
+        font-size: .8rem; text-transform: uppercase; letter-spacing: .04em;
+        margin-top: 1.75rem; margin-bottom: .75rem;
+    }
+    .section-title::after {
+        content: ""; flex: 1; border-bottom: 1px solid #e9ecef; margin-left: 1rem;
+    }
+
     /* Tooltip d'aide (Gate enabled): CSS pur, instantané et sans dépendance JS. */
     .rollout-help { position: relative; display: inline-block; margin-left: .25rem; cursor: help; vertical-align: middle; }
     .rollout-help .rollout-help-text {

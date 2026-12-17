@@ -194,20 +194,6 @@
         loadEvents(id);
     }
 
-    function renderDt(dl, label, valueNode) {
-        const dt = document.createElement('dt');
-        dt.textContent = label;
-        dl.appendChild(dt);
-        const dd = document.createElement('dd');
-        if (typeof valueNode === 'string') {
-            dd.textContent = valueNode;
-        } else if (valueNode) {
-            dd.appendChild(valueNode);
-        }
-        dl.appendChild(dd);
-        return dd;
-    }
-
     function renderGate(g) {
         const gate = g.gate || {};
         // Summary recap (state / members / completion %).
@@ -234,12 +220,11 @@
             blockEl.textContent = '';
         }
 
-        // Secondary gate detail (not part of the key recap). The version-scoped
-        // "deploying window" is intentionally not shown: it is an internal
-        // denominator detail with limited operator value.
-        const dl = document.getElementById('rollout-detail-gate');
-        dl.replaceChildren();
-        renderDt(dl, 'Forced', gate.forced_by ? (gate.forced_by + ' (' + (gate.forced_reason || '') + ')') : 'no');
+        // "Forced" recap row: who forced the gate open (and why), or "no". The
+        // version-scoped "deploying window" is intentionally not shown: it is an
+        // internal denominator detail with limited operator value.
+        document.getElementById('rd-forced').textContent =
+            gate.forced_by ? (gate.forced_by + ' (' + (gate.forced_reason || '') + ')') : 'no';
     }
 
     function renderPolicyForm(g) {
