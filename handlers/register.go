@@ -332,42 +332,47 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			if changed {
-				_, _ = db.BumpConfigRevision(database)
-			}
-			_, err := database.Exec(`DELETE FROM agent_configurations WHERE agent_id = ?`, agentId)
-			if err != nil {
-				logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error deleting existing configurations: %v", err))
-			}
-			for _, configName := range extractedConfigNames {
-				if driver == "sqlite" {
-					logs.WriteLogFile(fmt.Sprintf("[INFO][REGISTER][DB] Inserting config (SQLite): agentId=%s, config=%s", agentId, configName))
-					_, err := database.Exec(`INSERT OR REPLACE INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, configName)
-					if err != nil {
-						logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error inserting config: %v (agentId=%s, config=%s)", err, agentId, configName))
-					}
-				} else {
-					logs.WriteLogFile(fmt.Sprintf("[INFO][REGISTER][DB] Inserting config (MSSQL): agentId=%s, config=%s", agentId, configName))
-					_, err := database.Exec(`IF NOT EXISTS (SELECT 1 FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?) INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, configName, agentId, configName)
-					if err != nil {
-						logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error inserting config: %v (agentId=%s, config=%s)", err, agentId, configName))
+			// Rewrite the links and bump the config revision in ONE transaction
+			// (R10). A write failure rolls back the whole change, so a config-set
+			// change is never committed without an invalidating bump, and the bump
+			// is never applied to a link set the monitor has not yet seen (the bump
+			// runs after the writes).
+			rewriteErr := db.BumpConfigRevisionWith(database, changed, func(tx *sql.Tx) error {
+				if _, err := tx.Exec(`DELETE FROM agent_configurations WHERE agent_id = ?`, agentId); err != nil {
+					return err
+				}
+				for _, configName := range extractedConfigNames {
+					if driver == "sqlite" {
+						if _, err := tx.Exec(`INSERT OR REPLACE INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, configName); err != nil {
+							return err
+						}
+					} else {
+						if _, err := tx.Exec(`IF NOT EXISTS (SELECT 1 FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?) INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, configName, agentId, configName); err != nil {
+							return err
+						}
 					}
 				}
+				return nil
+			})
+			if rewriteErr != nil {
+				logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error rewriting configurations (rolled back): %v (agentId=%s)", rewriteErr, agentId))
 			}
 		}
 	}
 	if agentOK && isNewNode && mergeTargetID == "" && len(extractedConfigNames) == 0 {
-		if driver == "sqlite" {
-			_, err = database.Exec(`INSERT OR REPLACE INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, nodeName)
-		} else {
-			_, err = database.Exec(`IF NOT EXISTS (SELECT 1 FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?) INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, nodeName, agentId, nodeName)
-		}
-		if err != nil {
-			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][CONFIG] Failed to assign node configuration %s: %v", nodeName, err))
-		} else {
-			// A new node is bound to a configuration, so invalidate persisted gate
-			// decisions (R10).
-			_, _ = db.BumpConfigRevision(database)
+		// Bind the new node to its configuration and bump the config revision in
+		// ONE transaction (R10): a write failure rolls back both, so a config-set
+		// change is never committed without an invalidating bump.
+		assignErr := db.BumpConfigRevisionWith(database, true, func(tx *sql.Tx) error {
+			if driver == "sqlite" {
+				_, err := tx.Exec(`INSERT OR REPLACE INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, nodeName)
+				return err
+			}
+			_, err := tx.Exec(`IF NOT EXISTS (SELECT 1 FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?) INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, nodeName, agentId, nodeName)
+			return err
+		})
+		if assignErr != nil {
+			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][CONFIG] Failed to assign node configuration %s: %v", nodeName, assignErr))
 		}
 	}
 	if agentOK && isNewNode && tempAgentId == "" {

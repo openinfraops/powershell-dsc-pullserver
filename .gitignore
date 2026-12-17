@@ -24,3 +24,6 @@ coverage.*
 
 # Graft context graph (local regenerable cache; see AGENTS.md / .ignore)
 /graft/
+
+# Windows go-build backup when overwriting a running exe
+*.exe~

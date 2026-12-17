@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
@@ -47,25 +48,24 @@ func AgentConfigsAPIHandlerPostDelete(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Missing or invalid configuration name", http.StatusBadRequest)
 				return
 			}
-			// Bump the config revision BEFORE the write: an assignment change can
-			// alter the config a ring member is bound to, so any persisted open
-			// gate decision must be invalidated (R10). A bump that fails is a
-			// no-op (fail-closed; the monitor refreshes next tick). Bumping first
-			// means a failed write leaves a harmless spurious bump (fail-closed),
-			// never a committed change without an invalidating bump.
-			_, _ = db.BumpConfigRevision(database)
-			if driver == "sqlite" {
-				_, err := database.Exec(`INSERT OR REPLACE INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, req.ConfigurationName)
-				if err != nil {
-					http.Error(w, "Error inserting config", http.StatusInternalServerError)
-					return
+			// Write the link and bump the config revision in ONE transaction (R10).
+			// The increment can no longer fail silently after a committed write: if
+			// the bump fails, the write is rolled back, so a config-set change is
+			// never committed without an invalidating bump. Because both commit
+			// together, a monitor can never record a decision computed on the old
+			// link set with the new revision. The bump runs after the write (safe
+			// order). See BumpConfigRevisionWith.
+			err := db.BumpConfigRevisionWith(database, true, func(tx *sql.Tx) error {
+				if driver == "sqlite" {
+					_, err := tx.Exec(`INSERT OR REPLACE INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, req.ConfigurationName)
+					return err
 				}
-			} else {
-				_, err := database.Exec(`IF NOT EXISTS (SELECT 1 FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?) INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, req.ConfigurationName, agentId, req.ConfigurationName)
-				if err != nil {
-					http.Error(w, "Error inserting config", http.StatusInternalServerError)
-					return
-				}
+				_, err := tx.Exec(`IF NOT EXISTS (SELECT 1 FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?) INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, req.ConfigurationName, agentId, req.ConfigurationName)
+				return err
+			})
+			if err != nil {
+				http.Error(w, "Error inserting config", http.StatusInternalServerError)
+				return
 			}
 			_ = db.InsertAudit(database, driver, actor, "agent.configuration.assign", "agent",
 				fmt.Sprintf("Assigned configuration %q to agent %s", req.ConfigurationName, agentId), ip)
@@ -78,9 +78,12 @@ func AgentConfigsAPIHandlerPostDelete(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Missing or invalid configuration name", http.StatusBadRequest)
 				return
 			}
-			// See the POST branch: bump the config revision before the write.
-			_, _ = db.BumpConfigRevision(database)
-			_, err := database.Exec(`DELETE FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?`, agentId, req.ConfigurationName)
+			// See the POST branch: write the unassign and bump the config revision in
+			// one transaction (R10).
+			err := db.BumpConfigRevisionWith(database, true, func(tx *sql.Tx) error {
+				_, err := tx.Exec(`DELETE FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?`, agentId, req.ConfigurationName)
+				return err
+			})
 			if err != nil {
 				http.Error(w, "Error deleting config", http.StatusInternalServerError)
 				return

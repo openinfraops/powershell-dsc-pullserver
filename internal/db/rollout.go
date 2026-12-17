@@ -792,6 +792,36 @@ func BumpConfigRevision(database *sql.DB) (int64, error) {
 	return rev, nil
 }
 
+// BumpConfigRevisionWith runs fn inside a transaction and, when changed is true,
+// bumps the global configuration revision atomically with the writes performed
+// by fn (R10). Because the bump commits with the writes, a concurrent monitor
+// can never record a gate decision computed on one side of a config-set change
+// with the other — the same atomicity the publish paths get. The bump runs after
+// fn's writes (the safe order: a monitor that reads the new revision also reads
+// the new links). Passing changed=false commits fn's writes without bumping, so
+// a re-registration that rewrites the same links does not spuriously invalidate
+// already-open rings.
+//
+// fn must perform its writes on the transaction it receives, not on the database.
+// If fn returns an error, the transaction (and the bump — if any) is rolled back,
+// so a config-set change is never committed without an invalidating bump.
+func BumpConfigRevisionWith(database *sql.DB, changed bool, fn func(tx *sql.Tx) error) error {
+	tx, err := database.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if changed {
+		if _, err := bumpConfigRevisionTx(tx); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // bumpConfigRevisionTx is BumpConfigRevision scoped to an existing transaction,
 // so a configuration publication and its revision bump commit atomically.
 func bumpConfigRevisionTx(tx *sql.Tx) (int64, error) {
