@@ -103,8 +103,9 @@
     </div>
 </div>
 <style>
-    /* Recap (état / membres / % complétion / forced) : liste verticale compacte. */
-    .recap { font-size: .85rem; }
+    /* Recap (état / membres / % complétion / forced) : liste verticale compacte,
+       bornée en largeur pour ne pas s'étirer sur toute la page. */
+    .recap { font-size: .85rem; max-width: 30rem; }
     .recap-row {
         display: flex; justify-content: space-between; align-items: center;
         padding: .3rem 0; border-bottom: 1px solid #f0f2f5;
