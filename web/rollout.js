@@ -39,15 +39,23 @@
     }
 
     // stateBadge returns a DOM <span> badge for a gate state (no markup string).
+    // The raw state value drives the colour; a human label is shown to the
+    // operator (e.g. `forced_open` -> "Forced open") so the recap reads like a
+    // status rather than an internal enum.
     function stateBadge(state) {
         const map = {
             open: 'success', closed: 'warning', frozen: 'danger',
             forced_open: 'info', manual_wait: 'secondary',
             error: 'danger', paused: 'warning'
         };
+        const label = {
+            open: 'Open', closed: 'Closed', frozen: 'Frozen',
+            forced_open: 'Forced open', manual_wait: 'Waiting',
+            error: 'Error', paused: 'Paused'
+        };
         const badge = document.createElement('span');
         badge.className = 'badge badge-' + (map[state] || 'secondary');
-        badge.textContent = String(state == null ? '' : state);
+        badge.textContent = String((label[state] || state) == null ? '' : (label[state] || state));
         return badge;
     }
 
@@ -79,8 +87,6 @@
             b.className = 'badge badge-secondary';
             b.textContent = 'Deploy by group: OFF (legacy)';
         }
-        renderStatusBanner();
-        renderPauseButton();
     }
 
     // renderStatusBanner shows a global banner for the deployment state: paused
@@ -178,7 +184,7 @@
         const g = findGroup(id);
         if (!g) { return; }
         const nameEl = document.getElementById('rollout-detail-name');
-        if (nameEl) { nameEl.textContent = '(' + g.name + ')'; }
+        if (nameEl) { nameEl.textContent = g.name; }
         const detail = document.getElementById('rollout-detail');
         if (detail) { detail.style.display = ''; }
         renderGate(g);
@@ -209,15 +215,12 @@
         stateEl.replaceChildren();
         const stateWrap = document.createElement('span');
         stateWrap.appendChild(stateBadge(gate.state));
-        if (gate.version) {
-            const v = document.createElement('span');
-            v.className = 'text-muted small';
-            v.textContent = ' ' + gate.version;
-            stateWrap.appendChild(v);
-        }
         stateEl.appendChild(stateWrap);
         document.getElementById('rd-members').textContent = (gate.applied_members || 0) + ' applied / ' + (gate.validated_members || 0) + ' validated / ' + (gate.total_members || 0) + ' total';
-        document.getElementById('rd-percent').textContent = gate.percent == null ? '-' : (gate.percent + '%');
+        // "Validated" is only meaningful when the ring actually has members:
+        // an empty ring (0/0/0) must not read as "100% validated".
+        document.getElementById('rd-percent').textContent =
+            (gate.total_members || 0) === 0 ? 'N/A' : (gate.percent == null ? '-' : (gate.percent + '%'));
 
         // Blocking reason: a full-width red alert, only when the gate is blocked.
         const blockEl = document.getElementById('rd-blocking');
@@ -297,15 +300,38 @@
         }
         // populate add selector (exclude self and already-added dependencies)
         const sel = document.getElementById('rollout-deps-select');
+        const add = document.getElementById('rollout-deps-add');
+        const note = document.getElementById('rollout-deps-note');
+        if (!isAdmin) {
+            // Non-admins never see the add control.
+            add.style.display = 'none';
+            note.style.display = 'none';
+            return;
+        }
+        // Candidate rings to add: every non-orphaned ring that is neither this
+        // ring nor already an upstream dependency of it.
+        const candidates = state.groups.filter(function (x) {
+            return !x.orphaned && Number(x.id) !== Number(g.id) && deps.indexOf(Number(x.id)) === -1;
+        });
+        if (candidates.length === 0) {
+            // Nothing left to add: hide the dropdown + Add button and explain why
+            // (an empty control would be confusing). Removing a dependency frees
+            // a ring up and re-shows the control on the next render.
+            add.style.display = 'none';
+            note.style.display = '';
+            note.textContent = 'No other ring available to add as a dependency.';
+            return;
+        }
+        add.style.display = '';
+        note.style.display = 'none';
+        note.textContent = '';
         sel.replaceChildren();
-        state.groups.filter(function (x) { return !x.orphaned && Number(x.id) !== Number(g.id) && deps.indexOf(Number(x.id)) === -1; })
-            .forEach(function (x) {
-                const opt = document.createElement('option');
-                opt.value = String(x.id);
-                opt.textContent = x.name;
-                sel.appendChild(opt);
-            });
-        document.getElementById('rollout-deps-add').style.display = isAdmin ? '' : 'none';
+        candidates.forEach(function (x) {
+            const opt = document.createElement('option');
+            opt.value = String(x.id);
+            opt.textContent = x.name;
+            sel.appendChild(opt);
+        });
         setupDepsSelect();
     }
 
@@ -355,6 +381,8 @@
             state.enabled = !!data.enabled;
             state.paused = !!data.paused;
             renderMasterBadge();
+            renderStatusBanner();
+            renderPauseButton();
             if (isDetailPage) {
                 // Dedicated ring detail screen: render that ring only.
                 const g = findGroup(detailRingId);

@@ -1,11 +1,13 @@
 {{define "content"}}
 <div class="container-fluid mt-4 px-3">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2 class="mb-0">Ring detail <span class="text-muted" id="rollout-detail-name"></span></h2>
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap">
         <div>
-            <span id="rollout-master-badge" class="badge badge-secondary mr-2" style="font-size:0.95em;"></span>
+            <div class="text-muted small text-uppercase font-weight-bold mb-1" style="letter-spacing:.05em;">Deployment ring</div>
+            <h2 class="mb-0" id="rollout-detail-name">Ring detail</h2>
+        </div>
+        <div class="d-flex align-items-center">
             <button id="rollout-pause-btn" class="btn btn-outline-danger btn-sm mr-2" type="button" style="display:none;">Pause</button>
-            <button id="rollout-refresh" class="btn btn-outline-primary btn-sm" type="button">Refresh</button>
+            <button id="rollout-refresh" class="btn btn-outline-primary btn-sm mr-2" type="button">Refresh</button>
             <a href="{{asset "/web/admin/rollout"}}" class="btn btn-outline-secondary btn-sm">Back to rings</a>
         </div>
     </div>
@@ -79,6 +81,7 @@
                 <select id="rollout-deps-select" class="form-control form-control-sm mr-2" style="max-width:220px;"></select>
                 <button id="rollout-deps-add-btn" class="btn btn-outline-primary btn-sm" type="button">Add</button>
             </div>
+            <div id="rollout-deps-note" class="text-muted small" style="display:none;"></div>
 
             <h6 class="mt-4">Actions</h6>
             <div id="rollout-actions">
