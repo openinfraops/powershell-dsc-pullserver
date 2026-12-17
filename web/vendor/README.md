@@ -20,6 +20,7 @@ it to keep the icons working.
 | Chart.js | 4.6.3 | JS (UMD) | MIT | https://www.chartjs.org |
 | vis-network | 9.1.9 | JS | Dual: Apache 2.0 / MIT | https://visjs.github.io/vis-network/ |
 | D3.js | 7.9.2 | JS | ISC | https://d3js.org |
+| select2 | 4.0.13 | CSS + JS | MIT | https://select2.org |
 
 > Chart.js is loaded as the UMD global build (`chart.umd.js`), which exposes the
 > `Chart` global expected by `web/node.js` (`new Chart(...)`). It is pinned to
@@ -45,6 +46,19 @@ it to keep the icons working.
 > - **Source**: `https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js`
 >   (upstream project: `https://visjs.github.io/vis-network/`)
 > - **SHA-256**: `f53f833ddb9bf97efe856bb0637d4fe88f39e39999c7e94a4b8afc8de8a1a2e5`
+
+> `select2` powers the searchable dropdown on the **rollout ring detail** page
+> (`templates/rollout_ring.tmpl`, `#rollout-deps-select`). It is vendored from
+> the upstream npm distribution (`select2@4.0.13`); the shipped files are
+> **byte-for-byte identical** to the `jsdelivr` CDN copies and unmodified:
+> - **Version**: `4.0.13`
+> - **Scope**: CSS + JS (single `dist` UMD build + stylesheet)
+> - **License**: MIT (same as upstream)
+> - **Sources**: `https://cdn.jsdelivr.net/npm/select2@4.0.13/dist/js/select2.full.min.js`
+>   and `https://cdn.jsdelivr.net/npm/select2@4.0.13/dist/css/select2.min.css`
+>   (upstream project: `https://select2.org`)
+> - **SHA-256**: JS `BE3167962058F03CD7F63B2053FCF5FE63AE43193B7AB8623F4230DF97D58535` ·
+>   CSS `15D6AD4DFDB43D0AFFAD683E70029F97A8F8FC8637A28845009EE0542DCCDF81`
 
 The static `/web/` handler serves these files from disk
 (`internal/routes/web_routes.go`), so they are packaged into the release zip

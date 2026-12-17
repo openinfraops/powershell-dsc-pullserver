@@ -16,6 +16,14 @@
     let isAdmin = false;
     let state = { groups: [], enabled: false, paused: false, selectedId: null };
 
+    // The list screen (/web/admin/rollout) shows the rings table; the dedicated
+    // detail screen (/web/admin/rollout/{id}) shows a single ring's full
+    // configuration. Detect which screen we are on so load() renders the right
+    // thing (the ring id is read from the URL; no per-request server data).
+    const detailIdMatch = window.location.pathname.match(/\/web\/admin\/rollout\/(\d+)/);
+    const detailRingId = detailIdMatch ? Number(detailIdMatch[1]) : null;
+    const isDetailPage = detailRingId != null;
+
     function apiUrl(path) { return path; }
 
     function req(method, url, body) {
@@ -63,6 +71,7 @@
 
     function renderMasterBadge() {
         const b = document.getElementById('rollout-master-badge');
+        if (!b) { return; }
         if (state.enabled) {
             b.className = 'badge badge-success';
             b.textContent = 'Deploy by group: ON';
@@ -145,22 +154,14 @@
 
             const actionCell = document.createElement('td');
             actionCell.className = 'text-right';
-            if (isAdmin) {
-                const btn = document.createElement('button');
-                btn.className = 'btn btn-outline-secondary btn-xs rollout-select';
-                btn.setAttribute('data-id', String(g.id));
-                btn.textContent = 'Details';
-                btn.addEventListener('click', function (e) { e.stopPropagation(); selectGroup(g.id); });
-                actionCell.appendChild(btn);
-            } else {
-                const span = document.createElement('span');
-                span.className = 'text-muted small';
-                span.textContent = 'view';
-                actionCell.appendChild(span);
-            }
+            const link = document.createElement('a');
+            link.className = 'btn btn-outline-secondary btn-xs';
+            link.href = '/web/admin/rollout/' + g.id;
+            link.textContent = 'Details';
+            actionCell.appendChild(link);
             tr.appendChild(actionCell);
 
-            tr.addEventListener('click', function () { selectGroup(g.id); });
+            tr.addEventListener('click', function () { window.location.href = '/web/admin/rollout/' + g.id; });
             tbody.appendChild(tr);
         });
     }
@@ -176,9 +177,10 @@
         state.selectedId = id;
         const g = findGroup(id);
         if (!g) { return; }
+        const nameEl = document.getElementById('rollout-detail-name');
+        if (nameEl) { nameEl.textContent = '(' + g.name + ')'; }
         const detail = document.getElementById('rollout-detail');
-        detail.style.display = '';
-        document.getElementById('rollout-detail-name').textContent = '(' + g.name + ')';
+        if (detail) { detail.style.display = ''; }
         renderGate(g);
         renderPolicyForm(g);
         renderDeps(g);
@@ -202,9 +204,9 @@
 
     function renderGate(g) {
         const gate = g.gate || {};
-        const dl = document.getElementById('rollout-detail-gate');
-        dl.replaceChildren();
-
+        // Summary recap (state / members / completion %).
+        const stateEl = document.getElementById('rd-state');
+        stateEl.replaceChildren();
         const stateWrap = document.createElement('span');
         stateWrap.appendChild(stateBadge(gate.state));
         if (gate.version) {
@@ -213,20 +215,28 @@
             v.textContent = ' ' + gate.version;
             stateWrap.appendChild(v);
         }
-        renderDt(dl, 'State', stateWrap);
-        renderDt(dl, 'Members', (gate.applied_members || 0) + ' applied / ' + (gate.validated_members || 0) + ' validated / ' + (gate.total_members || 0) + ' total');
-        renderDt(dl, 'Percent', gate.percent == null ? '-' : (gate.percent + '%'));
+        stateEl.appendChild(stateWrap);
+        document.getElementById('rd-members').textContent = (gate.applied_members || 0) + ' applied / ' + (gate.validated_members || 0) + ' validated / ' + (gate.total_members || 0) + ' total';
+        document.getElementById('rd-percent').textContent = gate.percent == null ? '-' : (gate.percent + '%');
+
+        // Blocking reason: a full-width red alert, only when the gate is blocked.
+        const blockEl = document.getElementById('rd-blocking');
         if (gate.blocking_reason) {
-            const box = document.createElement('span');
-            box.className = 'rollout-blocking-badge';
-            box.textContent = gate.blocking_reason;
-            renderDt(dl, 'Blocking', box);
+            blockEl.style.display = '';
+            blockEl.className = 'alert alert-danger py-2 px-3 mb-3';
+            blockEl.textContent = gate.blocking_reason;
         } else {
-            renderDt(dl, 'Blocking', 'none');
+            blockEl.style.display = 'none';
+            blockEl.replaceChildren();
+            blockEl.textContent = '';
         }
+
+        // Secondary gate detail (not part of the key recap). The version-scoped
+        // "deploying window" is intentionally not shown: it is an internal
+        // denominator detail with limited operator value.
+        const dl = document.getElementById('rollout-detail-gate');
+        dl.replaceChildren();
         renderDt(dl, 'Forced', gate.forced_by ? (gate.forced_by + ' (' + (gate.forced_reason || '') + ')') : 'no');
-        // Partie B.1: an open version-scoped deployment window (stable denominator).
-        renderDt(dl, 'Deploying window', gate.deploying_version ? ('version ' + gate.deploying_version + ' (members pinned)') : 'closed (live membership)');
     }
 
     function renderPolicyForm(g) {
@@ -239,6 +249,17 @@
         const note = document.getElementById('rollout-policy-note');
         if (isAdmin) { form.style.display = ''; note.textContent = ''; }
         else { form.style.display = 'none'; note.textContent = 'Policy editing requires an administrator.'; }
+    }
+
+    // setupDepsSelect turns the dependency-add <select> into a select2 searchable
+    // dropdown. It is called after the options are repopulated (renderDeps), and
+    // degrades gracefully to the native <select> when jQuery/select2 is absent.
+    function setupDepsSelect() {
+        const sel = document.getElementById('rollout-deps-select');
+        if (!sel || !window.jQuery || !jQuery.fn.select2) { return; }
+        const $sel = jQuery(sel);
+        if ($sel.next('.select2-container').length) { $sel.select2('destroy'); }
+        $sel.select2({ width: 'resolve', placeholder: 'Select a ring...', allowClear: false });
     }
 
     function renderDeps(g) {
@@ -285,6 +306,7 @@
                 sel.appendChild(opt);
             });
         document.getElementById('rollout-deps-add').style.display = isAdmin ? '' : 'none';
+        setupDepsSelect();
     }
 
     function renderActions(g) {
@@ -297,9 +319,16 @@
             box.appendChild(span);
             return;
         }
-        box.style.display = '';
-        // hide the unfreeze button unless the gate is frozen
-        const frozen = g.gate && (g.gate.state === 'frozen' || g.gate.frozen_manually);
+        const gate = g.gate || {};
+        const state = gate.state;
+        const frozen = state === 'frozen' || !!gate.frozen_manually;
+        const open = state === 'open';
+        const forcedOpen = state === 'forced_open';
+        // Force open only has an effect when the gate is NOT already open/forced
+        // open: there is nothing to override otherwise.
+        document.getElementById('rollout-force-btn').style.display = (open || forcedOpen) ? 'none' : '';
+        // Freeze is redundant when already frozen; show Unfreeze instead.
+        document.getElementById('rollout-freeze-btn').style.display = frozen ? 'none' : '';
         document.getElementById('rollout-unfreeze-btn').style.display = frozen ? '' : 'none';
     }
 
@@ -326,12 +355,17 @@
             state.enabled = !!data.enabled;
             state.paused = !!data.paused;
             renderMasterBadge();
-            renderTable();
-            if (state.selectedId != null) { const g = findGroup(state.selectedId); if (g) { selectGroup(state.selectedId); } }
-            else {
-                // auto-select first non-orphan ring for convenience
-                const first = state.groups.find(function (x) { return !x.orphaned; });
-                if (first) { selectGroup(first.id); }
+            if (isDetailPage) {
+                // Dedicated ring detail screen: render that ring only.
+                const g = findGroup(detailRingId);
+                if (g) { selectGroup(detailRingId); }
+                else {
+                    const nameEl = document.getElementById('rollout-detail-name');
+                    if (nameEl) { nameEl.textContent = '(not found)'; }
+                }
+            } else {
+                // Overview: render the rings table; each row links to its page.
+                renderTable();
             }
         }).catch(function (err) {
             console.error('load rollout', err);
@@ -345,9 +379,15 @@
     }
 
     function bindButtons() {
-        document.getElementById('rollout-refresh').addEventListener('click', load);
-        document.getElementById('rollout-detail-close').addEventListener('click', function () {
-            document.getElementById('rollout-detail').style.display = 'none';
+        // Bind a click listener only if the element exists: the overview page and
+        // the dedicated ring detail page expose different controls, so guard each
+        // binding against a missing element (the admin controls exist only on the
+        // detail page; the pause/refresh/master badge exist on both).
+        const on = function (id, fn) { const e = document.getElementById(id); if (e) { e.addEventListener('click', fn); } };
+        on('rollout-refresh', load);
+        on('rollout-detail-close', function () {
+            const detail = document.getElementById('rollout-detail');
+            if (detail) { detail.style.display = 'none'; }
             state.selectedId = null;
         });
         // Bind the admin-only controls unconditionally: they are hidden for
@@ -357,21 +397,21 @@
         // (before userReady), which would leave these controls permanently inert
         // for admins too.
         // Global pause / resume (Partie B.2): a clean stop for every ring.
-        document.getElementById('rollout-pause-btn').addEventListener('click', function () {
+        on('rollout-pause-btn', function () {
             if (!isAdmin) { return; }
             const paused = !state.paused;
             req('PUT', '/api/v1/rollout/pause', { paused: paused }).then(function () { load(); }).catch(function (err) { alert(err.message); });
         });
-        document.getElementById('rollout-force-btn').addEventListener('click', function () {
+        on('rollout-force-btn', function () {
             doAction('/api/v1/rollout/gates/' + state.selectedId + '/force', document.getElementById('rollout-action-reason').value, 'forced');
         });
-        document.getElementById('rollout-freeze-btn').addEventListener('click', function () {
+        on('rollout-freeze-btn', function () {
             doAction('/api/v1/rollout/gates/' + state.selectedId + '/freeze', document.getElementById('rollout-action-reason').value, 'frozen');
         });
-        document.getElementById('rollout-unfreeze-btn').addEventListener('click', function () {
+        on('rollout-unfreeze-btn', function () {
             doAction('/api/v1/rollout/gates/' + state.selectedId + '/unfreeze', document.getElementById('rollout-action-reason').value, 'unfrozen');
         });
-        document.getElementById('rp-save').addEventListener('click', function () {
+        on('rp-save', function () {
             if (!isAdmin) { return; }
             const g = findGroup(state.selectedId);
             if (!g) { return; }
@@ -385,10 +425,10 @@
             };
             req('PUT', '/api/v1/rollout/groups/' + state.selectedId + '/policy', body).then(function () { load(); }).catch(function (err) { alert(err.message); });
         });
-        document.getElementById('rollout-deps-add-btn').addEventListener('click', function () {
+        on('rollout-deps-add-btn', function () {
             if (!isAdmin) { return; }
             const sel = document.getElementById('rollout-deps-select');
-            if (!sel.value) { return; }
+            if (!sel || !sel.value) { return; }
             req('POST', '/api/v1/rollout/groups/' + state.selectedId + '/dependencies', { depends_on_group_id: Number(sel.value) })
                 .then(function () { load(); }).catch(function (err) { alert(err.message); });
         });

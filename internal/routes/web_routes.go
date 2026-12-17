@@ -175,6 +175,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 	// (shown in the main nav, not the admin menu); mutating controls are hidden
 	// for non-admin and refused by the API (defense in depth).
 	mux.Handle("GET /web/admin/rollout", handlers.WebJWTAuthMiddleware(http.HandlerFunc(handlers.WebRolloutHandler)))
+	mux.Handle("GET /web/admin/rollout/{id}", handlers.WebJWTAuthMiddleware(http.HandlerFunc(handlers.WebRolloutRingHandler)))
 	// SAML endpoints dispatch through the LIVE runtime middleware (see
 	// auth.CurrentSamlMiddleware). Disabling SAML or rotating IdP trust at
 	// runtime therefore takes effect immediately: when SAML is disabled these
