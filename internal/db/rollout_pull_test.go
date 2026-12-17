@@ -539,8 +539,8 @@ func TestPullGateDecision_VersionChangeBlocksOpen(t *testing.T) {
 
 	// Publish a new version: bump the global configuration revision (what the
 	// publish path does). The persisted decision is now for the old revision.
-	if _, err := bumpConfigRevision(database); err != nil {
-		t.Fatalf("bumpConfigRevision: %v", err)
+	if _, err := BumpConfigRevision(database); err != nil {
+		t.Fatalf("BumpConfigRevision: %v", err)
 	}
 	if rev := currentConfigRevision(database); rev != 1 {
 		t.Fatalf("expected revision 1 after publish, got %d", rev)
@@ -615,8 +615,8 @@ func TestPullGateDecision_OrphanBlocksOnRevisionMismatch(t *testing.T) {
 	assignAgent(t, database, "a1", 1)
 	_ = setGroupGateState(database, "sqlite", GroupGate{GroupID: 1, State: GateStateOpen, Percent: 100})
 	// Publish a new version: the persisted open decision for ring 1 is now stale.
-	if _, err := bumpConfigRevision(database); err != nil {
-		t.Fatalf("bumpConfigRevision: %v", err)
+	if _, err := BumpConfigRevision(database); err != nil {
+		t.Fatalf("BumpConfigRevision: %v", err)
 	}
 	rolloutSeedAgent(t, database, "orphan", "SRV-ORPHAN", "", "", "Success")
 

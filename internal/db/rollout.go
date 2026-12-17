@@ -70,9 +70,9 @@ type RolloutPolicy struct {
 
 // GroupGate is the materialized gate state for a group (group_gate).
 type GroupGate struct {
-	GroupID          int64
-	State            string
-	Version          string
+	GroupID int64
+	State   string
+	Version string
 	// ConfigRevision is the global configuration revision (dsc_settings
 	// .config_revision) at which this decision was computed. The pull path
 	// compares it to the current revision to reject a decision that predates a
@@ -769,11 +769,14 @@ func currentConfigRevision(database *sql.DB) int64 {
 	return rev
 }
 
-// bumpConfigRevision increments the global configuration revision counter and
-// returns the new value. It is called on every configuration publish so the pull
-// path can detect (at O(1) cost) that a persisted gate decision predates the
-// publish (R10). When the row is missing it initializes the counter to 1.
-func bumpConfigRevision(database *sql.DB) (int64, error) {
+// BumpConfigRevision increments the global configuration revision counter
+// (dsc_settings.config_revision) and returns the new value. It is called on every
+// configuration publish AND whenever a node's configuration binding changes
+// (assign/unassign, enrollment, config delete, history cleanup), so the rollout
+// gate pull path can detect (at O(1) cost) that a persisted gate decision
+// predates the change (R10). When the row is missing it initializes the counter
+// to 1. A missing table/column is a no-op (the counter stays 0).
+func BumpConfigRevision(database *sql.DB) (int64, error) {
 	tx, err := database.Begin()
 	if err != nil {
 		return 0, err
@@ -789,7 +792,7 @@ func bumpConfigRevision(database *sql.DB) (int64, error) {
 	return rev, nil
 }
 
-// bumpConfigRevisionTx is bumpConfigRevision scoped to an existing transaction,
+// bumpConfigRevisionTx is BumpConfigRevision scoped to an existing transaction,
 // so a configuration publication and its revision bump commit atomically.
 func bumpConfigRevisionTx(tx *sql.Tx) (int64, error) {
 	res, err := tx.Exec(`UPDATE dsc_settings SET config_revision = config_revision + 1 WHERE id = 1`)

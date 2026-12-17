@@ -372,3 +372,63 @@ func applyConfigPublishTestSchema(database *sql.DB) error {
 	}
 	return EnsureDscSettingsSchema(database, "sqlite")
 }
+
+// TestDeleteConfigurationModel_BumpsConfigRevision verifies that deleting a
+// configuration invalidates persisted gate decisions (R10): it bumps the global
+// revision, since any node bound to the deleted config now resolves to no
+// checksum (a change the gate must see).
+func TestDeleteConfigurationModel_BumpsConfigRevision(t *testing.T) {
+	database := openCountingRolloutDB(t, &queryCounter{})
+	if err := applyConfigPublishTestSchema(database); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	if _, err := database.Exec(`INSERT INTO configuration_model (name, uploaded_by, mof_file) VALUES ('cfg', 'tester', ?)`, []byte("mof")); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	var id int64
+	if err := database.QueryRow(`SELECT id FROM configuration_model WHERE name = 'cfg'`).Scan(&id); err != nil {
+		t.Fatalf("get id: %v", err)
+	}
+	if rev := currentConfigRevision(database); rev != 0 {
+		t.Fatalf("expected revision 0 before delete, got %d", rev)
+	}
+	if err := DeleteConfigurationModel(database, id); err != nil {
+		t.Fatalf("DeleteConfigurationModel: %v", err)
+	}
+	if rev := currentConfigRevision(database); rev != 1 {
+		t.Fatalf("expected revision 1 after delete, got %d", rev)
+	}
+}
+
+// TestPruneOldConfigurationVersions_BumpsConfigRevision verifies that pruning a
+// historical configuration version bumps the global revision (R10): a node bound
+// to a versioned name that is pruned would otherwise keep its (now stale) gate
+// decision until the next monitor tick. A prune that removes nothing does not
+// bump.
+func TestPruneOldConfigurationVersions_BumpsConfigRevision(t *testing.T) {
+	database := openCountingRolloutDB(t, &queryCounter{})
+	if err := applyConfigPublishTestSchema(database); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	// Active version (name == original_name) + one historical version.
+	if _, err := database.Exec(`INSERT INTO configuration_model (name, original_name, uploaded_by, mof_file) VALUES ('app', 'app', 'tester', ?)`, []byte("mof-base")); err != nil {
+		t.Fatalf("seed base: %v", err)
+	}
+	if _, err := database.Exec(`INSERT INTO configuration_model (name, original_name, uploaded_by, mof_file) VALUES ('app-1', 'app', 'tester', ?)`, []byte("mof-old")); err != nil {
+		t.Fatalf("seed hist: %v", err)
+	}
+	if rev := currentConfigRevision(database); rev != 0 {
+		t.Fatalf("expected revision 0 before prune, got %d", rev)
+	}
+	// maxKeep=1 => historyLimit=0 => the single historical version is pruned.
+	deleted, err := PruneOldConfigurationVersions(database, 1)
+	if err != nil {
+		t.Fatalf("PruneOldConfigurationVersions: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("expected 1 deleted version, got %d", deleted)
+	}
+	if rev := currentConfigRevision(database); rev != 1 {
+		t.Fatalf("expected revision 1 after pruning, got %d", rev)
+	}
+}

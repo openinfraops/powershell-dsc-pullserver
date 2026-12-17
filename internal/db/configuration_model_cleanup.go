@@ -66,13 +66,22 @@ func PruneOldConfigurationVersions(database *sql.DB, maxKeep int) (int64, error)
 		return 0, err
 	}
 
-	if err := tx.Commit(); err != nil {
-		return 0, err
-	}
-
 	rows, err := result.RowsAffected()
 	if err != nil {
 		return 0, err
 	}
+	// Deleting a historical version can change the effective config for any node
+	// bound to a versioned name, so invalidate the rollout gate decisions (R10)
+	// atomically with the cleanup.
+	if rows > 0 {
+		if _, err := bumpConfigRevisionTx(tx); err != nil {
+			return 0, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+
 	return rows, nil
 }

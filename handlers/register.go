@@ -309,6 +309,32 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		if len(extractedConfigNames) == 0 {
 			logs.WriteLogFile(fmt.Sprintf("[INFO][REGISTER][DB] No ConfigurationNames provided, keeping existing links for agentId=%s", agentId))
 		} else {
+			// Only bump the config revision when the link set actually changes: a
+			// re-registration that sends the same ConfigurationNames rewrites the
+			// same rows, so it must not spuriously invalidate persisted gate
+			// decisions (R10) and block already-open rings until the next tick.
+			existing := map[string]bool{}
+			if rows, qerr := database.Query(`SELECT configuration_name FROM agent_configurations WHERE agent_id = ?`, agentId); qerr == nil {
+				for rows.Next() {
+					var c string
+					if rows.Scan(&c) == nil {
+						existing[c] = true
+					}
+				}
+				rows.Close()
+			}
+			changed := len(existing) != len(extractedConfigNames)
+			if !changed {
+				for _, c := range extractedConfigNames {
+					if !existing[c] {
+						changed = true
+						break
+					}
+				}
+			}
+			if changed {
+				_, _ = db.BumpConfigRevision(database)
+			}
 			_, err := database.Exec(`DELETE FROM agent_configurations WHERE agent_id = ?`, agentId)
 			if err != nil {
 				logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error deleting existing configurations: %v", err))
@@ -338,6 +364,10 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][CONFIG] Failed to assign node configuration %s: %v", nodeName, err))
+		} else {
+			// A new node is bound to a configuration, so invalidate persisted gate
+			// decisions (R10).
+			_, _ = db.BumpConfigRevision(database)
 		}
 	}
 	if agentOK && isNewNode && tempAgentId == "" {

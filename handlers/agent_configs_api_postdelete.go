@@ -1,13 +1,12 @@
-
 package handlers
 
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
+	"net/http"
 )
 
 // AgentConfigsAPIHandlerPostDelete handles POST (add) and DELETE (remove) on /api/v1/agents/{id}/configs
@@ -41,33 +40,46 @@ func AgentConfigsAPIHandlerPostDelete(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodPost, http.MethodDelete:
 		if r.Method == http.MethodPost {
-			var req struct { ConfigurationName string `json:"configuration_name"` }
+			var req struct {
+				ConfigurationName string `json:"configuration_name"`
+			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ConfigurationName == "" {
 				http.Error(w, "Missing or invalid configuration name", http.StatusBadRequest)
 				return
 			}
-			   if driver == "sqlite" {
-				   _, err := database.Exec(`INSERT OR REPLACE INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, req.ConfigurationName)
-				   if err != nil {
-					   http.Error(w, "Error inserting config", http.StatusInternalServerError)
-					   return
-				   }
-			   } else {
-				   _, err := database.Exec(`IF NOT EXISTS (SELECT 1 FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?) INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, req.ConfigurationName, agentId, req.ConfigurationName)
-				   if err != nil {
-					   http.Error(w, "Error inserting config", http.StatusInternalServerError)
-					   return
-				   }
-			   }
-			   _ = db.InsertAudit(database, driver, actor, "agent.configuration.assign", "agent",
-				   fmt.Sprintf("Assigned configuration %q to agent %s", req.ConfigurationName, agentId), ip)
-			   w.WriteHeader(http.StatusCreated)
+			// Bump the config revision BEFORE the write: an assignment change can
+			// alter the config a ring member is bound to, so any persisted open
+			// gate decision must be invalidated (R10). A bump that fails is a
+			// no-op (fail-closed; the monitor refreshes next tick). Bumping first
+			// means a failed write leaves a harmless spurious bump (fail-closed),
+			// never a committed change without an invalidating bump.
+			_, _ = db.BumpConfigRevision(database)
+			if driver == "sqlite" {
+				_, err := database.Exec(`INSERT OR REPLACE INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, req.ConfigurationName)
+				if err != nil {
+					http.Error(w, "Error inserting config", http.StatusInternalServerError)
+					return
+				}
+			} else {
+				_, err := database.Exec(`IF NOT EXISTS (SELECT 1 FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?) INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentId, req.ConfigurationName, agentId, req.ConfigurationName)
+				if err != nil {
+					http.Error(w, "Error inserting config", http.StatusInternalServerError)
+					return
+				}
+			}
+			_ = db.InsertAudit(database, driver, actor, "agent.configuration.assign", "agent",
+				fmt.Sprintf("Assigned configuration %q to agent %s", req.ConfigurationName, agentId), ip)
+			w.WriteHeader(http.StatusCreated)
 		} else {
-			var req struct { ConfigurationName string `json:"configuration_name"` }
+			var req struct {
+				ConfigurationName string `json:"configuration_name"`
+			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ConfigurationName == "" {
 				http.Error(w, "Missing or invalid configuration name", http.StatusBadRequest)
 				return
 			}
+			// See the POST branch: bump the config revision before the write.
+			_, _ = db.BumpConfigRevision(database)
 			_, err := database.Exec(`DELETE FROM agent_configurations WHERE agent_id = ? AND configuration_name = ?`, agentId, req.ConfigurationName)
 			if err != nil {
 				http.Error(w, "Error deleting config", http.StatusInternalServerError)

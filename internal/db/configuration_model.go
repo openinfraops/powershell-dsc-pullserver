@@ -118,6 +118,19 @@ func UpdateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) error {
 }
 
 func DeleteConfigurationModel(db *sql.DB, id int64) error {
-	_, err := db.Exec(`DELETE FROM configuration_model WHERE id = ?`, id)
-	return err
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Deleting a configuration changes the effective config for any node bound to
+	// it (currentChecksumForConfig then yields ""), so it must invalidate the
+	// rollout gate decisions (R10). The bump is atomic with the delete.
+	if _, err := bumpConfigRevisionTx(tx); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM configuration_model WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
