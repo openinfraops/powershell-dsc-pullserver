@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"testing"
+	"time"
 )
 
 // TestPullGateDecision_MasterOffOpen verifies that when the global "deploy by
@@ -473,5 +474,152 @@ func TestRunRolloutMonitor_PinsWindow(t *testing.T) {
 	}
 	if _, active, _ := deploymentWindowActive(database, 1); !active {
 		t.Fatalf("expected an open deployment window after the monitor tick")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// R10 — persisted gate decision staleness / version freshness
+// ---------------------------------------------------------------------------
+
+// TestPullGateDecision_StaleOpenDecisionIsBlocked verifies that an OPEN persisted
+// decision older than the staleness bound is served as blocked (fail closed)
+// rather than releasing the ring indefinitely (R10). The bound is twice the
+// configured monitor interval (2 minutes in tests, where the config is absent).
+func TestPullGateDecision_StaleOpenDecisionIsBlocked(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedConfig(t, database, "cfg", "mof-content")
+	seedGroup(t, database, 1, "A")
+	rolloutSeedAgent(t, database, "a1", "SRV-01", "cfg", "", "Success")
+	assignAgent(t, database, "a1", 1)
+	v := currentGroupVersion(database, 1)
+	if v == "" {
+		t.Fatalf("empty current version")
+	}
+	// Persist an OPEN decision for the current version, then backdate it well
+	// beyond the staleness bound (the version check would otherwise pass).
+	_ = setGroupGateState(database, "sqlite", GroupGate{GroupID: 1, State: GateStateOpen, Version: v, Percent: 100})
+	old := time.Now().UTC().Add(-30 * time.Minute).Format("2006-01-02 15:04:05")
+	if _, err := database.Exec(`UPDATE group_gate SET updated_at = ? WHERE group_id = 1`, old); err != nil {
+		t.Fatalf("backdate gate: %v", err)
+	}
+
+	dec, err := PullGateDecision(database, "a1")
+	if err != nil {
+		t.Fatalf("PullGateDecision: %v", err)
+	}
+	if !dec.Blocked || dec.State != GateStateError {
+		t.Fatalf("expected a stale open decision to be blocked as error, got blocked=%v state=%s reason=%s", dec.Blocked, dec.State, dec.Reason)
+	}
+}
+
+// TestPullGateDecision_VersionChangeBlocksOpen verifies that a persisted OPEN
+// decision computed for an older configuration version is served as blocked
+// (fail closed) once a new version is published, until the monitor refreshes it
+// (R10). This is the window in which a downstream ring would otherwise receive
+// the new version before the upstream ring is validated.
+func TestPullGateDecision_VersionChangeBlocksOpen(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedConfig(t, database, "cfg", "mof-content-v1")
+	seedGroup(t, database, 1, "A")
+	rolloutSeedAgent(t, database, "a1", "SRV-01", "cfg", "", "Success")
+	assignAgent(t, database, "a1", 1)
+	v1 := currentGroupVersion(database, 1)
+	if v1 == "" {
+		t.Fatalf("empty current version")
+	}
+	_ = setGroupGateState(database, "sqlite", GroupGate{GroupID: 1, State: GateStateOpen, Version: v1, Percent: 100})
+
+	// While the config version is unchanged, the open decision holds.
+	dec, err := PullGateDecision(database, "a1")
+	if err != nil {
+		t.Fatalf("PullGateDecision: %v", err)
+	}
+	if dec.Blocked {
+		t.Fatalf("expected open before the version change, got blocked: %s", dec.Reason)
+	}
+
+	// Publish a new version (same config name, different content -> new checksum).
+	seedConfig(t, database, "cfg", "mof-content-v2")
+	v2 := currentGroupVersion(database, 1)
+	if v2 == "" || v2 == v1 {
+		t.Fatalf("expected a different config version after publish (v1=%s v2=%s)", v1, v2)
+	}
+
+	// The persisted decision is now for the old version -> fail closed.
+	dec, err = PullGateDecision(database, "a1")
+	if err != nil {
+		t.Fatalf("PullGateDecision: %v", err)
+	}
+	if !dec.Blocked || dec.State != GateStateError {
+		t.Fatalf("expected the old-version open decision to be blocked, got blocked=%v state=%s reason=%s", dec.Blocked, dec.State, dec.Reason)
+	}
+}
+
+// TestPullGateDecision_OrphanBlocksOnStaleOpen verifies the orphan ring does not
+// open when a gated ring is persisted open but its decision is stale (R10): the
+// cached membership for the dependent ring must not bypass the freshness check.
+func TestPullGateDecision_OrphanBlocksOnStaleOpen(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedConfig(t, database, "cfg", "mof-content")
+	seedGroup(t, database, 1, "A")
+	rolloutSeedAgent(t, database, "a1", "SRV-01", "cfg", "", "Success")
+	assignAgent(t, database, "a1", 1)
+	v := currentGroupVersion(database, 1)
+	_ = setGroupGateState(database, "sqlite", GroupGate{GroupID: 1, State: GateStateOpen, Version: v, Percent: 100})
+	old := time.Now().UTC().Add(-30 * time.Minute).Format("2006-01-02 15:04:05")
+	if _, err := database.Exec(`UPDATE group_gate SET updated_at = ? WHERE group_id = 1`, old); err != nil {
+		t.Fatalf("backdate gate: %v", err)
+	}
+	rolloutSeedAgent(t, database, "orphan", "SRV-ORPHAN", "", "", "Success")
+
+	dec, err := PullGateDecision(database, "orphan")
+	if err != nil {
+		t.Fatalf("PullGateDecision: %v", err)
+	}
+	if !dec.Blocked || dec.GroupName != "Orphaned" {
+		t.Fatalf("expected orphan blocked by a stale gated ring, got blocked=%v group=%s", dec.Blocked, dec.GroupName)
+	}
+}
+
+// TestRunRolloutMonitor_ContinuesAfterBlockedRing verifies the monitor does not
+// stop at the first blocked ring: it refreshes and persists a decision for every
+// gated ring in the same tick, so a later (healthy) ring is not left stale
+// (R10).
+func TestRunRolloutMonitor_ContinuesAfterBlockedRing(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	// Ring 1 "A" is in manual promotion mode -> stays closed until an admin
+	// approves it, so it is a "blocked" ring.
+	seedGroup(t, database, 1, "A")
+	seedGroup(t, database, 2, "B")
+	ck := seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "SRV-A", "cfg", ck, "Success")
+	assignAgent(t, database, "a1", 1)
+	_ = SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100})
+	// Ring 2 "B" is automatic with a fully validated member -> open.
+	rolloutSeedAgent(t, database, "b1", "SRV-B", "cfg", ck, "Success")
+	assignAgent(t, database, "b1", 2)
+
+	if _, err := RunRolloutMonitor(database, "sqlite"); err != nil {
+		t.Fatalf("RunRolloutMonitor: %v", err)
+	}
+	// Both rings must have been evaluated and persisted (the tick did not stop at
+	// the first, blocked ring).
+	g1, err := GetGroupGate(database, 1)
+	if err != nil {
+		t.Fatalf("GetGroupGate 1: %v", err)
+	}
+	g2, err := GetGroupGate(database, 2)
+	if err != nil {
+		t.Fatalf("GetGroupGate 2: %v", err)
+	}
+	if g1.State != GateStateManualWait {
+		t.Fatalf("expected group 1 manual_wait (blocked), got %s", g1.State)
+	}
+	if g2.State != GateStateOpen {
+		t.Fatalf("expected group 2 open (refreshed after the blocked ring), got %s", g2.State)
 	}
 }

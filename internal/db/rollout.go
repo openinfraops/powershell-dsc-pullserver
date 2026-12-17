@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/global"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/logs"
 )
 
@@ -745,6 +747,55 @@ func PullGateDecision(database *sql.DB, agentID string) (GateDecision, error) {
 	return dec, nil
 }
 
+// rolloutGateStaleBound is how old a persisted gate decision may be before it is
+// no longer trusted (fail closed). It is twice the configured monitor interval,
+// clamped to a hard ceiling, so a stalled monitor (or a very long interval)
+// cannot serve an indefinitely stale decision (R10). When the config is not yet
+// loaded (e.g. unit tests, or before the app config is set) the default 1-minute
+// interval is used, giving a 2-minute bound.
+func rolloutGateStaleBound() time.Duration {
+	intervalMin := 1
+	if global.AppConfig != nil && global.AppConfig.DSCPullServer.RolloutMonitorIntervalMins > 0 {
+		intervalMin = global.AppConfig.DSCPullServer.RolloutMonitorIntervalMins
+	}
+	bound := time.Duration(intervalMin) * 2 * time.Minute
+	const hardMax = 120 * time.Minute
+	if bound > hardMax {
+		bound = hardMax
+	}
+	if bound < 2*time.Minute {
+		bound = 2 * time.Minute
+	}
+	return bound
+}
+
+// persistedGateFreshness reports whether a persisted gate decision can still be
+// trusted, with a human reason when it cannot (R10). A decision must not release
+// a ring when it is stale (the monitor may be stuck, or a long interval) or when
+// it was computed for a different configuration version than the ring's current
+// one (a new version was published but the monitor has not re-evaluated yet).
+// Callers must fail closed (blocked) when it returns ok=false.
+//
+// The version comparison only applies to a release decision (open/forced_open),
+// where staleness would actually release a version; a closed/frozen/error
+// decision is always safe to keep. The staleness bound always applies.
+func persistedGateFreshness(database *sql.DB, groupID int64, state, version, updatedAt string) (bool, string) {
+	// Bounded staleness: a decision older than the bound is no longer trusted.
+	if ts, ok := parseDBTimeString(updatedAt); !ok || time.Since(ts) > rolloutGateStaleBound() {
+		return false, "persisted decision is stale (monitor may be delayed or stopped)"
+	}
+	// Version freshness: for a release decision, the decision must be for the
+	// ring's current configuration version. A legacy row with no stored version
+	// relies on the staleness bound above; a mismatch is what we detect here.
+	if !isBlockedGateState(state) && version != "" {
+		cur := currentGroupVersion(database, groupID)
+		if version != cur {
+			return false, "persisted decision is for a different configuration version"
+		}
+	}
+	return true, ""
+}
+
 // readPersistedGate returns the gate decision from the materialized group_gate
 // row. It fails closed when the row is missing (the monitor has not persisted a
 // decision yet) or on a read error.
@@ -768,6 +819,13 @@ func readPersistedGate(database *sql.DB, groupID int64, groupName string) (GateD
 		}
 		return gateErrorDecision(groupName, "read group gate", err), nil
 	}
+	// A persisted decision that is stale (older than the bound) or computed for a
+	// different configuration version must not release the ring (R10): fail closed
+	// and let the monitor refresh it.
+	if ok, reason := persistedGateFreshness(database, groupID, state, version, updatedAt); !ok {
+		return GateDecision{Blocked: true, State: GateStateError, GroupName: groupName,
+			Reason: fmt.Sprintf("group %q: %s", groupName, reason)}, nil
+	}
 	return GateDecision{
 		Blocked:   isBlockedGateState(state),
 		State:     state,
@@ -784,7 +842,7 @@ func readPersistedGate(database *sql.DB, groupID int64, groupName string) (GateD
 // blocking (fail closed).
 func pullOrphanGate(database *sql.DB) (GateDecision, error) {
 	rows, err := database.Query(`
-		SELECT g.state
+		SELECT d.id, g.state, COALESCE(g.version, ''), COALESCE(g.updated_at, '')
 		FROM deployment_groups d
 		LEFT JOIN group_rollout_policy p ON p.group_id = d.id
 		LEFT JOIN group_gate g ON g.group_id = d.id
@@ -794,8 +852,10 @@ func pullOrphanGate(database *sql.DB) (GateDecision, error) {
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var groupID int64
 		var state sql.NullString
-		if err := rows.Scan(&state); err != nil {
+		var version, updatedAt string
+		if err := rows.Scan(&groupID, &state, &version, &updatedAt); err != nil {
 			return gateErrorDecision("Orphaned", "read group gate", err), nil
 		}
 		// A gated ring with no persisted gate row (monitor not yet run) must not
@@ -803,6 +863,12 @@ func pullOrphanGate(database *sql.DB) (GateDecision, error) {
 		if !state.Valid || isBlockedGateState(state.String) {
 			return GateDecision{Blocked: true, State: GateStateClosed, GroupName: "Orphaned",
 				Reason: "orphans wait for a gated deployment ring"}, nil
+		}
+		// A gated ring persisted open but stale / for a different version must not
+		// open the orphan ring (R10): fail closed.
+		if ok, reason := persistedGateFreshness(database, groupID, state.String, version, updatedAt); !ok {
+			return GateDecision{Blocked: true, State: GateStateClosed, GroupName: "Orphaned",
+				Reason: fmt.Sprintf("orphans wait: gated ring id=%d %s", groupID, reason)}, nil
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -1166,7 +1232,10 @@ func ListGroupGateEvents(database *sql.DB, groupID int64, limit int) ([]GateEven
 
 // ensureGroupGateRefreshed recomputes and persists a group's gate state. It is
 // used by the rollout monitor to drive promotion and alerts without a node pull.
-func ensureGroupGateRefreshed(database *sql.DB, driver string, groupID int64, groupName string) (GateDecision, error) {
+// The version argument is the configuration version the decision was computed
+// for (currentGroupVersion for that ring); it is persisted so the pull path can
+// reject a decision that predates a published version (R10).
+func ensureGroupGateRefreshed(database *sql.DB, driver string, groupID int64, groupName, version string) (GateDecision, error) {
 	dec, err := evaluateGroupGate(database, groupID, groupName)
 	if err != nil {
 		return dec, err
@@ -1174,6 +1243,7 @@ func ensureGroupGateRefreshed(database *sql.DB, driver string, groupID int64, gr
 	g, _ := GetGroupGate(database, groupID)
 	g.State = dec.State
 	g.GroupID = groupID
+	g.Version = version
 	if dec.State == GateStateOpen || dec.State == GateStateForcedOpen {
 		g.Percent = 100
 		g.BlockingReason = ""
@@ -1280,6 +1350,7 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	}
 	blocked := 0
 	autoFrozen := 0
+	evalErrors := 0
 	for _, g := range groups {
 		if g.Orphaned {
 			continue
@@ -1297,11 +1368,15 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 		_ = reconcileDeploymentWindow(database, driver, g.ID, curVersion, prev)
 		dec, err := evaluateGroupGate(database, g.ID, g.Name)
 		if err != nil {
-			return "", err
+			// A single ring failing must not leave the rest of the fleet stale
+			// (R10): record the error and keep refreshing the other rings.
+			evalErrors++
+			logs.WriteLogFile(fmt.Sprintf("WARN [ROLLOUT] monitor evaluation error for group %q (id=%d): %v", g.Name, g.ID, err))
+			continue
 		}
 		// Persist the live decision so the tracking screen / API are consistent
 		// even when no node is currently pulling.
-		_, _ = ensureGroupGateRefreshed(database, driver, g.ID, g.Name)
+		_, _ = ensureGroupGateRefreshed(database, driver, g.ID, g.Name, curVersion)
 
 		if !dec.Blocked {
 			continue
@@ -1324,5 +1399,8 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 		}
 	}
 	msg := fmt.Sprintf("Rollout monitor: %d ring(s) blocked, %d auto-frozen", blocked, autoFrozen)
+	if evalErrors > 0 {
+		msg += fmt.Sprintf(", %d evaluation error(s)", evalErrors)
+	}
 	return msg, nil
 }
