@@ -166,6 +166,9 @@ $(document).ready(function() {
         if (isStale(row.last_communication)) {
             badge += ' <span class="badge bg-warning text-dark" style="min-width:60px;">Silent</span>';
         }
+        if ((row.group_name || '') === 'Quarantine') {
+            badge += ' <span class="badge bg-danger" style="min-width:60px;" title="No tag — never served a configuration (R3 quarantine)"><i class="fas fa-ban"></i> Quarantined</span>';
+        }
         return badge;
     }
 
@@ -277,6 +280,7 @@ $(document).ready(function() {
                 render: function(data) {
                     if (!data) return '';
                     if (data === 'Orphaned') return '<span class="badge bg-secondary" title="Node is not in any group">Orphaned</span>';
+                    if (data === 'Quarantine') return '<span class="badge bg-warning text-dark" title="No tag — never served a configuration (R3 quarantine)"><i class="fas fa-ban"></i> Quarantine</span>';
                     return esc(data);
                 }
             },
