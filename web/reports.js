@@ -35,6 +35,12 @@ $(document).ready(function() {
             $('#total-certs-at-risk').text(totalAtRisk > 0 ? totalAtRisk : '0');
         }
 
+        // "Quarantined nodes" badge (no tag, never served a configuration - R3)
+        let quarantined = (stats && typeof stats.quarantined !== 'undefined') ? stats.quarantined : 0;
+        if ($('#total-quarantined').length) {
+            $('#total-quarantined').text(quarantined > 0 ? quarantined : '0');
+        }
+
         const ctx = document.getElementById('agents-pie').getContext('2d');
         const chart = new Chart(ctx, {
             type: 'pie',

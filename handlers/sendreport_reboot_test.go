@@ -131,6 +131,7 @@ func TestGetAgents_RebootStats(t *testing.T) {
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, reboot_pending, reboot_loop) VALUES (?, ?, ?, ?)`, "p1", "P1", 1, 0)
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, reboot_pending, reboot_loop) VALUES (?, ?, ?, ?)`, "p2", "P2", 1, 1)
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, reboot_pending, reboot_loop) VALUES (?, ?, ?, ?)`, "n1", "N1", 0, 0)
+	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, quarantined) VALUES (?, ?, ?)`, "q1", "QN", 1)
 
 	oldShared := db.Shared()
 	oldAppConfig := global.AppConfig
@@ -156,6 +157,9 @@ func TestGetAgents_RebootStats(t *testing.T) {
 	}
 	if stats["reboot_loop"] != 1 {
 		t.Fatalf("reboot_loop = %d, want 1", stats["reboot_loop"])
+	}
+	if stats["quarantined"] != 1 {
+		t.Fatalf("quarantined = %d, want 1", stats["quarantined"])
 	}
 }
 

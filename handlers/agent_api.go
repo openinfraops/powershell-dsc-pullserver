@@ -18,7 +18,7 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 	// Support for the ?stats option (with or without value), e.g. /api/v1/agents?stats
 	if _, statsRequested := r.URL.Query()["stats"]; statsRequested {
 		var compliant, failed, pendingEnroll, pendingApply int
-		var rebootPending, rebootLoop int
+		var quarantined, rebootPending, rebootLoop int
 		err := database.QueryRow(`
 			SELECT
 				SUM(CASE WHEN LOWER(COALESCE(state, '')) IN ('success', 'ok') THEN 1 ELSE 0 END) AS compliant,
@@ -26,8 +26,9 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 				SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'waiting_for_registration' THEN 1 ELSE 0 END) AS pending_enroll,
 				SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'pending_apply' THEN 1 ELSE 0 END) AS pending_apply,
 				SUM(CASE WHEN reboot_pending = 1 THEN 1 ELSE 0 END) AS reboot_pending,
-				SUM(CASE WHEN reboot_loop = 1 THEN 1 ELSE 0 END) AS reboot_loop
-			FROM agents WHERE deleted_at IS NULL`).Scan(&compliant, &failed, &pendingEnroll, &pendingApply, &rebootPending, &rebootLoop)
+				SUM(CASE WHEN reboot_loop = 1 THEN 1 ELSE 0 END) AS reboot_loop,
+				SUM(CASE WHEN quarantined = 1 THEN 1 ELSE 0 END) AS quarantined
+			FROM agents WHERE deleted_at IS NULL`).Scan(&compliant, &failed, &pendingEnroll, &pendingApply, &rebootPending, &rebootLoop, &quarantined)
 		if err != nil {
 			http.Error(w, "DB stats error", http.StatusInternalServerError)
 			return
@@ -70,6 +71,7 @@ func GetAgentsHandler(w http.ResponseWriter, r *http.Request) {
 			"certs_expiring": certsExpiring,
 			"reboot_pending": rebootPending,
 			"reboot_loop":    rebootLoop,
+			"quarantined":    quarantined,
 		})
 		return
 	}
