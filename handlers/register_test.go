@@ -198,3 +198,50 @@ func TestUpsertAgent_Renewal_ClearsForceRotation(t *testing.T) {
 		t.Fatalf("expected force_cert_rotation cleared after re-registration, got %d", force)
 	}
 }
+
+// TestUpsertAgent_Renewal_MarksNeedsRecompile verifies that a re-registration
+// which REPLACES the certificate (thumbprint changed) marks the agent
+// needs_recompile=1. The compiled MOF is encrypted with the previous
+// certificate, so it must be recompiled with the new one.
+func TestUpsertAgent_Renewal_MarksNeedsRecompile(t *testing.T) {
+	database := setupAgentsDB(t)
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state, needs_recompile) VALUES (?, ?, ?, ?, 0)`,
+		"agent-1", "node-1", "OLDTHUMB", "compliant"); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+
+	if err := upsertAgent(database, "sqlite", "agent-1", "node-1", "2.0", "Renewal", "NEWTHUMB", "subject2", "issuer2", "2026-01-01", "2031-01-01", "PEMKEY", "RSA", false, false); err != nil {
+		t.Fatalf("upsertAgent renewal: %v", err)
+	}
+
+	var needs int
+	if err := database.QueryRow(`SELECT needs_recompile FROM agents WHERE agent_id = ?`, "agent-1").Scan(&needs); err != nil {
+		t.Fatalf("read needs_recompile: %v", err)
+	}
+	if needs != 1 {
+		t.Fatalf("expected needs_recompile=1 after certificate replacement, got %d", needs)
+	}
+}
+
+// TestUpsertAgent_Renewal_SameCertPreservesNeedsRecompile verifies that a
+// re-registration that re-sends the SAME certificate (a metadata refresh, not a
+// replacement) does NOT force needs_recompile=1: it preserves the current value.
+func TestUpsertAgent_Renewal_SameCertPreservesNeedsRecompile(t *testing.T) {
+	database := setupAgentsDB(t)
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state, needs_recompile) VALUES (?, ?, ?, ?, 0)`,
+		"agent-1", "node-1", "SAMETHUMB", "compliant"); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+
+	if err := upsertAgent(database, "sqlite", "agent-1", "node-1", "2.0", "Renewal", "samethumb", "subject2", "issuer2", "2026-01-01", "2031-01-01", "PEMKEY", "RSA", false, false); err != nil {
+		t.Fatalf("upsertAgent renewal: %v", err)
+	}
+
+	var needs int
+	if err := database.QueryRow(`SELECT needs_recompile FROM agents WHERE agent_id = ?`, "agent-1").Scan(&needs); err != nil {
+		t.Fatalf("read needs_recompile: %v", err)
+	}
+	if needs != 0 {
+		t.Fatalf("expected needs_recompile preserved (0) when the certificate is unchanged, got %d", needs)
+	}
+}

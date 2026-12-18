@@ -50,6 +50,29 @@ func TestParseCertTime(t *testing.T) {
 	}
 }
 
+func TestCertificateReplaced(t *testing.T) {
+	cases := []struct {
+		name               string
+		oldThumb, newThumb string
+		want               bool
+	}{
+		{name: "same cert (case-insensitive)", oldThumb: "AABBCC", newThumb: "aabbcc", want: false},
+		{name: "different cert", oldThumb: "aabbcc", newThumb: "ddeeff", want: true},
+		{name: "no new thumb", oldThumb: "aabbcc", newThumb: "", want: false},
+		{name: "no new thumb ws", oldThumb: "aabbcc", newThumb: "   ", want: false},
+		{name: "gains a certificate (old empty)", oldThumb: "", newThumb: "aabbcc", want: true},
+		{name: "old empty ws, new set", oldThumb: "   ", newThumb: "aabbcc", want: true},
+		{name: "both empty", oldThumb: "", newThumb: "", want: false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := certificateReplaced(c.oldThumb, c.newThumb); got != c.want {
+				t.Errorf("certificateReplaced(%q, %q) = %v, want %v", c.oldThumb, c.newThumb, got, c.want)
+			}
+		})
+	}
+}
+
 func TestCertNeedsRotation(t *testing.T) {
 	now := time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC)
 	cases := []struct {
@@ -155,6 +178,84 @@ func TestCertificateRotationHandler_RotatesCert(t *testing.T) {
 	}
 	if stored != newThumb {
 		t.Fatalf("expected thumbprint %q, got %q", newThumb, stored)
+	}
+}
+
+// TestCertificateRotationHandler_MarksNeedsRecompile verifies that a rotation
+// which replaces the node's certificate thumbprint marks the agent
+// needs_recompile=1: the compiled MOF (whose embedded credentials are encrypted
+// with the previous certificate) must be recompiled with the new certificate.
+func TestCertificateRotationHandler_MarksNeedsRecompile(t *testing.T) {
+	database := setupAgentsDB(t)
+	if err := setupDscSettingsDB(database, true); err != nil {
+		t.Fatal(err)
+	}
+	injectShared(t, database, true)
+
+	cert := genDSCClientCert(t)
+	sum := sha1.Sum(cert.Raw)
+	oldThumb := strings.ToLower(hex.EncodeToString(sum[:]))
+	const agentID = "09B8DF8D-2A1E-11EE-84B4-005056B8D6BE"
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state, needs_recompile) VALUES (?, ?, ?, ?, 0)`,
+		agentID, "NODE", oldThumb, "compliant"); err != nil {
+		t.Fatal(err)
+	}
+
+	const newThumb = "aabbccddeeff00112233445566778899aabbccdd"
+	body := fmt.Sprintf(`{"RotationInformation":{"CertificateInformation":{"Thumbprint":"%s","Subject":"NewSubj","Issuer":"NewIssuer","NotBefore":"2026-01-01T00:00:00Z","NotAfter":"2031-01-01T00:00:00Z"}}}`, newThumb)
+	req := httptest.NewRequest(http.MethodPost, "/PSDSCPullServer.svc/Nodes(AgentId='"+agentID+"')/CertificateRotation", strings.NewReader(body))
+	req.SetPathValue("node", "Nodes(AgentId='"+agentID+"')")
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+
+	rec := httptest.NewRecorder()
+	CertificateRotationHandler(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+	var needs int
+	if err := database.QueryRow(`SELECT needs_recompile FROM agents WHERE agent_id = ?`, agentID).Scan(&needs); err != nil {
+		t.Fatal(err)
+	}
+	if needs != 1 {
+		t.Fatalf("expected needs_recompile=1 after certificate replacement, got %d", needs)
+	}
+}
+
+// TestCertificateRotationHandler_SameCertKeepsNeedsRecompile verifies that a
+// rotation that re-sends the SAME certificate thumbprint (metadata refresh, not
+// a replacement) does NOT mark the agent for recompilation.
+func TestCertificateRotationHandler_SameCertKeepsNeedsRecompile(t *testing.T) {
+	database := setupAgentsDB(t)
+	if err := setupDscSettingsDB(database, true); err != nil {
+		t.Fatal(err)
+	}
+	injectShared(t, database, true)
+
+	cert := genDSCClientCert(t)
+	sum := sha1.Sum(cert.Raw)
+	thumb := strings.ToLower(hex.EncodeToString(sum[:]))
+	const agentID = "09B8DF8D-2A1E-11EE-84B4-005056B8D6BE"
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state, needs_recompile) VALUES (?, ?, ?, ?, 0)`,
+		agentID, "NODE", thumb, "compliant"); err != nil {
+		t.Fatal(err)
+	}
+
+	body := fmt.Sprintf(`{"RotationInformation":{"CertificateInformation":{"Thumbprint":"%s","Subject":"NewSubj","Issuer":"NewIssuer","NotBefore":"2026-01-01T00:00:00Z","NotAfter":"2031-01-01T00:00:00Z"}}}`, thumb)
+	req := httptest.NewRequest(http.MethodPost, "/PSDSCPullServer.svc/Nodes(AgentId='"+agentID+"')/CertificateRotation", strings.NewReader(body))
+	req.SetPathValue("node", "Nodes(AgentId='"+agentID+"')")
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+
+	rec := httptest.NewRecorder()
+	CertificateRotationHandler(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+	var needs int
+	if err := database.QueryRow(`SELECT needs_recompile FROM agents WHERE agent_id = ?`, agentID).Scan(&needs); err != nil {
+		t.Fatal(err)
+	}
+	if needs != 0 {
+		t.Fatalf("expected needs_recompile unchanged (0) when the certificate is unchanged, got %d", needs)
 	}
 }
 

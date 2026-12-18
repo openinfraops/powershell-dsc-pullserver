@@ -445,8 +445,21 @@ func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, regist
 	// Re-registration: update (the certificate renewal completes here). We also
 	// clear force_cert_rotation=0: the node presented a new certificate (the
 	// "ASAP" renewal requested by an admin is satisfied).
-	_, err := database.Exec(`UPDATE agents SET node_name=?, lcm_version=?, registration_type=?, certificate_thumbprint=?, certificate_subject=?, certificate_issuer=?, certificate_notbefore=?, certificate_notafter=?, certificate_public_key=COALESCE(NULLIF(?, ''), certificate_public_key), certificate_key_algorithm=COALESCE(NULLIF(?, ''), certificate_key_algorithm), force_cert_rotation=0 WHERE agent_id=?`,
-		nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, agentId)
+	//
+	// Detect whether the certificate is actually being replaced (thumbprint
+	// changed): the configuration compiler encrypts the credentials embedded in
+	// the node's MOF with the node's current certificate, so after a replacement
+	// the previously-compiled MOF is stale and the node must be recompiled.
+	// needs_recompile is preserved when the certificate is unchanged (a
+	// re-registration that re-sends the same certificate / refreshes metadata).
+	var oldThumb string
+	_ = database.QueryRow(`SELECT certificate_thumbprint FROM agents WHERE agent_id = ?`, agentId).Scan(&oldThumb)
+	certChanged := 0
+	if certificateReplaced(oldThumb, thumbprint) {
+		certChanged = 1
+	}
+	_, err := database.Exec(`UPDATE agents SET node_name=?, lcm_version=?, registration_type=?, certificate_thumbprint=?, certificate_subject=?, certificate_issuer=?, certificate_notbefore=?, certificate_notafter=?, certificate_public_key=COALESCE(NULLIF(?, ''), certificate_public_key), certificate_key_algorithm=COALESCE(NULLIF(?, ''), certificate_key_algorithm), force_cert_rotation=0, needs_recompile = CASE WHEN ? = 1 THEN 1 ELSE needs_recompile END WHERE agent_id=?`,
+		nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, certChanged, agentId)
 	return err
 }
 

@@ -72,6 +72,54 @@ func certNeedsRotation(notAfter string, renewalDays int, now time.Time) (bool, e
 	return !expiresAt.After(threshold), nil
 }
 
+// certificateReplaced reports whether the certificate thumbprint actually
+// changed (the node now presents a different certificate than before). A
+// renewal / re-registration that re-sends the SAME certificate (a metadata
+// refresh, or a re-registration where the LCM re-enrolls with the same cert) is
+// NOT a replacement: the compiled MOF remains valid and must not be recompiled.
+// An empty new thumbprint is never a replacement (nothing was stored).
+func certificateReplaced(oldThumb, newThumb string) bool {
+	newThumb = strings.TrimSpace(newThumb)
+	if newThumb == "" {
+		return false
+	}
+	// No thumbprint was previously stored: the node gains a certificate, so any
+	// non-empty new thumbprint is a replacement (the previous MOF, compiled
+	// without an encryption certificate, must be recompiled to embed the secret).
+	if strings.TrimSpace(oldThumb) == "" {
+		return true
+	}
+	return !strings.EqualFold(strings.TrimSpace(oldThumb), newThumb)
+}
+
+// markNodeRecompileOnCertificateReplace marks an agent needs_recompile=1 when its
+// certificate thumbprint was actually replaced (cf. certificateReplaced).
+//
+// The configuration compiler encrypts the credentials embedded in each MOF with
+// the node's current certificate (the DER, cf. db.GetAgentCurrentCertificateDER /
+// validCurrentCertificateDER). After a certificate replacement the previously
+// compiled MOF is stale: it is encrypted for the PREVIOUS certificate, so the
+// node — which now holds the new private key — can no longer decrypt those
+// credentials. needs_recompile is the trigger that (re)compiles the MOF with the
+// new certificate. It is deliberately NOT recompiled here: after a rotation the
+// node's certificate_der is still the OLD certificate until the node presents
+// its new certificate at the next TLS handshake (refreshAgentCertificateDER), so
+// an immediate recompile would produce a MOF without an injected credential.
+func markNodeRecompileOnCertificateReplace(database *sql.DB, agentId, oldThumb, newThumb string) {
+	if database == nil || agentId == "" || !certificateReplaced(oldThumb, newThumb) {
+		return
+	}
+	if _, err := database.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, agentId); err != nil {
+		msg := fmt.Sprintf("[CERTROTATION] Failed to mark needs_recompile for agentId=%q after certificate replacement: %v", agentId, err)
+		log.Printf("%s", msg)
+		_ = logs.WriteLogFile(msg)
+		return
+	}
+	msg := fmt.Sprintf("[CERTROTATION] Certificate replaced for agentId=%q: marking needs_recompile=1 (thumbprint %q -> %q)", agentId, oldThumb, newThumb)
+	log.Printf("%s", msg)
+	_ = logs.WriteLogFile(msg)
+}
+
 // maybeSetCertificateRotationHeader emits the response header
 // "DSC-certificateRotation: True" (§2.2.2.8, MAY) if renewal is enabled in the
 // database (dsc_settings.certificate_rotation_enabled) and the node's
@@ -279,6 +327,11 @@ func CertificateRotationHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = logs.WriteLogFile(fmt.Sprintf("[CERTROTATION] Rotated certificate for agentId=%q: new thumbprint=%s", agentId, thumbprint))
+
+	// The node's certificate was replaced: the MOF compiled with the previous
+	// certificate (the credentials are encrypted with it) is now stale and must
+	// be marked for recompilation so the new certificate is used.
+	markNodeRecompileOnCertificateReplace(database, agentId, oldThumb, thumbprint)
 
 	// Audit the node-initiated rotation (actor node:<agent_id>). The identity is
 	// established (mTLS validation enabled + binding checked above), so the

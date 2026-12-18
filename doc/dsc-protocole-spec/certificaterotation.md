@@ -135,11 +135,15 @@ The server **MUST** rotate the client certificate to the new certificate
   allows the server to reject a rotation it did not solicit via
   `DSC-certificateRotation`) · `404` unknown node · `409` reserved for « rotation
   already in progress » — not currently produced.
-- **State preserved:** only `certificate_thumbprint`, `certificate_subject`,
+- **State:** only `certificate_thumbprint`, `certificate_subject`,
   `certificate_issuer`, `certificate_notbefore`, `certificate_notafter`,
   `certificate_public_key`, `certificate_key_algorithm` and `force_cert_rotation`
   (reset to `0`) are updated; `state`, `registered_at`, `last_communication`,
-  `has_error_last_report`, `needs_recompile` and `deleted_at` stay intact.
+  `has_error_last_report` and `deleted_at` stay intact. `needs_recompile` is
+  preserved when the certificate is unchanged, and set to `1` when the
+  thumbprint is actually **replaced**: the compiler encrypts the credentials in
+  the MOF with the node's certificate, so the stale MOF must be recompiled with
+  the new certificate.
 - **Public key:** the `PublicKey` field is read and normalized to a PEM `PUBLIC KEY`
   + algorithm label (`RSA`/`ECDSA`/`Ed25519`). **Observed format (Windows LCM):**
   `<base64>;<algorithm-OID>` — the parser tries `x509.ParsePKIXPublicKey`
