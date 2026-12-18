@@ -72,6 +72,8 @@ DSC nodes (agents). Also stores the node certificate used for client-cert authen
 | deleted_at                | TIMESTAMP | Soft-delete timestamp (nullable)      |
 | deleted_by                | TEXT    | Who soft-deleted the agent (nullable)    |
 | state                     | TEXT    | `success`/`failure`/`pending_apply`/...  |
+| effective_group_id        | INTEGER | Cached deployment ring id (nullable). Resolved from the membership rules (or a forced assignment); lets the pull path read the ring as a single column instead of re-evaluating rules. `NULL` = no real ring (orphan or quarantine). |
+| quarantined               | INTEGER | **R3.** `1` = the node has **no tag** and must not be served a configuration (built-in Quarantine ring, id `-1`). Set at registration for a tagless node and by the monitor; cleared once an admin adds a tag that matches a rule or forces the node into a ring. `0` = not quarantined. |
 
 Indexes (MSSQL): `idx_agents_state` on `state`; `idx_agents_certificate_thumbprint` on `certificate_thumbprint` (serves the DSC client-cert middleware lookup `WHERE certificate_thumbprint = ?`, issue #73).
 

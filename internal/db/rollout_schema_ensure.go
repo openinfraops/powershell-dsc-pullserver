@@ -38,6 +38,11 @@ func ensureRolloutSchemaSQLite(database *sql.DB) error {
 		// path read the group as a single column read instead of re-evaluating
 		// every rule / recompiling every name regex on each pull.
 		{"effective_group_id", `ALTER TABLE agents ADD COLUMN effective_group_id INTEGER NULL`},
+		// Quarantine: an agent with no tag (R3) is not served any configuration.
+		// It is the default landing state for a newly-registered node; only an
+		// admin forcing it into a ring (with a justification) or a matching
+		// tag/tag+name rule moves it out. 0 = not quarantined.
+		{"quarantined", `ALTER TABLE agents ADD COLUMN quarantined INTEGER NOT NULL DEFAULT 0`},
 	} {
 		if err := addColumnSQLite(database, "agents", col.name, col.ddl); err != nil {
 			return err
@@ -143,6 +148,15 @@ func ensureRolloutSchemaSQLite(database *sql.DB) error {
 	if err := addColumnSQLite(database, "group_gate", "config_revision", `ALTER TABLE group_gate ADD COLUMN config_revision INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	// R3 — a membership rule based on the node name only is no longer allowed
+	// (the node declares its own name at registration). Convert legacy `name`
+	// rules to `both`: the name pattern is kept, but a rule now only matches
+	// when the node also carries a tag (so it is inert until an admin adds a
+	// tag key/value). Idempotent: after the first pass there are no `name`
+	// rows left.
+	if _, err := database.Exec(`UPDATE group_rules SET match_on = 'both' WHERE match_on = 'name'`); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -156,6 +170,7 @@ func ensureRolloutSchemaMSSQL(database *sql.DB) error {
 		{"applied_config_checksum", `IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'applied_config_checksum') ALTER TABLE agents ADD applied_config_checksum NVARCHAR(128) NULL`},
 		{"applied_at", `IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'applied_at') ALTER TABLE agents ADD applied_at DATETIME NULL`},
 		{"effective_group_id", `IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'effective_group_id') ALTER TABLE agents ADD effective_group_id INT NULL`},
+		{"quarantined", `IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'agents' AND COLUMN_NAME = 'quarantined') ALTER TABLE agents ADD quarantined BIT NOT NULL DEFAULT 0`},
 		{"gate_enabled", `IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'deployment_groups' AND COLUMN_NAME = 'gate_enabled') ALTER TABLE deployment_groups ADD gate_enabled BIT NOT NULL DEFAULT 1`},
 	} {
 		if _, err := database.Exec(col.guard); err != nil {
@@ -245,6 +260,10 @@ func ensureRolloutSchemaMSSQL(database *sql.DB) error {
 		return err
 	}
 	if _, err := database.Exec(`IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'group_gate' AND COLUMN_NAME = 'config_revision') ALTER TABLE group_gate ADD config_revision INT NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	// R3 — no rule based on the node name only (see the SQLite remark).
+	if _, err := database.Exec(`UPDATE group_rules SET match_on = 'both' WHERE match_on = 'name'`); err != nil {
 		return err
 	}
 	return nil

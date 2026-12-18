@@ -578,15 +578,20 @@ func TestCountAgentsMatchingGroupRule(t *testing.T) {
 	rolloutSeedAgent(t, database, "a1", "WEB-01", "", "", "")
 	rolloutSeedAgent(t, database, "a2", "WEB-02", "", "", "")
 	rolloutSeedAgent(t, database, "a3", "DB-01", "", "", "")
+	for _, a := range []string{"a1", "a2", "a3"} {
+		if err := SetAgentTag(database, "sqlite", a, "env", "prod"); err != nil {
+			t.Fatal(err)
+		}
+	}
 
-	n, err := CountAgentsMatchingGroupRule(database, "name", "^WEB-", "", "")
+	n, err := CountAgentsMatchingGroupRule(database, "both", "^WEB-", "env", "prod")
 	if err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if n != 2 {
 		t.Fatalf("expected 2 matches, got %d", n)
 	}
-	n, err = CountAgentsMatchingGroupRule(database, "name", "^NOPE-", "", "")
+	n, err = CountAgentsMatchingGroupRule(database, "both", "^NOPE-", "env", "prod")
 	if err != nil {
 		t.Fatalf("count: %v", err)
 	}

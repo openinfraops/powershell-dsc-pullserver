@@ -95,6 +95,38 @@ func TestRolloutOverviewHandler_ReadableByUser(t *testing.T) {
 	}
 }
 
+// TestRolloutOverviewHandler_ExcludesQuarantine verifies that the virtual
+// Quarantine group (id=-1) is not returned by the rollout overview: it is a
+// membership/serving policy for untagged nodes (R3), not a deployment ring. The
+// virtual Orphaned group (id=0) is still shown for visibility, but Quarantine
+// must not appear among the deployment lots.
+func TestRolloutOverviewHandler_ExcludesQuarantine(t *testing.T) {
+	database, _, userToken := setupRolloutAPIDB(t)
+	if _, err := db.CreateGroup(database, "ring-1", "", 1); err != nil {
+		t.Fatalf("create group: %v", err)
+	}
+
+	w := httptest.NewRecorder()
+	RolloutOverviewHandler(w, rolloutReq(t, http.MethodGet, "/api/v1/rollout", userToken, ""))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (body=%s)", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Groups []struct {
+			ID   int64  `json:"id"`
+			Name string `json:"name"`
+		} `json:"groups"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	for _, g := range resp.Groups {
+		if g.Name == db.QuarantineGroupName || g.ID == db.QuarantineGroupID {
+			t.Fatalf("Quarantine must not appear in the rollout overview (it is not a deployment lot), got %+v", resp.Groups)
+		}
+	}
+}
+
 // TestRolloutGateForceHandler_AdminOnly verifies force: non-admin refused (403),
 // empty reason rejected (400) and admin with a justification succeeds.
 func TestRolloutGateForceHandler_AdminOnly(t *testing.T) {

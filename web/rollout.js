@@ -77,6 +77,129 @@
         return td;
     }
 
+    // --- Dependency map (vis-network) -----------------------------------------
+    // The rollout overview shows the rings + their dependency DAG in a fullscreen
+    // map, toggled by the "Show map" button. Only REAL rings (id > 0) become
+    // nodes: the virtual Orphaned group (id=0) is not a deployment ring and can
+    // never be a dependency, so it is excluded.
+    let mapNetwork = null;
+
+    // gateBoxColor maps a gate state to a node fill + border colour so the map
+    // reads like the rollout table (open=green, frozen=red, ...). Neutral grey
+    // when the gate has no meaningful state.
+    function gateBoxColor(state) {
+        const m = {
+            open: { background: '#d4edda', border: '#28a745' },
+            forced_open: { background: '#cce5ff', border: '#17a2b8' },
+            closed: { background: '#fff3cd', border: '#ffc107' },
+            paused: { background: '#fff3cd', border: '#ffc107' },
+            manual_wait: { background: '#e2e3e5', border: '#6c757d' },
+            frozen: { background: '#f8d7da', border: '#dc3545' },
+            error: { background: '#f8d7da', border: '#dc3545' }
+        };
+        return m[state] || { background: '#e9ecef', border: '#6c757d' };
+    }
+
+    // buildMapNodes returns vis-network nodes for every real ring. The node
+    // colour reflects the ring's gate state; the tooltip carries the gate state,
+    // validated/total progress and any blocking reason.
+    function buildMapNodes() {
+        const nodes = [];
+        state.groups.forEach(function (g) {
+            const id = Number(g.id);
+            if (!(id > 0)) { return; } // skip virtual Orphaned (id=0)
+            const gate = g.gate || {};
+            const prog = g.progress || {};
+            const colour = gateBoxColor(gate.state);
+            nodes.push({
+                id: id,
+                label: g.name,
+                shape: 'box',
+                margin: 12,
+                color: {
+                    background: colour.background,
+                    border: colour.border,
+                    highlight: { background: colour.background, border: colour.border }
+                },
+                font: { size: 15, color: '#212529', face: 'sans-serif' },
+                borderWidth: 2,
+                borderWidthSelected: 3,
+                title: g.name +
+                    ' · state: ' + String(gate.state == null ? '—' : gate.state) +
+                    ' · ' + (prog.validated || 0) + '/' + (prog.total || 0) + ' validated' +
+                    (gate.blocking_reason ? ' · ' + gate.blocking_reason : '')
+            });
+        });
+        return nodes;
+    }
+
+    // buildMapEdges returns a directed edge for every dependency: `from` is the
+    // upstream ring (the one depended upon) and `to` is the dependent ring, so
+    // the arrows follow the progressive-rollout direction (canary -> pilot -> ...).
+    // Virtual groups are guarded against as a dependency target/from.
+    function buildMapEdges() {
+        const edges = [];
+        const seen = new Set();
+        state.groups.forEach(function (g) {
+            const to = Number(g.id);
+            if (!(to > 0)) { return; }
+            (g.dependencies || []).forEach(function (depId) {
+                const from = Number(depId);
+                if (!(from > 0)) { return; } // virtual group cannot be a dependency
+                const key = from + '>' + to;
+                if (seen.has(key)) { return; }
+                seen.add(key);
+                edges.push({ from: from, to: to, arrows: { to: { enabled: true, scaleFactor: 0.6 } }, color: { color: '#adb5bd', highlight: '#6c757d' }, width: 2 });
+            });
+        });
+        return edges;
+    }
+
+    function openMap() {
+        const overlay = document.getElementById('rollout-map-overlay');
+        const container = document.getElementById('rollout-map');
+        if (!overlay || !container) { return; }
+        overlay.style.display = 'flex';
+        container.replaceChildren();
+        if (mapNetwork) { mapNetwork.destroy(); mapNetwork = null; }
+        if (!window.vis || !window.vis.Network) {
+            const msg = document.createElement('div');
+            msg.className = 'text-muted p-3';
+            msg.textContent = 'The dependency map library (vis-network) is not available.';
+            container.appendChild(msg);
+            return;
+        }
+        const data = { nodes: new vis.DataSet(buildMapNodes()), edges: new vis.DataSet(buildMapEdges()) };
+        const options = {
+            nodes: {
+                shape: 'box',
+                font: { size: 15, color: '#212529', face: 'sans-serif' },
+                borderWidth: 2,
+                borderWidthSelected: 3,
+                margin: 12
+            },
+            edges: {
+                arrows: { to: { enabled: true, scaleFactor: 0.6 } },
+                color: { color: '#adb5bd', highlight: '#6c757d' },
+                width: 2,
+                smooth: { enabled: true, type: 'continuous' }
+            },
+            physics: { enabled: true, stabilization: true },
+            layout: { improvedLayout: true },
+            interaction: { hover: true, tooltipDelay: 150, navigationButtons: true, keyboard: true },
+            autoResize: true,
+            height: '100%',
+            width: '100%'
+        };
+        mapNetwork = new vis.Network(container, data, options);
+    }
+
+    function closeMap() {
+        const overlay = document.getElementById('rollout-map-overlay');
+        if (overlay) { overlay.style.display = 'none'; }
+        if (mapNetwork) { mapNetwork.destroy(); mapNetwork = null; }
+    }
+
     function renderMasterBadge() {
         const b = document.getElementById('rollout-master-badge');
         if (!b) { return; }
@@ -293,10 +416,12 @@
             note.style.display = 'none';
             return;
         }
-        // Candidate rings to add: every non-orphaned ring that is neither this
-        // ring nor already an upstream dependency of it.
+        // Candidate rings to add: every real (non-virtual) ring that is neither
+        // this ring nor already an upstream dependency of it. The virtual
+        // Orphaned group (id=0) is not a real deployment ring and cannot be a
+        // dependency.
         const candidates = state.groups.filter(function (x) {
-            return !x.orphaned && Number(x.id) !== Number(g.id) && deps.indexOf(Number(x.id)) === -1;
+            return !x.orphaned && Number(x.id) > 0 && Number(x.id) !== Number(g.id) && deps.indexOf(Number(x.id)) === -1;
         });
         if (candidates.length === 0) {
             // Nothing left to add: hide the dropdown + Add button and explain why
@@ -362,12 +487,25 @@
 
     function load() {
         req('GET', apiUrl('/api/v1/rollout')).then(function (data) {
-            state.groups = (data.groups || []).sort(function (a, b) { return (a.id === 0 ? 1 : 0) - (b.id === 0 ? 1 : 0) || (a.id - b.id); });
+            // Real deployment rings first (ascending id); the virtual Orphaned
+            // group (id=0) sorts last so the rollout overview lists the gated
+            // rings first.
+            state.groups = (data.groups || []).sort(function (a, b) {
+                var av = (a.id < 0 || a.id === 0) ? 1 : 0;
+                var bv = (b.id < 0 || b.id === 0) ? 1 : 0;
+                if (av !== bv) { return av - bv; }
+                return a.id - b.id;
+            });
             state.enabled = !!data.enabled;
             state.paused = !!data.paused;
             renderMasterBadge();
             renderStatusBanner();
             renderPauseButton();
+            // Keep the dependency map in sync when its overlay is already open
+            // (e.g. a refresh, or the first load finishing after the operator
+            // clicked the button): rebuild it from the fresh ring data.
+            const mapOverlay = document.getElementById('rollout-map-overlay');
+            if (mapOverlay && mapOverlay.style.display !== 'none') { openMap(); }
             if (isDetailPage) {
                 // Dedicated ring detail screen: render that ring only.
                 const g = findGroup(detailRingId);
@@ -398,6 +536,8 @@
         // detail page; the pause/refresh/master badge exist on both).
         const on = function (id, fn) { const e = document.getElementById(id); if (e) { e.addEventListener('click', fn); } };
         on('rollout-refresh', load);
+        on('rollout-map-btn', openMap);
+        on('rollout-map-close', closeMap);
         on('rollout-detail-close', function () {
             const detail = document.getElementById('rollout-detail');
             if (detail) { detail.style.display = 'none'; }
@@ -455,6 +595,10 @@
     document.addEventListener('DOMContentLoaded', function () {
         bindButtons();
         load();
+        // Escape closes the fullscreen dependency map (no-op when it is hidden).
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') { closeMap(); }
+        });
     });
     // Re-evaluate the admin role once the current user is available. bindButtons
     // already ran on DOMContentLoaded with isAdmin=false (the role is only

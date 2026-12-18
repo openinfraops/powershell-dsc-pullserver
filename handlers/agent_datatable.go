@@ -213,6 +213,22 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// R3 — ?group=quarantine shows only the nodes with no tag (never served a
+	// configuration). Same rule-based resolution as the orphaned filter.
+	if r.URL.Query().Get("group") == "quarantine" {
+		quarantined, _ := db.ListQuarantinedAgentIDs(database)
+		if len(quarantined) == 0 {
+			where += " AND 1 = 0"
+		} else {
+			placeholders := strings.Repeat("?,", len(quarantined))
+			placeholders = placeholders[:len(placeholders)-1]
+			where += " AND agent_id IN (" + placeholders + ")"
+			for _, id := range quarantined {
+				args = append(args, id)
+			}
+		}
+	}
+
 	if search != "" {
 		pattern := "%" + search + "%"
 		where += " AND (node_name LIKE ? OR agent_id LIKE ? OR COALESCE(certificate_thumbprint, '') LIKE ? OR COALESCE(state, '') LIKE ?)"
@@ -288,10 +304,13 @@ func ListAgentsDataTableHandler(w http.ResponseWriter, r *http.Request) {
 		row.Persistent = persistent
 		row.DeletedAt = deletedAt
 		row.DeletedBy = deletedBy
-		// Effective group of the node: its resolved group name, or "Orphaned"
-		// when the node has no group.
+		// Effective group of the node: its resolved group name, "Quarantine" when
+		// the node has no tag (R3, never served), or "Orphaned" when it is tagged
+		// but matches no rule (served last).
 		if g, gErr := db.ResolveAgentGroup(database, row.AgentID); gErr == nil && g != nil {
 			row.GroupName = g.Name
+		} else if db.IsAgentQuarantined(database, row.AgentID) {
+			row.GroupName = db.QuarantineGroupName
 		} else {
 			row.GroupName = db.OrphanedGroupName
 		}

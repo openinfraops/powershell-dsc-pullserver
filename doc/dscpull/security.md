@@ -317,6 +317,16 @@ If a node is compromised (its certificate private key is stolen), the attacker c
 
 The compromise is **contained to that node**: the per-node thumbprint binding prevents impersonating **another** node, and the configuration-to-node linkage prevents pulling an arbitrary MOF **by name**. Compromising one node does **not** expose other nodes' configurations or secrets.
 
+### Deployment-ring membership: the node name is not a security boundary (R3)
+
+A deployment ring is a **serving** boundary, not an identity boundary. Because a node **declares its own `node_name`** at registration, a membership rule that matched on the name **alone** would let a node place itself in whatever ring it chose (e.g. skip a canary and jump straight to wide/prod). The server therefore:
+
+- **Rejects name-only rules** (`match_on=name`). A rule must match on a `tag` (`match_on=tag`) or on a tag **and** a name regex (`match_on=both`). The node **cannot self-tag** — tags are set only by an admin, via pre-enrollment, or by token/policy rules — so the tag is the trustable part of the rule. A name regex may only ever **narrow** a tag-based rule, never allocate membership on its own. Legacy `name` rules are migrated to `both` (the regex is kept) but are **inert** until an admin adds a matching tag, so they grant nothing.
+- **Quarantines untagged nodes** (`agents.quarantined`): a freshly-enrolled node has no tag, so it is placed in the built-in **Quarantine** ring at registration and is **never served** a configuration (the pull answers `OK` with no MOF). It leaves quarantine only when an admin adds a tag that matches a rule, or **forces** it into a ring — and a force requires a non-empty justification (`agent_group_assignments.reason`), which is audited. The rollout master switch does **not** bypass quarantine: quarantine is a membership/serving policy, not a rollout-gate policy.
+- Keeps the built-in **Orphaned** ring (id `0`) for a node that **is** tagged but matches no rule: it is served **last**, after every real gated ring.
+
+Residual (intentional) risk: an admin who tags a node is explicitly making a membership decision; a compromised (or malicious) node **cannot** change its own ring because it cannot set its own tags and cannot satisfy a name-only rule.
+
 ### `bypass_ca_validation: true`
 
 With `bypass_ca_validation: true`, the TLS layer accepts **any** client certificate (`RequireAnyClientCert`): the certificate's signature/chain is **not** validated against a CA. Node identity then rests **only** on the enrolled thumbprint.

@@ -35,16 +35,25 @@ func setupOrphanedDB(t *testing.T) (*sql.DB, string) {
 func seedOrphanedGroup(t *testing.T, database *sql.DB, agentID, nodeName string) {
 	t.Helper()
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name) VALUES (?, ?)`, agentID, nodeName)
+	// R3: a node is orphaned (served last) only when it carries a tag that matches
+	// no rule. An untagged node would be quarantined instead, so we give it a
+	// non-matching tag.
+	if err := db.SetAgentTag(database, "sqlite", agentID, "env", "staging"); err != nil {
+		t.Fatalf("tag: %v", err)
+	}
 }
 
 func seedGroupedAgent(t *testing.T, database *sql.DB, agentID, nodeName string) {
 	t.Helper()
 	mustExec(t, database, `INSERT INTO agents (agent_id, node_name) VALUES (?, ?)`, agentID, nodeName)
+	if err := db.SetAgentTag(database, "sqlite", agentID, "env", "prod"); err != nil {
+		t.Fatalf("tag: %v", err)
+	}
 	gid, err := db.CreateGroup(database, "canary", "", 1)
 	if err != nil {
 		t.Fatalf("create group: %v", err)
 	}
-	if _, err := db.CreateGroupRule(database, gid, "name", "^"+nodeName+"$", "", "", 0, true); err != nil {
+	if _, err := db.CreateGroupRule(database, gid, "both", "^"+nodeName+"$", "env", "prod", 0, true); err != nil {
 		t.Fatalf("create rule: %v", err)
 	}
 }

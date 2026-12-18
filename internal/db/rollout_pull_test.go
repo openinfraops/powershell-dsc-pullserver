@@ -158,16 +158,22 @@ func TestResolveAgentGroupCached_LazyFill(t *testing.T) {
 	rolloutSeedAgent(t, database, "a1", "SRV-01", "", "", "Success")
 	assignAgent(t, database, "a1", 1)
 
-	resolved, err := resolveAgentGroupCached(database, "a1")
+	resolved, quarantined, err := resolveAgentGroupCached(database, "a1")
 	if err != nil {
 		t.Fatalf("resolveAgentGroupCached: %v", err)
 	}
 	if resolved == nil || resolved.ID != 1 {
 		t.Fatalf("expected group 1, got %+v", resolved)
 	}
-	gid, ok, err := effectiveGroupID(database, "a1")
-	if err != nil || !ok || gid != 1 {
-		t.Fatalf("expected cached effective_group_id=1, got id=%d ok=%v err=%v", gid, ok, err)
+	if quarantined {
+		t.Fatalf("expected agent not quarantined")
+	}
+	gid, q, present, err := membershipCacheState(database, "a1")
+	if err != nil || !present || gid == nil || *gid != 1 {
+		t.Fatalf("expected cached effective_group_id=1, got id=%v present=%v err=%v", gid, present, err)
+	}
+	if q {
+		t.Fatalf("expected quarantined=0, got 1")
 	}
 }
 
@@ -187,14 +193,16 @@ func TestRefreshMembershipCache_Incremental(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refreshMembershipCache: %v", err)
 	}
-	if count != 1 {
-		t.Fatalf("expected 1 write (a1 -> group), got %d writes", count)
+	// a1 is force-assigned to group 1 (one write); a2 has no tag (R3), so it is
+	// quarantined and its quarantine flag is written (a second write).
+	if count != 2 {
+		t.Fatalf("expected 2 writes (a1 -> group, a2 -> quarantine), got %d writes", count)
 	}
-	if gid, ok, _ := effectiveGroupID(database, "a1"); !ok || gid != 1 {
-		t.Fatalf("expected a1 cached to group 1, got id=%d ok=%v", gid, ok)
+	if gid, q, present, _ := membershipCacheState(database, "a1"); !present || gid == nil || *gid != 1 || q {
+		t.Fatalf("expected a1 cached to group 1 (not quarantined), got id=%v q=%v present=%v", gid, q, present)
 	}
-	if gid, ok, _ := effectiveGroupID(database, "a2"); ok {
-		t.Fatalf("expected a2 to stay uncached (orphan), got id=%d", gid)
+	if gid, q, present, _ := membershipCacheState(database, "a2"); !present || gid != nil || !q {
+		t.Fatalf("expected a2 quarantined (no tag, no group), got id=%v q=%v present=%v", gid, q, present)
 	}
 
 	// A second refresh with no changes writes nothing.
@@ -213,8 +221,8 @@ func TestRefreshMembershipCache_Incremental(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("expected 1 write for new member a3, got %d", count)
 	}
-	if gid, ok, _ := effectiveGroupID(database, "a3"); !ok || gid != 1 {
-		t.Fatalf("expected a3 cached to group 1, got id=%d ok=%v", gid, ok)
+	if gid, q, present, _ := membershipCacheState(database, "a3"); !present || gid == nil || *gid != 1 || q {
+		t.Fatalf("expected a3 cached to group 1, got id=%v q=%v present=%v", gid, q, present)
 	}
 }
 
@@ -306,6 +314,12 @@ func TestPullGateDecision_Paused(t *testing.T) {
 		seedGroup(t, database, 1, "A")
 		_ = setGroupGateState(database, "sqlite", GroupGate{GroupID: 1, State: GateStateOpen, Percent: 100})
 		rolloutSeedAgent(t, database, "orphan", "SRV-ORPHAN", "", "", "Success")
+		// R3 — an orphan is a node that carries a tag but matches no rule. An
+		// untagged node is quarantined instead (blocked, never served), so tag it
+		// with a value that matches no rule to keep it an orphan.
+		if err := SetAgentTag(database, "sqlite", "orphan", "env", "staging"); err != nil {
+			t.Fatalf("tag: %v", err)
+		}
 		if err := SetGroupDeploymentPaused(database, "sqlite", true); err != nil {
 			t.Fatalf("pause: %v", err)
 		}
@@ -427,7 +441,7 @@ func TestDeploymentWindowLifecycle(t *testing.T) {
 	if _, err := database.Exec(`DELETE FROM agent_group_assignments WHERE agent_id = 'a2'`); err != nil {
 		t.Fatalf("remove a2 assignment: %v", err)
 	}
-	_ = setAgentEffectiveGroup(database, "a2", nil)
+	_ = setAgentEffectiveGroup(database, "a2", nil, false)
 	p, err := computeGroupProgressAggregated(database, 1)
 	if err != nil {
 		t.Fatalf("progress: %v", err)
@@ -573,6 +587,197 @@ func TestPullGateDecision_VersionChangeBlocksOpen(t *testing.T) {
 	}
 	if strings.Contains(dec.Reason, "different configuration version") {
 		t.Fatalf("expected the revision mismatch to be resolved after the monitor tick, got reason=%s", dec.Reason)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// R3 — quarantine (no-tag) membership
+// ---------------------------------------------------------------------------
+
+// TestResolveAgentMembership_Untagged_Quarantined verifies that a node with no
+// tag, no forced assignment and no matching rule is quarantined (not orphaned).
+func TestResolveAgentMembership_Untagged_Quarantined(t *testing.T) {
+	database := setupRolloutDB(t)
+	rolloutSeedAgent(t, database, "a1", "SRV-01", "", "", "Success")
+	g, q, err := resolveAgentMembership(database, "a1")
+	if err != nil {
+		t.Fatalf("resolveAgentMembership: %v", err)
+	}
+	if g != nil || !q {
+		t.Fatalf("expected quarantined (no group), got g=%+v quarantined=%v", g, q)
+	}
+	if !IsAgentQuarantined(database, "a1") {
+		t.Fatalf("expected IsAgentQuarantined = true")
+	}
+	if IsAgentOrphaned(database, "a1") {
+		t.Fatalf("an untagged node must not be reported orphaned")
+	}
+}
+
+// TestResolveAgentMembership_TaggedNoRule_Orphaned verifies that a node carrying
+// at least one tag but matching no rule is orphaned (served last), not quarantined.
+func TestResolveAgentMembership_TaggedNoRule_Orphaned(t *testing.T) {
+	database := setupRolloutDB(t)
+	rolloutSeedAgent(t, database, "a1", "SRV-01", "", "", "Success")
+	if err := SetAgentTag(database, "sqlite", "a1", "env", "staging"); err != nil {
+		t.Fatalf("tag: %v", err)
+	}
+	g, q, err := resolveAgentMembership(database, "a1")
+	if err != nil {
+		t.Fatalf("resolveAgentMembership: %v", err)
+	}
+	if g != nil || q {
+		t.Fatalf("expected orphan (no group, not quarantined), got g=%+v quarantined=%v", g, q)
+	}
+	if !IsAgentOrphaned(database, "a1") {
+		t.Fatalf("expected IsAgentOrphaned = true")
+	}
+	if IsAgentQuarantined(database, "a1") {
+		t.Fatalf("a tagged node must not be reported quarantined")
+	}
+}
+
+// TestResolveAgentMembership_TaggedRule_Group verifies that a node matching a
+// tag+name ("both") rule resolves to that group and is not quarantined.
+func TestResolveAgentMembership_TaggedRule_Group(t *testing.T) {
+	database := setupRolloutDB(t)
+	seedGroup(t, database, 1, "A")
+	if _, err := CreateGroupRule(database, 1, "both", "^SRV-", "env", "prod", 0, true); err != nil {
+		t.Fatalf("rule: %v", err)
+	}
+	rolloutSeedAgent(t, database, "a1", "SRV-01", "", "", "Success")
+	if err := SetAgentTag(database, "sqlite", "a1", "env", "prod"); err != nil {
+		t.Fatalf("tag: %v", err)
+	}
+	g, q, err := resolveAgentMembership(database, "a1")
+	if err != nil {
+		t.Fatalf("resolveAgentMembership: %v", err)
+	}
+	if g == nil || g.ID != 1 || q {
+		t.Fatalf("expected group 1, got g=%+v quarantined=%v", g, q)
+	}
+}
+
+// TestPullGateDecision_Quarantined_Blocked verifies that a quarantined node is
+// blocked at the pull with the Quarantine group name, so it is not served a MOF.
+func TestPullGateDecision_Quarantined_Blocked(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, true)
+	seedGroup(t, database, 1, "A")
+	rolloutSeedAgent(t, database, "a1", "SRV-01", "", "", "Success")
+	// Simulate the registration/monitor writing the quarantine flag for a node
+	// with no tag.
+	if err := SetAgentQuarantine(database, "a1", true); err != nil {
+		t.Fatalf("SetAgentQuarantine: %v", err)
+	}
+	dec, err := PullGateDecision(database, "a1")
+	if err != nil {
+		t.Fatalf("PullGateDecision: %v", err)
+	}
+	if !dec.Blocked || dec.GroupName != QuarantineGroupName {
+		t.Fatalf("expected quarantined node blocked (group=%s), got blocked=%v group=%s state=%s",
+			QuarantineGroupName, dec.Blocked, dec.GroupName, dec.State)
+	}
+}
+
+// TestPullGateDecision_Quarantined_BlockedEvenWhenMasterOff verifies that the
+// quarantine policy is not scoped to the rollout master switch: an untagged node
+// is never served, even when the rollout is off.
+func TestPullGateDecision_Quarantined_BlockedEvenWhenMasterOff(t *testing.T) {
+	database := setupRolloutDB(t)
+	setRolloutMaster(t, database, false)
+	seedGroup(t, database, 1, "A")
+	rolloutSeedAgent(t, database, "a1", "SRV-01", "", "", "Success")
+	if err := SetAgentQuarantine(database, "a1", true); err != nil {
+		t.Fatalf("SetAgentQuarantine: %v", err)
+	}
+	dec, err := PullGateDecision(database, "a1")
+	if err != nil {
+		t.Fatalf("PullGateDecision: %v", err)
+	}
+	if !dec.Blocked {
+		t.Fatalf("expected quarantined node blocked even with master off, got blocked=%v", dec.Blocked)
+	}
+}
+
+// TestQuarantineGroupAndListing verifies the virtual Quarantine group and its
+// member listing: untagged nodes are quarantined, tagged nodes with no rule are
+// orphaned.
+func TestQuarantineGroupAndListing(t *testing.T) {
+	database := setupRolloutDB(t)
+	rolloutSeedAgent(t, database, "q1", "Q-01", "", "", "Success")
+	rolloutSeedAgent(t, database, "q2", "Q-02", "", "", "Success")
+	rolloutSeedAgent(t, database, "o1", "O-01", "", "", "Success")
+	if err := SetAgentTag(database, "sqlite", "o1", "env", "staging"); err != nil {
+		t.Fatalf("tag: %v", err)
+	}
+
+	if n, err := CountQuarantinedAgents(database); err != nil || n != 2 {
+		t.Fatalf("CountQuarantinedAgents = %d, %v; want 2", n, err)
+	}
+	if n, err := CountOrphanedAgents(database); err != nil || n != 1 {
+		t.Fatalf("CountOrphanedAgents = %d, %v; want 1", n, err)
+	}
+	qg, err := QuarantineGroup(database)
+	if err != nil {
+		t.Fatalf("QuarantineGroup: %v", err)
+	}
+	if qg.ID != QuarantineGroupID || !qg.Quarantine || qg.Name != QuarantineGroupName || qg.MemberCount != 2 {
+		t.Fatalf("unexpected Quarantine group: %+v", qg)
+	}
+	ids, err := ListQuarantinedAgentIDs(database)
+	if err != nil {
+		t.Fatalf("ListQuarantinedAgentIDs: %v", err)
+	}
+	if len(ids) != 2 || ids[0] != "q1" || ids[1] != "q2" {
+		t.Fatalf("expected quarantined [q1 q2], got %v", ids)
+	}
+}
+
+// TestSetAgentGroup_RefreshesQuarantineCache verifies that forcing a quarantined
+// node into a ring immediately clears its quarantine flag (so it can be served),
+// and that unforcing a tagless node immediately re-quarantines it — without
+// waiting for the monitor refresh. This is the admin escape hatch for a node that
+// was auto-quarantined at registration (R3).
+func TestSetAgentGroup_RefreshesQuarantineCache(t *testing.T) {
+	database := setupRolloutDB(t)
+	// Master off: an OPEN decision is returned for any non-quarantined node, so
+	// the test isolates quarantine from the rollout gate.
+	setRolloutMaster(t, database, false)
+	seedGroup(t, database, 1, "A")
+	rolloutSeedAgent(t, database, "a1", "SRV-01", "", "", "Success")
+
+	// Registration quarantines a tagless node.
+	if err := SetAgentQuarantine(database, "a1", true); err != nil {
+		t.Fatalf("SetAgentQuarantine: %v", err)
+	}
+	if dec, _ := PullGateDecision(database, "a1"); !dec.Blocked {
+		t.Fatalf("expected quarantined node blocked, got blocked=%v", dec.Blocked)
+	}
+	if gid, q, _, _ := membershipCacheState(database, "a1"); gid != nil || !q {
+		t.Fatalf("expected cached quarantined (no group), got gid=%v q=%v", gid, q)
+	}
+
+	// Force the node into ring 1: the cache must clear quarantine immediately.
+	if err := SetAgentGroup(database, "a1", 1, "admin override", "admin"); err != nil {
+		t.Fatalf("SetAgentGroup: %v", err)
+	}
+	if gid, q, _, _ := membershipCacheState(database, "a1"); gid == nil || *gid != 1 || q {
+		t.Fatalf("expected cached group 1 (not quarantined) after force, got gid=%v q=%v", gid, q)
+	}
+	if dec, _ := PullGateDecision(database, "a1"); dec.Blocked {
+		t.Fatalf("expected forced node not blocked (quarantine cleared), got blocked=%v state=%s", dec.Blocked, dec.State)
+	}
+
+	// Unforce the tagless node: it must be re-quarantined immediately.
+	if err := ClearAgentGroup(database, "a1"); err != nil {
+		t.Fatalf("ClearAgentGroup: %v", err)
+	}
+	if gid, q, _, _ := membershipCacheState(database, "a1"); gid != nil || !q {
+		t.Fatalf("expected cached quarantined after unforce (no group), got gid=%v q=%v", gid, q)
+	}
+	if dec, _ := PullGateDecision(database, "a1"); !dec.Blocked {
+		t.Fatalf("expected re-quarantined node blocked after unforce, got blocked=%v", dec.Blocked)
 	}
 }
 

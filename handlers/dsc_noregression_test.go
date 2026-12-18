@@ -66,7 +66,9 @@ func setupDSCRegisterDB(t *testing.T) *sql.DB {
 			reregistration_window_until TIMESTAMP NULL,
 			maintenance INTEGER DEFAULT 0,
 			maintenance_reason TEXT NULL,
-			maintenance_since TIMESTAMP NULL
+			maintenance_since TIMESTAMP NULL,
+			effective_group_id INTEGER NULL,
+			quarantined INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE TABLE agent_configurations (
 			agent_id TEXT,

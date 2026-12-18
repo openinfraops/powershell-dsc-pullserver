@@ -3,6 +3,7 @@ $(document).ready(function() {
     var staleFilter = false; // "silent nodes" filter
     var certFilter = false;  // "at-risk certificates" filter
     var orphanFilter = false; // "orphaned (group)" filter
+    var quarantineFilter = false; // "quarantined (no tag)" filter (R3)
     var tagFilter = { key: '', value: '' };
     var selected = {}; // agent_id -> true, persisted across pages
     var STALE_DAYS = 7;
@@ -217,6 +218,11 @@ $(document).ready(function() {
         $('#orphan-filter-indicator').show();
         $('#orphan-filter-btn').addClass('active');
     }
+    if (/[?&]group=quarantine\b/.test(window.location.search)) {
+        quarantineFilter = true;
+        $('#quarantine-filter-indicator').show();
+        $('#quarantine-filter-btn').addClass('active');
+    }
 
     var dataTable = $('#agents-table').DataTable({
         processing: true,
@@ -234,6 +240,7 @@ $(document).ready(function() {
             if (staleFilter) params.stale = 'true';
             if (certFilter) params['cert_at_risk'] = 'true';
             if (orphanFilter) params['group'] = 'orphaned';
+            if (quarantineFilter) params['group'] = 'quarantine';
             if (tagFilter.key && tagFilter.value) params['tag'] = tagFilter.key + ':' + tagFilter.value;
             $.ajax({
                 url: agentsEndpoint(),
@@ -352,6 +359,14 @@ $(document).ready(function() {
         orphanFilter = !orphanFilter;
         $('#orphan-filter-indicator').toggle(orphanFilter);
         $(this).toggleClass('active', orphanFilter);
+        dataTable.ajax.reload(null, false);
+    });
+
+    // "Quarantined" filter (nodes with no tag, never served a config — R3)
+    $('#quarantine-filter-btn').click(function() {
+        quarantineFilter = !quarantineFilter;
+        $('#quarantine-filter-indicator').toggle(quarantineFilter);
+        $(this).toggleClass('active', quarantineFilter);
         dataTable.ajax.reload(null, false);
     });
 

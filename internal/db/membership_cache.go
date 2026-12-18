@@ -28,32 +28,81 @@ var (
 	membershipCur int
 )
 
-// setAgentEffectiveGroup writes the cached effective group id for an agent.
-// A nil groupID clears the cache (the node becomes an orphan).
-func setAgentEffectiveGroup(database *sql.DB, agentID string, groupID *int64) error {
-	if groupID == nil {
-		_, err := database.Exec(`UPDATE agents SET effective_group_id = NULL WHERE agent_id = ?`, agentID)
-		return err
+// setAgentEffectiveGroup writes the cached effective group id and the
+// quarantine flag for an agent. A nil groupID clears the cached group (the node
+// is an orphan or quarantined); quarantined records the R3 no-tag state, so the
+// pull can decide whether to serve a configuration without re-evaluating rules.
+func setAgentEffectiveGroup(database *sql.DB, agentID string, groupID *int64, quarantined bool) error {
+	q := 0
+	if quarantined {
+		q = 1
 	}
-	_, err := database.Exec(`UPDATE agents SET effective_group_id = ? WHERE agent_id = ?`, *groupID, agentID)
+	var gid interface{}
+	if groupID != nil {
+		gid = *groupID
+	}
+	_, err := database.Exec(`UPDATE agents SET effective_group_id = ?, quarantined = ? WHERE agent_id = ?`, gid, q, agentID)
 	return err
 }
 
-// effectiveGroupID returns the cached effective group id for an agent and whether
-// it is present. A missing agent row or a NULL column reports present=false.
-func effectiveGroupID(database *sql.DB, agentID string) (int64, bool, error) {
+// SetAgentQuarantine marks an agent as quarantined (R3). Setting quarantined
+// clears the cached effective group and sets the flag, so the pull no longer
+// serves a configuration. It is used at registration for a freshly-enrolled node
+// that carries no tag. The monitor refresh (refreshMembershipCache) recomputes
+// membership — and clears the flag — once an admin adds a tag or forces the node
+// into a ring.
+func SetAgentQuarantine(database *sql.DB, agentID string, quarantined bool) error {
+	if !quarantined {
+		resolved, q, err := resolveAgentMembership(database, agentID)
+		if err != nil {
+			return err
+		}
+		var want *int64
+		if resolved != nil {
+			want = &resolved.ID
+		}
+		return setAgentEffectiveGroup(database, agentID, want, q)
+	}
+	return setAgentEffectiveGroup(database, agentID, nil, true)
+}
+
+// refreshAgentMembershipCache recomputes the cached effective group and
+// quarantine flag for an agent from the live membership rules, and writes them.
+// It is called after a membership mutator (force/unforce) so the serving decision
+// reflects the change immediately instead of waiting for the monitor refresh —
+// e.g. forcing a quarantined node into a ring clears quarantine right away, and
+// unforcing a tagless node re-quarantines it (R3).
+func refreshAgentMembershipCache(database *sql.DB, agentID string) error {
+	resolved, q, err := resolveAgentMembership(database, agentID)
+	if err != nil {
+		return err
+	}
+	var want *int64
+	if resolved != nil {
+		want = &resolved.ID
+	}
+	return setAgentEffectiveGroup(database, agentID, want, q)
+}
+
+// membershipCacheState returns the cached (effective_group_id, quarantined) pair
+// for an agent. present=false means the agent row does not exist. A nil groupID
+// means the node has no real ring (orphan or quarantine).
+func membershipCacheState(database *sql.DB, agentID string) (*int64, bool, bool, error) {
 	var id sql.NullInt64
-	err := database.QueryRow(`SELECT effective_group_id FROM agents WHERE agent_id = ?`, agentID).Scan(&id)
+	var q int
+	err := database.QueryRow(`SELECT effective_group_id, quarantined FROM agents WHERE agent_id = ?`, agentID).Scan(&id, &q)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return 0, false, nil
+			return nil, false, false, nil
 		}
-		return 0, false, err
+		return nil, false, false, err
 	}
-	if !id.Valid {
-		return 0, false, nil
+	var idPtr *int64
+	if id.Valid {
+		v := id.Int64
+		idPtr = &v
 	}
-	return id.Int64, true, nil
+	return idPtr, q != 0, true, nil
 }
 
 // resolvedGroupFromID builds a ResolvedGroup from a cached group id, reading only
@@ -68,26 +117,36 @@ func resolvedGroupFromID(database *sql.DB, groupID int64) *schema.ResolvedGroup 
 }
 
 // resolveAgentGroupCached returns the effective group of an agent from the cached
-// effective_group_id, lazily resolving and caching on a miss. This is the hot-path
-// resolution used by the pull: the first pull for a node resolves the live rules
-// once (and writes the cache); every subsequent pull is a single column read.
-func resolveAgentGroupCached(database *sql.DB, agentID string) (*schema.ResolvedGroup, error) {
-	gid, ok, err := effectiveGroupID(database, agentID)
+// effective_group_id and the quarantine flag, lazily resolving and caching on a
+// miss. This is the hot-path resolution used by the pull: the first pull for a
+// node resolves the live rules once (and writes the cache); every subsequent pull
+// is a single column read. The second return value reports whether the node is
+// quarantined (no tag, R3), which blocks serving any configuration.
+func resolveAgentGroupCached(database *sql.DB, agentID string) (*schema.ResolvedGroup, bool, error) {
+	gid, quarantined, present, err := membershipCacheState(database, agentID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if ok {
-		return resolvedGroupFromID(database, gid), nil
+	if present {
+		if quarantined {
+			return nil, true, nil
+		}
+		if gid != nil {
+			return resolvedGroupFromID(database, *gid), false, nil
+		}
+		// Orphan (tagged, no group): served last.
+		return nil, false, nil
 	}
-	resolved, err := ResolveAgentGroup(database, agentID)
+	resolved, q, err := resolveAgentMembership(database, agentID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if resolved == nil {
-		return nil, nil
+	var want *int64
+	if resolved != nil {
+		want = &resolved.ID
 	}
-	_ = setAgentEffectiveGroup(database, agentID, &resolved.ID)
-	return resolved, nil
+	_ = setAgentEffectiveGroup(database, agentID, want, q)
+	return resolved, q, nil
 }
 
 // refreshMembershipCache recomputes the cached effective_group_id for a window of
@@ -114,7 +173,7 @@ func refreshMembershipCache(database *sql.DB, batch int) (int, error) {
 	for i := 0; i < len(ids) && processed < batch; i++ {
 		idx := (start + i) % len(ids)
 		agentID := ids[idx]
-		resolved, err := ResolveAgentGroup(database, agentID)
+		resolved, q, err := resolveAgentMembership(database, agentID)
 		if err != nil {
 			continue
 		}
@@ -122,18 +181,26 @@ func refreshMembershipCache(database *sql.DB, batch int) (int, error) {
 		if resolved != nil {
 			want = &resolved.ID
 		}
-		cur, ok, err := effectiveGroupID(database, agentID)
+		curGid, curQ, present, err := membershipCacheState(database, agentID)
 		if err != nil {
 			continue
 		}
-		changed := ok != (want != nil)
-		if ok && want != nil && cur != *want {
-			changed = true
+		// Write only when the cached value actually changed, so a steady fleet
+		// does not produce write amplification on every tick (R4).
+		changed := !present
+		if present {
+			changed = (curGid == nil) != (want == nil)
+			if curGid != nil && want != nil && *curGid != *want {
+				changed = true
+			}
+			if curQ != q {
+				changed = true
+			}
 		}
 		if !changed {
 			continue
 		}
-		if err := setAgentEffectiveGroup(database, agentID, want); err != nil {
+		if err := setAgentEffectiveGroup(database, agentID, want, q); err != nil {
 			return processed, err
 		}
 		processed++

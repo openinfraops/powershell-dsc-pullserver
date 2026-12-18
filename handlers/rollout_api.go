@@ -33,6 +33,12 @@ func RolloutOverviewHandler(w http.ResponseWriter, r *http.Request) {
 	paused := db.GroupDeploymentPaused(database)
 	out := []map[string]interface{}{}
 	for _, g := range groups {
+		// Quarantine (id=-1) holds untagged nodes (R3): it is a membership /
+		// serving policy, not a deployment ring. It is therefore excluded from
+		// the rollout overview (the "deployment lots" screen).
+		if g.Quarantine {
+			continue
+		}
 		gate, _ := db.GetGroupGate(database, g.ID)
 		policy, _ := db.GetRolloutPolicy(database, g.ID)
 		progress, _ := db.ComputeGroupProgress(database, g.ID)

@@ -8,17 +8,12 @@
         </div>
     </div>
 
-    <div class="card mb-3">
-        <div class="card-header">
-            <h5 class="card-title mb-0">Deployment flow</h5>
-            <span class="float-right">
-                <button id="map-refresh" class="btn btn-outline-primary btn-sm" type="button">Refresh</button>
-            </span>
-        </div>
-        <div class="card-body">
-            <div id="groups-map" class="w-100" style="min-height:220px;"></div>
-            <div id="groups-map-empty" class="text-muted small" style="display:none;">No groups yet. Create a group to see the deployment flow.</div>
-        </div>
+    <div class="alert alert-info mb-3" role="alert">
+        <strong>Order is a priority.</strong> The position of each deployment group is the
+        <em>priority order</em> used to resolve membership: rules are evaluated ring by ring,
+        from the lowest position to the highest, and the first ring that matches a node claims
+        it. A node therefore belongs to exactly <strong>one</strong> ring at a time, so
+        reordering the groups changes which ring each node lands in.
     </div>
 
     <div class="card">
@@ -38,7 +33,5 @@
         </div>
     </div>
 </div>
-<script src="{{asset "/web/vendor/vis/vis-network.min.js"}}"></script>
-<script src="{{asset "/web/vendor/d3/d3.v7.min.js"}}"></script>
 <script src="{{asset "/web/groups.js"}}"></script>
 {{end}}

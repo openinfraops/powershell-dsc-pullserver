@@ -5,6 +5,7 @@
         <div>
             <span id="rollout-master-badge" class="badge badge-secondary mr-2" style="font-size:0.95em;"></span>
             <button id="rollout-pause-btn" class="btn btn-outline-danger btn-sm mr-2" type="button" style="display:none;">Pause</button>
+            <button id="rollout-map-btn" class="btn btn-outline-secondary btn-sm mr-2" type="button">Show map</button>
             <button id="rollout-refresh" class="btn btn-outline-primary btn-sm" type="button">Refresh</button>
         </div>
     </div>
@@ -29,6 +30,25 @@
         </div>
     </div>
 </div>
+
+<!-- Fullscreen dependency map: the deployment rings as nodes and their
+     dependency DAG as directed edges. Toggled by the "Show map" button. Only
+     real rings (id > 0) are drawn; the virtual Orphaned (id=0) group is not a
+     deployment ring and can never be a dependency. Quarantine (id=-1) is a
+     membership/serving policy, not a deployment ring, and is excluded here. -->
+<div id="rollout-map-overlay" class="rollout-map-overlay" style="display:none;">
+    <div class="rollout-map-header">
+        <span class="rollout-map-title">Deployment rings · dependencies</span>
+        <span class="rollout-map-legend">
+            <span class="rollout-map-legend-item"><span class="rollout-map-swatch" style="background:#d4edda;border-color:#28a745;"></span>Open</span>
+            <span class="rollout-map-legend-item"><span class="rollout-map-swatch" style="background:#cce5ff;border-color:#17a2b8;"></span>Forced open</span>
+            <span class="rollout-map-legend-item"><span class="rollout-map-swatch" style="background:#fff3cd;border-color:#ffc107;"></span>Closed / paused</span>
+            <span class="rollout-map-legend-item"><span class="rollout-map-swatch" style="background:#f8d7da;border-color:#dc3545;"></span>Frozen / error</span>
+        </span>
+        <button id="rollout-map-close" class="btn btn-outline-secondary btn-sm" type="button">Close</button>
+    </div>
+    <div id="rollout-map" class="rollout-map-canvas"></div>
+</div>
 <style>
     /* Encadré rouge affichant la raison de blocage d'un gate (colonne tableau). */
     .rollout-blocking-badge {
@@ -40,6 +60,22 @@
         font-size: .85rem; font-weight: 600;
         line-height: 1.3;
     }
+    /* Fullscreen overlay hosting the vis-network dependency map. */
+    .rollout-map-overlay {
+        position: fixed; inset: 0; z-index: 1050;
+        display: flex; flex-direction: column;
+        background: #fff; padding: 12px 16px 16px;
+    }
+    .rollout-map-header {
+        display: flex; justify-content: space-between; align-items: center;
+        gap: 16px; margin-bottom: 10px;
+    }
+    .rollout-map-title { font-size: 1.15rem; font-weight: 600; }
+    .rollout-map-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: .85rem; color: #495057; }
+    .rollout-map-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .rollout-map-swatch { display: inline-block; width: 14px; height: 14px; border: 1px solid #495057; border-radius: 3px; }
+    .rollout-map-canvas { flex: 1 1 auto; border: 1px solid #dee2e6; background: #fafafa; }
 </style>
+<script src="{{asset "/web/vendor/vis/vis-network.min.js"}}"></script>
 <script src="{{asset "/web/rollout.js"}}"></script>
 {{end}}

@@ -23,7 +23,7 @@ func setupGroupsDB(t *testing.T) *sql.DB {
 		`CREATE TABLE deployment_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, description TEXT, position INTEGER DEFAULT 0)`,
 		`CREATE TABLE group_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER NOT NULL, match_on TEXT NOT NULL DEFAULT 'name', name_pattern TEXT, tag_key TEXT, tag_value TEXT, priority INTEGER DEFAULT 0, enabled INTEGER DEFAULT 1)`,
 		`CREATE TABLE agent_group_assignments (agent_id TEXT PRIMARY KEY, group_id INTEGER NOT NULL, reason TEXT, forced_by TEXT, forced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
-		`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, node_name TEXT, state TEXT, needs_recompile INTEGER DEFAULT 0)`,
+		`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, node_name TEXT, state TEXT, needs_recompile INTEGER DEFAULT 0, effective_group_id INTEGER NULL, quarantined INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE agent_tags (agent_id TEXT, tag_key TEXT NOT NULL, tag_value TEXT NOT NULL, PRIMARY KEY (agent_id, tag_key, tag_value))`,
 	}
 	for _, s := range stmts {
@@ -74,22 +74,38 @@ func TestTagsMatchRule(t *testing.T) {
 	}
 }
 
+// TestCreateGroupRule_RejectsNameRule locks R3: a rule based on the node name
+// only (match_on=name) is rejected, because the node declares its own name at
+// registration.
+func TestCreateGroupRule_RejectsNameRule(t *testing.T) {
+	database := setupGroupsDB(t)
+	gid, _ := CreateGroup(database, "canary", "", 1)
+	if _, err := CreateGroupRule(database, gid, "name", "^SRV-PROD-", "", "", 0, true); err == nil {
+		t.Fatalf("expected a bare name rule to be rejected")
+	}
+}
+
+// TestResolveAgentGroup_NameRule locks that a tag+name ("both") rule matches a
+// node that carries the tag and whose name matches the regex.
 func TestResolveAgentGroup_NameRule(t *testing.T) {
 	database := setupGroupsDB(t)
 	gid, err := CreateGroup(database, "canary", "", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CreateGroupRule(database, gid, "name", "^SRV-PROD-", "", "", 0, true); err != nil {
+	if _, err := CreateGroupRule(database, gid, "both", "^SRV-PROD-", "env", "prod", 0, true); err != nil {
 		t.Fatal(err)
 	}
 	insertAgent(t, database, "a1", "SRV-PROD-01")
+	if err := SetAgentTag(database, "sqlite", "a1", "env", "prod"); err != nil {
+		t.Fatal(err)
+	}
 	res, err := ResolveAgentGroup(database, "a1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res == nil || res.ID != gid || res.Forced {
-		t.Fatalf("expected resolved group %d (name rule), got %+v", gid, res)
+		t.Fatalf("expected resolved group %d (both rule), got %+v", gid, res)
 	}
 }
 
@@ -97,8 +113,8 @@ func TestResolveAgentGroup_TagRuleAndPriority(t *testing.T) {
 	database := setupGroupsDB(t)
 	canary, _ := CreateGroup(database, "canary", "", 1)
 	pilot, _ := CreateGroup(database, "pilot", "", 2)
-	// Higher-priority name rule on canary (priority 0), lower-priority tag rule on pilot.
-	if _, err := CreateGroupRule(database, canary, "name", "^SRV-", "", "", 0, true); err != nil {
+	// Higher-priority tag+name rule on canary (priority 0), lower-priority tag rule on pilot.
+	if _, err := CreateGroupRule(database, canary, "both", "^SRV-", "env", "prod", 0, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := CreateGroupRule(database, pilot, "tag", "", "env", "prod", 10, true); err != nil {
@@ -108,7 +124,7 @@ func TestResolveAgentGroup_TagRuleAndPriority(t *testing.T) {
 	if err := SetAgentTag(database, "sqlite", "a1", "env", "prod"); err != nil {
 		t.Fatal(err)
 	}
-	// Name rule wins on priority.
+	// The tag+name rule wins on priority.
 	res, err := ResolveAgentGroup(database, "a1")
 	if err != nil {
 		t.Fatal(err)
@@ -122,10 +138,13 @@ func TestResolveAgentGroup_ForcePrecedence(t *testing.T) {
 	database := setupGroupsDB(t)
 	canary, _ := CreateGroup(database, "canary", "", 1)
 	pilot, _ := CreateGroup(database, "pilot", "", 2)
-	if _, err := CreateGroupRule(database, canary, "name", "^SRV-", "", "", 0, true); err != nil {
+	if _, err := CreateGroupRule(database, canary, "both", "^SRV-", "env", "prod", 0, true); err != nil {
 		t.Fatal(err)
 	}
 	insertAgent(t, database, "a1", "SRV-01")
+	if err := SetAgentTag(database, "sqlite", "a1", "env", "prod"); err != nil {
+		t.Fatal(err)
+	}
 	if err := SetAgentGroup(database, "a1", pilot, "pinned", "admin"); err != nil {
 		t.Fatal(err)
 	}
@@ -272,12 +291,17 @@ func TestAgentConfigStatus(t *testing.T) {
 func TestListGroupMembers_StatusDerivesState(t *testing.T) {
 	database := setupGroupsDB(t)
 	gid, _ := CreateGroup(database, "lot", "", 1)
-	if _, err := CreateGroupRule(database, gid, "name", ".*", "", "", 0, true); err != nil {
+	if _, err := CreateGroupRule(database, gid, "tag", "", "env", "prod", 0, true); err != nil {
 		t.Fatal(err)
 	}
 	insertAgent(t, database, "ok-node", "ok-node")
 	insertAgent(t, database, "ko-node", "ko-node")
 	insertAgent(t, database, "pending-node", "pending-node")
+	for _, a := range []string{"ok-node", "ko-node", "pending-node"} {
+		if err := SetAgentTag(database, "sqlite", a, "env", "prod"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	mustExecGroups(t, database, `UPDATE agents SET state = 'success' WHERE agent_id = 'ok-node'`)
 	mustExecGroups(t, database, `UPDATE agents SET state = 'failure' WHERE agent_id = 'ko-node'`)
 	mustExecGroups(t, database, `UPDATE agents SET state = 'pending_apply' WHERE agent_id = 'pending-node'`)
@@ -314,12 +338,19 @@ func mustExecGroups(t *testing.T, database *sql.DB, query string, args ...interf
 func TestOrphanedAgents(t *testing.T) {
 	database := setupGroupsDB(t)
 	gid, _ := CreateGroup(database, "canary", "", 1)
-	if _, err := CreateGroupRule(database, gid, "name", "^SRV-", "", "", 0, true); err != nil {
+	if _, err := CreateGroupRule(database, gid, "both", "^SRV-", "env", "prod", 0, true); err != nil {
 		t.Fatal(err)
 	}
 	insertAgent(t, database, "a1", "SRV-01") // matched by rule -> not orphaned
-	insertAgent(t, database, "a2", "db-01")  // no group -> orphaned
+	insertAgent(t, database, "a2", "db-01")  // tagged, no rule -> orphaned
 	insertAgent(t, database, "a3", "SRV-02") // pinned -> not orphaned
+	if err := SetAgentTag(database, "sqlite", "a1", "env", "prod"); err != nil {
+		t.Fatal(err)
+	}
+	// a2 carries a tag that matches no rule: orphan (served last), NOT quarantine.
+	if err := SetAgentTag(database, "sqlite", "a2", "env", "staging"); err != nil {
+		t.Fatal(err)
+	}
 	if err := SetAgentGroup(database, "a3", gid, "pinned", "admin"); err != nil {
 		t.Fatal(err)
 	}
@@ -350,23 +381,34 @@ func TestOrphanedAgents(t *testing.T) {
 func TestListGroups_IncludesOrphaned(t *testing.T) {
 	database := setupGroupsDB(t)
 	gid, _ := CreateGroup(database, "canary", "", 1)
-	if _, err := CreateGroupRule(database, gid, "name", "^SRV-", "", "", 0, true); err != nil {
+	if _, err := CreateGroupRule(database, gid, "both", "^SRV-", "env", "prod", 0, true); err != nil {
 		t.Fatal(err)
 	}
-	insertAgent(t, database, "a1", "SRV-01") // in canary
-	insertAgent(t, database, "a2", "db-01")  // orphaned
-	insertAgent(t, database, "a3", "db-02")  // orphaned
+	insertAgent(t, database, "a1", "SRV-01") // in canary (tag+name)
+	insertAgent(t, database, "a2", "db-01")  // tagged, no rule -> orphaned
+	insertAgent(t, database, "a3", "db-02")  // tagged, no rule -> orphaned
+	if err := SetAgentTag(database, "sqlite", "a1", "env", "prod"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetAgentTag(database, "sqlite", "a2", "env", "staging"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetAgentTag(database, "sqlite", "a3", "env", "staging"); err != nil {
+		t.Fatal(err)
+	}
 
 	groups, err := ListGroups(database)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The last group is the virtual Quarantine group (no untagged node here).
 	last := groups[len(groups)-1]
-	if !last.Orphaned || last.ID != 0 || last.Name != OrphanedGroupName {
-		t.Fatalf("expected last group to be the virtual Orphaned group, got %+v", last)
+	if !last.Quarantine || last.Name != QuarantineGroupName || last.MemberCount != 0 {
+		t.Fatalf("expected last group to be the virtual Quarantine group, got %+v", last)
 	}
-	if last.MemberCount != 2 {
-		t.Fatalf("expected Orphaned member count 2, got %d", last.MemberCount)
+	orph := groups[len(groups)-2]
+	if !orph.Orphaned || orph.ID != 0 || orph.Name != OrphanedGroupName || orph.MemberCount != 2 {
+		t.Fatalf("expected second-to-last to be Orphaned with 2 members, got %+v", orph)
 	}
 	// The real group is still first and not marked orphaned.
 	if groups[0].Orphaned || groups[0].Name != "canary" || groups[0].MemberCount != 1 {

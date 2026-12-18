@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
@@ -15,9 +16,22 @@ import (
 
 // OrphanedGroupName is the name of the built-in, virtual "Orphaned" group
 // (id=0): it holds every node whose effective group is nil (no forced
-// assignment and no enabled matching rule). It is not stored in the
+// assignment and no enabled matching rule, but carrying at least one tag). It
+// is served last, after every real gated ring. It is not stored in the
 // database and cannot be deleted or edited.
 const OrphanedGroupName = "Orphaned"
+
+// QuarantineGroupName is the name of the built-in, virtual "Quarantine" group
+// (id=-1): it holds every node with NO tag (R3). A quarantined node is NOT
+// served any configuration (the pull answers OK with no MOF), unlike Orphaned
+// which is served last. Only a tag/both rule or an administrative force (with a
+// justification) moves a node out of quarantine. It is not stored in the
+// database and cannot be deleted or edited.
+const QuarantineGroupName = "Quarantine"
+
+// QuarantineGroupID is the virtual id of the Quarantine group (negative so it
+// can never collide with a real deployment_groups.id).
+const QuarantineGroupID int64 = -1
 
 // CreateGroup inserts a group and returns its id.
 func CreateGroup(database *sql.DB, name, description string, position int) (int64, error) {
@@ -108,10 +122,14 @@ func ListGroups(database *sql.DB) ([]schema.Group, error) {
 		}
 	}
 
-	// Append the built-in, non-deletable "Orphaned" group: every node whose
-	// effective group is nil. It sorts last (id=0, virtual).
+	// Append the built-in, non-deletable "Orphaned" group (tagged, no effective
+	// group, served last) and the "Quarantine" group (no tag, not served). Both
+	// sort last (id=0 and id=-1, virtual).
 	if og, err := OrphanedGroup(database); err == nil {
 		groups = append(groups, og)
+	}
+	if qg, err := QuarantineGroup(database); err == nil {
+		groups = append(groups, qg)
 	}
 	return groups, nil
 }
@@ -154,8 +172,26 @@ func CountGroupMembers(database *sql.DB, groupID int64) (int, error) {
 // Group rules
 // ---------------------------------------------------------------------------
 
+// validateRuleMatchOn enforces the R3 membership-rule rules at the DB layer: a
+// bare "name" match_on is rejected (the node declares its own name), and a
+// "tag"/"both" rule must carry a tag key.
+func validateRuleMatchOn(matchOn, tagKey string) error {
+	switch matchOn {
+	case "tag", "both":
+		if strings.TrimSpace(tagKey) == "" {
+			return fmt.Errorf("match_on=%s requires a non-empty tag_key", matchOn)
+		}
+		return nil
+	default:
+		return fmt.Errorf("invalid match_on %q: only 'tag' or 'both' are allowed (a rule based on the node name only is not allowed)", matchOn)
+	}
+}
+
 // CreateGroupRule inserts a membership rule and returns its id.
 func CreateGroupRule(database *sql.DB, groupID int64, matchOn, namePattern, tagKey, tagValue string, priority int, enabled bool) (int64, error) {
+	if err := validateRuleMatchOn(matchOn, tagKey); err != nil {
+		return 0, err
+	}
 	res, err := database.Exec(`INSERT INTO group_rules (group_id, match_on, name_pattern, tag_key, tag_value, priority, enabled) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		groupID, matchOn, namePattern, tagKey, tagValue, priority, enabled)
 	if err != nil {
@@ -166,6 +202,9 @@ func CreateGroupRule(database *sql.DB, groupID int64, matchOn, namePattern, tagK
 
 // UpdateGroupRule updates a membership rule.
 func UpdateGroupRule(database *sql.DB, ruleID, groupID int64, matchOn, namePattern, tagKey, tagValue string, priority int, enabled bool) error {
+	if err := validateRuleMatchOn(matchOn, tagKey); err != nil {
+		return err
+	}
 	_, err := database.Exec(`UPDATE group_rules SET group_id = ?, match_on = ?, name_pattern = ?, tag_key = ?, tag_value = ?, priority = ?, enabled = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
 		groupID, matchOn, namePattern, tagKey, tagValue, priority, enabled, ruleID)
 	return err
@@ -227,15 +266,27 @@ func SetAgentGroup(database *sql.DB, agentID string, groupID int64, reason, acto
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		_, err = database.Exec(`INSERT INTO agent_group_assignments (agent_id, group_id, reason, forced_by, forced_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`, agentID, groupID, reason, actor)
+		if err != nil {
+			return err
+		}
 	}
-	return err
+	// R3 — refresh the cached membership so the serving decision reflects the
+	// force immediately (e.g. pulling a quarantined node out of quarantine),
+	// rather than waiting for the monitor refresh.
+	return refreshAgentMembershipCache(database, agentID)
 }
 
 // ClearAgentGroup removes the forced assignment, so the node returns to the
 // auto-calculation from the membership rules.
 func ClearAgentGroup(database *sql.DB, agentID string) error {
 	_, err := database.Exec(`DELETE FROM agent_group_assignments WHERE agent_id = ?`, agentID)
-	return err
+	if err != nil {
+		return err
+	}
+	// R3 — refresh the cached membership so an unforced node lands correctly
+	// right away: quarantine if it has no tag, orphan if it is tagged but matches
+	// no rule, otherwise its rule-derived group.
+	return refreshAgentMembershipCache(database, agentID)
 }
 
 // GetAgentGroupAssignment returns the forced assignment of an agent, or nil.
@@ -346,13 +397,23 @@ func groupNameFor(database *sql.DB, groupID int64) string {
 // ---------------------------------------------------------------------------
 
 // IsAgentOrphaned reports whether an agent has no effective group (no forced
-// assignment and no enabled matching rule).
+// assignment and no enabled matching rule) but carries at least one tag, so it
+// is served last (R3). A node with no tag at all is quarantined, not orphaned.
 func IsAgentOrphaned(database *sql.DB, agentID string) bool {
-	res, err := ResolveAgentGroup(database, agentID)
-	return err == nil && res == nil
+	g, q, err := resolveAgentMembership(database, agentID)
+	return err == nil && g == nil && !q
 }
 
-// ListOrphanedAgentIDs returns the agent_ids whose effective group is nil.
+// IsAgentQuarantined reports whether an agent has no tag and no effective group
+// (no forced assignment and no enabled matching rule), so it must not be served
+// any configuration (R3).
+func IsAgentQuarantined(database *sql.DB, agentID string) bool {
+	_, q, err := resolveAgentMembership(database, agentID)
+	return err == nil && q
+}
+
+// ListOrphanedAgentIDs returns the agent_ids whose effective group is nil but
+// that are tagged (orphaned, served last).
 func ListOrphanedAgentIDs(database *sql.DB) ([]string, error) {
 	ids, err := ListAgentIDs(database)
 	if err != nil {
@@ -367,7 +428,7 @@ func ListOrphanedAgentIDs(database *sql.DB) ([]string, error) {
 	return out, nil
 }
 
-// CountOrphanedAgents returns the number of nodes with no effective group.
+// CountOrphanedAgents returns the number of tagged nodes with no effective group.
 func CountOrphanedAgents(database *sql.DB) (int, error) {
 	ids, err := ListAgentIDs(database)
 	if err != nil {
@@ -383,7 +444,7 @@ func CountOrphanedAgents(database *sql.DB) (int, error) {
 }
 
 // OrphanedGroup returns the virtual "Orphaned" group (id=0). It is not stored
-// in deployment_groups: MemberCount is computed live from the nodes whose
+// in deployment_groups: MemberCount is computed live from the tagged nodes whose
 // effective group is nil.
 func OrphanedGroup(database *sql.DB) (schema.Group, error) {
 	count, err := CountOrphanedAgents(database)
@@ -394,7 +455,8 @@ func OrphanedGroup(database *sql.DB) (schema.Group, error) {
 }
 
 // ListOrphanedAgents returns the nodes that belong to the built-in "Orphaned"
-// group (no effective group), with the same membership shape as a normal group.
+// group (tagged, no effective group), with the same membership shape as a
+// normal group.
 func ListOrphanedAgents(database *sql.DB) ([]schema.GroupAssignment, error) {
 	ids, err := ListAgentIDs(database)
 	if err != nil {
@@ -413,31 +475,79 @@ func ListOrphanedAgents(database *sql.DB) ([]schema.GroupAssignment, error) {
 	return out, nil
 }
 
+// ListQuarantinedAgentIDs returns the agent_ids that are quarantined (no tag).
+func ListQuarantinedAgentIDs(database *sql.DB) ([]string, error) {
+	ids, err := ListAgentIDs(database)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, id := range ids {
+		if IsAgentQuarantined(database, id) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// CountQuarantinedAgents returns the number of quarantined nodes (no tag).
+func CountQuarantinedAgents(database *sql.DB) (int, error) {
+	ids, err := ListAgentIDs(database)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, id := range ids {
+		if IsAgentQuarantined(database, id) {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// QuarantineGroup returns the virtual "Quarantine" group (id=-1). It is not
+// stored in deployment_groups: MemberCount is computed live from the nodes with
+// no tag.
+func QuarantineGroup(database *sql.DB) (schema.Group, error) {
+	count, err := CountQuarantinedAgents(database)
+	if err != nil {
+		return schema.Group{}, err
+	}
+	return schema.Group{ID: QuarantineGroupID, Name: QuarantineGroupName, Quarantine: true, Position: 1<<30 + 1, MemberCount: count}, nil
+}
+
+// ListQuarantinedAgents returns the nodes that belong to the built-in
+// "Quarantine" group (no tag), with the same membership shape as a normal group.
+func ListQuarantinedAgents(database *sql.DB) ([]schema.GroupAssignment, error) {
+	ids, err := ListAgentIDs(database)
+	if err != nil {
+		return nil, err
+	}
+	var out []schema.GroupAssignment
+	for _, id := range ids {
+		if !IsAgentQuarantined(database, id) {
+			continue
+		}
+		var nodeName, state string
+		var needsRecompile int
+		_ = database.QueryRow(`SELECT COALESCE(node_name, ''), COALESCE(state, ''), COALESCE(needs_recompile, 0) FROM agents WHERE agent_id = ?`, id).Scan(&nodeName, &state, &needsRecompile)
+		out = append(out, schema.GroupAssignment{AgentID: id, NodeName: nodeName, GroupName: QuarantineGroupName, Status: agentConfigStatus(needsRecompile, state)})
+	}
+	return out, nil
+}
+
 // ---------------------------------------------------------------------------
 // Resolving a node's effective group
 // ---------------------------------------------------------------------------
 
-// ResolveAgentGroup returns the effective group of an agent: a forced
-// assignment if present, otherwise the first enabled matching rule. It returns
-// nil when the node is not in any group.
-func ResolveAgentGroup(database *sql.DB, agentID string) (*schema.ResolvedGroup, error) {
-	// A forced assignment always wins.
-	var r schema.ResolvedGroup
-	err := database.QueryRow(`SELECT g.id, g.name, g.position FROM agent_group_assignments a JOIN deployment_groups g ON g.id = a.group_id WHERE a.agent_id = ?`, agentID).
-		Scan(&r.ID, &r.Name, &r.Position)
-	if err == nil {
-		r.Forced = true
-		return &r, nil
-	}
-	if err != sql.ErrNoRows {
-		return nil, err
-	}
-
-	var nodeName string
-	_ = database.QueryRow(`SELECT COALESCE(node_name, '') FROM agents WHERE agent_id = ?`, agentID).Scan(&nodeName)
-	tags, _ := GetAgentTags(database, agentID)
-
-	rows, err := database.Query(`SELECT r.id, r.group_id, r.match_on, COALESCE(r.name_pattern, ''), COALESCE(r.tag_key, ''), COALESCE(r.tag_value, ''), COALESCE(r.priority, 0), r.enabled, g.name, g.position
+// ruleMatchingGroup returns the effective group a node is auto-assigned to by
+// the enabled membership rules, or nil when no enabled rule matches. It
+// evaluates ALL enabled rules across groups, ordered by group position then
+// rule priority, so a node resolves to exactly one effective group and can
+// never be a member of two groups at once. Only "tag"/"both" rules can match
+// (a bare "name" rule never does — R3).
+func ruleMatchingGroup(database *sql.DB, nodeName string, tags map[string][]string) (*schema.ResolvedGroup, error) {
+	rows, err := database.Query(`SELECT r.group_id, r.match_on, COALESCE(r.name_pattern, ''), COALESCE(r.tag_key, ''), COALESCE(r.tag_value, ''), COALESCE(r.priority, 0), r.enabled, g.name, g.position
 		FROM group_rules r JOIN deployment_groups g ON g.id = r.group_id WHERE r.enabled = 1 ORDER BY g.position ASC, r.priority ASC, r.id ASC`)
 	if err != nil {
 		return nil, err
@@ -445,11 +555,11 @@ func ResolveAgentGroup(database *sql.DB, agentID string) (*schema.ResolvedGroup,
 	defer rows.Close()
 
 	for rows.Next() {
-		var rid, gid int64
+		var gid int64
 		var matchOn, namePattern, tagKey, tagValue, gname string
 		var priority, pos int
 		var enabled int
-		if err := rows.Scan(&rid, &gid, &matchOn, &namePattern, &tagKey, &tagValue, &priority, &enabled, &gname, &pos); err != nil {
+		if err := rows.Scan(&gid, &matchOn, &namePattern, &tagKey, &tagValue, &priority, &enabled, &gname, &pos); err != nil {
 			continue
 		}
 		if enabled == 1 && ruleMatchesNode(matchOn, namePattern, tagKey, tagValue, nodeName, tags) {
@@ -459,44 +569,81 @@ func ResolveAgentGroup(database *sql.DB, agentID string) (*schema.ResolvedGroup,
 	return nil, nil
 }
 
-// resolveAutoGroupID returns the id of the group an unforced node belongs to
-// through the membership rules, or 0 when no enabled rule matches. It evaluates
-// ALL enabled rules across groups (ordered by priority), so a node resolves to
-// exactly one effective group and can never be a member of two groups at once.
-func resolveAutoGroupID(database *sql.DB, agentID string) int64 {
+// resolveAgentMembership returns the effective group of an agent (nil when none)
+// and whether the agent is quarantined. The landing state of a node is decided
+// by, in order: a forced assignment (always wins), the first matching enabled
+// tag/both rule, then — when no rule matches — quarantine if the node has no
+// tag, or orphan (served last) if it carries at least one tag (R3).
+func resolveAgentMembership(database *sql.DB, agentID string) (*schema.ResolvedGroup, bool, error) {
+	// A forced assignment always wins.
+	var r schema.ResolvedGroup
+	err := database.QueryRow(`SELECT g.id, g.name, g.position FROM agent_group_assignments a JOIN deployment_groups g ON g.id = a.group_id WHERE a.agent_id = ?`, agentID).
+		Scan(&r.ID, &r.Name, &r.Position)
+	if err == nil {
+		r.Forced = true
+		return &r, false, nil
+	}
+	if err != sql.ErrNoRows {
+		return nil, false, err
+	}
+
 	var nodeName string
 	_ = database.QueryRow(`SELECT COALESCE(node_name, '') FROM agents WHERE agent_id = ?`, agentID).Scan(&nodeName)
 	tags, _ := GetAgentTags(database, agentID)
 
-	rows, err := database.Query(`SELECT r.group_id, r.match_on, COALESCE(r.name_pattern, ''), COALESCE(r.tag_key, ''), COALESCE(r.tag_value, '')
-		FROM group_rules r JOIN deployment_groups g ON g.id = r.group_id WHERE r.enabled = 1 ORDER BY g.position ASC, r.priority ASC, r.id ASC`)
+	group, err := ruleMatchingGroup(database, nodeName, tags)
 	if err != nil {
-		return 0
+		return nil, false, err
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var gid int64
-		var matchOn, namePattern, tagKey, tagValue string
-		if err := rows.Scan(&gid, &matchOn, &namePattern, &tagKey, &tagValue); err != nil {
-			continue
-		}
-		if ruleMatchesNode(matchOn, namePattern, tagKey, tagValue, nodeName, tags) {
-			return gid
-		}
+	if group != nil {
+		return group, false, nil
 	}
-	return 0
+	if len(tags) == 0 {
+		// No tag: not classifiable into a ring, so it is quarantined (no config).
+		return nil, true, nil
+	}
+	// Tagged but no rule matched: orphan (served last).
+	return nil, false, nil
 }
 
-// ruleMatchesNode evaluates a rule against a node's name and tags.
+// ResolveAgentGroup returns the effective group of an agent: a forced
+// assignment if present, otherwise the first enabled matching rule. It returns
+// nil when the node is not in any real group (orphan or quarantine); use
+// IsAgentQuarantined to distinguish quarantine.
+func ResolveAgentGroup(database *sql.DB, agentID string) (*schema.ResolvedGroup, error) {
+	g, _, err := resolveAgentMembership(database, agentID)
+	return g, err
+}
+
+// resolveAutoGroupID returns the id of the group an unforced node belongs to
+// through the membership rules, or 0 when no enabled rule matches. It is used to
+// count/catalog real-ring members only; orphan and quarantined nodes return 0.
+func resolveAutoGroupID(database *sql.DB, agentID string) int64 {
+	var nodeName string
+	_ = database.QueryRow(`SELECT COALESCE(node_name, '') FROM agents WHERE agent_id = ?`, agentID).Scan(&nodeName)
+	tags, _ := GetAgentTags(database, agentID)
+	g, err := ruleMatchingGroup(database, nodeName, tags)
+	if err != nil || g == nil {
+		return 0
+	}
+	return g.ID
+}
+
+// ruleMatchesNode evaluates a membership rule against a node's name and tags.
+// Only "tag" and "both" (tag AND name regex) are allowed. A bare "name" rule is
+// never accepted: the node declares its own name at registration, so a name
+// alone is trustable for nothing (R3). "both" with an empty tag key matches
+// nothing (tagsMatchRule returns false), so a migrated legacy `name` rule stays
+// inert until an admin adds a tag.
 func ruleMatchesNode(matchOn, namePattern, tagKey, tagValue, nodeName string, tags map[string][]string) bool {
 	switch matchOn {
-	case "name":
-		return nameMatchesRule(nodeName, namePattern)
 	case "tag":
 		return tagsMatchRule(tags, tagKey, tagValue)
 	case "both":
 		return nameMatchesRule(nodeName, namePattern) && tagsMatchRule(tags, tagKey, tagValue)
+	case "name":
+		// Legacy / defensively: never match on a bare name.
+		return false
 	}
 	return false
 }

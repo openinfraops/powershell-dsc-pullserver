@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
@@ -453,6 +454,12 @@ func AgentGroupSetHandler(w http.ResponseWriter, r *http.Request) {
 		_ = db.InsertAudit(database, global.AppConfig.Database.Driver, actor,
 			"group.force.clear", "agent", fmt.Sprintf("Cleared forced group on agent %s", agentID), ip)
 	} else {
+		// R3 — forcing a node into a ring (out of quarantine / out of the auto
+		// calculation) requires a justification, so the escape hatch is auditable.
+		if strings.TrimSpace(req.Reason) == "" {
+			http.Error(w, "a reason (justification) is required to force a node into a ring", http.StatusBadRequest)
+			return
+		}
 		if _, err := db.GetGroup(database, *req.GroupID); err != nil {
 			logs.WriteLogFile("AgentGroupSetHandler: DB query error: " + err.Error())
 			http.Error(w, "DB query error", http.StatusInternalServerError)
@@ -504,10 +511,17 @@ func decodeRule(w http.ResponseWriter, r *http.Request) (*schema.GroupRule, bool
 		http.Error(w, "Invalid payload", http.StatusBadRequest)
 		return nil, false
 	}
+	// R3 — a rule based on the node name only is no longer allowed (the node
+	// declares its own name at registration). Only "tag" and "both" (tag AND
+	// name regex) are valid, and each requires a non-empty tag_key.
 	switch req.MatchOn {
-	case "name", "tag", "both":
+	case "tag", "both":
 	default:
-		http.Error(w, "Invalid match_on: must be name, tag or both", http.StatusBadRequest)
+		http.Error(w, "Invalid match_on: must be 'tag' or 'both' (a rule based on the node name only is not allowed)", http.StatusBadRequest)
+		return nil, false
+	}
+	if strings.TrimSpace(req.TagKey) == "" {
+		http.Error(w, "match_on="+req.MatchOn+" requires a non-empty tag_key", http.StatusBadRequest)
 		return nil, false
 	}
 	enabled := true

@@ -57,13 +57,28 @@ main navigation, not the Administration sub-menu.
 group. When enabled, a node's `GetDscAction` is evaluated against its
 deployment ring's gate; a closed gate keeps the node on its current
 configuration (answering `OK` so the LCM stops pulling) without assigning a
-new/updated one. Nodes with no ring are served by the built-in non-deletable
-"Orphaned" group, which is opened only after every real gated ring and is
-served last.
+new/updated one. Nodes with no real ring fall into one of two built-in,
+non-deletable **virtual** groups:
 
-- **Groups** are sets of nodes defined by `group_rules` (matching on node name
-  or a `tag`/`tag_value`). Only administrators define them or change
-  membership; a node never chooses its own group.
+- **Orphaned** (id `0`): a node that **carries at least one tag** but matches
+  no membership rule. It is opened only after every real gated ring and is
+  served **last**.
+- **Quarantine** (id `-1`): a node with **no tag at all** (R3). A quarantined
+  node is **never served** a configuration — the pull answers `OK` with no MOF
+  so the LCM stops pulling — until an admin tags it or forces it into a ring
+  (with a justification). Quarantine is a membership/serving policy, so it
+  applies even when the rollout master switch is off.
+
+- **Groups** are sets of nodes defined by `group_rules`. A rule matches on a
+  `tag`/`tag_value` (`match_on=tag`) or on a tag **and** a node-name regex
+  (`match_on=both`). A rule based on the node name **only** is **not allowed**
+  (R3): the node declares its own `node_name` at registration, so a bare name
+  is trustable for nothing. Only administrators define rules or change
+  membership; a node never chooses its own group, and cannot self-tag.
+- **Landing state at registration** (R3): a freshly-enrolled node carries no
+  tag, so it is written to **Quarantine** at registration. It leaves quarantine
+  only when an admin adds a tag that matches a rule, or forces it into a ring
+  (a non-empty justification/reason is required and audited).
 - A group declares **upstream dependencies** (`group_dependencies`, an acyclic
   DAG) and a **gate rule** (`group_rollout_policy`): a version is released to a
   ring when every ring it depends on has reached `promotion_percent` (default

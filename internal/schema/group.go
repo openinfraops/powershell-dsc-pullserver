@@ -13,17 +13,24 @@ type Group struct {
 	// MemberCount is the number of nodes currently resolved into the group.
 	MemberCount int `json:"member_count,omitempty"`
 	// Orphaned marks the built-in, virtual "Orphaned" group (id=0) that holds
-	// every node whose effective group is nil. It is never stored and cannot be
-	// deleted or edited.
+	// every node whose effective group is nil (tagged but matching no rule). It
+	// is never stored and cannot be deleted or edited.
 	Orphaned bool `json:"orphaned,omitempty"`
+	// Quarantine marks the built-in, virtual "Quarantine" group (id=-1) that
+	// holds every node with no tag (R3). A quarantined node is NOT served any
+	// configuration (the pull answers OK with no config), unlike the Orphaned
+	// group which is served last. It is never stored and cannot be deleted.
+	Quarantine bool `json:"quarantine,omitempty"`
 }
 
-// GroupRule is a membership rule that assigns nodes to a group based on the
-// node name (a regular expression), a tag (key/value), or both.
+// GroupRule is a membership rule that assigns nodes to a group based on a tag
+// (key/value), optionally narrowed by a node-name regular expression ("both").
+// A rule based on the node name only is NOT allowed: the node declares its own
+// name at registration, so a bare name rule is trustable for nothing (R3).
 type GroupRule struct {
 	ID      int64 `json:"id"`
 	GroupID int64 `json:"group_id"`
-	// MatchOn is "name", "tag" or "both".
+	// MatchOn is "tag" or "both". "name" is no longer accepted.
 	MatchOn     string `json:"match_on"`
 	NamePattern string `json:"name_pattern"`
 	TagKey      string `json:"tag_key"`

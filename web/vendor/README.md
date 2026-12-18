@@ -28,12 +28,13 @@ it to keep the icons working.
 > (`scales: { y, x }`, `plugins.legend`, `plugins.tooltip.callbacks`), not the
 > legacy v2 `yAxes`/`xAxes` form.
 
-> `vis-network` and `D3.js` are loaded by the **deployment groups** page
-> (`templates/groups.tmpl`) to render the dependency-graph view.
-> `vis-network.min.js` provides the `vis` network graph and `d3.v7.min.js` the
-> D3 select/scale helpers used to lay it out. Both are shipped as UMD single
-> files and referenced through `{{asset "/web/vendor/vis/vis-network.min.js"}}`
-> and `{{asset "/web/vendor/d3/d3.v7.min.js"}}`.
+> `vis-network` now powers the **rollout dependency map** on the deployment
+> rollout overview page (`templates/rollout.tmpl`, loaded via
+> `/web/vendor/vis/vis-network.min.js`). `D3.js` previously powered the
+> dependency-graph view on the **deployment groups** page
+> (`templates/groups.tmpl`); that view was removed, so `D3.js` is no longer
+> referenced by any page and is kept here only as a vendored copy (it is not
+> loaded).
 
 > `vis-network` is vendored from the upstream `standalone/umd` build of the
 > `vis-network@9.1.9` npm distribution: the shipped

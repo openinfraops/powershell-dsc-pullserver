@@ -57,7 +57,7 @@ Goal: do not serve a new configuration to a group of nodes until the group it de
 
 ### Concept
 
-- **Groups** are sets of nodes defined by tags. Only administrators can define them or change membership; a node can never choose its own group.
+- **Groups** are sets of nodes defined by tags. Membership is decided by `group_rules` that match on a tag (`tag`) or a tag AND a node-name regex (`both`). A rule based on the node name **only** is **not** allowed (R3): the node declares its own name at registration, so a bare name is trustable for nothing. Only administrators can define rules or change membership; a node can never choose its own group and cannot self-tag. A node with **no tag** lands in the built-in **Quarantine** ring (never served a configuration) until an admin tags it or forces it into a ring with a justification.
 - A group declares the groups it **depends on** and a **gate rule**.
 - The server evaluates the rule when a node asks for its configuration (`GetDscAction`). If the gate is closed, the node is told there is nothing new to apply.
 - A node counts as having applied version V when the checksum it reports matches V and its latest report is a success. Drift status can be required as well.

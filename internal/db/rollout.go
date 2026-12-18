@@ -617,6 +617,13 @@ func AddGroupDependency(database *sql.DB, groupID, dependsOn int64) error {
 	if groupID == dependsOn {
 		return fmt.Errorf("a group cannot depend on itself")
 	}
+	// R3 — only real deployment rings (positive group ids) may participate in a
+	// dependency edge. The virtual groups (Orphaned id=0, Quarantine id=-1) are
+	// serving buckets, not rollout rings, so they can be neither a dependent nor
+	// a dependency.
+	if groupID <= 0 || dependsOn <= 0 {
+		return fmt.Errorf("dependencies are only allowed between real deployment rings (positive group ids); the virtual Orphaned/Quarantine groups cannot be a dependency")
+	}
 	// Reject cycles before persisting.
 	if err := ensureNoCycleFrom(database, groupID, dependsOn); err != nil {
 		return err
@@ -699,16 +706,27 @@ func EvaluateGate(database *sql.DB, agentID string) (GateDecision, error) {
 // It fails CLOSED on any error or when no persisted decision exists (a safety gate
 // must never release a version just because data is missing).
 func PullGateDecision(database *sql.DB, agentID string) (GateDecision, error) {
+	// Resolve the node's membership first. Quarantine (R3) is an always-on
+	// membership/serving policy, not a rollout-gate policy: a quarantined node
+	// (no tag) is never served a configuration, even when the rollout master
+	// switch is off.
+	resolved, quarantined, err := resolveAgentGroupCached(database, agentID)
+	if err != nil {
+		return gateErrorDecision("", "resolve agent group", err), nil
+	}
+	if quarantined {
+		// R3 — a node with no tag is quarantined. We answer OK (the LCM stops
+		// pulling) but never assign a new/updated configuration until an admin
+		// adds a tag or forces the node into a ring (with a justification).
+		return GateDecision{Blocked: true, State: GateStateClosed, GroupName: QuarantineGroupName,
+			Reason: "node is quarantined (has no tag); no configuration is served until an admin tags it or forces it into a ring"}, nil
+	}
 	enabled, err := rolloutEnabled(database)
 	if err != nil {
 		return gateErrorDecision("", "rollout master switch", err), nil
 	}
 	if !enabled {
 		return GateDecision{Blocked: false, State: GateStateOpen}, nil
-	}
-	resolved, err := resolveAgentGroupCached(database, agentID)
-	if err != nil {
-		return gateErrorDecision("", "resolve agent group", err), nil
 	}
 	if resolved == nil {
 		// Global pause also holds back the orphan ring (there is no per-ring
@@ -1076,6 +1094,11 @@ func evaluateOrphanGate(database *sql.DB) (GateDecision, error) {
 		if g.Orphaned {
 			continue
 		}
+		// Quarantine (id=-1) is a membership/serving policy for untagged nodes,
+		// not a deployment ring: it is never waited on by the orphan ring.
+		if g.Quarantine {
+			continue
+		}
 		policy, err := GetRolloutPolicy(database, g.ID)
 		if err != nil {
 			return gateErrorDecision("Orphaned", "rollout policy for group "+g.Name, err), nil
@@ -1421,6 +1444,11 @@ func GatherRolloutMetrics(database *sql.DB) (RolloutMetrics, error) {
 		if g.Orphaned {
 			continue
 		}
+		// Quarantine (id=-1) is a membership/serving policy for untagged nodes,
+		// not a deployment ring: it must not count as a rollout group.
+		if g.Quarantine {
+			continue
+		}
 		m.TotalGroups++
 		gate, _ := GetGroupGate(database, g.ID)
 		m.GatesByState[gate.State]++
@@ -1475,6 +1503,11 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	evalErrors := 0
 	for _, g := range groups {
 		if g.Orphaned {
+			continue
+		}
+		// Quarantine (id=-1) is a membership/serving policy for untagged nodes,
+		// not a deployment ring: it is never evaluated as a gated ring.
+		if g.Quarantine {
 			continue
 		}
 		policy, _ := GetRolloutPolicy(database, g.ID)

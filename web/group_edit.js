@@ -47,8 +47,11 @@ $(document).ready(function() {
         $.get('/api/v1/groups/' + groupId + '/rules').done(function(rules) {
             rulesTable.clear();
             (rules || []).forEach(function(rule) {
-                var matchDesc = rule.match_on === 'name' ? 'Name' : (rule.match_on === 'tag' ? 'Tag' : 'Both');
-                var pattern = (rule.match_on === 'name' || rule.match_on === 'both') ? esc(rule.name_pattern || '') : '-';
+                // R3 — a rule based on the node name only is no longer supported.
+                // A legacy 'name' rule (migrated to 'both' with no tag) is shown as
+                // 'Both' and is inert until an admin adds a tag.
+                var matchDesc = rule.match_on === 'tag' ? 'Tag' : 'Both';
+                var pattern = (rule.match_on === 'both') ? esc(rule.name_pattern || '') : '-';
                 var tag = (rule.match_on === 'tag' || rule.match_on === 'both') ? esc(rule.tag_key + '=' + rule.tag_value) : '-';
                 rulesTable.row.add([
                     esc(rule.priority),
@@ -174,12 +177,21 @@ $(document).ready(function() {
     // --- Rules ---
     $('#rule-add').on('click', function() {
         if (isNew || !groupId) { alert('Save the group first'); return; }
+        var matchOn = $('#rule-match-on').val();
+        var tagKey = $('#rule-tag-key').val().trim();
+        var namePattern = $('#rule-name-pattern').val().trim();
+        // R3 — a rule must match on a tag (or a tag AND a name regex); a rule
+        // based on the node name only is not allowed, and a tag/both rule needs a
+        // tag key. Validate here so the admin gets a clear message instead of a
+        // generic 400 from the server.
+        if (tagKey === '') { alert('A tag key is required (the node cannot self-tag).'); return; }
+        if (matchOn === 'both' && namePattern === '') { alert('Name regex is required when "Both" is selected.'); return; }
         var payload = {
             group_id: groupId,
-            match_on: $('#rule-match-on').val(),
-            name_pattern: $('#rule-name-pattern').val(),
-            tag_key: $('#rule-tag-key').val(),
-            tag_value: $('#rule-tag-value').val(),
+            match_on: matchOn,
+            name_pattern: namePattern,
+            tag_key: tagKey,
+            tag_value: $('#rule-tag-value').val().trim(),
             priority: parseInt($('#rule-priority').val() || '0', 10),
             enabled: $('#rule-enabled').val() === '1'
         };
@@ -214,7 +226,11 @@ $(document).ready(function() {
         if (isNew || !groupId) { alert('Save the group first'); return; }
         var agent = $('#member-agent-id').val().trim();
         if (!agent) { alert('Agent ID is required'); return; }
-        forceAgent(agent, $('#member-reason').val().trim() || '');
+        // R3 — forcing a node into a ring (out of quarantine / out of the auto
+        // calculation) requires a justification; it is audited on the server.
+        var reason = $('#member-reason').val().trim();
+        if (!reason) { alert('A reason (justification) is required to force a node into a ring.'); return; }
+        forceAgent(agent, reason);
     });
 
     membersTable.on('click', '.member-unforce', function() {

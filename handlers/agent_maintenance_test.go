@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/db"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
@@ -47,6 +48,50 @@ func TestGetDscAction_MaintenanceFreeze(t *testing.T) {
 	for _, d := range resp.Details {
 		if d.Status != "OK" {
 			t.Fatalf("expected detail status 'OK' while in maintenance, got %q", d.Status)
+		}
+	}
+}
+
+// TestGetDscAction_QuarantineFreeze verifies the R3 quarantine policy end-to-end
+// at the pull handler: a node with no tag (quarantined) is told NodeStatus=OK
+// (never GetConfiguration), whatever checksum it reports, so it is never served
+// a MOF. This holds even when the rollout master switch is off (quarantine is a
+// serving/membership policy, not a rollout-gate policy).
+func TestGetDscAction_QuarantineFreeze(t *testing.T) {
+	database := setupReregDB(t)
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, state) VALUES (?, ?, ?)`,
+		"agent-quar", "node-quar", "compliant"); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+	// R3 — a newly-registered node has no tag, so registration quarantines it.
+	if err := db.SetAgentQuarantine(database, "agent-quar", true); err != nil {
+		t.Fatalf("SetAgentQuarantine: %v", err)
+	}
+	if _, err := database.Exec(`INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`,
+		"agent-quar", "node-quar"); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+
+	// A wrong checksum would normally force a re-pull; a quarantined node must
+	// still be told OK.
+	body := `{"ClientStatus":[{"ConfigurationName":"node-quar","Checksum":"WRONG","ChecksumAlgorithm":"SHA-256"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/PSDSCPullServer.svc/agent-quar/GetDscAction", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	GetDscActionNodeHandlerWithId(w, req, "agent-quar")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (body=%s)", w.Code, w.Body.String())
+	}
+	var resp schema.DscActionResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode GetDscAction response: %v", err)
+	}
+	if resp.NodeStatus != "OK" {
+		t.Fatalf("expected NodeStatus 'OK' for a quarantined node, got %q", resp.NodeStatus)
+	}
+	for _, d := range resp.Details {
+		if d.Status != "OK" {
+			t.Fatalf("expected detail status 'OK' for a quarantined node, got %q", d.Status)
 		}
 	}
 }

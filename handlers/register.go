@@ -275,6 +275,19 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// R3 — a freshly-enrolled node carries no tag, so it is quarantined: it must
+	// not be served a configuration until an admin tags it or forces it into a
+	// ring (with a justification). TEMP migrations and identity merges keep their
+	// existing tags, so they are not forced into quarantine here (the monitor
+	// recomputes membership periodically).
+	if agentOK && isNewNode && tempAgentId == "" && mergeTargetID == "" {
+		if qErr := db.SetAgentQuarantine(database, agentId, true); qErr != nil {
+			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][DB] Error setting quarantine on new node: %v (agentId=%s)", qErr, agentId))
+		} else {
+			logs.WriteLogFile(fmt.Sprintf("[REGISTER][QUARANTINE] New node agent_id=%s has no tag and is quarantined", agentId))
+		}
+	}
+
 	// Store the node's full certificate (DER) ADDITIVELY and separately from the
 	// upsert: the row was just created/migrated/merged (agentOK == true). We do
 	// not modify the existing INSERT/UPDATE queries so as not to break anything

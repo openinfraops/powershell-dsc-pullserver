@@ -188,8 +188,9 @@
                   immediately, with no gating (legacy behavior). When <strong>on</strong>,
                   the rollout is gated per deployment group: a group only receives a
                   configuration once the groups it depends on have reached their
-                  promotion threshold, and nodes that belong to no group (Orphaned)
-                  are served <em>last</em>, as the final ring. Opt-in.
+                  promotion threshold, and nodes that belong to no group are served
+                  <em>last</em> (Orphaned) or — if they have <strong>no tag</strong> —
+                  never served at all (Quarantine). Opt-in.
                 </small>
               </div>
             </div>
