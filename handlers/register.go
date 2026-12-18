@@ -18,6 +18,17 @@ import (
 	"strings"
 )
 
+// shouldCompileOnEnrollment reports whether a freshly-enrolled node should be
+// compiled immediately at registration. A quarantined node (no tag — R3) is never
+// served a configuration, so compiling it at enrollment is wasted PowerShell work
+// and would pass the node-declared name to the compiler (R7); it is compiled on
+// release instead (R16). A brand-new node carries no tag, so it is always
+// quarantined — hence this is false — and the compile fires when the node is
+// tagged (see releaseNodeAfterTagChange in agent_tags_api.go).
+func shouldCompileOnEnrollment(database *sql.DB, agentId string) bool {
+	return !db.IsAgentQuarantined(database, agentId)
+}
+
 // RegisterHandler handles the initial registration (POST /PSDSCPullServer.svc/Nodes)
 func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	// --- Check the DSC Authorization signature ---
@@ -388,7 +399,7 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 			logs.WriteLogFile(fmt.Sprintf("[ERROR][REGISTER][CONFIG] Failed to assign node configuration %s: %v", nodeName, assignErr))
 		}
 	}
-	if agentOK && isNewNode && tempAgentId == "" {
+	if agentOK && isNewNode && tempAgentId == "" && shouldCompileOnEnrollment(database, agentId) {
 		triggerNodeRecompileAsync(agentId, nodeName)
 	}
 

@@ -417,3 +417,118 @@ func TestAgentAuditListHandler_AdminHistory(t *testing.T) {
 		t.Fatalf("unexpected audit entry: %+v", items[0])
 	}
 }
+
+// --- R16: a tag change must immediately refresh the node's membership/quarantine state ---
+
+// seedMembershipForTagTest creates the deployment-groups / rules / assignment
+// tables needed by RefreshAgentMembershipCache and seeds a single ring with a
+// tag rule (environment=prod), so a node carrying that tag resolves to ring 1.
+func seedMembershipForTagTest(t *testing.T, database *sql.DB) {
+	t.Helper()
+	for _, s := range []string{
+		`CREATE TABLE agent_group_assignments (
+			agent_id TEXT NOT NULL,
+			group_id INTEGER,
+			reason TEXT,
+			forced_by TEXT,
+			forced_at TIMESTAMP
+		)`,
+		`CREATE TABLE deployment_groups (
+			id INTEGER PRIMARY KEY,
+			name TEXT,
+			position INTEGER
+		)`,
+		`CREATE TABLE group_rules (
+			id INTEGER PRIMARY KEY,
+			group_id INTEGER,
+			match_on TEXT,
+			name_pattern TEXT,
+			tag_key TEXT,
+			tag_value TEXT,
+			priority INTEGER,
+			enabled INTEGER
+		)`,
+	} {
+		if _, err := database.Exec(s); err != nil {
+			t.Fatalf("exec %q: %v", s, err)
+		}
+	}
+	if _, err := database.Exec(`INSERT INTO deployment_groups (id, name, position) VALUES (1, 'RingA', 1)`); err != nil {
+		t.Fatalf("seed deployment group: %v", err)
+	}
+	if _, err := database.Exec(`INSERT INTO group_rules (group_id, match_on, tag_key, tag_value, priority, enabled) VALUES (1, 'tag', 'environment', 'prod', 1, 1)`); err != nil {
+		t.Fatalf("seed group rule: %v", err)
+	}
+}
+
+func readAgentQuarantineState(t *testing.T, database *sql.DB, agentID string) (int, sql.NullInt64) {
+	t.Helper()
+	var quarantined int
+	var gid sql.NullInt64
+	if err := database.QueryRow(`SELECT quarantined, effective_group_id FROM agents WHERE agent_id = ?`, agentID).Scan(&quarantined, &gid); err != nil {
+		t.Fatalf("query agent state: %v", err)
+	}
+	return quarantined, gid
+}
+
+func TestTagSet_ClearsQuarantineImmediately(t *testing.T) {
+	database := setupTagTestDB(t)
+	seedMembershipForTagTest(t, database)
+	tagTestAppConfig(t, database)
+	token := seedAPIToken(t, database, "admin")
+	const agentID = "agent-1"
+	// A freshly-enrolled node is quarantined (no tag).
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, quarantined) VALUES (?, ?, 1)`, agentID, "NODE"); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/agents/"+agentID+"/tags", strings.NewReader(`{"key":"environment","value":"prod"}`))
+	req.SetPathValue("id", agentID)
+	req.Header.Set("Authorization", "Token "+token)
+	rec := httptest.NewRecorder()
+	AgentTagsSetHandler(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	// R16 — the quarantine is lifted immediately, without waiting for the rollout
+	// monitor (which stops when the global switch is off).
+	quarantined, gid := readAgentQuarantineState(t, database, agentID)
+	if quarantined != 0 {
+		t.Fatalf("expected quarantined=0 right after a tag set, got %d", quarantined)
+	}
+	if !gid.Valid || gid.Int64 != 1 {
+		t.Fatalf("expected effective_group_id=1 right after a tag set, got %v (valid=%v)", gid.Int64, gid.Valid)
+	}
+}
+
+func TestTagDelete_LastTag_ReQuarantinesImmediately(t *testing.T) {
+	database := setupTagTestDB(t)
+	seedMembershipForTagTest(t, database)
+	tagTestAppConfig(t, database)
+	token := seedAPIToken(t, database, "admin")
+	const agentID = "agent-1"
+	// A tagged node already in ring 1.
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, quarantined, effective_group_id) VALUES (?, ?, 0, 1)`, agentID, "NODE"); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+	seedAgentTag(t, database, agentID, "environment", "prod")
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/agents/"+agentID+"/tags?key=environment&value=prod", nil)
+	req.SetPathValue("id", agentID)
+	req.Header.Set("Authorization", "Token "+token)
+	rec := httptest.NewRecorder()
+	AgentTagsDeleteHandler(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	// R16 — removing the last tag re-quarantines immediately.
+	quarantined, gid := readAgentQuarantineState(t, database, agentID)
+	if quarantined != 1 {
+		t.Fatalf("expected quarantined=1 right after removing the last tag, got %d", quarantined)
+	}
+	if gid.Valid {
+		t.Fatalf("expected effective_group_id NULL right after removing the last tag, got %d", gid.Int64)
+	}
+}

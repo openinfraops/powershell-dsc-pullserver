@@ -273,7 +273,7 @@ func SetAgentGroup(database *sql.DB, agentID string, groupID int64, reason, acto
 	// R3 — refresh the cached membership so the serving decision reflects the
 	// force immediately (e.g. pulling a quarantined node out of quarantine),
 	// rather than waiting for the monitor refresh.
-	return refreshAgentMembershipCache(database, agentID)
+	return RefreshAgentMembershipCache(database, agentID)
 }
 
 // ClearAgentGroup removes the forced assignment, so the node returns to the
@@ -286,7 +286,7 @@ func ClearAgentGroup(database *sql.DB, agentID string) error {
 	// R3 — refresh the cached membership so an unforced node lands correctly
 	// right away: quarantine if it has no tag, orphan if it is tagged but matches
 	// no rule, otherwise its rule-derived group.
-	return refreshAgentMembershipCache(database, agentID)
+	return RefreshAgentMembershipCache(database, agentID)
 }
 
 // GetAgentGroupAssignment returns the forced assignment of an agent, or nil.

@@ -49,6 +49,21 @@ func ConfigurationContentHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
+	// R16 — the "never served" promise of R3 must hold on every content endpoint,
+	// not only GetDscAction. A quarantined node (no tag) can otherwise download its
+	// MOF directly, because the agent_configurations link is created at enrollment.
+	// Check the live quarantine first (immediate), then the persisted rollout gate
+	// (a gated / frozen / paused ring must not be bypassed via the content URL).
+	if db.IsAgentQuarantined(dbConn, agentId) {
+		log.Printf("[CONFIGURATIONCONTENT] Refusing MOF to quarantined agentId=%q", agentId)
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	if decision, err := db.PullGateDecision(dbConn, agentId); err == nil && decision.Blocked {
+		log.Printf("[CONFIGURATIONCONTENT] Refusing MOF to agentId=%q (gated: %s)", agentId, decision.Reason)
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	// The requested configuration must be attached to this node: prevent
 	// downloading any MOF by name.
 	var linked int

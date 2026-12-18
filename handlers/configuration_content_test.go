@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"encoding/hex"
 	"math/big"
 	"net/http"
@@ -111,5 +112,93 @@ func TestConfigurationContentHandler_ExtractsAgentIdFromDSCWrapper(t *testing.T)
 	}
 	if got := rec.Body.String(); got != "MOF-CONTENT" {
 		t.Fatalf("expected MOF body, got %q", got)
+	}
+}
+
+// --- R16: quarantine and rollout gate must be enforced on ConfigurationContent ---
+
+// seedGatedRingForTest creates the tables that make PullGateDecision see ring 1 as
+// a gated ring with no persisted decision (the monitor has not run yet), which the
+// pull path treats as blocked (fail closed). The master switch is ON.
+func seedGatedRingForTest(t *testing.T, database *sql.DB) {
+	t.Helper()
+	mustExec(t, database, `CREATE TABLE dsc_settings (id INTEGER PRIMARY KEY, group_deployment_enabled INTEGER DEFAULT 0)`)
+	mustExec(t, database, `INSERT INTO dsc_settings (id, group_deployment_enabled) VALUES (1, 1)`)
+	mustExec(t, database, `CREATE TABLE deployment_groups (id INTEGER PRIMARY KEY, name TEXT, position INTEGER)`)
+	mustExec(t, database, `INSERT INTO deployment_groups (id, name, position) VALUES (1, 'RingA', 1)`)
+	// Empty group_rollout_policy => GetRolloutPolicy returns the default GateEnabled=true.
+	mustExec(t, database, `CREATE TABLE group_rollout_policy (
+		group_id INTEGER, gate_enabled INTEGER, promotion_mode TEXT, promotion_percent REAL,
+		failure_tolerance_percent REAL, observation_minutes INTEGER, empty_dependency TEXT)`)
+	// Empty group_gate => a gated ring with no persisted decision fails closed.
+	mustExec(t, database, `CREATE TABLE group_gate (
+		group_id INTEGER, state TEXT, version TEXT, config_revision INTEGER, percent REAL,
+		applied_members INTEGER, validated_members INTEGER, total_members INTEGER,
+		blocking_group_id INTEGER, blocking_reason TEXT, missing_nodes TEXT,
+		forced_version TEXT, forced_by TEXT, forced_reason TEXT, forced_at TEXT,
+		frozen_manually INTEGER, updated_at TEXT)`)
+	mustExec(t, database, `CREATE TABLE agent_group_assignments (agent_id TEXT, group_id INTEGER)`)
+	mustExec(t, database, `CREATE TABLE agent_tags (agent_id TEXT, tag_key TEXT, tag_value TEXT)`)
+}
+
+func TestConfigurationContent_Quarantined_403(t *testing.T) {
+	database := setupDSCIntegrationDB(t)
+	// The membership tables make IsAgentQuarantined resolvable; the node carries no
+	// tag, so it is quarantined (R3).
+	seedMembershipForTagTest(t, database)
+	injectShared(t, database, true)
+
+	cert := genDSCClientCert(t)
+	thumb := thumbprintOf(t, cert)
+	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state) VALUES (?, ?, ?, ?)`,
+		dscAgentID, dscNodeName, thumb, "compliant")
+	mustExec(t, database, `INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`,
+		dscAgentID, dscConfigName)
+	mustExec(t, database, `INSERT INTO configuration_model (name, mof_file, uploaded_by) VALUES (?, ?, ?)`,
+		dscConfigName, []byte("MOF"), "test")
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/PSDSCPullServer.svc/Nodes(AgentId='"+dscAgentID+"')/Configurations(ConfigurationName='"+dscConfigName+"')/ConfigurationContent",
+		nil)
+	req.SetPathValue("node", "Nodes(AgentId='"+dscAgentID+"')")
+	req.SetPathValue("config", "Configurations(ConfigurationName='"+dscConfigName+"')")
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+
+	rec := httptest.NewRecorder()
+	ConfigurationContentHandler(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for a quarantined node, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+}
+
+func TestConfigurationContent_Gated_403(t *testing.T) {
+	database := setupDSCIntegrationDB(t)
+	seedGatedRingForTest(t, database)
+	injectShared(t, database, true)
+
+	cert := genDSCClientCert(t)
+	thumb := thumbprintOf(t, cert)
+	// The node is tagged (so not quarantined) and already cached into ring 1
+	// (effective_group_id), but ring 1's gate is closed (no persisted decision).
+	mustExec(t, database, `INSERT INTO agents (agent_id, node_name, certificate_thumbprint, state, effective_group_id, quarantined) VALUES (?, ?, ?, ?, 1, 0)`,
+		dscAgentID, dscNodeName, thumb, "compliant")
+	mustExec(t, database, `INSERT INTO agent_tags (agent_id, tag_key, tag_value) VALUES (?, ?, ?)`,
+		dscAgentID, "environment", "dev")
+	mustExec(t, database, `INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`,
+		dscAgentID, dscConfigName)
+	mustExec(t, database, `INSERT INTO configuration_model (name, mof_file, uploaded_by) VALUES (?, ?, ?)`,
+		dscConfigName, []byte("MOF"), "test")
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/PSDSCPullServer.svc/Nodes(AgentId='"+dscAgentID+"')/Configurations(ConfigurationName='"+dscConfigName+"')/ConfigurationContent",
+		nil)
+	req.SetPathValue("node", "Nodes(AgentId='"+dscAgentID+"')")
+	req.SetPathValue("config", "Configurations(ConfigurationName='"+dscConfigName+"')")
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+
+	rec := httptest.NewRecorder()
+	ConfigurationContentHandler(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for a gated node, got %d (body: %s)", rec.Code, rec.Body.String())
 	}
 }

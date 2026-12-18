@@ -174,6 +174,43 @@ for fresh installs:
 (guarded, re-runnable) and is also the manual upgrade path for an operator who
 does not start the application.
 
+### R16 — Quarantine lifecycle hardening
+
+Three changes that tighten the R3 "never served" guarantee and remove a
+definitive lock:
+
+- **Tag set/delete refresh the node immediately.** A tag change now recomputes
+  and writes `agents.effective_group_id` / `agents.quarantined` right away
+  (the same refresh the force path uses), instead of waiting for the rollout
+  monitor (which stops when the master switch is off). Adding a tag
+  **immediately** lifts a node out of Quarantine; removing the last tag
+  **immediately** re-quarantines it. A node released by a tag is also
+  recompiled at once (the tag handlers now trigger the async compile). This
+  removes the lock on installs that do not use rollout and have no ring, where
+  a freshly-enrolled node could previously never leave quarantine (no monitor,
+  and no ring to force into).
+- **`ConfigurationContent` honours quarantine and the rollout gate.** A
+  quarantined node, or a node in a ring whose gate is closed, now gets `403`
+  instead of the MOF. Previously the "never served" guarantee only held on
+  `GetDscAction`, and a node could download its MOF directly via the content
+  URL because the `agent_configurations` link is created at enrollment.
+  **Behaviour change:** a direct MOF fetch for a quarantined/gated node now
+  returns `403`.
+- **A quarantined node is no longer compiled at enrollment.** `register.go`
+  only triggers the async compile for a new node if it is not quarantined. A
+  genuinely new node has no tag, so it is quarantined — it is compiled when
+  the admin tags it (on release). Removes wasted PowerShell work and stops the
+  node-declared `node_name` reaching the compiler for a node that is not
+  served (R7).
+
+**Known limitation (R16, point 3):** a node that was **pre-enrolled by name**
+or that **merges** an ephemeral identity keeps its existing tags (and thus its
+ring membership) — `register.go` skips quarantine when the row already exists.
+An operator's registration key plus a pre-enrolled `node_name` is therefore
+enough to inherit the pre-staged tags/ring. Tracked as a known limitation; a
+per-node enrollment key is planned for a future release. See
+[Security](doc/dscpull/security.md#deployment-ring-membership-the-node-name-is-not-a-security-boundary-r3).
+
 ## Upgrade
 
 The upgrade is **non-destructive** and **additive**: no existing column,
@@ -239,8 +276,11 @@ The rollout also adds columns to existing tables (see the Database section):
 - `handlers/rollout_api.go`, `handlers/rollout_api_test.go` (new),
   `handlers/getdscaction_node.go`, `handlers/sendreport.go`,
   `handlers/register.go`, `handlers/dsc_settings_api.go`,
-  `handlers/user_api.go`, `handlers/configuration_content.go`
+  `handlers/user_api.go`, `handlers/configuration_content.go`,
+  `handlers/agent_tags_api.go`, `handlers/agent_tags_api_test.go`,
+  `handlers/configuration_content_test.go`, `handlers/register_test.go`
 - `internal/db/rollout.go`, `internal/db/rollout_schema_ensure.go`,
+  `internal/db/membership_cache.go`,
   `internal/db/rollout_test.go`, `internal/db/nowvalue.go`,
   `internal/db/nowvalue_test.go` (new), `internal/db/dsc_settings.go`,
   `internal/db/configuration_repo_settings.go`, `internal/db/api_token.go`,

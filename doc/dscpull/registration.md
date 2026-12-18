@@ -110,6 +110,8 @@ The node's certificate information (thumbprint, subject, issuer, `notBefore`/`no
 
 > **Re-registration policy.** A node marked **persistent** (`agents.persistent = 1`, set via the admin API `PUT /api/v1/agents/{id}/persistent`) is subject to the re-registration policy (`dsc_settings.reregistration_mode`, default `deny`) on re-registration: depending on the mode the re-registration is **rejected** (`deny`), **held for admin approval** (`approval`, node config not served until approved), **accepted only with the same certificate** (`proof`), **accepted only within an admin-opened window** (`window`), or **unconditionally accepted** (`allow`). A **non-persistent** (ephemeral) node is gated by `ephemeral_reregistration_mode` (default `approval`, i.e. held until an admin approves it). New enrollments and `TEMP-*` migrations are not gated. See [Security](security.md#re-registration-policy).
 
+> **Compilation at enrollment (R16).** When `compile_on_node_registration` is enabled, a brand-new node is compiled **only if it is not quarantined** — i.e. only if it already has a tag that classifies it into a ring (or a forced assignment). A genuinely new node carries no tag, so it is placed in **Quarantine** at enrollment and is **not** compiled at registration (it is not served, so compiling is wasted work and would pass the node-declared `node_name` to the compiler). It is compiled **on release**: when an admin tags it (lifted from quarantine) the tag handler refreshes the membership and triggers the recompile. See [Security](security.md#deployment-ring-membership-the-node-name-is-not-a-security-boundary-r3).
+
 4. **Successful registration:**
 - Upon successful registration, the agent will appear in the web interface and can receive configurations.
 

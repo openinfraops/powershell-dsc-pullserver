@@ -245,3 +245,36 @@ func TestUpsertAgent_Renewal_SameCertPreservesNeedsRecompile(t *testing.T) {
 		t.Fatalf("expected needs_recompile preserved (0) when the certificate is unchanged, got %d", needs)
 	}
 }
+
+// --- R16: a quarantined node must not be compiled at enrollment ---
+
+func TestShouldCompileOnEnrollment_Quarantined_False(t *testing.T) {
+	database := setupAgentsDB(t)
+	// The membership tables make IsAgentQuarantined resolvable; a brand-new node
+	// carries no tag, so it is quarantined (R3).
+	seedMembershipForTagTest(t, database)
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name) VALUES (?, ?)`, "agent-1", "NODE"); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+	if shouldCompileOnEnrollment(database, "agent-1") {
+		t.Fatalf("expected NO compile on enrollment for a quarantined node")
+	}
+}
+
+func TestShouldCompileOnEnrollment_Tagged_True(t *testing.T) {
+	database := setupAgentsDB(t)
+	seedMembershipForTagTest(t, database)
+	if _, err := database.Exec(`CREATE TABLE agent_tags (agent_id TEXT, tag_key TEXT, tag_value TEXT)`); err != nil {
+		t.Fatalf("create agent_tags: %v", err)
+	}
+	if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name) VALUES (?, ?)`, "agent-1", "NODE"); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+	// environment=prod matches the seeded RingA tag rule → the node is classifiable.
+	if _, err := database.Exec(`INSERT INTO agent_tags (agent_id, tag_key, tag_value) VALUES (?, ?, ?)`, "agent-1", "environment", "prod"); err != nil {
+		t.Fatalf("seed tag: %v", err)
+	}
+	if !shouldCompileOnEnrollment(database, "agent-1") {
+		t.Fatalf("expected compile on enrollment for a classifiable node")
+	}
+}

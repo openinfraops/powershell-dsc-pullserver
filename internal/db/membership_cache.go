@@ -66,13 +66,16 @@ func SetAgentQuarantine(database *sql.DB, agentID string, quarantined bool) erro
 	return setAgentEffectiveGroup(database, agentID, nil, true)
 }
 
-// refreshAgentMembershipCache recomputes the cached effective group and
+// RefreshAgentMembershipCache recomputes the cached effective group and
 // quarantine flag for an agent from the live membership rules, and writes them.
-// It is called after a membership mutator (force/unforce) so the serving decision
-// reflects the change immediately instead of waiting for the monitor refresh —
-// e.g. forcing a quarantined node into a ring clears quarantine right away, and
-// unforcing a tagless node re-quarantines it (R3).
-func refreshAgentMembershipCache(database *sql.DB, agentID string) error {
+// It is called after a membership mutator (force/unforce, and now a tag
+// set/delete) so the serving decision reflects the change immediately instead of
+// waiting for the monitor refresh — e.g. forcing a quarantined node into a ring
+// clears quarantine right away, and unforcing a tagless node re-quarantines it
+// (R3). Using it on a tag change also means a tag add lifts quarantine (and a tag
+// delete re-quarantines) without waiting for the rollout monitor, which stops
+// when the global switch is off — R16.
+func RefreshAgentMembershipCache(database *sql.DB, agentID string) error {
 	resolved, q, err := resolveAgentMembership(database, agentID)
 	if err != nil {
 		return err
