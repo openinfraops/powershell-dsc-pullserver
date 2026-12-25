@@ -140,6 +140,7 @@ func (a *App) newEngine(logger *logx.Logger) (*engine.Engine, error) {
 	// a script between verification and execution (review S2).
 	runner := psrun.New(15 * time.Minute)
 	runner.SetScriptDir(a.protectedScriptDir())
+	runner.SetVerbose(a.Echo)
 
 	// The on-disk layout (brief §7.4). The MOF target node name is the machine
 	// host name. VERIFY(T9): whether this server's MOFs need <computername>.mof or

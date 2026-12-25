@@ -56,7 +56,7 @@ var scripts = []Script{
 		Name:          "apply",
 		Filename:      "apply.ps1",
 		Path:          "apply",
-		PermittedArgs: []string{"-RunDir", "-ModulePath", "-Force", "RunDir", "ModulePath", "Force"},
+		PermittedArgs: []string{"-RunDir", "-ModulePath", "-Force", "-ShowVerbose", "RunDir", "ModulePath", "Force", "ShowVerbose"},
 		ArgValuePatterns: map[string]string{
 			"RunDir":     absPathRe,
 			"ModulePath": absPathRe,
@@ -188,7 +188,7 @@ func All() []Script {
 // (WP6). Regenerate with: Get-FileHash internal/agent/scripts/*.ps1 -Algorithm SHA256.
 var hashes = map[string]string{
 	"lcm.ps1":                   "8b91fcc5360e990f7b2aee6288e4ccc2a76def982c14bddea6ae20ef31a4d626",
-	"apply.ps1":                 "19cd1aaa2f2d607b8194e7da0f3fcfd32ec4f3515385e549743d7c4f73adb825",
+	"apply.ps1":                 "b2b8680ae14cca765d7fa206bc5940bb285773f934eb0c18e10252518413bd3f",
 	"report.ps1":                "d279676b167e7d5317f6e0ccade7cc18da1336a2b3472da4e3a613e7870276c7",
 	"test-state.ps1":            "06817f3498c3af16ecd9b28812dccfc4a419c36b0a16c57a619f8705f20c4156",
 	"get-lcm-settings.ps1":      "a11ff9567775d112c21c6b76b2969b54fc58a9967b8083a1e707cb588dad9b27",

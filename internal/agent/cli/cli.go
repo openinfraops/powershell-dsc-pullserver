@@ -58,6 +58,10 @@ type App struct {
 	// cannot be written), so `dsc-agent status` can report it (brief §7.5). It is
 	// set by the run loop when it falls back to the event log.
 	LogProblem string
+
+	// Echo, when set by a -verbose command, also receives the log lines and the
+	// verbose stream of DSC.
+	Echo io.Writer
 }
 
 // NewApp returns an App wired to the real environment.

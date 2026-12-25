@@ -60,6 +60,16 @@ func (a *App) guarded(logger *logx.Logger, body sched.Runner) sched.Runner {
 		if !a.lcmGuard(ctx, logger) {
 			return nil
 		}
+		release, ok, err := a.stateStore().TryRunLock()
+		if err != nil {
+			logger.Warn("svc", "cannot take the run lock, cycle skipped", map[string]any{"error": logx.Escape(err.Error())})
+			return nil
+		}
+		if !ok {
+			logger.Info("svc", "another run is in progress, cycle skipped", nil)
+			return nil
+		}
+		defer release()
 		return body(ctx)
 	}
 }

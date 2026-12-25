@@ -34,6 +34,10 @@ func (a *App) Run(args []string) int {
 		return a.runInstall(rest)
 	case "uninstall":
 		return a.runUninstall(rest)
+	case "update-configuration":
+		return a.runUpdateConfiguration(rest)
+	case "start-configuration":
+		return a.runStartConfiguration(rest)
 	case "run":
 		return a.runServiceCommand(rest)
 	default:
@@ -53,6 +57,8 @@ func (a *App) usage() {
 		"diagnose",
 		"lcm show|neutralise|restore",
 		"logs --tail <n>",
+		"update-configuration [-verbose]",
+		"start-configuration [-verbose]",
 		"install",
 		"uninstall [--purge] [--keep-lcm-neutral] [--remove-cert]",
 		"run",

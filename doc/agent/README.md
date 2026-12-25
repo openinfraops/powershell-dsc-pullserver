@@ -133,6 +133,8 @@ dsc-agent version
 dsc-agent config show|set <key> <value>|validate [<path>]
 dsc-agent enroll [--key-file <path>] [--cancel]
 dsc-agent status
+dsc-agent update-configuration [-verbose]   # ask the server now, apply what changed
+dsc-agent start-configuration [-verbose]    # apply the configuration again now
 dsc-agent diagnose
 dsc-agent lcm show|neutralise|restore
 dsc-agent logs --tail <n>

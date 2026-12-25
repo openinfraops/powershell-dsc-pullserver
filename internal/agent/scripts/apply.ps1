@@ -12,7 +12,8 @@ param(
     [Parameter(Mandatory=$true)]
     [string]$RunDir,
     [string]$ModulePath,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$ShowVerbose
 )
 
 $ErrorActionPreference = 'Stop'
@@ -120,7 +121,15 @@ $errors = @()
 $params = @{ Path = $RunDir; Wait = $true; Verbose = $false; ErrorAction = 'Stop' }
 if ($Force) { $params.Force = $true }
 try {
-    Start-DscConfiguration @cim @params 3>$null | Out-Null
+    if ($ShowVerbose) {
+        # stdout carries the JSON: the verbose stream goes to stderr as it comes.
+        $params.Verbose = $true
+        Start-DscConfiguration @cim @params 3>$null 4>&1 | ForEach-Object {
+            foreach ($line in ([string]$_ -split "`r?`n")) { [Console]::Error.WriteLine("VERBOSE: $line") }
+        }
+    } else {
+        Start-DscConfiguration @cim @params 3>$null | Out-Null
+    }
 } catch {
     # Usual when a resource fails: the run status is still read and reported.
     $errors += [string]$_.Exception.Message

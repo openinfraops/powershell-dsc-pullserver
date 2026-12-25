@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +34,8 @@ type Runner struct {
 	scriptDir string
 	// env is injectable for tests.
 	env func() []string
+	// verbose receives the stderr of the apply script as it is written.
+	verbose io.Writer
 	// run is the underlying exec head; nil uses exec.CommandContext.
 	run func(ctx context.Context, name string, args ...string) *exec.Cmd
 }
@@ -48,6 +51,10 @@ func New(timeout time.Duration) *Runner {
 		env:        os.Environ,
 	}
 }
+
+// SetVerbose makes the apply script print the verbose stream of DSC, copied to
+// w as it comes. A nil w turns it off.
+func (r *Runner) SetVerbose(w io.Writer) { r.verbose = w }
 
 // SetScriptDir sets the directory scripts are written to before execution. It
 // must be the agent's protected, Administrators/SYSTEM-only directory so a local
@@ -156,10 +163,17 @@ func (r *Runner) Run(ctx context.Context, s Script) (Result, error) {
 	// to be safe). Only stdout is captured for JSON; stderr is kept separate so
 	// PowerShell diagnostics never pollute the JSON stream.
 	args := append([]string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath}, s.Args...)
+	live := r.verbose != nil && s.Name == "apply"
+	if live {
+		args = append(args, "-ShowVerbose")
+	}
 	cmd := r.command(ctx, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	if live {
+		cmd.Stderr = io.MultiWriter(&stderr, r.verbose)
+	}
 	cmd.Env = r.env()
 
 	if err := cmd.Run(); err != nil {
@@ -175,7 +189,11 @@ func (r *Runner) Run(ctx context.Context, s Script) (Result, error) {
 
 	out := bytes.TrimSpace(stdout.Bytes())
 	res.Stdout = out
-	res.Stderr = bytes.TrimSpace(stderr.Bytes())
+	errOut := stderr.Bytes()
+	if live {
+		errOut = withoutVerbose(errOut)
+	}
+	res.Stderr = bytes.TrimSpace(errOut)
 	if res.ExitCode == 0 && len(out) == 0 {
 		// An empty stdout with a zero exit is not useful JSON; surface it.
 		return res, fmt.Errorf("psrun: %s produced no JSON output", s.Name)
@@ -329,4 +347,16 @@ func (r *Runner) verifyOnDisk(name string, path string) error {
 		return fmt.Errorf("psrun: script %s on disk does not match its verified hash", name)
 	}
 	return nil
+}
+
+// withoutVerbose drops the verbose lines: they were shown to the operator and
+// must not become the error text of a report.
+func withoutVerbose(b []byte) []byte {
+	var kept [][]byte
+	for _, line := range bytes.Split(b, []byte("\n")) {
+		if !bytes.HasPrefix(line, []byte("VERBOSE: ")) {
+			kept = append(kept, line)
+		}
+	}
+	return bytes.Join(kept, []byte("\n"))
 }

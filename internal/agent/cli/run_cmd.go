@@ -172,6 +172,9 @@ func (a *App) newLogger() (*logx.Logger, func(), error) {
 		w = rw
 		closeFn = func() { _ = rw.Close() }
 	}
+	if a.Echo != nil {
+		w = io.MultiWriter(w, a.Echo)
+	}
 	sink, _ := logx.NewEventSink(installer.EventSource) // best-effort
 	l := logx.New(w, logx.ParseLevel(cfg.LogLevel), sink)
 	return l, closeFn, nil
