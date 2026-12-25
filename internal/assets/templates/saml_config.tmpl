@@ -1,0 +1,110 @@
+
+{{define "content"}}
+<section class="content-header">
+    <div class="container-fluid">
+        <div class="row mb-2">
+            <div class="col-sm-6">
+                <h1>Authentication configuration</h1>
+            </div>
+        </div>
+    </div>
+</section>
+<section class="content">
+  <div class="container-fluid">
+    <div class="card">
+      <div class="card-body">
+        <!-- SEC4/F15 (R12): shown while saml_allow_mutable_nameid is on (the
+             operator's escape hatch for mutable NameID formats). -->
+        <div class="alert alert-warning" id="saml-mutable-nameid-banner" style="display:none">
+          Mutable NameID in use: the identity provider is issuing an immutable
+          subject, so switch the IdP to <em>persistent</em> or configure an
+          immutable attribute (<code>user_mapping.subject</code>), then clear
+          <code>saml_allow_mutable_nameid</code>.
+        </div>
+        <form id="saml-config-form">
+          <div class="form-group form-check">
+            <input type="checkbox" class="form-check-input" id="enabled" name="enabled">
+            <label class="form-check-label" for="enabled">Enabled</label>
+          </div>
+            <!-- Hidden fields to preserve key/cert values -->
+            <input type="hidden" id="sp_cert_file" name="sp_cert_file">
+            <input type="hidden" id="sp_key_file" name="sp_key_file">
+          <div class="form-group saml-fields">
+            <label for="entity_id">Entity ID (application base URL)</label>
+            <input type="text" class="form-control" id="entity_id" name="entity_id">
+          </div>
+          <div class="form-group saml-fields">
+            <label for="idp_metadata_url">IdP Metadata URL</label>
+            <input type="text" class="form-control" id="idp_metadata_url" name="idp_metadata_url">
+          </div>
+          <div class="form-group saml-fields">
+            <label>Service Provider Key/Certificate</label>
+            <div class="input-group">
+              <div class="custom-file">
+                <input type="file" class="custom-file-input" id="sp_key_upload" name="sp_key_upload" accept=".key,.pem">
+                <label class="custom-file-label" for="sp_key_upload">Upload Private Key (.key/.pem)</label>
+              </div>
+            </div>
+            <div class="input-group mt-2">
+              <div class="custom-file">
+                <input type="file" class="custom-file-input" id="sp_cert_upload" name="sp_cert_upload" accept=".crt,.pem">
+                <label class="custom-file-label" for="sp_cert_upload">Upload Certificate (.crt/.pem)</label>
+              </div>
+            </div>
+            <button type="button" class="btn btn-secondary mt-2" id="upload-sp-keycert">Upload Key/Cert</button>
+            <span id="sp-upload-status" class="ml-3"></span>
+          </div>
+          <div class="form-group saml-fields">
+            <label>User claims mapping</label>
+            <table class="table table-bordered" id="claims-table">
+              <thead>
+                <tr><th>Field</th><th>SAML Claim URI</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>email</td>
+                  <td><input type="text" class="form-control claim-uri-input" data-claim="email" id="claim-email-uri"></td>
+                </tr>
+                <tr>
+                  <td>givenname</td>
+                  <td><input type="text" class="form-control claim-uri-input" data-claim="givenname" id="claim-givenname-uri"></td>
+                </tr>
+                <tr>
+                  <td>sn</td>
+                  <td><input type="text" class="form-control claim-uri-input" data-claim="sn" id="claim-sn-uri"></td>
+                </tr>
+              </tbody>
+            </table>
+            <!-- Adding/removing additional claims disabled -->
+          </div>
+          <div class="form-group saml-fields">
+            <label>Group claim mapping</label>
+            <table class="table table-bordered" id="group-claims-table">
+              <thead>
+                <tr><th>Field</th><th>Value</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Attribute</td>
+                  <td><input type="text" class="form-control group-claim-input" data-group-claim="attribute" id="group-attribute" placeholder="Attribute (e.g. memberOf)"></td>
+                </tr>
+                <tr>
+                  <td>Admin value</td>
+                  <td><input type="text" class="form-control group-claim-input" data-group-claim="admin_value" id="group-admin-value" placeholder="Admin value (e.g. CN=Admins)"></td>
+                </tr>
+                <tr>
+                  <td>User value</td>
+                  <td><input type="text" class="form-control group-claim-input" data-group-claim="user_value" id="group-user-value" placeholder="User value (e.g. CN=Users)"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <button type="submit" class="btn btn-primary">Save</button>
+          <span id="saml-config-status" class="ml-3"></span>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+<script src="{{asset "/web/saml_config.js"}}"></script>
+{{end}}

@@ -1,0 +1,673 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 68eee0da6b534924b6eada4a0923c446
+      name: Microsoft/DSC
+  templates:
+    - uuid: deaef3e6dfcb489dbfedf34ed732461c
+      template: 'Template - DSC Console'
+      name: 'Template - DSC Console'
+      groups:
+        - name: Microsoft/DSC
+      items:
+        - uuid: 11b1e072329b40b19762af4a5445755b
+          name: 'DSC Console API - Managed nodes'
+          type: HTTP_AGENT
+          key: dsc.console.managedagents
+          delay: 2h
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          url: '{$HOST_URL}/api/v1/agents'
+          headers:
+            - name: Authorization
+              value: 'Token {$TOKEN_API}'
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: 45f50b5a5ecf4567b640b627bdbf31e4
+          name: 'DSC Console API - Stats'
+          type: HTTP_AGENT
+          key: dsc.console.statistics
+          delay: 2h
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          url: '{$HOST_URL}/api/v1/agents?stats'
+          headers:
+            - name: Authorization
+              value: 'Token {$TOKEN_API}'
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: e5b5cab1275d43a5823557684b2ae6cf
+          name: 'DSC - Compliant node number'
+          type: DEPENDENT
+          key: dsc.console.statistics.compliant
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.compliant
+          master_item:
+            key: dsc.console.statistics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: 4bb96f0716ff4ffb8a424f1e99ac43fd
+          name: 'DSC - Failed node number'
+          type: DEPENDENT
+          key: dsc.console.statistics.failed
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.failed
+          master_item:
+            key: dsc.console.statistics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: cfe498edf41c4971aee6dc013fd6c6c9
+          name: 'DSC - Pending apply node number'
+          type: DEPENDENT
+          key: dsc.console.statistics.pending_apply
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.pending_apply
+          master_item:
+            key: dsc.console.statistics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: 066408f1de14443886579c7eb089932c
+          name: 'DSC - Pending enroll node number'
+          type: DEPENDENT
+          key: dsc.console.statistics.pending_enroll
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.pending_enroll
+          master_item:
+            key: dsc.console.statistics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: e0f010112a3b4c4d9e5f0a0a0a0a0a01
+          name: 'DSC - Nodes in reboot loop'
+          type: DEPENDENT
+          key: dsc.console.statistics.reboot_loop
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.reboot_loop
+          master_item:
+            key: dsc.console.statistics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: abcd000333334c4dae5f000000000003
+              expression: 'last(/Template - DSC Console/dsc.console.statistics.reboot_loop)>0'
+              name: 'WARNING - DSC nodes stuck in reboot loop'
+              priority: AVERAGE
+              manual_close: 'YES'
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: e1f1212b3b4c4d5eaf600b0b0b0b0b02
+          name: 'DSC - Node certificates expired'
+          type: DEPENDENT
+          key: dsc.console.statistics.certs_expired
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.certs_expired
+          master_item:
+            key: dsc.console.statistics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: abcd000666664a7a8082000000000006
+              expression: 'last(/Template - DSC Console/dsc.console.statistics.certs_expired)>0'
+              name: 'HIGH - DSC node certificates expired'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: e2f2323c4c5d4e6fbf710c0c0c0c0c03
+          name: 'DSC - Node certificates expiring'
+          type: DEPENDENT
+          key: dsc.console.statistics.certs_expiring
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.certs_expiring
+          master_item:
+            key: dsc.console.statistics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: abcd000777774b8b9193000000000007
+              expression: 'last(/Template - DSC Console/dsc.console.statistics.certs_expiring)>0'
+              name: 'WARNING - DSC node certificates expiring'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: f019fd34717c4e0d9f123d6dc3a88a05
+          name: 'DSC - Console version'
+          type: DEPENDENT
+          key: dsc.pullserver.version.build_version
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.build_version
+          master_item:
+            key: dsc.pullserver.version.check
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: fa1183071de24ced82f56127ad838c63
+          name: 'DSC Console API - Check version'
+          type: HTTP_AGENT
+          key: dsc.pullserver.version.check
+          delay: 1d
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          url: '{$HOST_URL}/api/v1/about'
+          headers:
+            - name: Authorization
+              value: 'Token {$TOKEN_API}'
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: be33f92f48bd41de8349ace16177e71f
+          name: 'DSC - DB version'
+          type: DEPENDENT
+          key: dsc.pullserver.version.db_version
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.db_version
+          master_item:
+            key: dsc.pullserver.version.check
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: bc927edb8fc545c2a0df9d04cb614b70
+          name: 'DSC - Release check'
+          type: DEPENDENT
+          key: dsc.pullserver.version.release_check_ok
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.release_check_ok
+          master_item:
+            key: dsc.pullserver.version.check
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: 2da0091f45e548dd8ef5e0772a81e54c
+          name: 'DSC - Update available'
+          type: DEPENDENT
+          key: dsc.pullserver.version.update_available
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.update_available
+          master_item:
+            key: dsc.pullserver.version.check
+          tags:
+            - tag: Application
+              value: DSC
+        # --- Health: GET /health (unauthenticated) ---
+        - uuid: a1f1d0e23b4c4d5e8f60111111111111
+          name: 'DSC Console - Health'
+          type: HTTP_AGENT
+          key: dsc.console.health
+          delay: 1m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          url: '{$HOST_URL}/health'
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: b2f2e1f34c5d4e6f9a71222222222222
+          name: 'DSC - Health status'
+          type: DEPENDENT
+          key: dsc.console.health.status
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.status
+          master_item:
+            key: dsc.console.health
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: abcd000111114a2b8c3d000000000001
+              expression: 'last(/Template - DSC Console/dsc.console.health.status)<>"ok"'
+              name: 'HIGH - DSC Console health degraded/unavailable'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: d4f4a3b56e7f4a8bbc93444444444444
+          name: 'DSC - Health running tasks'
+          type: DEPENDENT
+          key: dsc.console.health.running_tasks
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.workers.running_tasks
+          master_item:
+            key: dsc.console.health
+          tags:
+            - tag: Application
+              value: DSC
+        # --- Prometheus metrics: GET /metrics (user API token) ---
+        - uuid: f6f6c5d78a9b4cad9eb5666666666666
+          name: 'DSC Console API - Metrics'
+          type: HTTP_AGENT
+          key: dsc.metrics
+          delay: 5m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          url: '{$HOST_URL}/metrics'
+          headers:
+            - name: Authorization
+              value: 'Token {$TOKEN_API}'
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: c9d9f8aabcde4fd081e8999999999999
+          name: 'DSC - Web TLS cert expiry (s)'
+          type: DEPENDENT
+          key: dsc.metrics.tls_expiry
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_tls_cert_expiry_seconds'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: abcd000444444d5ebf60000000000004
+              expression: 'last(/Template - DSC Console/dsc.metrics.tls_expiry)<604800'
+              name: 'WARNING - DSC web TLS certificate expiring'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: daeaa9bbcdef4ae192f9aaaaaaaaaaaa
+          name: 'DSC - Last report age (s)'
+          type: DEPENDENT
+          key: dsc.metrics.last_report_age
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_last_report_age_seconds'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: abcd000555554e6f8071000000000005
+              expression: 'last(/Template - DSC Console/dsc.metrics.last_report_age)>86400'
+              name: 'WARNING - DSC node reports stale'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: f58e9227c46d4bf39b1f085f5da11cac
+          name: 'DSC - Open error groups'
+          type: DEPENDENT
+          key: dsc.metrics.error_groups_open
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_error_groups{status="open"}'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: abcd000bb8884f9fbf8100000000000b
+              expression: 'last(/Template - DSC Console/dsc.metrics.error_groups_open)-last(/Template - DSC Console/dsc.metrics.error_groups_by_category_unknown)>0'
+              name: 'WARNING - DSC error groups open (excluding noise)'
+              priority: WARNING
+              manual_close: 'YES'
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: b86d5c2235aa43b4a8652181162b20b5
+          name: 'DSC - Known error groups'
+          type: DEPENDENT
+          key: dsc.metrics.error_groups_known
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_error_groups{status="known"}'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: b6c61a1bb4314262acd66ae724db3fa9
+          name: 'DSC - New error groups (24h)'
+          type: DEPENDENT
+          key: dsc.metrics.error_groups_new_24h
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_error_groups_new_24h{status="open"}'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: abcd000aa7774e8fae7000000000000a
+              expression: 'last(/Template - DSC Console/dsc.metrics.error_groups_new_24h)>0'
+              name: 'HIGH - New DSC error group detected'
+              priority: HIGH
+              manual_close: 'YES'
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: b7e3415172274c3ba4eea7b340feabf8
+          name: 'DSC - Open error groups (unknown/noise)'
+          type: DEPENDENT
+          key: dsc.metrics.error_groups_by_category_unknown
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_error_groups_by_category{category="unknown"}'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+        # --- Scheduled tasks: list (API token, admin) ---
+        - uuid: 246d72af13ef4c62929c70dd53fb6fac
+          name: 'DSC Console API - Scheduler tasks'
+          type: HTTP_AGENT
+          key: dsc.console.scheduler.tasks
+          delay: 1m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          url: '{$HOST_URL}/api/v1/scheduler/tasks'
+          headers:
+            - name: Authorization
+              value: 'Token {$TOKEN_API}'
+          tags:
+            - tag: Application
+              value: DSC
+        # --- Pool de connexions DB (issu de /metrics) ---
+        - uuid: 80e67f293df34cd196dffb4bb3a985df
+          name: 'DSC - DB pool open connections'
+          type: DEPENDENT
+          key: dsc.metrics.db_pool_open
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_db_pool_open_connections'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: 373fa55ad4384cc4b4f53ee94ea19e5e
+          name: 'DSC - DB pool in use'
+          type: DEPENDENT
+          key: dsc.metrics.db_pool_in_use
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_db_pool_in_use'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: b0f87880ad1649a2a6bed39b91c60d95
+              expression: 'last(/Template - DSC Console/dsc.metrics.db_pool_in_use)>=last(/Template - DSC Console/dsc.metrics.db_pool_max_open) and last(/Template - DSC Console/dsc.metrics.db_pool_max_open)>0'
+              name: 'HIGH - DSC DB pool exhausted'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 16f48842bcfe4862ab0db15d021bbf33
+          name: 'DSC - DB pool idle'
+          type: DEPENDENT
+          key: dsc.metrics.db_pool_idle
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_db_pool_idle'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: b02d30afb8e34a29b424c1a722e6ec8f
+              expression: 'min(/Template - DSC Console/dsc.metrics.db_pool_idle,5m)=0 and last(/Template - DSC Console/dsc.metrics.db_pool_in_use)>0'
+              name: 'WARNING - DSC DB pool saturated'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 99411164605d4f798b25b4095f4bd09c
+          name: 'DSC - DB pool max open'
+          type: DEPENDENT
+          key: dsc.metrics.db_pool_max_open
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_db_pool_max_open'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: 93a447ac00134e2c9312c24c555d705a
+          name: 'DSC - DB pool wait count'
+          type: DEPENDENT
+          key: dsc.metrics.db_pool_wait_count
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_db_pool_wait_count_total'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 8259affe82f4460a9797fa5dcd34a452
+              expression: 'change(/Template - DSC Console/dsc.metrics.db_pool_wait_count)>0'
+              name: 'WARNING - DSC DB pool connection wait'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: f767578e27bc4eae9578b33f177efa1e
+          name: 'DSC - DB pool wait duration (s)'
+          type: DEPENDENT
+          key: dsc.metrics.db_pool_wait_duration
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_db_pool_wait_duration_seconds_total'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+      discovery_rules:
+        - uuid: b3c603ee88fb44478805227243d2852b
+          name: 'DSC Agent Discovery'
+          type: DEPENDENT
+          key: dsc.discovery.managed.agents
+          delay: '0'
+          item_prototypes:
+            - uuid: 967c795aca314fec99fbb2b28bfff70f
+              name: 'Node {#NODE_NAME} - DSC Configuration Status'
+              type: DEPENDENT
+              key: 'dsc.agentstate[{#AGENT_ID}]'
+              delay: '0'
+              value_type: TEXT
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.agent_id=="{#AGENT_ID}")].state.first()'
+              master_item:
+                key: dsc.console.managedagents
+              tags:
+                - tag: Application
+                  value: DSC
+              trigger_prototypes:
+                - uuid: dddea8487ed542448b40e9f3fafdf536
+                  expression: 'last(/Template - DSC Console/dsc.agentstate[{#AGENT_ID}])<>"pending_apply" and last(/Template - DSC Console/dsc.agentstate[{#AGENT_ID}])<>"Success" and last(/Template - DSC Console/dsc.agentstate[{#AGENT_ID}])<>"OK" and last(/Template - DSC Console/dsc.agentstate[{#AGENT_ID}])<>"waiting_for_registration"'
+                  name: 'WARNING - {#NODE_NAME} - Configuration error'
+                  priority: AVERAGE
+                  manual_close: 'YES'
+                  tags:
+                    - tag: Confluence
+                      value: MODSC002
+          master_item:
+            key: dsc.console.managedagents
+          lld_macro_paths:
+            - lld_macro: '{#AGENT_ID}'
+              path: $.agent_id
+            - lld_macro: '{#NODE_NAME}'
+              path: $.node_name
+        - uuid: 7eb39de1998c4bd28532078d81842474
+          name: 'DSC Scheduler Task Discovery'
+          type: DEPENDENT
+          key: dsc.discovery.scheduler.tasks
+          delay: '0'
+          item_prototypes:
+            - uuid: 0d22401621aa4d3e9a6c98370273ee1b
+              name: 'Scheduler task {#TASK_DISPLAY} - Last status'
+              type: DEPENDENT
+              key: 'dsc.scheduler.last_status[{#TASK_NAME}]'
+              delay: '0'
+              value_type: TEXT
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.task_name=="{#TASK_NAME}")].last_status.first()'
+              master_item:
+                key: dsc.console.scheduler.tasks
+              tags:
+                - tag: Application
+                  value: DSC
+              trigger_prototypes:
+                - uuid: 5dc766df6e784f90b4b0ae4fd654c2e1
+                  expression: 'last(/Template - DSC Console/dsc.scheduler.last_status[{#TASK_NAME}])="error"'
+                  name: 'HIGH - DSC scheduler task {#TASK_DISPLAY} failed'
+                  priority: HIGH
+                  manual_close: 'YES'
+                  tags:
+                    - tag: Application
+                      value: DSC
+          master_item:
+            key: dsc.console.scheduler.tasks
+          lld_macro_paths:
+            - lld_macro: '{#TASK_NAME}'
+              path: $.task_name
+            - lld_macro: '{#TASK_DISPLAY}'
+              path: $.display_name
+      tags:
+        - tag: Application
+          value: DSC
+      macros:
+        - macro: '{$HOST_URL}'
+          value: ''
+          description: 'DSC Admin console base URL (sans slash final)'
+        - macro: '{$TOKEN_API}'
+          value: ''
+          description: 'API Token to monitor data from DSC'

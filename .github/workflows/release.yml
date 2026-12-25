@@ -1,0 +1,357 @@
+name: Build and Release DSC Admin Console
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  guard:
+    # A git tag is not bound to a branch: it can point at a commit that never
+    # reached the default branch. Building a release from such a tag would ship
+    # a binary that was never merged into main, so refuse to proceed unless the
+    # tagged commit is an ancestor of origin/main. A release candidate is the one
+    # exception: it is cut on a release branch that is not yet merged, so an
+    # -rcN tag is also accepted when its commit is reachable from a release
+    # branch (origin/v*). The release-branch ruleset (see .github/rulesets/)
+    # protects those branches, so the relaxed guard relies on it.
+    runs-on: ubuntu-latest
+    outputs:
+      # The base version is the tag without the leading v and without the -rcN
+      # suffix (v2.0.0-rc1 -> 2.0.0), used by the release job to pick the release
+      # note of the final release and to decide the pre-release flag.
+      base_version: ${{ steps.basever.outputs.base }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          # The guard only inspects commits; it never needs the workflow token.
+          # Avoid persisting credentials on this checkout.
+          persist-credentials: false
+      - name: Guard - tag commit must be reachable from a release source
+        shell: bash
+        run: |
+          # Fetch all remote refs (not just main) so the release-branch ancestor
+          # check below sees the latest origin/v* refs, not a stale copy from the
+          # checkout.
+          git fetch --prune origin
+          if git merge-base --is-ancestor "$GITHUB_SHA" "refs/remotes/origin/main"; then
+            echo "Tag commit ${GITHUB_SHA} is reachable from main - proceeding."
+            exit 0
+          fi
+          # A release candidate is normally cut on a release branch (e.g. v1.17.0)
+          # that is not yet merged into main. Allow an -rcN tag from any remote
+          # release branch (v*) so the candidate can be validated before the
+          # merge; a stable tag must still be on main.
+          if [[ "$GITHUB_REF_NAME" =~ -rc[0-9]+$ ]]; then
+            for ref in $(git for-each-ref --format='%(refname)' refs/remotes/origin/); do
+              if [[ "$ref" == "refs/remotes/origin/v"* ]] && git merge-base --is-ancestor "$GITHUB_SHA" "$ref"; then
+                echo "Tag commit ${GITHUB_SHA} is reachable from release branch ${ref} - proceeding with release candidate."
+                exit 0
+              fi
+            done
+          fi
+          echo "::error::Tag ${GITHUB_REF_NAME} is not reachable from main (or, for a -rcN candidate, from a release branch v*). Refusing to build a release from an unmerged branch. Create this tag on a commit that is on main (e.g. after merging the release branch)."
+          exit 1
+      - name: Guard - tag version format
+        # The tag name is used as the shipped version and is later consumed by the
+        # Windows build step. Restrict it to the strict version shape (with an
+        # optional -rcN release-candidate suffix) so a tag carrying shell
+        # metacharacters (", ;, #) can never reach a script. The tag is read from
+        # the GITHUB_REF_NAME environment variable (never interpolated into this
+        # script), so it is not itself a parser sink.
+        shell: bash
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]]; then
+            echo "::error::Tag name '${GITHUB_REF_NAME}' does not match the required version format v<major>.<minor>.<patch> with an optional -rcN candidate suffix (e.g. v1.13.0 or v1.13.0-rc1)."
+            exit 1
+          fi
+          echo "Tag name '${GITHUB_REF_NAME}' is a valid version (stable or release candidate)."
+      - name: Guard - compute base version
+        id: basever
+        # BASE_VERSION is the tag without the leading v and without the -rcN
+        # suffix (v2.0.0-rc1 -> 2.0.0). A release candidate shares the schema,
+        # version markers and release note of the final release, so all of those
+        # are validated against the base version; only the shipped binary carries
+        # the full candidate tag.
+        shell: bash
+        run: |
+          base="$(echo "$GITHUB_REF_NAME" | sed -E 's/^v([0-9]+\.[0-9]+\.[0-9]+)(-rc[0-9]+)?$/\1/')"
+          if [ -z "$base" ]; then
+            echo "::error::Could not derive a base version from tag '${GITHUB_REF_NAME}'."
+            exit 1
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "BASE_VERSION=$base"
+      - name: Guard - version markers match the base version
+        # The release tag, the app version and the stored database version must all
+        # agree. build/version.json is the single source of truth; the tagged
+        # release must not ship a binary whose version or schema stamp differs
+        # from the tag. This rejects, at release time, a drift that would let an
+        # operator deploy a binary whose db_version is not the release version.
+        # A release candidate shares the schema and markers of the final release,
+        # so all of these are compared against BASE_VERSION (the tag without the
+        # -rcN suffix), while the binary itself carries the full candidate tag.
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_VERSION="${{ steps.basever.outputs.base }}"
+          VERSION=$(grep -oP '"version"\s*:\s*"\K[^"]+' build/version.json)
+          if [ "$VERSION" != "$BASE_VERSION" ]; then
+            echo "::error::build/version.json (${VERSION}) does not match the release base version (${BASE_VERSION}). Bump the version before tagging."
+            exit 1
+          fi
+          # The migration runner is the single source of truth for the schema
+          # (F26/FN3): the old schema_*.sql files, the manual migration_v*.sql
+          # scripts and the start-up *_schema_ensure.go functions are folded into
+          # the embedded migrations, and the highest-numbered migration owns the
+          # db_version bump the About page reports. Verify that the current
+          # (highest) migration stamps db_version to the release base version, else
+          # the binary would report a schema version that does not match the tag.
+          CUR_MIGRATION=$(ls internal/store/migrations/ | grep -E '^[0-9]+_[^.]+\.(sqlite|mssql)\.sql$' | sed -E 's/^([0-9]+_[^.]+)\.(sqlite|mssql)\.sql$/\1/' | sort -V | tail -1)
+          for variant in sqlite mssql; do
+            f="internal/store/migrations/${CUR_MIGRATION}.${variant}.sql"
+            if [ ! -f "$f" ] || ! grep -qE "db_version[^']*'${BASE_VERSION}'" "$f"; then
+              echo "::error::$f does not stamp db_version to ${BASE_VERSION}"
+              exit 1
+            fi
+          done
+          if [ ! -f "doc/releases/release_v${BASE_VERSION}.md" ]; then
+            echo "::error::doc/releases/release_v${BASE_VERSION}.md not found"
+            exit 1
+          fi
+          echo "Release tag ${GITHUB_REF_NAME} matches version markers for base version ${BASE_VERSION}"
+
+  build-windows:
+    needs: guard
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Build-only checkout: the job produces an artifact and never needs the
+          # workflow token, so avoid persisting credentials that a compromised
+          # build step (e.g. an imported tool) could read.
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.12'
+
+      - name: Sync version.json from tag
+        # The tag name is untrusted input (any actor who can push a v* tag). It is
+        # passed via an environment variable and validated against the strict
+        # version shape (with an optional -rcN candidate suffix); interpolating it
+        # directly into PowerShell source would let a tag such as v";Set-Content
+        # injected.txt x;# execute arbitrary PowerShell in this job.
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$') {
+            throw "Invalid release tag '$env:RELEASE_TAG' (expected v<major>.<minor>.<patch> with an optional -rcN candidate suffix, e.g. v1.13.0 or v1.13.0-rc1)"
+          }
+          # The built binary carries the FULL tag version (e.g. 2.0.0-rc1) so the
+          # About page and metrics show the candidate; build/version.json in the
+          # repository keeps the base version (2.0.0), which is what the guard
+          # validates against.
+          $tagVersion = $env:RELEASE_TAG.TrimStart('v', 'V')
+          $jsonPath = "build/version.json"
+          $cfg = Get-Content -Raw -Path $jsonPath | ConvertFrom-Json
+          $cfg.version = $tagVersion
+          $json = $cfg | ConvertTo-Json -Depth 8
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText($jsonPath, $json, $utf8NoBom)
+          Write-Host "version.json synced to tag version: $tagVersion"
+
+      - name: Build executable
+        shell: pwsh
+        run: |
+          ./scripts/build-windows.ps1 -Output "DSC-Admin-Console.exe" -CommitOverride "${{ github.sha }}"
+
+      - name: Prepare release folder
+        run: |
+          mkdir release
+          copy DSC-Admin-Console.exe release\
+          # The web UI (templates + static assets) is embedded in the binary
+          # (internal/assets, //go:embed templates web), so it must NOT be shipped
+          # as loose folders in the zip: a stale copy would shadow the embedded
+          # assets and drift from the binary. An operator may still override them
+          # via the optional ui_dir (see doc/Configuration.md) at deploy time.
+          xcopy scripts release\scripts /E /I
+          xcopy contrib\zabbix release\monitoring /E /I
+
+      - name: Zip Admin Console
+        run: |
+          Compress-Archive -Path release/* -DestinationPath DSC-Admin-Console.zip
+      - name: Upload release folder artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: DSC-Admin-Console
+          path: DSC-Admin-Console.zip
+
+  zip-powershell:
+    # This job also checks out the triggering tag (which is not bound to a branch)
+    # and zips it. Gating it on guard ensures an unmerged tag cannot be processed
+    # at all; only tags whose commit is an ancestor of main are built.
+    needs: guard
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Build-only checkout; the workflow token is not needed here.
+          persist-credentials: false
+
+      - name: Zip PowerShell module
+        run: |
+          Compress-Archive -Path powershell\DSCPullServer\* -DestinationPath DSCPullServer.zip
+
+      - name: Upload PowerShell artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: DSCPullServer
+          path: DSCPullServer.zip
+
+  mssql-test:
+    name: SQL Server schema + migration
+    # Validates the DB migration (fresh AND pre-existing databases) against a real
+    # SQL Server before the release proceeds. Runs on a hosted runner (container),
+    # so no self-hosted infrastructure is required. Free on a public repo.
+    #
+    # This job checks out the triggering tag's code and runs `go test`. A git tag
+    # is not bound to a branch, so without gating it a matching tag could point at
+    # an unmerged commit containing malicious Go test/package code that executes
+    # with the CI credentials. It MUST depend on the `guard` job, which refuses to
+    # proceed unless the tagged commit is an ancestor of main.
+    needs: guard
+    runs-on: ubuntu-latest
+    # The SQL Server container is local to this job and thrown away afterwards, so
+    # it needs no real credential. We generate a strong, ephemeral password at run
+    # time instead of exposing a repository secret to the (potentially
+    # attacker-influenced) tested code.
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Test-only checkout; the workflow token is not needed here.
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.12'
+
+      - name: Generate ephemeral SQL password
+        shell: bash
+        run: |
+          # Strong enough for SQL Server's password-complexity policy (upper,
+          # lower, digit and a non-alphanumeric char) and shell-safe (no spaces,
+          # quotes or metacharacters). Never a repository secret: the container is
+          # local to this job and destroyed afterwards.
+          echo "MSSQL_SA_PASSWORD=Aa1-$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: Start SQL Server container
+        shell: bash
+        run: |
+          docker run -d --name mssql \
+            -e ACCEPT_EULA=Y \
+            -e MSSQL_PID=Developer \
+            -e MSSQL_SA_PASSWORD="$MSSQL_SA_PASSWORD" \
+            -p 1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest
+          # Wait for the engine to accept queries (absorbs container warm-up).
+          for i in $(seq 1 60); do
+            if docker exec mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q 'select 1' >/dev/null 2>&1; then
+              echo "SQL Server is ready"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "SQL Server did not become ready"
+          exit 1
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test SQL Server migration
+        env:
+          MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
+        run: go test -v -timeout 300s -run 'TestMSSQL_' ./internal/store/
+
+  release:
+    # guard is listed explicitly so its base_version output is available here
+    # (transitive dependencies are not exposed via the needs context).
+    needs: [guard, build-windows, zip-powershell, mssql-test]
+    runs-on: windows-latest
+    # Only this job needs to create the GitHub release and upload assets; the
+    # build/test jobs only produce artifacts. Grant contents: write here instead
+    # of at the workflow level so no other job (including the one running the
+    # attacker-influenced tag) can mutate repository contents.
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Read-only checkout; the GitHub release is created by
+          # softprops/action-gh-release below using its own GITHUB_TOKEN, so
+          # checkout must not persist credentials.
+          persist-credentials: false
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: 'DSC*'
+          path: ${{ github.workspace }}
+          merge-multiple: true
+      - name: List downloaded artifacts
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path ${{ github.workspace }} -Recurse -File | Select-Object FullName, Length
+      - name: Prepare release body
+        # A release candidate reuses the release note of the final release
+        # (release_v<base>.md) and prepends a line flagging that it is not for
+        # production. The base version comes from the guard job, which validated
+        # that the tag and all version markers agree on it.
+        id: releasebody
+        shell: pwsh
+        env:
+          BASE_VERSION: ${{ needs.guard.outputs.base_version }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          $base = $env:BASE_VERSION
+          if (-not $base) { throw "guard did not expose a base_version output" }
+          $src = "doc/releases/release_v$($base).md"
+          if (-not (Test-Path $src)) { throw "release note '$src' not found" }
+          $body = Get-Content -Raw -Path $src
+          $isRc = $env:RELEASE_TAG -match '-rc[0-9]+$'
+          if ($isRc) {
+            $body = "Release candidate - not for production.`r`n`r`n" + $body
+          }
+          $out = "release_body.md"
+          [System.IO.File]::WriteAllText($out, $body, (New-Object System.Text.UTF8Encoding($false)))
+          Write-Host "release body prepared from $src (release candidate: $isRc)"
+          "bodyPath=release_body.md" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+      - name: Create GitHub Release and upload assets
+        # Pinned to the commit of the v3 tag to prevent a supply-chain attack if
+        # the action's floating major tag were ever repointed at a compromised
+        # revision. See https://github.com/softprops/action-gh-release/releases/tag/v3.0.6
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          # A release candidate is published as a GitHub pre-release (never
+          # "latest") using the final release's note plus the flag line above.
+          body_path: ${{ steps.releasebody.outputs.bodyPath }}
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            DSC-Admin-Console.zip
+            DSCPullServer.zip

@@ -1,0 +1,20 @@
+{{define "layout"}}
+<!DOCTYPE html>
+<html lang="fr">
+{{template "head" .}}
+<body class="hold-transition sidebar-mini">
+<div class="wrapper">
+    {{template "menu" .}}
+    <div class="content-wrapper">
+        {{if .OverrideActive}}
+        <div class="alert alert-warning mb-0" style="border-radius:0;">
+            <i class="fas fa-paint-brush mr-1"></i> Custom UI override is active: templates and static assets are served from the configured <code>web_ui.ui_dir</code> instead of the built-in assets.
+        </div>
+        {{end}}
+        {{block "content" .}}{{end}}
+    </div>
+    {{template "footer" .}}
+</div>
+</body>
+</html>
+{{end}}

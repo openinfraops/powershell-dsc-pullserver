@@ -1,0 +1,270 @@
+{{define "content"}}
+<section class="content-header">
+    <div class="container-fluid">
+        <div class="row mb-2">
+            <div class="col-sm-6">
+                <h1>DSC settings</h1>
+            </div>
+        </div>
+    </div>
+</section>
+<section class="content">
+  <div class="container-fluid">
+    <div class="card">
+      <div class="card-header">
+        <ul class="nav nav-tabs card-header-tabs" id="dsc-settings-tabs">
+          <li class="nav-item">
+            <a class="nav-link active" data-toggle="tab" href="#tab-rereg" role="tab">
+              <i class="fas fa-sync-alt mr-1"></i>Re-registration policy
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" data-toggle="tab" href="#tab-persist" role="tab">
+              <i class="fas fa-address-book mr-1"></i>Persistence rules
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" data-toggle="tab" href="#tab-cert" role="tab">
+              <i class="fas fa-certificate mr-1"></i>Certificate policy
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" data-toggle="tab" href="#tab-group" role="tab">
+              <i class="fas fa-project-diagram mr-1"></i>Deployment group management
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" data-toggle="tab" href="#tab-drift" role="tab">
+              <i class="fas fa-shield-alt mr-1"></i>Configuration drift detection
+            </a>
+          </li>
+        </ul>
+      </div>
+      <div class="card-body">
+        <form id="dsc-settings-form">
+          <div class="tab-content">
+            <!-- Re-registration policy -->
+            <div class="tab-pane fade show active" id="tab-rereg" role="tabpanel">
+              <div class="form-group">
+                <label for="reregistration_mode">Re-registration policy (persistent nodes)</label>
+                <select class="form-control" id="reregistration_mode" name="reregistration_mode">
+                  <option value="deny">deny</option>
+                  <option value="approval">approval</option>
+                  <option value="proof">proof</option>
+                  <option value="window">window</option>
+                  <option value="allow">allow</option>
+                </select>
+                <small class="form-text text-muted">
+                  Applies only to nodes explicitly marked <em>persistent</em> that re-register
+                  (certificate renewal, identity change). First-time enrollment and TEMP
+                  (pre-enrolled) nodes are never gated by this policy.
+                  <ul class="mt-1 mb-0">
+                    <li><code>deny</code> &mdash; reject any persistent-node re-registration (default, safest).</li>
+                    <li><code>approval</code> &mdash; accept but hold the node in <code>pending_reregistration</code>; its configuration is not served until an admin approves.</li>
+                    <li><code>proof</code> &mdash; allow only when the incoming certificate thumbprint matches the one previously enrolled.</li>
+                    <li><code>window</code> &mdash; allow only while the admin-opened re-registration window (<code>agents.reregistration_window_until</code>) is still open.</li>
+                    <li><code>allow</code> &mdash; allow any re-registration (no proof, no approval). Weakens the identity guarantee.</li>
+                  </ul>
+                </small>
+              </div>
+              <div class="form-group">
+                <label for="ephemeral_reregistration_mode">Re-registration policy (ephemeral nodes)</label>
+                <select class="form-control" id="ephemeral_reregistration_mode" name="ephemeral_reregistration_mode">
+                  <option value="deny">deny</option>
+                  <option value="approval">approval</option>
+                  <option value="proof">proof</option>
+                  <option value="window">window</option>
+                  <option value="allow">allow</option>
+                </select>
+                <small class="form-text text-muted">
+                  Applies to nodes that are <em>not</em> marked persistent
+                  (<code>agents.persistent = 0</code>) when they re-register. Same five
+                  modes as above, but the default is <code>allow</code>: unlike a
+                  persistent node, an ephemeral node re-registers freely until you
+                  harden the policy here. Set <code>deny</code>/<code>proof</code>/
+                  <code>window</code> to gate identity changes on ephemeral nodes too.
+                  First-time enrollment and TEMP (pre-enrolled) nodes are never gated.
+                </small>
+              </div>
+              <div class="form-group">
+                <label for="registration_validation_mode">Registration validation mode</label>
+                <select class="form-control" id="registration_validation_mode" name="registration_validation_mode">
+                  <option value="strict">strict</option>
+                  <option value="lax">lax</option>
+                </select>
+                <small class="form-text text-muted">
+                  Controls how the server treats an authenticated registration whose
+                  <code>AgentId</code> is malformed (not a well-formed GUID) or whose
+                  <code>NodeName</code> is empty.
+                  <ul class="mt-1 mb-0">
+                    <li><code>strict</code> &mdash; reject the registration with a <code>400</code> (default, safest). The node is not persisted.</li>
+                    <li><code>lax</code> &mdash; accept the registration but write an observational audit entry (<code>agent.register_validation</code>). Same behavior as before this setting existed.</li>
+                  </ul>
+                </small>
+              </div>
+            </div>
+
+            <!-- Persistence rules -->
+            <div class="tab-pane fade" id="tab-persist" role="tabpanel">
+              <div class="form-group form-check">
+                <input type="checkbox" class="form-check-input" id="default_persistent" name="default_persistent">
+                <label class="form-check-label" for="default_persistent">New nodes are persistent by default</label>
+                <small class="form-text text-muted">
+                  When checked, every <em>newly registered</em> node is created with
+                  <code>agents.persistent = 1</code> and is therefore gated by the
+                  re-registration policy. Existing nodes keep their current
+                  value (override per node on the node page).
+                  <strong>Caution:</strong> with <code>deny</code> (default), a new
+                  persistent node's <em>second</em> registration with a <em>different</em>
+                  certificate thumbprint is rejected — use <code>proof</code>/<code>window</code>/<code>approval</code>
+                  for nodes that must roll their certificate via re-registration
+                  (e.g. classic Windows LCM rollover).
+                </small>
+              </div>
+              <div class="form-group">
+                <label for="persistent_name_regex">Persistent name rule (regex, optional)</label>
+                <input type="text" class="form-control" id="persistent_name_regex" name="persistent_name_regex"
+                       placeholder="e.g. ^(prod|dc1-).*" spellcheck="false">
+                <small class="form-text text-muted">
+                  Any node whose name matches this RE2 regex is marked
+                  <em>persistent</em> (subject to the re-registration policy above),
+                  in addition to the <em>default</em> setting. The rule only
+                  <strong>tightens</strong>: it never un-marks a node. It applies to
+                  newly registered nodes and, on demand, to existing non-persistent
+                  nodes (buttons below). Because <code>node_name</code> is supplied
+                  by the node, a node can pick a name that avoids the rule. Go's
+                  RE2 is linear-time (no ReDoS).
+                </small>
+                <div class="mt-2">
+                  <button type="button" id="persistent-rule-preview-btn" class="btn btn-outline-secondary btn-sm">Preview matched nodes</button>
+                  <button type="button" id="persistent-rule-apply-btn" class="btn btn-outline-warning btn-sm">Mark matching non-persistent nodes</button>
+                  <span id="persistent-rule-status" class="ml-2"></span>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="non_persistent_name_regex">Non-persistent name rule (regex, optional)</label>
+                <input type="text" class="form-control" id="non_persistent_name_regex" name="non_persistent_name_regex"
+                       placeholder="e.g. ^(dev|test-).*" spellcheck="false">
+                <small class="form-text text-muted">
+                  Any node whose name matches this RE2 regex is marked
+                  <em>non-persistent</em> (excluded from the persistent re-registration
+                  policy and subject to the ephemeral cleanup). The inverse of the
+                  persistent name rule. The rule only <strong>loosens</strong>: it never
+                  marks a node <em>persistent</em>. If a name matches BOTH rules, the
+                  non-persistent rule wins. It applies to newly registered nodes and, on
+                  demand, to existing persistent nodes (buttons below). Go's RE2 is
+                  linear-time (no ReDoS).
+                </small>
+                <div class="mt-2">
+                  <button type="button" id="non-persistent-rule-preview-btn" class="btn btn-outline-secondary btn-sm">Preview matched nodes</button>
+                  <button type="button" id="non-persistent-rule-apply-btn" class="btn btn-outline-warning btn-sm">Mark matching persistent nodes non-persistent</button>
+                  <span id="non-persistent-rule-status" class="ml-2"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Certificate policy -->
+            <div class="tab-pane fade" id="tab-cert" role="tabpanel">
+              <div class="form-group form-check">
+                <input type="checkbox" class="form-check-input" id="certificate_rotation_enabled" name="certificate_rotation_enabled">
+                <label class="form-check-label" for="certificate_rotation_enabled">Enable certificate rotation</label>
+                <small class="form-text text-muted">Emit the <code>DSC-certificateRotation</code> header (&sect;2.2.2.8 of MS-DSCPM) to nodes whose certificate is within the renewal window. Opt-in (default off).</small>
+              </div>
+              <div class="form-group">
+                <label for="certificate_renewal_days">Certificate renewal window (days before expiry)</label>
+                <input type="number" min="1" class="form-control" id="certificate_renewal_days" name="certificate_renewal_days" required>
+                <small class="form-text text-muted">Renewal window, in days before the certificate expires. Default 30.</small>
+              </div>
+            </div>
+
+            <!-- Deployment group management -->
+            <div class="tab-pane fade" id="tab-group" role="tabpanel">
+              <div class="form-group form-check">
+                <input type="checkbox" class="form-check-input" id="group_deployment_enabled" name="group_deployment_enabled">
+                <label class="form-check-label" for="group_deployment_enabled">Deploy by deployment group (progressive rollout)</label>
+                <small class="form-text text-muted">
+                  Master switch for the group-based progressive rollout. When
+                  <strong>off</strong> (default) every node is served its configuration
+                  immediately, with no gating (legacy behavior). When <strong>on</strong>,
+                  the rollout is gated per deployment group: a group only receives a
+                  configuration once the groups it depends on have reached their
+                  promotion threshold, and nodes that belong to no group are served
+                  <em>last</em> (Orphaned) or — if they have <strong>no tag</strong> —
+                  never served at all (Quarantine). Opt-in.
+                </small>
+              </div>
+              <div class="form-group form-check mt-3">
+                <input type="checkbox" class="form-check-input" id="quarantine_enabled" name="quarantine_enabled">
+                <label class="form-check-label" for="quarantine_enabled">Quarantine tagless nodes</label>
+                <small class="form-text text-muted">
+                  A node with <strong>no ring tag</strong> is not served a configuration.
+                  New installs default to <strong>on</strong>; upgrades keep <strong>off</strong>.
+                  Turning it <strong>on</strong> quarantines every current tagless node
+                  (their count must be confirmed) and they stop being served immediately.
+                  Turning it <strong>off</strong> lets a tagless node be served again on the
+                  next membership recompute. See the
+                  <a href="/web/rings/rollout">rollout guide (Quarantine)</a>.
+                </small>
+              </div>
+            </div>
+
+            <!-- Configuration drift detection -->
+            <div class="tab-pane fade" id="tab-drift" role="tabpanel">
+              <div class="form-group">
+                <label for="drift_enabled">Drift detection</label>
+                <select class="form-control" id="drift_enabled" name="drift_enabled">
+                  <option value="">&mdash; inherit (config.json / default) &mdash;</option>
+                  <option value="true">Enabled</option>
+                  <option value="false">Disabled</option>
+                </select>
+                <small class="form-text text-muted">
+                  Store this setting in the database (single row, shared across all
+                  application nodes). Leave <em>inherit</em> to fall back to
+                  <code>dsc_pullserver.enable_drift_detection</code> in
+                  <code>config.json</code>, then to the built-in default (off).
+                </small>
+              </div>
+              <div class="form-group">
+                <label for="drift_detection_interval_mins">Detection interval (minutes)</label>
+                <input type="number" min="1" class="form-control" id="drift_detection_interval_mins" name="drift_detection_interval_mins">
+                <small class="form-text text-muted">How often the periodic drift task runs. Default 5. Leave blank to inherit.</small>
+              </div>
+              <div class="form-group">
+                <label for="drift_transition_threshold">Flip threshold (state transitions)</label>
+                <input type="number" min="0" class="form-control" id="drift_transition_threshold" name="drift_transition_threshold">
+                <small class="form-text text-muted">A resource is flagged as <em>flip</em> once it oscillates at least this many times within the period. Default 2. Leave blank to inherit.</small>
+              </div>
+              <div class="form-group">
+                <label for="drift_period_hours">Counting period (hours)</label>
+                <input type="number" min="1" class="form-control" id="drift_period_hours" name="drift_period_hours">
+                <small class="form-text text-muted">Window used to count transitions. Default 24. Leave blank to inherit.</small>
+              </div>
+              <div class="form-group">
+                <label for="drift_alert_repeat_minutes">Alert repeat cooldown (minutes)</label>
+                <input type="number" min="1" class="form-control" id="drift_alert_repeat_minutes" name="drift_alert_repeat_minutes">
+                <small class="form-text text-muted">Minimum delay between two alerts for the same drift event. Default 360 (6h). Leave blank to inherit.</small>
+              </div>
+              <div class="form-group">
+                <label for="drift_max_resources_per_report">Max resources recorded per report</label>
+                <input type="number" min="1" class="form-control" id="drift_max_resources_per_report" name="drift_max_resources_per_report">
+                <small class="form-text text-muted">
+                  Safety cap on the number of resources recorded for drift detection
+                  from a single report. A report that exceeds it is truncated, so one
+                  report cannot create an unbounded number of drift rows. Default 1000.
+                  Leave blank to inherit.
+                </small>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-3">
+            <button type="submit" class="btn btn-primary">Save settings</button>
+            <span id="dsc-settings-status" class="ml-3"></span>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+<script src="{{asset "/web/dsc_settings.js"}}"></script>
+{{end}}

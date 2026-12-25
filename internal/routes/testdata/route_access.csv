@@ -1,0 +1,195 @@
+# Route access matrix for the web/API routes (T6.1).
+#
+# Columns: METHOD,path,class[,selfParam]
+#   METHOD   = GET | POST | PUT | DELETE | ANY (ANY = the route matches every method)
+#   class    = public | public-redirect | token | auth-filtered |
+#              self-or-admin | admin | admin-in-handler | saml-session
+#   selfParam (only for self-or-admin) = the path param naming "self"
+#
+# class meanings:
+#   public           : no auth required (handler may still validate its own body).
+#   public-redirect  : no auth required, always returns an HTTP redirect.
+#   token            : authenticated (JWT via cookie/Bearer, or API token via
+#                      "Authorization: Token"); both user and admin allowed.
+#   auth-filtered    : authenticated; handler filters output by role, user+admin allowed.
+#   self-or-admin    : authenticated; a non-admin may only act on its own resource.
+#   admin            : admin only (enforced by the route middleware wrapper).
+#   admin-in-handler : admin only (enforced inside the handler, route is only
+#                      wrapped in the auth middleware).
+#   saml-session     : authenticated by a SAML session, not a JWT/API token. The
+#                      matrix asserts only that an unauthenticated caller is
+#                      refused; the JWT/API-token probes are out of scope.
+#   cookie-session   : authenticated by the browser JWT cookie (no Authorization
+#                      header, by design — this endpoint refuses API clients).
+#                      The matrix asserts only that an unauthenticated caller is
+#                      refused; the JWT/API-token probes are out of scope (the
+#                      endpoint is exercised over a cookie in its own Go tests).
+#
+# The DSC protocol routes (/PSDSCPullServer.svc/...) are excluded: they
+# authenticate with the node certificate / registration key and are covered by
+# T6.2, not this matrix.
+
+ANY,/,public-redirect
+ANY,/saml/,public-redirect
+ANY,/saml/acs,public-redirect
+ANY,/saml/login,public-redirect
+ANY,/saml/metadata,public-redirect
+ANY,/templates/properties.tmpl,token
+ANY,/web,token
+ANY,/web/,token
+ANY,/web/admin/audit,admin
+ANY,/web/admin/notifications,admin
+ANY,/web/configuration_model,token
+ANY,/web/configuration_model/,token
+ANY,/web/errors,token
+ANY,/web/login,public
+ANY,/web/login/saml,public-redirect
+ANY,/web/modules,token
+ANY,/web/node/,token
+ANY,/web/nodes,token
+ANY,/web/profile,token
+ANY,/web/user_edit,admin
+ANY,/web/user_password,admin
+ANY,/web/users,admin
+DELETE,/api/v1/agents/{id},admin
+DELETE,/api/v1/agents/{id}/configs,admin-in-handler
+DELETE,/api/v1/agents/{id}/rotate-certificate,admin
+DELETE,/api/v1/agents/{id}/tags,admin
+DELETE,/api/v1/configuration_models,admin-in-handler
+DELETE,/api/v1/groups/rules/{ruleId},admin
+DELETE,/api/v1/groups/{id},admin
+DELETE,/api/v1/modules/delete,admin-in-handler
+DELETE,/api/v1/properties/{id},admin-in-handler
+DELETE,/api/v1/rollout/groups/{id}/dependencies/{depId},admin
+DELETE,/api/v1/users/{id},admin
+DELETE,/api/v1/users/{id}/tokens/{tokenid},self-or-admin,tokenid
+GET,/api/v1/about,token
+GET,/api/v1/agents,token
+GET,/api/v1/agents/export,admin
+GET,/api/v1/agents/tags/options,token
+GET,/api/v1/agents/{id},token
+GET,/api/v1/agents/{id}/audit,admin
+GET,/api/v1/agents/{id}/configs,token
+GET,/api/v1/agents/{id}/group,admin
+GET,/api/v1/agents/{id}/reports,token
+GET,/api/v1/agents/{id}/reports/export,token
+GET,/api/v1/agents/{id}/reports/latest,token
+GET,/api/v1/agents/{id}/reports/{jobid},token
+GET,/api/v1/agents/{id}/tags,token
+GET,/api/v1/audit,admin
+GET,/api/v1/audit/export,admin
+GET,/api/v1/audit/export/json,admin
+GET,/api/v1/audit/filters,admin
+GET,/api/v1/configuration_models,token
+GET,/api/v1/configuration_models/{id},token
+GET,/api/v1/configuration_models/{id}/detail,token
+GET,/api/v1/configuration_models/{id}/diff,token
+GET,/api/v1/configuration_models/{id}/download,token
+GET,/api/v1/drift_events,token
+GET,/api/v1/dsc/settings,admin
+GET,/api/v1/error_groups,token
+GET,/api/v1/error_groups/{fingerprint},token
+GET,/api/v1/error_groups/{fingerprint}/nodes,token
+GET,/api/v1/groups,token
+GET,/api/v1/groups/orphaned,admin
+GET,/api/v1/groups/orphaned/members,admin
+GET,/api/v1/groups/overlaps,admin
+GET,/api/v1/groups/{id},admin
+GET,/api/v1/groups/{id}/members,admin
+GET,/api/v1/groups/{id}/rules,admin
+GET,/api/v1/modules,token
+GET,/api/v1/modules/{name},token
+GET,/api/v1/my,token
+GET,/api/v1/notifications,admin
+GET,/api/v1/notifications/summary,auth-filtered
+GET,/api/v1/properties,token
+GET,/api/v1/properties/{id},token
+GET,/api/v1/rollout,auth-filtered
+GET,/api/v1/rollout/gates/{id}/events,auth-filtered
+GET,/api/v1/rollout/groups/{id}/dependencies,token
+GET,/api/v1/saml/config,admin
+GET,/api/v1/saml/enabled,public
+GET,/api/v1/saml/userinfo,saml-session
+GET,/api/v1/scheduler/config,admin
+GET,/api/v1/scheduler/tasks,token
+GET,/api/v1/scheduler/tasks/{task}/history,token
+GET,/api/v1/search,token
+GET,/api/v1/user_roles,admin
+GET,/api/v1/users,admin
+GET,/api/v1/users/{id},admin
+GET,/api/v1/users/{id}/tokens,self-or-admin,id
+GET,/health,public
+GET,/metrics,token
+GET,/web/admin/dsc_settings,admin
+GET,/web/admin/groups,public-redirect
+GET,/web/admin/groups/,public-redirect
+GET,/web/admin/rollout,public-redirect
+GET,/web/admin/rollout/,public-redirect
+GET,/web/rings/groups,token
+GET,/web/rings/groups/{id},admin
+GET,/web/rings/rollout,token
+GET,/web/rings/rollout/{id},token
+GET,/web/saml_config,admin
+GET,/web/scheduler,token
+POST,/api/v1/agents/bulk/recompile,admin
+POST,/api/v1/agents/bulk/restore,admin
+POST,/api/v1/agents/bulk/trash,admin
+POST,/api/v1/agents/preenroll,admin
+POST,/api/v1/agents/{id}/approve-reregistration,admin
+POST,/api/v1/agents/{id}/configs,admin-in-handler
+POST,/api/v1/agents/{id}/purge,admin
+POST,/api/v1/agents/{id}/recompile,admin
+POST,/api/v1/agents/{id}/reject-reregistration,admin
+POST,/api/v1/agents/{id}/reregistration-window,admin
+POST,/api/v1/agents/{id}/restore,admin
+POST,/api/v1/agents/{id}/rotate-certificate,admin
+POST,/api/v1/configuration_models,admin-in-handler
+POST,/api/v1/configuration_models/{id}/revert,admin
+POST,/api/v1/dsc/settings/non-persistent-rule/apply,admin
+POST,/api/v1/dsc/settings/persistent-rule/apply,admin
+POST,/api/v1/groups,admin
+POST,/api/v1/groups/{id}/rules,admin
+POST,/api/v1/groups/{id}/sync,admin
+POST,/api/v1/login,public
+POST,/api/v1/logout,public
+POST,/api/v1/session/refresh,cookie-session
+POST,/api/v1/modules/upload,admin-in-handler
+POST,/api/v1/properties,admin-in-handler
+POST,/api/v1/rollout/gates/{id}/force,admin
+POST,/api/v1/rollout/gates/{id}/freeze,admin
+POST,/api/v1/rollout/gates/{id}/unfreeze,admin
+POST,/api/v1/rollout/gates/{id}/approve,admin
+POST,/api/v1/rollout/gates/{id}/unapprove,admin
+POST,/api/v1/rollout/groups/{id}/dependencies,admin
+POST,/api/v1/saml/upload_sp_keycert,admin
+POST,/api/v1/scheduler/agent-purge/run,admin
+POST,/api/v1/scheduler/cleanup/run,admin
+POST,/api/v1/scheduler/configuration-repo/run,admin
+POST,/api/v1/scheduler/configuration-version-cleanup/run,admin
+POST,/api/v1/scheduler/ephemeral-node-cleanup/run,admin
+POST,/api/v1/scheduler/index-maintenance/run,admin
+POST,/api/v1/scheduler/logs/cleanup/run,admin
+POST,/api/v1/scheduler/release-check/run,admin
+POST,/api/v1/users,admin
+POST,/api/v1/users/{id}/active,admin
+POST,/api/v1/users/{id}/password,admin
+POST,/api/v1/users/{id}/tokens,self-or-admin,id
+POST,/api/v1/users/{id}/tokens/{tokenid}/revoke,self-or-admin,tokenid
+PUT,/api/v1/agents/bulk/tags,admin
+PUT,/api/v1/agents/{id}/group,admin
+PUT,/api/v1/agents/{id}/maintenance,admin
+PUT,/api/v1/agents/{id}/persistent,admin
+PUT,/api/v1/agents/{id}/tags,admin
+PUT,/api/v1/configuration_models/{id},admin-in-handler
+PUT,/api/v1/dsc/settings,admin
+PUT,/api/v1/error_groups/{fingerprint},admin
+PUT,/api/v1/error_groups/{fingerprint}/archive,admin
+PUT,/api/v1/groups/rules/{ruleId},admin
+PUT,/api/v1/groups/{id},admin
+PUT,/api/v1/notifications/{id},admin
+PUT,/api/v1/properties/{id},admin-in-handler
+PUT,/api/v1/rollout/groups/{id}/policy,admin
+PUT,/api/v1/rollout/pause,admin
+PUT,/api/v1/saml/config,admin
+PUT,/api/v1/scheduler/config,admin
+PUT,/api/v1/users/{id},admin

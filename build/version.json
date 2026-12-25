@@ -1,0 +1,9 @@
+{
+  "version": "2.0.0",
+  "productName": "DSC Admin Console",
+  "fileDescription": "DSC Pull Server Administration Console",
+  "companyName": "go-dsc-pull",
+  "legalCopyright": "MIT License",
+  "internalName": "DSC-Admin-Console",
+  "originalFilename": "DSC-Admin-Console.exe"
+}

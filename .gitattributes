@@ -1,0 +1,8 @@
+# The vendored Font Awesome webfonts are binary (or single-line source) files.
+# core.autocrlf=true would otherwise normalise line endings on checkout; mark
+# them -text so git never rewrites them and the fonts stay byte-identical.
+web/vendor/fontawesome/webfonts/*.eot -text
+web/vendor/fontawesome/webfonts/*.ttf -text
+web/vendor/fontawesome/webfonts/*.woff -text
+web/vendor/fontawesome/webfonts/*.woff2 -text
+web/vendor/fontawesome/webfonts/*.svg -text

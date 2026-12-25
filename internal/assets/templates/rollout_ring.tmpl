@@ -1,0 +1,184 @@
+{{define "content"}}
+<div class="container-fluid mt-4 px-3">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap">
+        <div>
+            <div class="text-muted small text-uppercase font-weight-bold mb-1" style="letter-spacing:.05em;">Deployment ring</div>
+            <h2 class="mb-0" id="rollout-detail-name">Ring detail</h2>
+        </div>
+        <div class="d-flex align-items-center">
+            <button id="rollout-pause-btn" class="btn btn-outline-danger btn-sm mr-2" type="button" style="display:none;">Pause</button>
+            <button id="rollout-refresh" class="btn btn-outline-primary btn-sm mr-2" type="button">Refresh</button>
+            <a href="/web/rings/rollout" class="btn btn-outline-secondary btn-sm">Back to rings</a>
+        </div>
+    </div>
+
+    <div id="rollout-status-banner" class="alert mb-3" style="display:none;"></div>
+
+    <div class="card">
+        <div class="card-body">
+            <!-- Recap (vertical, compact): état / membres / % complétion / forced -->
+            <div class="recap mb-3">
+                <div class="recap-row">
+                    <span class="recap-label">State</span>
+                    <span class="recap-value" id="rd-state"></span>
+                </div>
+                <div class="recap-row">
+                    <span class="recap-label">Members applied / validated / total</span>
+                    <span class="recap-value" id="rd-members"></span>
+                </div>
+                <div class="recap-row">
+                    <span class="recap-label">Ring validation</span>
+                    <span class="recap-value" id="rd-percent"></span>
+                </div>
+                <div class="recap-row" id="rd-pre-enrolled-row" style="display:none;">
+                    <span class="recap-label">Pre-enrolled</span>
+                    <span class="recap-value"><span id="rd-pre-enrolled"></span> <span class="text-muted">(not counted)</span></span>
+                </div>
+                <div class="recap-row">
+                    <span class="recap-label">Gate promotion</span>
+                    <span class="recap-value" id="rd-gate-percent"></span>
+                </div>
+                <div class="recap-row">
+                    <span class="recap-label">Forced</span>
+                    <span class="recap-value" id="rd-forced"></span>
+                </div>
+                <div class="recap-row">
+                    <span class="recap-label">Approval</span>
+                    <span class="recap-value" id="rd-approved"></span>
+                </div>
+            </div>
+
+            <!-- Raison de blocage (encadré rouge), seulement si bloqué -->
+            <div id="rd-blocking" style="display:none;"></div>
+
+            <!-- Paramètres généraux du ring -->
+            <h6 class="section-title">Ring parameters</h6>
+            <div id="rollout-policy-form" class="mb-3">
+                <div class="form-row">
+                    <div class="form-group col-3">
+                        <label for="rp-mode">Mode</label>
+                        <select id="rp-mode" class="form-control form-control-sm">
+                            <option value="automatic">Automatic</option>
+                            <option value="manual">Manual</option>
+                        </select>
+                    </div>
+                    <div class="form-group col-3">
+                        <label for="rp-percent">Promotion %</label>
+                        <input id="rp-percent" type="number" class="form-control form-control-sm" min="0" max="100" step="1">
+                    </div>
+                    <div class="form-group col-3">
+                        <label for="rp-tolerance">Failure tolerance %</label>
+                        <input id="rp-tolerance" type="number" class="form-control form-control-sm" min="0" max="100" step="1">
+                    </div>
+                    <div class="form-group col-3">
+                        <div class="form-check mt-4">
+                            <input id="rp-gate-enabled" type="checkbox" class="form-check-input">
+                            <label for="rp-gate-enabled" class="form-check-label">Gate enabled</label>
+                            <span class="rollout-help" tabindex="0">
+                                <i class="fas fa-info-circle text-muted"></i>
+                                <span class="rollout-help-text">When enabled (default), this ring is gated: its nodes only receive the new configuration after the monitor validates it (promotion % reached, failure tolerance respected, dependencies satisfied). When disabled, the ring falls back to legacy: every node is served immediately, with no gating or wait, even if the master switch is ON.</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group col-6">
+                        <label for="rp-empty-dep">If the upstream ring has no active node</label>
+                        <select id="rp-empty-dep" class="form-control form-control-sm">
+                            <option value="block">Block (recommended)</option>
+                            <option value="open">Let this ring through</option>
+                        </select>
+                        <small class="form-text text-muted">
+                          An empty or all-maintenance upstream ring normally means a rule typo, so
+                          blocking is the safe default. Choose <strong>let this ring through</strong>
+                          only if you deliberately keep an upstream ring empty (for example no
+                          <code>dev</code> nodes yet) — a version can then reach this ring with no
+                          upstream validation. See the
+                          <a href="/web/rings/rollout">rollout guide</a>.
+                        </small>
+                    </div>
+                </div>
+                <div class="mt-2 d-flex align-items-center">
+                    <button id="rp-save" class="btn btn-primary btn-sm" type="button">Save policy</button>
+                    <input id="rp-reason" type="text" class="form-control form-control-sm ml-2" placeholder="Justification" style="max-width:280px;">
+                </div>
+            </div>
+            <div id="rollout-policy-note" class="text-muted small"></div>
+
+            <h6 class="section-title">Dependencies</h6>
+            <ul id="rollout-deps" class="mb-2"></ul>
+            <div id="rollout-deps-add" class="d-flex align-items-center">
+                <select id="rollout-deps-select" class="form-control form-control-sm mr-2" style="max-width:220px;"></select>
+                <button id="rollout-deps-add-btn" class="btn btn-outline-primary btn-sm" type="button">Add</button>
+            </div>
+            <div id="rollout-deps-note" class="text-muted small" style="display:none;"></div>
+
+            <h6 class="section-title">Actions</h6>
+            <div id="rollout-actions">
+                <button id="rollout-approve-btn" class="btn btn-primary btn-sm" type="button" style="display:none;">Approve promotion</button>
+                <button id="rollout-unapprove-btn" class="btn btn-outline-primary btn-sm" type="button" style="display:none;">Undo approval</button>
+                <button id="rollout-force-btn" class="btn btn-warning btn-sm" type="button">Force open</button>
+                <button id="rollout-freeze-btn" class="btn btn-danger btn-sm" type="button">Freeze</button>
+                <button id="rollout-unfreeze-btn" class="btn btn-success btn-sm" type="button">Unfreeze</button>
+                <input id="rollout-action-reason" type="text" class="form-control form-control-sm ml-2" placeholder="Justification" style="max-width:280px;display:inline-block;width:auto;vertical-align:middle;">
+            </div>
+
+            <h6 class="section-title">Gate history</h6>
+            <table id="rollout-events" class="table table-sm table-striped" style="width:100%">
+                <thead>
+                    <tr><th>Action</th><th>Version</th><th>Percent</th><th>Actor</th><th>Reason</th><th>At</th></tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+<style>
+    /* Recap (état / membres / % complétion / forced) : liste verticale compacte,
+       bornée en largeur pour ne pas s'étirer sur toute la page. */
+    .recap { font-size: .85rem; max-width: 30rem; }
+    .recap-row {
+        display: flex; justify-content: space-between; align-items: center;
+        padding: .3rem 0; border-bottom: 1px solid #f0f2f5;
+    }
+    .recap-row:last-child { border-bottom: none; }
+    .recap-label { color: #6c757d; font-weight: 600; }
+    .recap-value { text-align: right; font-weight: 500; }
+
+    /* Titre de section (Ring parameters / Dependencies / Actions / Gate history):
+       libellé en petites capitales suivi d'un filet qui s'étire à droite. */
+    .section-title {
+        display: flex; align-items: center;
+        color: #495057; font-weight: 600;
+        font-size: .8rem; text-transform: uppercase; letter-spacing: .04em;
+        margin-top: 1.75rem; margin-bottom: .75rem;
+    }
+    .section-title::after {
+        content: ""; flex: 1; border-bottom: 1px solid #e9ecef; margin-left: 1rem;
+    }
+
+    /* Tooltip d'aide (Gate enabled): CSS pur, instantané et sans dépendance JS. */
+    .rollout-help { position: relative; display: inline-block; margin-left: .25rem; cursor: help; vertical-align: middle; }
+    .rollout-help .rollout-help-text {
+        visibility: hidden; opacity: 0;
+        width: 340px; max-width: 60vw;
+        background: #212529; color: #fff;
+        border-radius: 4px; padding: 8px 10px;
+        font-size: .8rem; font-weight: 400; line-height: 1.4; text-align: left;
+        white-space: normal; z-index: 2000;
+        position: absolute; bottom: calc(100% + 8px); left: 50%;
+        transform: translateX(-50%);
+        transition: opacity 0.15s ease, visibility 0.15s;
+        pointer-events: none;
+        box-shadow: 0 2px 8px rgba(0,0,0,.2);
+    }
+    .rollout-help .rollout-help-text::after {
+        content: ""; position: absolute; top: 100%; left: 50%;
+        transform: translateX(-50%);
+        border: 6px solid transparent; border-top-color: #212529;
+    }
+    .rollout-help:hover .rollout-help-text,
+    .rollout-help:focus .rollout-help-text { visibility: visible; opacity: 1; }
+</style>
+<script src="{{asset "/web/rollout.js"}}"></script>
+{{end}}

@@ -1,0 +1,7 @@
+# funlen.allowlist — functions that stay over 120 lines and are EXPLICITLY out of
+# the F23 splitting scope. Each entry is "<package-dir>/<function>": <reason>.
+#
+# The list is empty as of 2.0.0: every long function (DataTable/CSV/certificate
+# handlers) has been split into named steps. The funlen gate now fails if any
+# named function exceeds 120 lines, so a new long function must be split rather
+# than allow-listed.

@@ -1,0 +1,106 @@
+# Configuration Repository (Git) & Scheduler
+
+This page describes how the DSC Pull Server syncs a **Git-backed configuration repository**, compiles it into MOF files, and imports them into the configuration model store. These settings are **stored in the database** (`configuration_repo_settings`) and managed from the **Scheduler page** (`/web/scheduler`, admin only for changes) or the admin API — they are **not** edited in `config.json`.
+
+> The `configuration_repo_*` keys that exist in `config.json` are a **legacy migration source only**. On first startup they are read once into the `configuration_repo_settings` table (`legacy_imported`), after which the Scheduler page is the source of truth.
+
+---
+
+## Endpoints
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/v1/scheduler/config` | Read the scheduler + configuration-repo settings (admin) |
+| `PUT` | `/api/v1/scheduler/config` | Save the scheduler + configuration-repo settings (admin) |
+| `POST` | `/api/v1/scheduler/configuration-repo/run` | Trigger a manual sync + compile (admin) |
+| `GET` | `/api/v1/scheduler/tasks` | List scheduled background tasks (read-only, any authenticated user) |
+| `GET` | `/api/v1/scheduler/tasks/{task}/history` | Task execution history (read-only, any authenticated user) |
+| `POST` | `/api/v1/scheduler/index-maintenance/run` | Trigger a manual index optimization (admin). SQLite: `PRAGMA optimize` + `REINDEX` (and `VACUUM` if `index_maintenance_vacuum` is set); MSSQL: online `REORGANIZE`. |
+| `POST` | `/api/v1/scheduler/ephemeral-node-cleanup/run` | Trigger a manual trash (soft-delete) of inactive non-persistent nodes (admin). Nodes are soft-deleted when they have not communicated for `ephemeral_node_inactive_days`; the definitive purge stays with the `agent_purge` task. |
+
+Web UI: the Scheduler page lives on **`/web/scheduler`** (any authenticated user). The task list and history are read-only; **modifying** the settings (and manual task execution) requires the admin role. The `GET`/`PUT /api/v1/scheduler/config` endpoints remain admin-only because the configuration may contain secrets.
+
+![Scheduler task list showing status, run history, configuration, and manual run actions](../img/dsc_console_scheduler.png)
+
+---
+
+## Settings
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `enable_configuration_repo_sync` | bool | `false` | Enable the scheduled repository sync. |
+| `configuration_repo_url` | string | `""` | Git repository URL (HTTPS). Used with optional credentials below. |
+| `configuration_repo_branch` | string | `"main"` | Branch to sync. |
+| `configuration_repo_directory` | string | `"data/configuration-repository"` | Local directory where the repository is checked out. |
+| `configuration_compiler_script` | string | `"scripts/Compile-Configurations.ps1"` | Compiler script (relative to the checkout root) that produces `.mof` files. |
+| `configuration_powershell_executable` | string | `"pwsh"` | PowerShell executable used to run the compiler script (`pwsh` default; Windows PowerShell 5.1 via `powershell.exe` also works). |
+| `configuration_repo_username` | string | `""` | Git username (optional). |
+| `configuration_repo_password` | string | `""` | Git password / personal access token (optional). |
+| `configuration_repo_sync_interval_mins` | int | `60` | Scheduled sync interval, in minutes. |
+| `compile_configuration_on_node_registration` | bool | `false` | Also compile and import when a **new node registers** (in addition to the scheduled sync). |
+
+> **Credential stored encrypted at rest.** `configuration_repo_password` is never
+> stored in plaintext in the database: it is encrypted (AES-256-GCM) with
+> `dsc_pullserver.credential_encryption_key` from `config.json`, and decrypted in
+> memory only when the repository is synchronized. Generate that key once with
+> [scripts/Generate-CredentialEncryptionKey.ps1](../../scripts/Generate-CredentialEncryptionKey.ps1) (it adds the key to `config.json` and refuses to overwrite an existing one). **If a repository credential is configured but no key is set, the server refuses to start.** To rotate the key — e.g. after a suspected compromise — put the new key in `config.json` and run `<exe> rotate-credential-key -old-credential-key <current-key>` to re-encrypt the stored credential, then start normally.
+
+---
+
+## Compiler contract
+
+The sync flow:
+
+1. Clones/fetches the configured `configuration_repo_branch` into `configuration_repo_directory`.
+2. Runs the compiler script with the configured `configuration_powershell_executable`:
+
+   ```powershell
+   pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+     -File <compiler_script> -SourcePath <checkout_dir> -OutputPath <temp_output>
+   ```
+
+3. The compiler must write **one `.mof` file per configuration** into `<temp_output>`. The file name maps to the configuration name; **names must be unique** (duplicate names are rejected).
+4. The generated MOFs are imported into the configuration model store, **versioned**, and agents assigned to a changed configuration are marked `pending_apply` so they receive the update.
+
+> **Compilation only runs when the Git checkout actually changed** (fresh clone or fast-forward). Because the generated MOF is not byte-stable across runs, recompiling an unchanged repository would otherwise bump every configuration version and reset agents to `pending_apply` on every tick. A newly registered node always compiles, even when the repository is current.
+>
+> The server records the last commit whose configurations were **all** compiled and
+> imported (`last_imported_commit`). A commit whose compilation or import failed is
+> tried again at the next sync, and compiling a single node does not settle a commit
+> for the others. A node skipped by the compiler script itself (a warning, exit
+> code 0) is not retried.
+>
+> To match this, the **node compilation context is resolved lazily** on the scheduled worker: each node's properties/tags (`Node properties resolved`) are read **only when the repository has changed and a compilation is about to run**. When the repository is up to date (the common case), the periodic worker makes **no** per-node resolution pass.
+
+### Credential encryption (per-node certificate)
+
+When compiling a node's configuration, the server supplies the node's **certificate DER** (base64, from `agents.certificate_der` — captured at registration over mTLS) in the compilation context (`certificate_der`). The compiler writes it to a temporary `.cer`, and passes it to DSC as `CertificateFile` via `-ConfigurationData`, so DSC **encrypts every `[PSCredential]`/`[SecureString]` in the MOF** with the node's public certificate (CMS envelope). The node, holding the matching private key, decrypts it at apply time; `PSDscAllowPlainTextPassword` stays `$false` (no plaintext in the MOF).
+
+- **Not a path:** the certificate material is passed **by value** (from the DB), not as a `.cer` path supplied by the caller. The temporary `.cer` is internal to the compiler and deleted after compilation.
+- **Certificate requirements:** the node certificate must be **RSA** (`1.2.840.113549.1.1.1`), carry the **Document Encryption** EKU (`1.3.6.1.4.1.311.80.1`), **and** have a **KeyUsage** (OID `2.5.29.15`) containing **`DataEncipherment` OR `KeyEncipherment`** (DSC rejects a cert with only `DigitalSignature`, even if RSA + EKU are correct). Otherwise `Test-CertificateForDSCEncryption` returns `$false` and the compiler **strips the credentials**, producing an **anonymous** MOF rather than failing.
+- **Single source of truth.** At registration/re-registration the certificate
+  identity (`certificate_thumbprint`, `subject`, `issuer`, `notbefore`/`notafter`)
+  is derived from the **presented mTLS certificate**, so `thumbprint ==
+  sha1(certificate_der) == certificate_public_key` by construction. The
+  node-declared `CertificateInformation` is used only as a fallback when no
+  certificate is presented (HTTP cleartext / validation disabled).
+- **Rotation:** `certificate_der` is refreshed at registration/re-registration and
+  **resynchronized opportunistically** whenever the node next contacts the server
+  presenting its current certificate (the cert↔node binding check). After a forced
+  `CertificateRotation` it briefly remains the **old** certificate (the TLS cert
+  presented is the old one; the new cert arrives only as SPKI in the body), so
+  the server compares `sha1(certificate_der)` to `certificate_thumbprint` and, on
+  mismatch, **skips the credential** (with a warning) until the node's next
+  contact presents the new certificate — preventing the MOF from being encrypted
+  with a key the node no longer holds.
+
+The operator-side secret (`[Encrypted]` in the `.psd1`) is a separate, first layer (see `DSCConfigurationRepo/README.md`).
+
+### Requirements
+
+- **Windows** and **PowerShell** on the server (`pwsh` — PowerShell 7 — recommended; Windows PowerShell 5.1 via `powershell.exe` also works).
+- The DSC resource modules referenced by the configurations must be installed for that PowerShell environment.
+- The service account needs **network access** to the Git repository and **write access** to `configuration_repo_directory` and the temporary output directory.
+- **Use only a trusted repository** — the configured compiler script is **executable code** run server-side.
+
+See [`powershell/DSCConfigurationRepo/README.md`](../../powershell/DSCConfigurationRepo/README.md) for a starter repository layout (manifest, modules, compiler script) and its priority rule.

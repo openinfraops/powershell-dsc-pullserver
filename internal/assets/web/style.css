@@ -1,0 +1,191 @@
+body { font-family: Arial, sans-serif;  background: #f7f7f7; }
+h1 { color: #2c3e50; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th, td { border: 1px solid #ccc; padding: 0.5em; text-align: left; }
+th { background: #eaeaea; }
+button { margin: 0.2em; }
+#configs-section { margin-top: 2em; }
+form { margin-top: 1em; }
+input[type=text] { padding: 0.3em; margin-right: 0.5em; }
+
+/* Modernized left sidebar theme (scoped to avoid global regressions). */
+.sidebar-modern {
+	--sb-bg-top: #0f172a;
+	--sb-bg-bottom: #1e293b;
+	--sb-item-hover: rgba(148, 163, 184, 0.09);
+	--sb-item-active: #FFFFFF1A;
+	--sb-item-text: #dbeafe;
+	--sb-item-muted: #94a3b8;
+	background: linear-gradient(180deg, var(--sb-bg-top) 0%, var(--sb-bg-bottom) 100%);
+	color: var(--sb-item-text);
+	border-right: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.sidebar-modern .brand-link {
+	border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+	background: rgba(15, 23, 42, 0.45);
+	padding-top: 1rem;
+	padding-bottom: 1rem;
+}
+
+.sidebar-modern .brand-text {
+	color: #e2e8f0;
+	letter-spacing: 0.02em;
+	font-weight: 600;
+}
+
+.sidebar-modern .nav-sidebar .nav-link {
+	color: var(--sb-item-text);
+	border-radius: 8px;
+	margin: 0.2rem 0.55rem;
+	padding-top: 0.62rem;
+	padding-bottom: 0.62rem;
+	transition: background-color 150ms ease, color 150ms ease;
+}
+
+.sidebar-modern .nav-sidebar .nav-link:hover {
+	background: var(--sb-item-hover);
+	color: #f8fafc;
+}
+
+.sidebar-modern .nav-sidebar .nav-link.active,
+.sidebar-modern .menu-open > .nav-link,
+.sidebar-modern .nav-sidebar > .nav-item > .nav-link.active {
+	background: var(--sb-item-active);
+	background-color: var(--sb-item-active) !important;
+	color: #ffffff;
+	box-shadow: none;
+	border-left: 3px solid rgba(125, 211, 252, 0.6);
+}
+
+.sidebar-modern .nav-sidebar .nav-link .nav-icon {
+	width: 1.7rem;
+	text-align: center;
+	margin-right: 0.45rem;
+	background: transparent;
+	color: #cbd5e1;
+	transition: color 150ms ease;
+}
+
+.sidebar-modern .nav-sidebar .nav-link:hover .nav-icon,
+.sidebar-modern .nav-sidebar .nav-link.active .nav-icon {
+	color: #ffffff;
+	background: transparent;
+}
+
+.sidebar-modern .nav-treeview {
+	margin-left: 0.4rem;
+	border-left: 1px dashed rgba(148, 163, 184, 0.3);
+	padding-left: 0.2rem;
+}
+
+.sidebar-modern .nav-treeview > .nav-item > .nav-link {
+	color: #cbd5e1;
+	font-size: 0.94rem;
+	padding-top: 0.5rem;
+	padding-bottom: 0.5rem;
+	border-left: 3px solid transparent;
+}
+
+.sidebar-modern .nav-treeview > .nav-item > .nav-link:hover {
+	background: rgba(148, 163, 184, 0.07);
+	color: #e2e8f0;
+}
+
+.sidebar-modern .nav-treeview > .nav-item > .nav-link.active {
+	background: var(--sb-item-active);
+	color: #ffffff;
+	border-left-color: rgba(125, 211, 252, 0.6);
+}
+
+.sidebar-modern .nav-header,
+.sidebar-modern p {
+	margin-bottom: 0;
+}
+
+@media (max-width: 991.98px) {
+	.sidebar-modern .brand-link {
+		padding-top: 0.85rem;
+		padding-bottom: 0.85rem;
+	}
+
+	.sidebar-modern .nav-sidebar .nav-link {
+		margin-left: 0.45rem;
+		margin-right: 0.45rem;
+	}
+}
+
+/* Notification tray (top-right bell, Nutanix-style). */
+#notifTray .navbar-badge {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	font-size: 10px;
+	padding: 1px 4px;
+}
+
+.notif-dropdown {
+	box-shadow: 0 0 1px rgba(0, 0, 0, 0.125), 0 1px 3px rgba(0, 0, 0, 0.2);
+	border-radius: 4px;
+}
+
+.notif-header {
+	padding: 0.6rem 0.9rem;
+	font-weight: 600;
+	border-bottom: 1px solid #e9ecef;
+	background: #f8f9fa;
+}
+
+.notif-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0.55rem 0.9rem;
+	border-bottom: 1px solid #f1f3f5;
+	color: #212529;
+	text-decoration: none;
+}
+
+.notif-row:hover {
+	background: #f8f9fa;
+	text-decoration: none;
+	color: #212529;
+}
+
+.notif-row.notif-viewall {
+	color: #007bff;
+	font-size: 0.9rem;
+}
+
+.notif-empty {
+	padding: 0.9rem;
+	color: #6c757d;
+	text-align: center;
+	font-size: 0.9rem;
+}
+
+.notif-item {
+	padding: 0.6rem 0.9rem;
+	border-bottom: 1px solid #f1f3f5;
+}
+
+.notif-item-title {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	font-weight: 600;
+	font-size: 0.9rem;
+}
+
+.notif-item-title .notif-action {
+	font-family: monospace;
+	font-size: 0.85rem;
+}
+
+.notif-item-sub {
+	color: #495057;
+	font-size: 0.85rem;
+	margin-top: 0.15rem;
+	word-break: break-word;
+}
+

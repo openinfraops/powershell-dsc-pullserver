@@ -1,0 +1,35 @@
+*.mof
+*.checksum
+*.exe
+*.log
+dsc-pull-server.log*
+dsc-pull-server-*.log*
+*.db
+*.crt
+*.pem
+*.key
+*.cer
+saml_keycert_archive/*
+config.json
+config/*
+examples/*
+demo-config.json
+
+# Local Go build/tooling directories (used to avoid AV quarantine in CI/dev)
+.gotmp/
+.gopath/
+
+# Go coverage output (never commit; CI may regenerate it)
+coverage.out
+coverage.*
+
+# Graft context graph (local regenerable cache; see AGENTS.md / .ignore)
+/graft/
+
+# Windows go-build backup when overwriting a running exe
+*.exe~
+
+# Front-end JS test deps + lockfile artifacts (node --test + jsdom harness lives
+# in frontend-tests/, outside the embedded web asset tree). node_modules is never
+# committed; package-lock.json is committed so CI can npm ci deterministically.
+frontend-tests/node_modules/

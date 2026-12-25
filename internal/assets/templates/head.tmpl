@@ -1,0 +1,30 @@
+{{define "head"}}
+<head>
+    <meta charset="UTF-8">
+    <title>{{.Title}}</title>
+    <link rel="icon" type="image/svg+xml" href="{{asset "/web/favicon.svg"}}">
+    <link rel="stylesheet" href="{{asset "/web/vendor/adminlte/adminlte.min.css"}}">
+    <link rel="stylesheet" href="{{asset "/web/vendor/datatables/jquery.dataTables.min.css"}}">
+    <link rel="stylesheet" href="{{asset "/web/style.css"}}">
+    <link rel="stylesheet" href="{{asset "/web/vendor/fontawesome/css/all.min.css"}}" />
+    <link rel="stylesheet" href="{{asset "/web/vendor/select2/select2.min.css"}}">
+    <style>
+        /* Anti-flash: paint the AdminLTE content background immediately so a
+           full page navigation does not flash the white <body> default (the
+           light #f4f6f9 only comes from .content-wrapper once the big
+           AdminLTE stylesheet is applied). Placed after the <link> styles so
+           it is not overridden by the bootstrap reset's body{background:#fff}.
+           Matches login.tmpl, which already sets the same inline background. */
+        html, body { background-color: #f4f6f9; }
+    </style>
+    <script src="{{asset "/web/vendor/jquery/jquery-3.6.0.min.js"}}"></script>
+    <script src="{{asset "/web/vendor/select2/select2.full.min.js"}}"></script>
+    <script src="{{asset "/web/vendor/datatables/jquery.dataTables.min.js"}}"></script>
+    <script src="{{asset "/web/vendor/bootstrap/bootstrap.bundle.min.js"}}"></script>
+    <script src="{{asset "/web/vendor/adminlte/adminlte.min.js"}}"></script>
+    <script src="{{asset "/web/vendor/chartjs/chart.umd.js"}}"></script>
+<script src="{{asset "/web/jwt_session.js"}}"></script>
+<script src="{{asset "/web/deployment.js"}}"></script>
+</head>
+<script src="{{asset "/web/jwt_ajax.js"}}"></script>
+{{end}}

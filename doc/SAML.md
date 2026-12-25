@@ -1,0 +1,162 @@
+# SAML Integration Reference
+
+This page documents the SAML authentication integration for the DSC Pull Server. It explains configuration, user/group mapping, endpoints, and troubleshooting for SAML-based Single Sign-On (SSO).
+
+---
+
+## Overview
+
+SAML (Security Assertion Markup Language) enables Single Sign-On (SSO) with external Identity Providers (IdP) such as Azure AD, ADFS, or other SAML-compliant services. The DSC Pull Server can act as a SAML Service Provider (SP).
+
+---
+
+## Configuration
+
+SAML settings are defined in `config.json` under the `saml` section:
+
+```json
+"saml": {
+  "enabled": true,
+  "entity_id": "https://dsc-dev.local",
+  "idp_metadata_url": "https://login.microsoftonline.com/.../FederationMetadata.xml",
+  "sp_key_file": "sp.key",
+  "sp_cert_file": "sp.crt.pem",
+  "user_mapping": {
+    "email": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+    "sn": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
+    "givenName": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname",
+    "subject": "http://schemas.microsoft.com/identity/claims/objectidentifier"
+  },
+  "group_mapping": {
+    "attribute": "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+    "admin_value": "e25f7f74-df75-448f-9685-71fd21d35f07",
+    "user_value": "b79fbf4d-3ef9-4689-8143-76b194e85509"
+  }
+}
+```
+
+- **enabled**: Enable/disable SAML authentication.
+- **entity_id**: The SP Entity ID (must match IdP configuration).
+- **idp_metadata_url**: URL to the IdP metadata XML.
+- **sp_key_file**: Path to the SP private key.
+- **sp_cert_file**: Path to the SP certificate.
+- **user_mapping**: Maps SAML attributes to user fields.
+  - `subject` (**recommended**): the SAML attribute value used as the immutable federated identity. Set it to a stable claim (e.g. Azure `objectidentifier`) when the IdP issues a **transient** or **entity** NameID — an opaque value re-issued on every login that cannot be used as an identity. Without it, SAML login for such an IdP fails closed.
+- **group_mapping**: Maps SAML group claims to roles.
+
+---
+
+## Endpoints
+
+- **GET** `/saml/login` — Redirects to the IdP for authentication.
+- **POST** `/saml/acs` — Assertion Consumer Service (receives the SAML response).
+- **GET** `/saml/metadata` — SP metadata.
+- **GET** `/api/v1/saml/userinfo` — Returns SAML user attributes for the current session.
+- **GET** `/api/v1/saml/enabled` — Returns whether SAML is enabled.
+- **GET** `/api/v1/saml/config` — Get the SAML configuration (admin).
+- **PUT** `/api/v1/saml/config` — Update the SAML configuration (admin).
+- **POST** `/api/v1/saml/upload_sp_keycert` — Upload the SP key/certificate (admin).
+
+---
+
+## User & Group Mapping
+
+- **user_mapping**: Defines which SAML attributes are used for email, surname, and given name.
+- **group_mapping**: Determines admin/user roles based on SAML group values.
+  - `attribute`: SAML group claim attribute.
+  - `admin_value`: Value that grants admin rights.
+  - `user_value`: Value that grants user rights.
+
+---
+
+## Example SAML Response (Excerpt)
+
+```xml
+<AttributeStatement>
+  <Attribute Name="http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress">
+    <AttributeValue>user@example.com</AttributeValue>
+  </Attribute>
+  <Attribute Name="http://schemas.microsoft.com/ws/2008/06/identity/claims/groups">
+    <AttributeValue>e25f7f74-df75-448f-9685-71fd21d35f07</AttributeValue>
+  </Attribute>
+</AttributeStatement>
+```
+
+---
+
+## Troubleshooting
+
+- Ensure SP certificate and key files are present and valid.
+- The `entity_id` must match the IdP configuration.
+- The IdP metadata URL must be accessible by the server.
+- Check server logs for SAML errors or misconfigurations.
+- User/group mapping must match the IdP's SAML attribute names and values.
+
+### `SAML federated identity missing` (login refused)
+
+The login handler resolves the account by an **immutable federated identity** —
+the validated IdP issuer plus a **stable** subject. When it cannot determine a
+stable subject it deliberately **fails closed** (no session is issued) rather
+than bind an identity that changes on the next login. The message is logged as
+`Missing immutable federated identity (issuer="…" subject="" reason="…")`.
+
+There are two causes:
+
+1. **The IdP issues a `transient` (or `entity`) NameID and `user_mapping.subject`
+   is not configured.** This is the common case for Azure AD
+   (`login.microsoftonline.com`), which re-issues an opaque NameID on every
+   login. No code change can make a transient NameID stable: **add
+   `user_mapping.subject`** pointing at a stable, immutable claim. For Azure AD
+   use the object identifier:
+
+   ```json
+   "user_mapping": {
+     "email": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+     "givenname": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname",
+     "sn": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
+     "subject": "http://schemas.microsoft.com/identity/claims/objectidentifier"
+   }
+   ```
+
+   Edit `config.json` (then restart the service) or persist it at runtime with
+   `PUT /api/v1/saml/config` (hot-reload, no restart).
+
+   > **Caution:** once users have been bound to a subject, the claim value must
+   > stay stable. Do not change the `subject` claim afterwards (for example,
+   > moving to a directory that re-issues object identifiers) without accounting
+   > for the already-bound accounts.
+
+2. **The IdP emits a stable *e-mail* NameID but it was rejected as unstable.**
+   This is a historical case-sensitivity bug in `IsStableSAMLNameIDFormat`: the
+   e-mail format URI is `...:nameid-format:emailAddress` (capital `A`), but the
+   stable-format set was keyed on the lower-cased value and the lookup was
+   case-sensitive, so a valid e-mail NameID was treated as unstable. Fixed in
+   **v1.14.1** (the format set is now lower-cased and the lookup normalises the
+   input to lower case). If you are on an older binary, upgrade to **v1.14.1**.
+
+3. **The IdP uses a *mutable* NameID format (e-mail, `unspecified` or empty) and
+   you want to keep accepting it.** Since **v2.0.0** the server only trusts a
+   `persistent` NameID (or a subject from a configured `user_mapping.subject`
+   claim) to bind a federated identity; the mutable formats are rejected by
+   default (a fresh install keeps the DB setting `saml_allow_mutable_nameid =
+   0`). To keep such bindings working — for example on an **upgrade**, where the
+   migration sets the flag to `1` automatically when an existing SAML account is
+   already bound with one of these formats — set `saml_allow_mutable_nameid` in
+   the `dsc_settings` table (`GET`/`PUT /api/v1/dsc/settings`, admin). Turning
+   it back off while SAML accounts are still bound with a mutable NameID is
+   refused with `409` (pass `saml_allow_mutable_confirm_count` to confirm), and
+   disabling it locks those accounts out on their next login. See the
+   [Database Schema](DatabaseSchema.md) reference and the release note for
+   [v2.0.0](releases/release_v2.0.0.md).
+
+---
+
+## Security Notes
+
+- SAML authentication is only as secure as your IdP and SP key/cert management.
+- Always use HTTPS for SAML endpoints.
+- Rotate SP keys/certs periodically.
+
+---
+
+> For more details, see the SAML configuration in `config.json` and the handler code in `handlers/saml_*.go`.

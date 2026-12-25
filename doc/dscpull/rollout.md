@@ -1,0 +1,379 @@
+# Progressive rollout: groups, gates and quarantine
+
+This page explains how the server decides **which node receives a new configuration, and when**. It is the operator guide for deployment rings, gates, dependencies, quarantine, and the controls an administrator has over them. It describes the behaviour of the **2.0.0** release.
+
+> **Status of this page.** It describes the behaviour of the `v1.17.0` branch at
+> commit `f9f5f45` as read from the code, updated for the **2.0.0** release.
+> Items that were marked **Known limitation** in the initial draft and are now
+> resolved in 2.0.0 are called out below.
+
+## 1. What it does
+
+Without the rollout, every node receives a new configuration as soon as it is compiled. With the rollout, the server still compiles everything at once, but it **serves** each node's configuration only when that node's *ring* is allowed to receive it.
+
+```
+git sync / upload  →  all MOFs compiled and published
+                              │
+          node pulls (GetDscAction)
+                              │
+        ┌─────────────────────┴──────────────────────┐
+        │ is the node quarantined?  → nothing served  │
+        │ is its ring's gate open?  → serve the update│
+        │ gate closed / frozen?     → keep the current│
+        └─────────────────────────────────────────────┘
+```
+
+Two ideas are independent and should not be confused:
+
+| Idea | Question it answers | Switch |
+| --- | --- | --- |
+| **Quarantine** | Is this node trusted enough to receive anything? | `quarantine_enabled`: **on for a new install**, **off on an upgrade** (see §3) |
+| **Rollout gates** | Is it this ring's turn to receive the new version? | `group_deployment_enabled` (off by default) |
+
+## 2. Groups (rings)
+
+A **group** is a deployment ring such as `dev`, `rec`, `val`, `prod`. A node belongs to **exactly one** effective group.
+
+- `position` orders the groups for the UI and for rule evaluation (lower first).
+- Membership is decided, in this order:
+  1. a **forced assignment** by an administrator (always wins; needs a written reason);
+  2. otherwise the first enabled **rule** that matches, ordered by group position, then rule priority;
+  3. otherwise the node is **Orphaned** (it has at least one tag) or **Quarantined** (it has no tag).
+
+> **Matching priority.** When rules of several rings match, the node goes to the
+> ring with the lowest `position` (0 is the highest matching priority), then the
+> lowest rule `priority`, then the lowest rule `id`. This matching priority is
+> **unrelated to the release order**, which comes only from the dependencies
+> between rings (§5). Adding a tag that would create an overlap is refused unless
+> confirmed; the **Overlaps** view (`GET /api/v1/groups/overlaps`, admin) lists
+> rings whose winner is upstream of another matched ring.
+
+### Membership rules
+
+A rule has `match_on`, `tag_key`, `tag_value`, `name_pattern`, `priority` and `enabled`.
+
+| `match_on` | Matches when | Allowed |
+| --- | --- | --- |
+| `tag` | the node carries the tag (`tag_key`, optionally `tag_value`) | yes |
+| `both` | the node carries the tag **and** its name matches the regex `name_pattern` | yes |
+| `name` | (node name only) | **no**: refused on save, and never matches |
+
+**Why not the node name alone?** The node declares its own name at registration, so a name is trustable for nothing. Tags can be set only by an administrator (UI, API, pre-enrollment); a node cannot tag itself. On upgrade, existing `name` rules are converted to `both`; their name pattern is kept but they **match nothing until a tag key is added** (they are inert).
+
+### Orphaned and Quarantine (built-in groups)
+
+| Group | id | Who is in it | What it receives |
+| --- | --- | --- | --- |
+| **Orphaned** | `0` | node with at least one tag, but no rule matches | served **last**, after every real ring is open |
+| **Quarantine** | `-1` | node with **no tag at all** (and no forced assignment) | **nothing**: the server answers "OK" with no configuration |
+
+Both are virtual (not stored in `deployment_groups`), cannot be edited or deleted, and cannot be part of a dependency.
+
+## 3. Quarantine
+
+A node that has presented the registration key but has not been classified by an administrator must not receive a configuration. It is kept in **Quarantine** until an administrator takes responsibility for it.
+
+- `quarantine_enabled` (stored in `dsc_settings`, `GET/PUT /api/v1/dsc/settings`) controls the policy: it is **on for a new install** and **off on an upgrade** (a database that already holds agents keeps the pre-2.0.0 behaviour until an administrator turns it on). It applies **whether or not** the rollout master switch is on: quarantine is a membership/serving policy, not a rollout-gate policy. Since 2.0.0 it is exposed as a switch in the console DSC settings page ("Deployment group management" tab); enabling it on a fleet that has tagless nodes still requires confirming the count that would be quarantined (`quarantine_confirm_count`).
+- A **new node** is quarantined at registration when the switch is on (a brand-new node carries no tag).
+- A node already enrolled is quarantined as soon as the switch is turned on **if it has no tag**.
+- A quarantined node's `GetDscAction` is answered "OK" without a configuration, and its `ConfigurationContent` and `ModuleContent` requests are refused with `403`. A quarantined node is **not compiled** at enrollment; it is compiled when it is released.
+
+**To release a node**, an administrator does one of:
+
+1. adds **any tag** (UI, `PUT /api/v1/agents/{id}/tags`). The node becomes Orphaned, or joins a ring if a rule matches the tag; the change takes effect immediately and the node is compiled at once;
+2. **forces** the node into a ring: `PUT /api/v1/agents/{id}/group` with a `group_id` and a non-empty `reason` (audited).
+
+Removing a node's **last tag** puts it back in quarantine immediately. It keeps the configuration it already runs but receives no updates.
+
+> **Known limitation.** A node that was **pre-enrolled by name**, or that **merges** an ephemeral identity, keeps its existing tags and therefore skips quarantine. Anyone holding the registration key and a pre-enrolled name can inherit that ring. A per-node enrollment key (planned) closes this.
+
+> **Resolved in 2.0.0.** `ModuleContent` now applies the same quarantine and gate
+> check as `ConfigurationContent` (a quarantined or gated node is refused with
+> `403`). The bulk tag endpoint (`PUT /api/v1/agents/bulk/tags`) now refreshes
+> the quarantine/membership state, so a node tagged in bulk no longer stays stuck
+> in quarantine.
+
+## 4. Gates
+
+A ring's **gate** says whether the ring may receive the current configuration. It is evaluated by a background task (the *rollout monitor*) and stored; a node's pull reads the stored decision.
+
+### Gate states
+
+| State | Meaning | Served? |
+| --- | --- | --- |
+| `open` | all conditions met (or gate disabled) | yes |
+| `closed` | blocked by a dependency that has not reached the threshold, or by an empty upstream ring | no |
+| `manual_wait` | dependencies are fine but the ring requires manual promotion | no |
+| `frozen` | frozen manually, or automatically because too many of its own nodes fail | no |
+| `forced_open` | an administrator forced it open for the current version | yes |
+| `paused` | global pause is on | no |
+| `error` | the decision could not be computed or is not fresh enough | no (**fails closed**) |
+
+### Policy of a ring
+
+Set with `PUT /api/v1/rollout/groups/{id}/policy`.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `gate_enabled` | `true` | When `false` the ring runs open, like before the rollout. |
+| `promotion_mode` | `automatic` | `manual` keeps the gate in `manual_wait` until an administrator approves. |
+| `promotion_percent` | `100` | Minimum share of **validated** nodes in each upstream ring before this ring opens. |
+| `failure_tolerance_percent` | `10` | If more than this share of the ring's **own** nodes report failure, the ring auto-freezes. |
+| `observation_minutes` | `0` | Intended observation time before a ring is released. |
+| `empty_dependency` | `block` | `block`: an upstream ring with no active member closes this ring. `open`: ignore an empty upstream ring. |
+
+> **Console control (2.0.0).** `empty_dependency` is editable in the ring detail
+> policy panel ("If the upstream ring has no active node"). The default `block`
+> (recommended) protects against a rule typo; switching to `open` asks for a
+> confirmation because a version can then reach the ring with no upstream
+> validation. The gate reason for an empty-upstream block links to that control.
+
+> **Resolved in 2.0.0.** `observation_minutes` is now enforced: a ring stays
+> closed until it has been observed (validated at `promotion_percent`) for at
+> least its configured window. The window is resolved by the rollout monitor
+> (default interval ~1 minute), not synchronously on every pull.
+
+### What "validated" means
+
+A node counts as **validated** when the checksum of the configuration it reports as applied equals the **current checksum of its own configuration**, and its latest report is a success. Nodes in the trash or in *maintenance* are excluded from the count (numerator and denominator), so a ring never waits for a node that is deliberately frozen or gone. A node that stops reporting is **not skipped**: it keeps the ring blocked and is listed by name in the gate's `missing_nodes`.
+
+**Who counts as a member.** Only **enrolled** nodes count in the numerator and the denominator. A node is enrolled when it is **not** pre-enrolled: a pre-enrolled node (state `waiting_for_registration`, the `TEMP-*` identity, or the legacy `pending_enroll`) has never registered and therefore never reports, so it must not lower the promotion ratio or keep a downstream ring closed. Pre-enrolled members are surfaced separately in the ring list and detail as **"N pre-enrolled (not counted)"** (`progress.not_enrolled` / `not_enrolled_names`, the names admin only) and are never part of `missing_nodes` or of a blocking reason's `awaiting` list. A node in `pending_reregistration` **was** enrolled before and still counts (blocking is the safe side). Pre-enrolled nodes are also not pinned by a version-scoped deployment window: one that enrols during an open roll joins the **next** version, like any node added mid-roll. Serving rules are unchanged — a pre-enrolled node still receives nothing until it registers; this only changes the progression maths.
+
+### Deployment status vs. last report result (2.0.0-rc3)
+
+`agents.state` carries only the **last report result** (`Success` / `Failure` and the
+lifecycle values). It does **not** say whether the node runs the current target
+configuration. Since 2.0.0-rc3 a second, independent column carries that:
+
+- `agents.config_apply_state` — `applied` | `pending` | `failed` | `unknown`.
+  - `applied`: the last report that carried MOF metadata reported the **target**
+    checksum and was a `Success`.
+  - `pending`: a target exists but the node has not yet reported it applied —
+    not served, served-but-not-applied, still on the previous version, **or held
+    behind a closed gate / quarantine**. This is the key point: a node held back
+    by a gate keeps reporting with its **old** MOF, and a `Success` for that old
+    MOF does **not** move the node to `applied` (it stays `pending`).
+  - `failed`: the last report for the **target** checksum was a `Failure`.
+  - `unknown`: no configuration is linked, or the node never reported a checksum
+    (e.g. not enrolled yet).
+- `agents.config_apply_checked_at` — timestamp of the last transition (shown as
+  "pending since").
+
+#### Status shown in the console
+
+The node list, the node page, the dashboard and the CSV export show a **deployment
+status** computed from these columns, the gate of the ring and the node itself. A
+node has exactly one status: the **first** line of this table that applies.
+
+| Order | Status | API value | When |
+| --- | --- | --- | --- |
+| 1 | Not enrolled | `not_enrolled` | the node was pre-enrolled and has never registered |
+| 2 | Maintenance | `maintenance` | maintenance is on for the node |
+| 3 | Quarantined | `quarantined` | the node is quarantined and quarantine is enabled |
+| 4 | No configuration | `unknown` | no published configuration matches the node |
+| 5 | Update pending | `pending` | the applied version is not the target version |
+| 6 | Failed | `failed` | the target version is applied and the last report is not a success |
+| 7 | Drift | `drift` | the target version is applied and a drift event is open for it |
+| 8 | Up to date | `up_to_date` | none of the above |
+
+"Update pending" always comes with a reason, again the first that applies:
+
+| Reason | Meaning |
+| --- | --- |
+| `Rollout paused for all rings` | the global pause is on |
+| `Waiting for manual approval` | the ring is ready and an administrator must approve it |
+| `Ring frozen` | the ring was frozen |
+| `Gate closed: <cause>` | the gate of the ring is closed; the cause names the upstream ring |
+| `Silent node: no contact for N h` | the node has not contacted the server for more than 4 hours |
+| `Served, application not confirmed` | the node received the version but has not reported it applied |
+| `Available, not pulled yet` | nothing blocks the node; it takes the version at its next pull |
+
+The first four reasons only exist when the progressive rollout is enabled.
+
+"Last report" is shown next to the status and keeps its own result. A node can
+therefore be "Update pending" with a last report in `Success`: the report is about
+the previous version.
+
+`config_apply_state` is recorded whether or not the global rollout switch is on,
+and is derived in Go (no SHA-256 in SQL); migration `0003` adds the columns and a
+startup backfill fills them from the stored `applied_config_checksum`.
+
+Prior to 2.0.0-rc3 a held-back node's `pending_apply` state was overwritten by
+its first `Success` report, so the dashboard counted it as OK although the latest
+target was never applied. That bug is fixed by this change; `state` is still
+written for backward compatibility, but compliance no longer depends on it.
+
+## 5. Dependencies
+
+A ring can depend on one or more upstream rings (`POST /api/v1/rollout/groups/{id}/dependencies`, body `{"depends_on_group_id": N}`). The graph must be acyclic (cycles and self-dependencies are refused) and only real rings can take part (not Orphaned or Quarantine).
+
+A ring opens when **every** ring it depends on both:
+- has reached `promotion_percent` of validated nodes, **and**
+- is itself open (its own gate is not blocked).
+
+In other words dependencies are **transitive**: `prod` does not open until each ring it depends on has released. A dependency whose own gate is blocked (for example `dev` auto-froze on failures, or is `manual_wait`) keeps `prod` closed too.
+
+Example: `prod` depends on `val`, `val` on `rec`, `rec` on `dev`.
+
+```
+dev ──► rec ──► val ──► prod
+```
+
+**Empty rings.** If `rec` or `val` has no active, **enrolled** node at all, `prod` is closed by default (`empty_dependency = block`) with the reason `blocked by empty group "val": no active member`. When the ring holds only pre-enrolled nodes, the reason instead reads `blocked by empty group "val": no enrolled node (N pre-enrolled)` so it is not mistaken for a rule typo (nothing is validated yet — that is the intended meaning of an empty dependency). This protects against a typo in a rule releasing the version unseen. Use `open` only if an empty ring is a normal situation.
+
+**Orphaned** nodes are served last: their ring opens only once every real gated ring is open.
+
+## 6. Controls
+
+| Control | Scope | How | Effect | Audit action |
+| --- | --- | --- | --- | --- |
+| **Force open** | one ring, **current version only** | `POST /api/v1/rollout/gates/{id}/force`, reason required | the ring is served now; the force expires when the ring moves to a newer version | `rollout.gate.force` |
+| **Freeze / unfreeze** | one ring | `POST .../freeze`, `POST .../unfreeze` | the ring is held until explicitly unfrozen; the monitor never clears a manual freeze. Unfreezing re-evaluates the gate: the ring opens only if its conditions are met | `rollout.gate.manual_freeze`, `rollout.gate.unfreeze` |
+| **Global pause** | all rings and Orphaned | `PUT /api/v1/rollout/pause` with `{"paused": true}` | stops everything cleanly without opening any gate | `rollout.pause`, `rollout.resume` |
+| **Maintenance** | one node | `PUT /api/v1/agents/{id}/maintenance` with `{"maintenance": true, "reason": "..."}` | the node keeps what it has, is never given an update, and is excluded from gate counts | `agent.maintenance.enter`, `.exit` |
+| **Force assignment** | one node | `PUT /api/v1/agents/{id}/group` | puts the node in a chosen ring (reason required); `group_id: null` returns it to rule-based membership | `group.force.set`, `group.force.clear` |
+
+**Precedence at pull time:** force-open and manual freeze win over the global pause; the pause wins over the computed gate state.
+
+### Manual promotion approval (2.0.0-rc3)
+
+A ring whose `promotion_mode` is `manual` stays in `manual_wait` once its
+dependencies and observation window are satisfied: it is **ready but not
+released**. Releasing it requires an administrator to **approve** the promotion
+for that specific configuration version.
+
+| Control | Scope | How | Effect | Audit action |
+| --- | --- | --- | --- | --- |
+| **Approve promotion** | one ring, **current version only** | `POST /api/v1/rollout/gates/{id}/approve` (`{"reason":"..."}` required) | releases the ring; nodes are served the current version until it changes | `rollout.gate.approve` |
+| **Undo approval** | one ring, **current version only** | `POST /api/v1/rollout/gates/{id}/unapprove` (`{"reason":"..."}` required) | returns the ring to `manual_wait`; **refused** if a node has already been served this version | `rollout.gate.unapprove` |
+
+Both are **admin-only** and require a justification. The approval is recorded on
+the gate (`approved_version`, `approved_by`, `approved_at`, `approved_reason`)
+and is **version-scoped**: if a newer configuration is published while the ring
+is approved, the stored approval no longer matches the current version and the
+gate returns to `manual_wait` (you must approve the new version too). This is by
+design: an approval never silently carries over to a newer version.
+
+**When an approval is lost or kept (2.0.0-rc3):**
+
+| Event | Approval |
+| --- | --- |
+| A new version is published for the ring | **lost**: the new version needs its own approval |
+| A dependency is no longer satisfied (an upstream node fails or falls back to another version) | **lost**: the gate closes, and the history shows `approval_revoked` with the cause. Once the dependency is satisfied again, the ring returns to `manual_wait` |
+| A pre-enrolled node of the ring registers | kept |
+| The ring is frozen, then unfrozen | kept |
+| The global pause is turned on, then off | kept |
+
+**Preconditions and precedence (2.0.0-rc3):**
+
+- `approve` succeeds only if a **fresh** evaluation still returns `manual_wait`.
+  If the ring is `automatic`, has unmet dependencies, is still in its observation
+  window, or is **frozen** / **paused**, it answers **409**. A frozen ring wins
+  over an approval.
+- `unapprove` succeeds only while the approval is active **for the current
+  version** and **no node of the ring has been served that version** since the
+  approval (`agents.served_at`). Otherwise it answers **409** with the affected
+  node count — the version is no longer recallable; use **Freeze** to stop the
+  remaining nodes.
+- An approval is distinct from an emergency **force**: it only releases a ring
+  that is already ready, and it never touches the `forced_*` columns.
+
+**Front end:** on the rings overview, a `manual_wait` ring shows a "Waiting for
+approval" badge and the banner counts rings that need an action. On the ring
+detail the "Approve promotion" button is shown only in `manual_wait`, and
+"Undo approval" only while the ring is open through an approval (not a force).
+
+## 7. How the decision reaches the node
+
+1. A background task, the **rollout monitor**, evaluates every gated ring and writes the decision to the database. It runs every `rollout_monitor_interval_mins` (default 1) and **only while `group_deployment_enabled` is on**.
+2. When a node pulls (`GetDscAction`), the server reads the node's cached ring and that ring's stored decision. It does not recompute anything per node, so the cost does not grow with the size of the ring.
+3. If the gate is closed, frozen or paused, the node is told "OK" for each of its configurations: it **keeps what it runs**, the LCM stops pulling, and its heartbeat is still updated.
+4. `ConfigurationContent` and `ModuleContent` apply the same quarantine and gate check, so a node cannot bypass the gate by requesting the MOF or a module directly.
+
+**Fail closed.** A stored decision is trusted only if it is **fresh** and **for the current configuration**:
+
+- it must be newer than **twice the monitor interval** (minimum 2 minutes, maximum 120 minutes);
+- a release decision (`open`, `forced_open`) must carry the current **configuration revision**, a global counter increased by every publish, assignment change, deletion or cleanup.
+
+Otherwise the node is treated as blocked until the monitor refreshes the decision. A monitor that stops (crash, long interval) can therefore delay deployments, but cannot release a version.
+
+## 8. Settings
+
+| Setting | Where | Default | Meaning |
+| --- | --- | --- | --- |
+| `group_deployment_enabled` | database (`dsc_settings`), `GET/PUT /api/v1/dsc/settings` | `false` | Master switch for rings and gates. |
+| `quarantine_enabled` | database (`dsc_settings`) | `1` on fresh install, `0` on upgrade | Master switch for quarantine (see §3). |
+| `rollout_monitor_interval_mins` | `config.json`, `dsc_pullserver` | `1` | How often gates are re-evaluated. Also sets the freshness bound (2×, capped at 120). |
+| `rollout_membership_refresh_batch` | database (`dsc_settings`) | `1000` | Nodes whose cached ring is refreshed per monitor tick. |
+| `registration_validation_mode` | database (`dsc_settings`) | `strict` on fresh install, `lax` on upgrade | Related: rejects malformed `AgentId` / empty `NodeName` at registration. |
+
+Per-ring policy (`gate_enabled`, `promotion_*`, `failure_tolerance_percent`, `empty_dependency`) is stored in `group_rollout_policy`.
+
+## 9. Where to look: UI and API
+
+| Screen | Path |
+| --- | --- |
+| Rollout overview, per-ring gate, events, dependency map | `/web/rings/rollout` |
+| Groups and rules | `/web/rings/groups` |
+| Nodes page (shows each node's group; "Quarantine" is visible and filterable) | Nodes page of the console |
+
+| API | Purpose | Role |
+| --- | --- | --- |
+| `GET /api/v1/rollout` | master switch, per-ring state, policy, progress | any authenticated user |
+| `GET /api/v1/rollout/gates/{id}/events` | gate history | any authenticated user |
+| `GET/POST/DELETE /api/v1/rollout/groups/{id}/dependencies` | dependencies | read: any; write: admin |
+| `PUT /api/v1/rollout/groups/{id}/policy` | ring policy | admin |
+| `POST /api/v1/rollout/gates/{id}/force`, `/freeze`, `/unfreeze` | controls | admin |
+| `PUT /api/v1/rollout/pause` | global pause | admin |
+| `GET/POST /api/v1/groups`, `GET/PUT/DELETE /api/v1/groups/{id}` | groups | admin (reads too) |
+| `GET/POST /api/v1/groups/{id}/rules`, `PUT/DELETE /api/v1/groups/rules/{ruleId}` | membership rules | admin |
+| `GET /api/v1/groups/{id}/members`, `GET /api/v1/groups/orphaned[/members]` | members | admin |
+| `POST /api/v1/groups/{id}/sync` | recompute the group's members, mark each for recompilation and start the compilation in the background | admin |
+| `GET/PUT /api/v1/agents/{id}/group` | read / force a node's group | admin |
+| `GET /api/v1/groups/overlaps` | list rings whose matching priority overlaps | admin |
+
+> The `GET /api/v1/groups/overlaps` route is new in 2.0.0. The general `groups`
+> CRUD, `groups/{id}/members`, `groups/{id}/sync`, `groups/{id}/rules`,
+> `rollout/pause` and `groups/overlaps` endpoints are documented **here**; they
+> are not yet listed in [`APIv1.md`](../APIv1.md).
+
+## 10. Audit, alerts, metrics
+
+- **Audit actions:** `group.create`, `group.update`, `group.delete`, `group.rule.create|update|delete`, `group.force.set|clear`, `group.move`, `group.node.moved`, `group.sync`, `rollout.policy.update`, `rollout.dependency.add|remove`, `rollout.gate.force`, `rollout.gate.manual_freeze`, `rollout.gate.auto_frozen`, `rollout.gate.blocked`, `rollout.gate.approve`, `rollout.gate.unapprove`, `rollout.pause`, `rollout.resume`, `agent.maintenance.enter|exit`.
+- **Alerts (notification tray):** one alert on the transition of a ring into *blocked* (`rollout.gate.blocked`, medium), an auto-freeze (`rollout.gate.auto_frozen`, high) and a force (`rollout.gate.force`, medium). They are raised on the transition, not on every pull or monitor tick.
+- **Metrics (`/metrics`):** `dsc_rollout_enabled`, `dsc_rollout_gates` (by state), `dsc_rollout_nodes_total`, `dsc_rollout_nodes_validated`.
+
+## 11. Setting up three rings: example
+
+```text
+1. POST /api/v1/groups   {"name":"dev",  "position":10}
+2. POST /api/v1/groups   {"name":"prod", "position":30}
+3. POST /api/v1/groups/{dev}/rules   {"match_on":"tag","tag_key":"env","tag_value":"dev","priority":10,"enabled":true}
+4. POST /api/v1/groups/{prod}/rules  {"match_on":"tag","tag_key":"env","tag_value":"prod","priority":10,"enabled":true}
+5. POST /api/v1/rollout/groups/{prod}/dependencies   {"depends_on_group_id": {dev}}
+6. PUT  /api/v1/rollout/groups/{prod}/policy         {"promotion_percent":100,"failure_tolerance_percent":10}
+7. Tag the nodes (env=dev / env=prod), then switch group_deployment_enabled on.
+```
+
+Check the result on `/web/rings/rollout`: `dev` is open, `prod` is closed with a reason such as `blocked by "dev": 60% validated (3/5) < 100%; awaiting: node1, node2`.
+
+## 12. Troubleshooting
+
+| Symptom | Likely cause | What to do |
+| --- | --- | --- |
+| New node enrolled but receives nothing | it is quarantined (no tag) | Add a tag, or force it into a ring with a reason. |
+| Node in a ring but receives nothing | gate closed, frozen, paused or `manual_wait` | Open `/web/rings/rollout`; read the gate's reason. |
+| Reason says `blocked by "X": N% validated … awaiting: …` | some nodes of X have not applied the version | Wait, put the missing node in maintenance, lower `promotion_percent`, or force the ring. |
+| Reason says `blocked by empty group "X"` | no active, enrolled member in the upstream ring | Fix the rule, or set `empty_dependency` to `open`. |
+| Reason says `no enrolled node (N pre-enrolled)` | the upstream ring holds only pre-enrolled nodes | This is the intended empty-ring meaning: register the nodes (or wait for them to register) and they join the next version; or set `empty_dependency` to `open`. |
+| Reason says `persisted decision is stale` or `different configuration version` | the monitor is not running or lags | Check that `group_deployment_enabled` is on and that the monitor task is scheduled; wait one interval after a publish. |
+| `403` on `ConfigurationContent` or `ModuleContent` | node quarantined or its ring is gated | Same as above; this is expected. |
+| A ring awaited the observation window and stays closed | the monitor has not yet observed it for `observation_minutes` | Wait one monitor interval; check the `observation_minutes` policy. |
+| A node tagged in bulk is still quarantined | (pre-2.0.0) bulk tag did not refresh the state | On 2.0.0 the bulk path refreshes quarantine; if it still shows quarantined, re-tag or force it into a ring. |
+| A ring froze by itself | more than `failure_tolerance_percent` of its nodes fail to apply the **current** version | Publish a corrected version: failures of the previous one no longer count, and the ring opens under the usual conditions. |
+| A ring cannot be deleted (`409`) | another ring depends on it | Remove that dependency first. |
+
+## 13. Summary of known limitations
+
+1. Pre-enrolled and merged nodes keep their tags and skip quarantine (§3).
+2. A per-node enrollment key is not yet implemented; the registration key combined with a pre-enrolled name can inherit that ring (§3).

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Login - DSC Pull Server</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="/web/vendor/adminlte/adminlte.min.css">
+    <link rel="stylesheet" href="/web/vendor/bootstrap/bootstrap.min.css">
+    <style>
+        body { background: #f4f6f9; }
+        .login-box { width: 360px; margin: 7% auto; }
+        .card { border-radius: 8px; }
+    </style>
+</head>
+<body>
+<div class="login-box">
+    <div class="card card-primary">
+        <div class="card-header text-center">
+            <b>Login</b> DSC Pull Server
+        </div>
+        <div class="card-body">
+            <div id="loginError" class="text-danger mb-2" style="display:none;"></div>
+            <form id="loginForm">
+                <div class="form-group">
+                    <label for="username">Username</label>
+                    <input type="text" class="form-control" id="username" name="username" required autofocus>
+                </div>
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" class="form-control" id="password" name="password" required>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+                <div id="saml-login-btn"></div>
+            </form>
+            <script src="login_saml.js"></script>
+        </div>
+    </div>
+</div>
+<script src="/web/vendor/jquery/jquery-3.6.0.min.js"></script>
+<script src="/web/login.js"></script>
+</body>
+</html>

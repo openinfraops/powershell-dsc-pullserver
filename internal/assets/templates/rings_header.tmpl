@@ -1,0 +1,74 @@
+{{define "ringsHeader"}}
+<!-- Page header for the "Deployment rings" screen. Follows the layout of the
+     DSC settings page (content-header + h1, action button on the right) so the
+     two admin screens read consistently. The "New group" action is
+     administrator-only: it is hidden for the `user` role by deployment_rings.js
+     and refused by the API (defense in depth). -->
+<section class="content-header">
+    <div class="container-fluid">
+        <div class="row mb-2">
+            <div class="col-sm-6">
+                <h1>Deployment rings</h1>
+            </div>
+            <div class="col-sm-6 text-right">
+                <button id="ring-group-create" class="btn btn-primary btn-sm" type="button" style="display:none;">New group</button>
+            </div>
+        </div>
+    </div>
+</section>
+{{end}}
+
+{{define "ringsTabs"}}
+<!-- Tab bar rendered in the card-header, mirroring the DSC settings page. The
+     active tab is set server-side from the current route (the two tabs live on
+     distinct routes: /web/rings/groups and /web/rings/rollout). -->
+<ul class="nav nav-tabs card-header-tabs" id="rings-tabs">
+    <li class="nav-item">
+        <a class="nav-link{{if eq . "groups"}} active{{end}}" id="rings-tab-groups" href="/web/rings/groups">
+            <i class="fas fa-layer-group mr-1"></i>Groups management
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link{{if eq . "rollout"}} active{{end}}" id="rings-tab-rollout" href="/web/rings/rollout">
+            <i class="fas fa-sitemap mr-1"></i>Rollout
+        </a>
+    </li>
+</ul>
+{{end}}
+
+{{define "ringsCreateModal"}}
+<!-- Create deployment group modal (admin only). The submit is refused for a
+     non-admin role by the API (defense in depth); the button itself is hidden by
+     deployment_rings.js. -->
+<div class="modal fade" id="ring-group-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">New deployment group</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="ring-group-name" class="mb-1">Name</label>
+                    <input id="ring-group-name" type="text" class="form-control form-control-sm" autocomplete="off" placeholder="e.g. canary">
+                </div>
+                <div class="form-group">
+                    <label for="ring-group-position" class="mb-1">Membership priority</label>
+                    <input id="ring-group-position" type="number" class="form-control form-control-sm" placeholder="e.g. 1">
+                    <small class="form-text text-muted">Lower wins when a node matches several rings. The release order is set separately by the dependencies on the Rollout tab.</small>
+                </div>
+                <div class="form-group">
+                    <label for="ring-group-description" class="mb-1">Description</label>
+                    <textarea id="ring-group-description" class="form-control form-control-sm" rows="2"></textarea>
+                </div>
+                <div id="ring-group-msg" class="text-danger small"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                <button id="ring-group-save" class="btn btn-primary btn-sm" type="button">Create group</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="{{asset "/web/deployment_rings.js"}}"></script>
+{{end}}

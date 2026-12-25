@@ -1,0 +1,168 @@
+{{define "menu"}}
+<nav class="main-header navbar navbar-expand navbar-white navbar-light">
+    <ul class="navbar-nav">
+        <li class="nav-item">
+            <a class="nav-link" data-widget="pushmenu" href="#" role="button"><i class="fas fa-bars"></i></a>
+        </li>
+    </ul>
+    <ul class="navbar-nav ml-auto">
+        <li class="nav-item mr-2" style="position:relative;">
+            <div class="input-group input-group-sm" style="width:260px;">
+                <input type="text" id="global-search-input" class="form-control" placeholder="Search nodes, configs, modules...">
+                <div class="input-group-append">
+                    <span class="input-group-text"><i class="fas fa-search"></i></span>
+                </div>
+            </div>
+            <div id="global-search-results" class="dropdown-menu show" style="display:none;position:absolute;right:0;top:100%;width:360px;max-height:420px;overflow-y:auto;z-index:1050;"></div>
+        </li>
+        <li class="nav-item dropdown mr-2" id="notifTray" style="display:none;">
+            <a class="nav-link d-flex align-items-center justify-content-center" data-toggle="dropdown" href="#" id="notifBell" title="Notifications" style="position:relative;width:34px;height:34px;padding:0;">
+                <i class="far fa-bell"></i>
+                <span class="badge badge-danger navbar-badge" id="notifBadge" style="display:none;font-size:10px;position:absolute;top:0;right:0;padding:1px 4px;">0</span>
+            </a>
+            <div class="dropdown-menu dropdown-menu-right notif-dropdown" id="notifMenu" style="width:380px;max-height:520px;overflow-y:auto;padding:0;"></div>
+        </li>
+        <li class="nav-item dropdown mr-2">
+            <a class="nav-link d-flex align-items-center justify-content-center border rounded-circle" data-toggle="dropdown" href="#" id="aboutDropdown" style="width:34px;height:34px;padding:0;">
+                <i class="fas fa-question"></i>
+            </a>
+            <div class="dropdown-menu dropdown-menu-right">
+                <a class="dropdown-item" href="#" id="aboutMenuItem"><i class="fas fa-info-circle mr-2"></i>About</a>
+                <a class="dropdown-item" href="https://github.com/openinfraops/powershell-dsc-pullserver/issues" target="_blank" rel="noopener noreferrer"><i class="fas fa-life-ring mr-2"></i>Support</a>
+            </div>
+        </li>
+        <li class="nav-item dropdown">
+            <a class="nav-link" data-toggle="dropdown" href="#" id="userDropdown">
+                <i class="fas fa-user-circle"></i> <span id="userName">User</span>
+            </a>
+            <div class="dropdown-menu dropdown-menu-right">
+                <a class="dropdown-item" href="/web/profile"><i class="fas fa-user mr-2"></i>Profile</a>
+                <a class="dropdown-item" href="#" id="logoutBtn"><i class="fas fa-sign-out-alt mr-2"></i>Logout</a>
+            </div>
+        </li>
+    </ul>
+</nav>
+
+<div class="modal fade" id="aboutModal" tabindex="-1" role="dialog" aria-labelledby="aboutModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-sm" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="aboutModalLabel">About</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <dl class="mb-0">
+                    <dt><i class="fab fa-git-alt mr-1"></i>Build version</dt>
+                    <dd id="aboutBuildVersion">-</dd>
+                    <dt><i class="fas fa-database mr-1"></i>DB version</dt>
+                    <dd id="aboutDbVersion">-</dd>
+                    <div id="aboutReleaseBlock">
+                        <dt><i class="fab fa-github mr-1"></i>Latest release</dt>
+                        <dd id="aboutLatestRelease">-</dd>
+                    </div>
+                </dl>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="{{asset "/web/user_session.js"}}"></script>
+<script src="{{asset "/web/global_search.js"}}"></script>
+<script src="{{asset "/web/notifications.js"}}"></script>
+<aside class="main-sidebar sidebar-dark-primary elevation-4 sidebar-modern">
+    <a href="/web" class="brand-link">
+        <span class="brand-text font-weight-light">DSC Admin Console</span>
+    </a>
+    <div class="sidebar">
+        <nav class="mt-2">
+            {{$admin := or (eq .ActiveMenu "users") (eq .ActiveMenu "saml_config") (eq .ActiveMenu "audit") (eq .ActiveMenu "notifications") (eq .ActiveMenu "dsc_settings")}}
+            <ul class="nav nav-pills nav-sidebar flex-column" data-widget="treeview" role="menu">
+                <li class="nav-item">
+                    <a href="/web" class="nav-link{{if eq .ActiveMenu "dashboard"}} active{{end}}">
+                        <i class="nav-icon fas fa-table"></i>
+                        <p>Dashboard</p>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/web/nodes" class="nav-link{{if eq .ActiveMenu "nodes"}} active{{end}}">
+                        <i class="nav-icon fas fa-server"></i>
+                        <p>Nodes</p>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/web/modules" class="nav-link{{if eq .ActiveMenu "modules"}} active{{end}}">
+                        <i class="nav-icon fas fa-cubes"></i>
+                        <p>Resources</p>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/web/configuration_model" class="nav-link{{if eq .ActiveMenu "configuration_model"}} active{{end}}">
+                        <i class="nav-icon fas fa-file-alt"></i>
+                        <p>Configurations</p>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/web/errors" class="nav-link{{if eq .ActiveMenu "errors"}} active{{end}}">
+                        <i class="nav-icon fas fa-exclamation-triangle"></i>
+                        <p>Errors</p>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/web/scheduler" class="nav-link{{if eq .ActiveMenu "scheduler"}} active{{end}}">
+                        <i class="nav-icon fas fa-clock"></i>
+                        <p>Scheduler</p>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/web/rings/groups" class="nav-link{{if eq .ActiveMenu "rings"}} active{{end}}">
+                        <i class="nav-icon fas fa-layer-group"></i>
+                        <p>Deployment rings</p>
+                    </a>
+                </li>
+                <li class="nav-item has-treeview{{if $admin}} menu-open{{end}}" id="adminMenu" style="display:none;">
+                    <a href="#" class="nav-link">
+                        <i class="nav-icon fas fa-cogs"></i>
+                        <p>
+                            Administration
+                            <i class="right fas fa-angle-left"></i>
+                        </p>
+                    </a>
+                    <ul class="nav nav-treeview">
+                        <li class="nav-item">
+                            <a href="/web/users" class="nav-link{{if eq .ActiveMenu "users"}} active{{end}}">
+                                <i class="fas fa-users nav-icon"></i>
+                                <p>Users</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a disabled href="/web/saml_config" class="nav-link{{if eq .ActiveMenu "saml_config"}} active{{end}}">
+                                <i class="fas fa-key nav-icon"></i>
+                                <p>Authentication</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="/web/admin/audit" class="nav-link{{if eq .ActiveMenu "audit"}} active{{end}}">
+                                <i class="fas fa-list-alt nav-icon"></i>
+                                <p>Audit</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="/web/admin/notifications" class="nav-link{{if eq .ActiveMenu "notifications"}} active{{end}}">
+                                <i class="fas fa-bell nav-icon"></i>
+                                <p>Security notifications</p>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="/web/admin/dsc_settings" class="nav-link{{if eq .ActiveMenu "dsc_settings"}} active{{end}}">
+                                <i class="fas fa-sliders-h nav-icon"></i>
+                                <p>DSC settings</p>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+            </ul>
+        </nav>
+    </div>
+</aside>
+{{end}}

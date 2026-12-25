@@ -1,0 +1,33 @@
+# Public names frozen for 2.x (section 1.8 of FIXES-v2.0.0.md).
+#
+# Additive-only contract: an entry may be ADDED only as part of a deliberate,
+# major-version change, but never removed or renamed without a major version.
+# The contract test (TestContract_PublicNamesAdditiveOnly) fails if the code's
+# set of names for a category differs from the list below. When a new value is
+# intentionally introduced, add it here in the same commit.
+#
+# [gate_states]  group_gate.state and the pull-time GateDecision.State values.
+# [gate_events]  group_gate_events.action values.
+# [empty_dependency] group_rollout_policy.empty_dependency values.
+
+[gate_states]
+open
+closed
+forced_open
+frozen
+manual_wait
+error
+paused
+
+[gate_events]
+open
+closed
+force_open
+freeze
+auto_frozen
+manual_open
+unfreeze
+
+[empty_dependency]
+block
+open

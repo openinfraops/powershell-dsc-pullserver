@@ -1,0 +1,12 @@
+{
+  "name": "powershell-dsc-pullserver-frontend-tests",
+  "private": true,
+  "type": "commonjs",
+  "description": "Node --test harness for the browser JS logic (kept out of the embedded web assets and release artifacts).",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
+  }
+}

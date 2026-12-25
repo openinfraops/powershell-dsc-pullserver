@@ -1,0 +1,48 @@
+{{define "content"}}
+{{template "ringsHeader" .}}
+
+<section class="content">
+  <div class="container-fluid">
+    <div class="card">
+      <div class="card-header">
+        {{template "ringsTabs" "groups"}}
+      </div>
+      <div class="card-body">
+        <div class="d-flex justify-content-end mb-3">
+          <button id="groups-refresh" class="btn btn-outline-primary btn-sm" type="button">
+            <i class="fas fa-sync-alt mr-1"></i>Refresh
+          </button>
+        </div>
+
+        <div class="alert alert-info" role="alert">
+          <strong>Membership priority.</strong> Each ring carries a <em>membership priority</em>
+          (its position). When a node's tags match several rings, the ring with the lowest
+          priority value claims the node: the membership rules are evaluated ring by ring,
+          from the lowest priority to the highest, and the first ring that matches wins.
+          A node therefore belongs to exactly <strong>one</strong> ring at a time, so changing
+          a ring's priority can move nodes to another ring. The <em>release order</em> of the
+          rings is separate — it is set by the dependencies on the Rollout tab, not by this
+          priority.
+        </div>
+
+        <div class="table-responsive">
+          <table id="groups-table" class="display table table-bordered table-sm mb-0" style="width:100%">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Membership priority</th>
+                <th>Members</th>
+                <th>Description</th>
+                <th></th>
+              </tr>
+            </thead>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+{{template "ringsCreateModal" .}}
+<script src="{{asset "/web/groups.js"}}"></script>
+{{end}}
