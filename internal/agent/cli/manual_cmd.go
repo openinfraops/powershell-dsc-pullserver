@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/signal"
 	"strings"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/engine"
@@ -64,7 +66,9 @@ func (a *App) runManual(name string, args []string, action func(*engine.Engine, 
 		logger.SetLevel(logx.LevelDebug)
 	}
 
-	ctx := context.Background()
+	// Ctrl+C ends the run cleanly: the script is killed and the result recorded.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 	if status, err := a.checkLcm(ctx); status != state.LCMNeutral {
 		if err != nil {
 			a.errorf("%s: cannot read the LCM: %v", name, err)

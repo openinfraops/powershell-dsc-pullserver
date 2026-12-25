@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -51,6 +52,10 @@ func New(timeout time.Duration) *Runner {
 		env:        os.Environ,
 	}
 }
+
+// waitDelay bounds the wait for the output pipes once PowerShell has ended or has
+// been killed. A variable for the tests.
+var waitDelay = 5 * time.Second
 
 // SetVerbose makes the apply script print the verbose stream of DSC, copied to
 // w as it comes. A nil w turns it off.
@@ -175,8 +180,12 @@ func (r *Runner) Run(ctx context.Context, s Script) (Result, error) {
 		cmd.Stderr = io.MultiWriter(&stderr, r.verbose)
 	}
 	cmd.Env = r.env()
+	// A stop kills PowerShell, but a process it started can keep the output pipes
+	// open: without a bound, Run would wait for it and the service would not stop.
+	cmd.WaitDelay = waitDelay
 
-	if err := cmd.Run(); err != nil {
+	// ErrWaitDelay: the script succeeded and only its pipes had to be closed.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		// A non-zero exit is not necessarily a hard error: the script writes a
 		// JSON status and a non-zero code to signal a failed apply/test. Capture
 		// both and let the caller decide.
