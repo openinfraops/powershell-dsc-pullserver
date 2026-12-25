@@ -1,0 +1,208 @@
+# Agent CI — build, vet, test and cross-compile checks for dsc-agent.
+#
+# This is the dedicated workflow for the v2.1-agent line. It is intentionally
+# separate from ci.yml (which runs on the server and must not be modified for
+# the agent). The Linux job validates the portable logic and proves the agent
+# cross-compiles for Windows; the Windows job validates the real target.
+#
+# Push to the branch and every pull request run this workload. The workflow
+# only builds/tests, so GITHUB_TOKEN is read-only.
+name: Agent CI
+
+on:
+  push:
+    branches: [v2.1-agent]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (build, vet, test, race, Windows cross-build/vet)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.12'
+
+      - name: Add Go bin to PATH
+        run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Check formatting (gofmt, whole tree)
+        shell: bash
+        run: |
+          set -euo pipefail
+          UNFORMATTED=$(gofmt -l $(git ls-files '*.go'))
+          if [ -n "$UNFORMATTED" ]; then
+            echo "::error::The following Go files are not gofmt-clean:"
+            echo "${UNFORMATTED}"
+            exit 1
+          fi
+
+      - name: Boundary test (agent must not import server packages)
+        run: go test ./internal/agent/ -run 'Boundary' -v
+
+      - name: Test, race
+        run: go test -race -timeout 600s ./...
+
+      - name: Real scripts with stubs (PowerShell 7)
+        run: pwsh -NoProfile -File test/agent-scripts/run.ps1
+
+      - name: Windows cross-build
+        shell: bash
+        run: GOOS=windows go build ./...
+
+      - name: Windows cross-vet
+        shell: bash
+        run: GOOS=windows go vet ./...
+
+  windows:
+    name: Windows (build, vet, tests)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.12'
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Tests (agent packages)
+        # WP2 adds the Windows-tagged tests and the "no listening socket" check,
+        # which enumerate sockets/pipes owned by the process and expect none.
+        run: go test ./internal/agent/... ./test/agent-e2e/...
+
+      - name: Real scripts with stubs (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          .\test\agent-scripts\run.ps1
+          exit $LASTEXITCODE
+
+      - name: Spike, parse check
+        shell: powershell
+        run: |
+          $errors = $null
+          $path = (Resolve-Path .\tools\agent-spike\spike.ps1).Path
+          [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$errors)
+          $errors | ForEach-Object { Write-Host $_ }
+          if ($errors.Count -ne 0) { exit 1 }
+
+      - name: Spike, read-only steps
+        shell: powershell
+        run: |
+          # The DSC cmdlets need WinRM.
+          Set-WSManQuickConfig -Force -SkipNetworkProfileCheck | Out-Null
+          $file = Join-Path $env:RUNNER_TEMP 'spike.json'
+          .\tools\agent-spike\spike.ps1 -Step S01,S09 -ResultsPath $file
+          $j = ConvertFrom-Json (Get-Content -Raw $file)
+          $j.steps | Format-List id, ok, skipped, error
+          if ((@($j.steps | ForEach-Object { $_.id }) -join ',') -ne 'S01,S09') { Write-Host 'wrong steps'; exit 1 }
+          if (@($j.steps | Where-Object { $_.ok -ne $true }).Count -ne 0) { Write-Host 'a step failed'; exit 1 }
+
+      - name: Spike, nothing changes without -Mutate
+        shell: powershell
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'spike-s02.json'
+          .\tools\agent-spike\spike.ps1 -Step S02 -ResultsPath $file
+          $j = ConvertFrom-Json (Get-Content -Raw $file)
+          if (@($j.steps).Count -ne 1 -or $j.steps[0].skipped -ne $true) { Write-Host 'S02 is not skipped'; exit 1 }
+          if (@(Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq 'CN=dsc-agent-spike' }).Count -ne 0) { Write-Host 'a certificate exists'; exit 1 }
+
+      - name: Build dsc-agent.exe
+        shell: powershell
+        run: |
+          go build -o dsc-agent.exe ./cmd/dsc-agent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash dsc-agent.exe -Algorithm SHA256 | Out-File SHA256SUMS.txt
+
+      - name: Upload the binary and its checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dsc-agent-windows-unsigned
+          path: |
+            dsc-agent.exe
+            SHA256SUMS.txt
+          if-no-files-found: error
+
+  # The spike on disposable machines, only when it or the scripts of the agent changed.
+  # It informs, it never blocks: a red step is a result to read in the artifact.
+  spike-changed:
+    name: Spike (did it change?)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Compare with the previous push
+        id: diff
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          # A new branch or a forced push has no usable previous commit: run.
+          RUN=true
+          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- tools/agent-spike internal/agent/scripts; then RUN=false; fi
+          fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+
+  spike:
+    name: Spike (${{ matrix.os }})
+    needs: spike-changed
+    if: needs.spike-changed.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Start WinRM (DSC needs it)
+        shell: powershell
+        run: Set-WSManQuickConfig -Force -SkipNetworkProfileCheck
+
+      - name: Run every step
+        shell: powershell
+        run: .\tools\agent-spike\spike.ps1 -All -Mutate -WaitMinutes 0 -ResultsPath .\spike-results-${{ matrix.os }}.json
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: spike-results-${{ matrix.os }}
+          path: spike-results-${{ matrix.os }}.json

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/moflib"
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
@@ -16,7 +17,7 @@ import (
 //
 // Both identifiers are configuration_model ids. The MOF blobs are decoded to
 // UTF-8 text (handling UTF-8/UTF-16 BOM and inline encodings) via
-// decodeMOFText, then returned as `left` and `right` so the comparison can be
+// moflib.DecodeText, then returned as `left` and `right` so the comparison can be
 // computed client-side without exposing encoding concerns to the UI.
 func ConfigurationModelDiffHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -60,8 +61,8 @@ func ConfigurationModelDiffHandler(dbConn *sql.DB) http.HandlerFunc {
 			"name":       cm.Name,
 			"other_id":   other.ID,
 			"other_name": other.Name,
-			"left":       decodeMOFText(cm.MofFile),
-			"right":      decodeMOFText(other.MofFile),
+			"left":       moflib.DecodeText(cm.MofFile),
+			"right":      moflib.DecodeText(other.MofFile),
 		})
 	}
 }

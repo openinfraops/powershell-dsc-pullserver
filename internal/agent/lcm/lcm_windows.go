@@ -1,0 +1,19 @@
+//go:build windows
+
+package lcm
+
+import (
+	"time"
+
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/psrun"
+)
+
+// lcmScriptTimeout bounds one LCM script. Compiling and applying a
+// meta-configuration can be slow, so it is generous.
+const lcmScriptTimeout = 5 * time.Minute
+
+func newPlatformManager(protectedDir string) Manager {
+	r := psrun.New(lcmScriptTimeout)
+	r.SetScriptDir(protectedDir)
+	return &scriptManager{run: r, workDir: protectedDir}
+}

@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/moflib"
 )
 
 // FuzzExtractModuleInfo fuzzes the .psd1 module-version extractor used by the
@@ -114,6 +116,6 @@ func FuzzDecodeMOFText(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, content []byte) {
-		_ = decodeMOFText(content)
+		_ = moflib.DecodeText(content)
 	})
 }
