@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -72,5 +73,41 @@ func TestOverlayPrecedence(t *testing.T) {
 	// A file not present in the override dir still resolves from the embed.
 	if _, err := fs.ReadFile(f, "templates/menu.tmpl"); err != nil {
 		t.Fatalf("embedded templates/menu.tmpl not readable through overlay: %v", err)
+	}
+}
+
+// TestWebAssetsHaveNoInlineScript verifies that no first-party web asset contains
+// a script tag. The Content-Security-Policy is script-src 'self', so a script
+// injected through generated HTML is blocked by the browser and its handlers
+// never run. The vendored libraries are not checked.
+func TestWebAssetsHaveNoInlineScript(t *testing.T) {
+	checked := 0
+	err := fs.WalkDir(FS, "web", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path == "web/vendor" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		content, err := fs.ReadFile(FS, path)
+		if err != nil {
+			return err
+		}
+		checked++
+		for i, line := range bytes.Split(content, []byte("\n")) {
+			if bytes.Contains(bytes.ToLower(line), []byte("<script")) {
+				t.Errorf("%s:%d contains \"<script\": inline scripts are blocked by the CSP, use a delegated handler instead", path, i+1)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk web assets: %v", err)
+	}
+	if checked == 0 {
+		t.Fatal("no web asset was checked")
 	}
 }
