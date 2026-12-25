@@ -17,6 +17,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# >>> shared: cim-session
+# A DSC cmdlet goes through WinRM even on the local machine, and WinRM can follow
+# the system proxy (HTTP 502). The session asks for no proxy. An empty table keeps
+# the default behaviour when the session cannot be opened.
+function New-LocalCimArgs([string]$computer) {
+    try {
+        $option = New-CimSessionOption -ProxyType None
+        return @{ CimSession = (New-CimSession -ComputerName $computer -SessionOption $option -ErrorAction Stop 3>$null) }
+    } catch {
+        [Console]::Error.WriteLine("cim-session: not opened, default used: $($_.Exception.Message)")
+        return @{}
+    }
+}
+# <<< shared: cim-session
+
 # >>> shared: ascii-json
 function ConvertTo-AsciiJson([string]$json) {
     # Windows PowerShell writes a redirected stdout in the console code page, not in
@@ -91,6 +106,9 @@ if ($mof.Count -ne 1) {
     Write-Result $false $false @("apply: $($mof.Count) .mof files in the run directory, want 1") @()
 }
 
+# Start-DscConfiguration -Path takes <computer>.mof: the session must name it.
+$cim = New-LocalCimArgs $mof[0].BaseName
+
 # DSC keeps StartDate to the second at best: compare with the whole second.
 $started = (Get-Date).ToUniversalTime()
 $started = $started.AddTicks(-($started.Ticks % [TimeSpan]::TicksPerSecond))
@@ -102,7 +120,7 @@ $errors = @()
 $params = @{ Path = $RunDir; Wait = $true; Verbose = $false; ErrorAction = 'Stop' }
 if ($Force) { $params.Force = $true }
 try {
-    Start-DscConfiguration @params 3>$null | Out-Null
+    Start-DscConfiguration @cim @params 3>$null | Out-Null
 } catch {
     # Usual when a resource fails: the run status is still read and reported.
     $errors += [string]$_.Exception.Message
@@ -110,7 +128,7 @@ try {
 
 $run = $null
 try {
-    $run = @(Get-DscConfigurationStatus -ErrorAction Stop 3>$null)[0]
+    $run = @(Get-DscConfigurationStatus @cim -ErrorAction Stop 3>$null)[0]
 } catch {
     $errors += "Get-DscConfigurationStatus failed: $($_.Exception.Message)"
 }
@@ -132,7 +150,7 @@ if ([bool]$run.RebootRequested) {
 }
 
 try {
-    $test = Test-DscConfiguration -Detailed -ErrorAction Stop 3>$null
+    $test = Test-DscConfiguration @cim -Detailed -ErrorAction Stop 3>$null
     if ($null -eq $test) { throw 'no result' }
     if (-not [bool]$test.InDesiredState) {
         $ok = $false

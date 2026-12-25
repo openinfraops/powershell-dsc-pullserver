@@ -16,6 +16,22 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
+# >>> shared: cim-session
+# A DSC cmdlet goes through WinRM even on the local machine, and WinRM can follow
+# the system proxy (HTTP 502). The session asks for no proxy. An empty table keeps
+# the default behaviour when the session cannot be opened.
+function New-LocalCimArgs([string]$computer) {
+    try {
+        $option = New-CimSessionOption -ProxyType None
+        return @{ CimSession = (New-CimSession -ComputerName $computer -SessionOption $option -ErrorAction Stop 3>$null) }
+    } catch {
+        [Console]::Error.WriteLine("cim-session: not opened, default used: $($_.Exception.Message)")
+        return @{}
+    }
+}
+# <<< shared: cim-session
+$cim = New-LocalCimArgs 'localhost'
+
 [DscLocalConfigurationManager()]
 Configuration DscAgentNeutralLcm {
     param([string]$Certificate)
@@ -35,7 +51,7 @@ try {
     # Streams 1 and 3 are dropped: the compilation prints a file object, and
     # warnings would reach stdout.
     DscAgentNeutralLcm -Certificate $CertificateID -OutputPath $out 3>$null | Out-Null
-    Set-DscLocalConfigurationManager -Path $out -Force -ErrorAction Stop 3>$null | Out-Null
+    Set-DscLocalConfigurationManager @cim -Path $out -Force -ErrorAction Stop 3>$null | Out-Null
 } catch {
     $failure = [string]$_.Exception.Message
 } finally {

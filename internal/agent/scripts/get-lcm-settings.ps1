@@ -9,6 +9,22 @@
 param()
 $ErrorActionPreference = 'Stop'
 
+# >>> shared: cim-session
+# A DSC cmdlet goes through WinRM even on the local machine, and WinRM can follow
+# the system proxy (HTTP 502). The session asks for no proxy. An empty table keeps
+# the default behaviour when the session cannot be opened.
+function New-LocalCimArgs([string]$computer) {
+    try {
+        $option = New-CimSessionOption -ProxyType None
+        return @{ CimSession = (New-CimSession -ComputerName $computer -SessionOption $option -ErrorAction Stop 3>$null) }
+    } catch {
+        [Console]::Error.WriteLine("cim-session: not opened, default used: $($_.Exception.Message)")
+        return @{}
+    }
+}
+# <<< shared: cim-session
+$cim = New-LocalCimArgs 'localhost'
+
 # >>> shared: ascii-json
 function ConvertTo-AsciiJson([string]$json) {
     # Windows PowerShell writes a redirected stdout in the console code page, not in
@@ -20,7 +36,7 @@ function ConvertTo-AsciiJson([string]$json) {
 
 try {
     # Stream 3 (warnings) would reach stdout and break the JSON.
-    $lcm = Get-DscLocalConfigurationManager -ErrorAction Stop 3>$null
+    $lcm = Get-DscLocalConfigurationManager @cim -ErrorAction Stop 3>$null
     if ($null -eq $lcm) { throw 'no settings returned' }
     if (-not $lcm.RefreshMode -or -not $lcm.ConfigurationMode) { throw 'RefreshMode or ConfigurationMode is empty' }
 } catch {

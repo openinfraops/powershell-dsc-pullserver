@@ -187,13 +187,13 @@ func All() []Script {
 // It is kept in sync with the actual .ps1 files; a mismatch causes Load to fail
 // (WP6). Regenerate with: Get-FileHash internal/agent/scripts/*.ps1 -Algorithm SHA256.
 var hashes = map[string]string{
-	"lcm.ps1":                   "14094022b1b0da4c81137d2ea0cf43a5e8d89d71f49e12c7efd1da2b069cbdd0",
-	"apply.ps1":                 "ff2419d1f519097db86fdece6031f6f2b13dac11eef666bc2bf8fae36e844945",
-	"report.ps1":                "a339a3dff990a74bc49630b724fc2d5834e6cc7f9965cc179d1e607c0c194ffd",
-	"test-state.ps1":            "3fdd34b9a8f48c7fc80b2641bf2ba1305b5a91f7d4d36cc75eaab917a0d088fd",
-	"get-lcm-settings.ps1":      "2aa4280b080ccf7c5c4e0431807ffee34277aa71f1990a4c4db0ea1f8e9b6b6c",
-	"set-lcm-agent-mode.ps1":    "65ecb230069aac4ee65657694aef3839e133f03644b84f527c0bd6414b906520",
-	"restore-lcm-mode.ps1":      "719ea4c50c2fa7f7d0826dc98fed465aee6c0bd2eeb5f1eae57c14f13b497cb4",
+	"lcm.ps1":                   "8b91fcc5360e990f7b2aee6288e4ccc2a76def982c14bddea6ae20ef31a4d626",
+	"apply.ps1":                 "19cd1aaa2f2d607b8194e7da0f3fcfd32ec4f3515385e549743d7c4f73adb825",
+	"report.ps1":                "d279676b167e7d5317f6e0ccade7cc18da1336a2b3472da4e3a613e7870276c7",
+	"test-state.ps1":            "06817f3498c3af16ecd9b28812dccfc4a419c36b0a16c57a619f8705f20c4156",
+	"get-lcm-settings.ps1":      "a11ff9567775d112c21c6b76b2969b54fc58a9967b8083a1e707cb588dad9b27",
+	"set-lcm-agent-mode.ps1":    "6fa0d385dcd42b907e1b7f46213260db5a15d7a77b34f80e83d89b3dec2daea9",
+	"restore-lcm-mode.ps1":      "7c7944cb67d1311226e6435186f107c6353a99541fbae7d17f00027861f8d97f",
 	"new-agent-certificate.ps1": "621ae07505a0147d5b3f926718f56f73a0bf61e149bfc5a8bd63b7aa9e5c0cf5",
 }
 
