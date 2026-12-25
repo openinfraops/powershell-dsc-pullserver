@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -60,17 +61,35 @@ func Install(opts Options) error {
 		return fmt.Errorf("install: set recovery on failures: %w", err)
 	}
 
-	// Register the Application event-log source with the binary as its message
-	// file (Error + Warning + Info). If it is already registered, eventlog.Install
-	// fails with "already exists"; treat it as a no-op by confirming Open works.
-	if err := eventlog.Install(EventSource, opts.ExePath, false, uint32(eventlog.Error|eventlog.Warning|eventlog.Info)); err != nil {
-		if l, _ := eventlog.Open(EventSource); l != nil {
-			_ = l.Close()
-		} else {
-			return fmt.Errorf("install: register event log source: %w", err)
-		}
+	if err := registerEventSource(); err != nil {
+		return fmt.Errorf("install: register event log source: %w", err)
 	}
 	return nil
+}
+
+// messageFile is the message file of the event source: a file of the .NET Framework
+// 4, which DSC needs, with a "%1" message for every event ID. It is not dsc-agent.exe:
+// the binary has no message table, and a program that reads the event log loads the
+// message file and can keep it open, which blocks the replacement of the binary while
+// the service is stopped.
+const (
+	messageFile    = `%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll`
+	eventSourceKey = `SYSTEM\CurrentControlSet\Services\EventLog\Application\` + EventSource
+)
+
+// registerEventSource registers the Application event-log source, or corrects the
+// message file of a source that an older version registered.
+func registerEventSource() error {
+	installErr := eventlog.Install(EventSource, messageFile, true, uint32(eventlog.Error|eventlog.Warning|eventlog.Info))
+	if installErr == nil {
+		return nil
+	}
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, eventSourceKey, registry.SET_VALUE)
+	if err != nil {
+		return errors.Join(installErr, err)
+	}
+	defer key.Close()
+	return key.SetExpandStringValue("EventMessageFile", messageFile)
 }
 
 // stopTimeout bounds the wait for the service to stop: a running script has to end.

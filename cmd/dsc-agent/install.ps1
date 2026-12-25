@@ -59,6 +59,29 @@ function Write-RebootDifference {
     }
 }
 
+# Install-Binary replaces the binary. Windows says that the service is stopped just
+# before its process ends, and a program that reads the event log can keep the old
+# binary open. A file in use cannot be overwritten but it can be renamed.
+function Install-Binary {
+    for ($i = 0; $i -lt 30; $i++) {
+        if (-not (Get-Process -Name 'dsc-agent' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    # Left by earlier upgrades: removed as soon as nothing uses them.
+    Get-ChildItem -LiteralPath $ProgramDir -Filter 'dsc-agent.exe.old-*' -File | Remove-Item -Force -ErrorAction SilentlyContinue
+    if (-not (Test-Path -LiteralPath $exe)) { Copy-Item -LiteralPath $BinaryPath -Destination $exe; return }
+    $old = "$exe.old-$([DateTime]::UtcNow.Ticks)"
+    Move-Item -LiteralPath $exe -Destination $old
+    try {
+        Copy-Item -LiteralPath $BinaryPath -Destination $exe
+    } catch {
+        Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
+        Move-Item -LiteralPath $old -Destination $exe
+        throw
+    }
+    Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+}
+
 # --- 1. Checks: nothing is changed before all of them pass -------------------
 if (-not [Environment]::Is64BitProcess) { throw 'Run this script in a 64-bit PowerShell. Nothing was changed.' }
 if ($BinaryPath -eq '') { $BinaryPath = Join-Path $PSScriptRoot 'dsc-agent.exe' }
@@ -87,7 +110,7 @@ $service = Get-Service -Name 'DscAgent' -ErrorAction SilentlyContinue
 if ($service -and $service.Status -ne 'Stopped') { Stop-Service -Name 'DscAgent' -Force }
 
 if (-not (Test-Path -LiteralPath $ProgramDir)) { New-Item -ItemType Directory -Path $ProgramDir | Out-Null }
-if ($BinaryPath -ne $exe) { Copy-Item -LiteralPath $BinaryPath -Destination $exe -Force }
+if ($BinaryPath -ne $exe) { Install-Binary }
 if ($writeConfig) {
     if (-not (Test-Path -LiteralPath $DataDir)) { New-Item -ItemType Directory -Path $DataDir | Out-Null }
     # No byte-order mark: Set-Content -Encoding UTF8 of Windows PowerShell writes one.

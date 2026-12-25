@@ -63,6 +63,15 @@ $install['install: upgrade keeps config.json'] = {
     Assert-Calls $r 0 "config validate $($n.Config) | Stop-Service | install | lcm neutralise | Start-Service"
     Assert ([IO.File]::ReadAllText($n.Config) -eq 'operator settings') 'config.json was overwritten'
 }
+$install['install: upgrade replaces the binary'] = {
+    $n = New-Node; New-Item -ItemType Directory -Path $n.Program | Out-Null
+    $exe = Join-Path $n.Program 'dsc-agent.exe'
+    [IO.File]::WriteAllText($exe, 'old'); [IO.File]::WriteAllText("$exe.old-1", 'older')
+    $r = Invoke-Install $n @('-ConfigTemplate', $n.Template) @{}
+    Assert ($r.ExitCode -eq 0) "exit code $($r.ExitCode): $($r.Stderr)"
+    Assert ([IO.File]::ReadAllText($exe) -eq [IO.File]::ReadAllText($n.Binary)) 'the binary was not replaced'
+    Assert (@(Get-ChildItem -LiteralPath $n.Program -Force).Count -eq 1) 'an old binary was left'
+}
 $install['install: warns about other reboot settings'] = {
     $n = New-Node
     [IO.File]::WriteAllText((Join-Path $n.Stub 'lcm.json'), '{"refresh_mode":"Pull","configuration_mode":"ApplyAndMonitor","reboot_node_if_needed":true,"action_after_reboot":"StopConfiguration"}')
