@@ -8,6 +8,21 @@ database and logging paths, and fixes the documentation. The database schema is
 changed once (migration `0002_v2_0_0`); a server that has never run 2.0.0 will
 refuse to start against a database that is already newer than the binary.
 
+## Known issues
+
+- Only the first configuration of a node, in alphabetical order, goes through the gates.
+  A new version of another one can reach the last ring without any validation. Link one
+  configuration per node until this is fixed ([#37](https://github.com/openinfraops/powershell-dsc-pullserver/issues/37)).
+- A manual freeze and the global pause have no effect on a ring whose gate is disabled ([#38](https://github.com/openinfraops/powershell-dsc-pullserver/issues/38)).
+- A new node can close the next rings before it could report ([#39](https://github.com/openinfraops/powershell-dsc-pullserver/issues/39)).
+- The first download of a new node is not recorded as served ([#40](https://github.com/openinfraops/powershell-dsc-pullserver/issues/40)). An approval can
+  then still be undone, and a first apply that fails without reporting a checksum is not
+  counted as a failure of the ring: if the ring is frozen, that node cannot retry.
+- A node in maintenance can still download its configuration ([#41](https://github.com/openinfraops/powershell-dsc-pullserver/issues/41)).
+- The console can show another gate state than the one nodes get ([#12](https://github.com/openinfraops/powershell-dsc-pullserver/issues/12), [#42](https://github.com/openinfraops/powershell-dsc-pullserver/issues/42)).
+- "Recompute configuration" compiles nothing when compile-on-registration is off ([#7](https://github.com/openinfraops/powershell-dsc-pullserver/issues/7)).
+- The trash is never purged on SQLite ([#8](https://github.com/openinfraops/powershell-dsc-pullserver/issues/8)).
+
 ## Breaking changes
 
 > Read these first. They change the behaviour of an existing deployment on
@@ -398,6 +413,39 @@ See "Upgrade by a DBA" in `doc/installation.md`.
 - The rollout guide, the storage notes and the roadmap were updated; a
   documentation-review pass corrected wrong statements and documented
   previously-undocumented routes.
+
+### Fixes made between rc4 and rc5
+
+- **A node that fails its first apply can try again.** When its failure froze the ring
+  automatically, the server also refused the configuration to that node, so neither
+  could recover. A node whose last report is a failure of the current version is now
+  still served that version. A manual freeze and the global pause still hold every node.
+- **A manual approval survives a node that joins or leaves the ring**, as long as the
+  approved nodes that remain keep the same configuration. The nodes covered are recorded
+  with the approval (migration `0005_v2_0_0_approved_members`). A new version still
+  needs its own approval.
+- A ring without any node can no longer be approved (`409`).
+- **A Git sync no longer undoes an automatic freeze.** Every compiled node was set back to
+  `pending_apply`, which cleared its failure and reopened its ring. A MOF that only
+  differs by its compilation date is no longer a new version either, so an unrelated
+  commit keeps the state of the nodes and the approvals.
+- **Error and drift alerts use the current time.** They used the start time of the server:
+  an open drift was only reported once, and an error stayed "new" until the next restart.
+- **A node is compiled again when its certificate is replaced**, as soon as it presents
+  the new one (rotation, new registration or approval), whatever
+  `compile_configuration_on_node_registration` is. Its MOF stayed encrypted for the
+  previous certificate until the next commit. A MOF with encrypted credentials is then a
+  new version: it goes through the gates and a manual ring asks for an approval.
+- **Windows scripts.** Uninstalling no longer deletes a SQLite database that is in the
+  installation directory: it is first copied to `%ProgramData%\go-dsc-pull`. The install
+  and update scripts ask Windows to restart the service after a failure, and an update
+  keeps the read access of a service account other than `LocalSystem`.
+- On SQL Server, the report of a node without a linked configuration no longer waits for
+  its own transaction.
+- The gate history of a ring is displayed again.
+- **The last active administrator can no longer be deleted, disabled or given another
+  role** (`409`), including when two administrators do it to each other at the same time.
+  The role that an identity provider sends at a SAML login is still applied as is.
 
 ## Upgrade notes
 

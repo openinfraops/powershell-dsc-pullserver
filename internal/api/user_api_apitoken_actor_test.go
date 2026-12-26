@@ -238,3 +238,33 @@ func TestUpdateUserAudit_APITokenActorResolved(t *testing.T) {
 		t.Fatalf("audit details must not contain a password/hash: %q", details)
 	}
 }
+
+// The three routes answer 409, with the reason, for the last active administrator.
+func TestLastAdminIsRefused(t *testing.T) {
+	database := newUserActorTestDB(t)
+	setUserActorAppConfig(t)
+	id := seedUserRow(t, database, "root@example.com", "x")
+	if _, err := database.Exec(`UPDATE users SET role = 'admin', is_active = 1 WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		handler             http.HandlerFunc
+		method, query, body string
+	}{
+		"delete":  {DeleteUserHandler(database), http.MethodDelete, "", ""},
+		"disable": {SetUserActiveHandler(database), http.MethodPost, "?active=0", ""},
+		"update":  {UpdateUserHandler(database), http.MethodPut, "", `{"email":"root@example.com","role":"user","is_active":true}`},
+	} {
+		req := httptest.NewRequest(c.method, "/api/v1/users/"+itoa(id)+c.query, strings.NewReader(c.body))
+		req.SetPathValue("id", itoa(id))
+		rec := httptest.NewRecorder()
+		c.handler(rec, withAPITokenContext(req, id))
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "last active administrator") {
+			t.Errorf("%s: %d %s, want 409 with the reason", name, rec.Code, rec.Body)
+		}
+	}
+	var n int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM audit`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d audit entries for refused changes, want none (%v)", n, err)
+	}
+}

@@ -41,11 +41,7 @@ func TestMSSQL_ManualApproval(t *testing.T) {
 	}
 	ck := seedConfig(t, db, "cfg", "mof-content")
 	rolloutSeedAgent(t, db, "a1", "NODE-A1", "cfg", ck, "Success")
-	// The aggregated progress and servedMembersSinceApproval read cached
-	// membership from agents.effective_group_id, so pin it directly.
-	if _, err := db.Exec(`UPDATE agents SET effective_group_id = ? WHERE agent_id = 'a1'`, gid); err != nil {
-		t.Fatalf("pin effective_group_id: %v", err)
-	}
+	assignAgent(t, db, "a1", gid)
 
 	setRolloutMaster(t, db, true)
 	if err := SaveRolloutPolicy(db, "mssql", RolloutPolicy{GroupID: gid, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
@@ -84,6 +80,20 @@ func TestMSSQL_ManualApproval(t *testing.T) {
 	}
 	if len(events) == 0 || events[0].Action != GateEventManualOpen {
 		t.Fatalf("expected a manual_open event, got %+v", events)
+	}
+
+	// A node that joins keeps the approval, which then covers it.
+	rolloutSeedAgent(t, db, "a2", "NODE-A2", "cfg", "", "pending_apply")
+	assignAgent(t, db, "a2", gid)
+	if _, err := ensureGroupGateRefreshed(db, "mssql", gid, "manual-ring", currentGroupVersion(db, gid), currentConfigRevision(db)); err != nil {
+		t.Fatalf("refresh after a join: %v", err)
+	}
+	joined, err := GetGroupGate(db, gid)
+	if err != nil {
+		t.Fatalf("GetGroupGate (joined): %v", err)
+	}
+	if joined.State != GateStateOpen || joined.ApprovedVersion == gate.ApprovedVersion || joined.ApprovedBy != actor {
+		t.Fatalf("approval after a join: %+v", joined)
 	}
 
 	// Undo before any node is served -> success, ring back to manual_wait, the

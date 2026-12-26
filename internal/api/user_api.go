@@ -455,6 +455,16 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
+// accountError answers 409 with the reason when the change would remove the last
+// active administrator, and a generic 500 otherwise.
+func accountError(w http.ResponseWriter, r *http.Request, label string, err error) {
+	if errors.Is(err, store.ErrLastAdmin) {
+		conflictError(w, r, label, err)
+		return
+	}
+	internalError(w, r, label, err)
+}
+
 // Update user
 func UpdateUserHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -464,16 +474,9 @@ func UpdateUserHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Bad request", http.StatusBadRequest)
 			return
 		}
-		_, err := db.Exec("UPDATE users SET first_name=?, last_name=?, email=?, role=?, is_active=?, last_logon_date=? WHERE id=?", u.FirstName, u.LastName, u.Email, u.Role, u.IsActive, u.LastLogonDate, id)
-		if err != nil {
-			internalError(w, r, "user_api: update user", err)
+		if err := store.UpdateUser(db, id, u); err != nil {
+			accountError(w, r, "user_api: update user", err)
 			return
-		}
-		if !u.IsActive {
-			if err := store.SetUserActive(db, id, false); err != nil {
-				internalError(w, r, "user_api: end sessions of disabled user", err)
-				return
-			}
 		}
 		// Audit: user update is a documented audited event. Record the actor,
 		// the target account and non-secret details — never the password/hash.
@@ -499,7 +502,7 @@ func DeleteUserHandler(db *sql.DB) http.HandlerFunc {
 		}
 		err := store.DeleteUser(db, id)
 		if err != nil {
-			internalError(w, r, "user_api: delete user", err)
+			accountError(w, r, "user_api: delete user", err)
 			return
 		}
 		// Audit suppression
@@ -529,7 +532,7 @@ func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
 		}
 		err := store.SetUserActive(db, id, isActive == 1)
 		if err != nil {
-			internalError(w, r, "user_api: set user active", err)
+			accountError(w, r, "user_api: set user active", err)
 			return
 		}
 		// Audit activation/deactivation

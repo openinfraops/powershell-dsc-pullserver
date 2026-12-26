@@ -225,7 +225,6 @@ func errorDetectionTask(cfg config.HTTPConfig) service.ScheduledTask {
 	enabled := cfg.EnableErrorDetection
 	interval := intervalFromMins(cfg.ErrorDetectionIntervalMins, 5)
 	detParams := store.ErrorDetectionParams{
-		Now:              time.Now().UTC(),
 		SpikeMinNodes:    5,
 		SpikePercent:     10,
 		NewWindow:        24 * time.Hour,
@@ -259,7 +258,10 @@ func errorDetectionTask(cfg config.HTTPConfig) service.ScheduledTask {
 		Enabled:     enabled,
 		Interval:    interval,
 		Run: func(dbConn *sql.DB, driver string) (string, error) {
-			results, err := store.RunErrorDetection(dbConn, detParams)
+			// The task is built once: the time is the one of each run.
+			params := detParams
+			params.Now = time.Now().UTC()
+			results, err := store.RunErrorDetection(dbConn, params)
 			if err != nil {
 				logs.Errorf("[ERROR DETECTION] %v", err)
 				return "", err
@@ -310,7 +312,6 @@ func driftDetectionTask(dbConn *sql.DB, cfg config.HTTPConfig) service.Scheduled
 	enabled := dcfg.Enabled
 	interval := intervalFromMins(int(dcfg.Interval/time.Minute), 5)
 	detParams := store.DriftDetectionParams{
-		Now:       time.Now().UTC(),
 		Repeat:    dcfg.Repeat,
 		Period:    dcfg.Period,
 		Threshold: dcfg.Threshold,
@@ -324,7 +325,10 @@ func driftDetectionTask(dbConn *sql.DB, cfg config.HTTPConfig) service.Scheduled
 		Enabled:     enabled,
 		Interval:    interval,
 		Run: func(dbConn *sql.DB, driver string) (string, error) {
-			events, err := store.RunDriftDetection(dbConn, detParams)
+			// The task is built once: the time is the one of each run.
+			params := detParams
+			params.Now = time.Now().UTC()
+			events, err := store.RunDriftDetection(dbConn, params)
 			if err != nil {
 				logs.Errorf("[DRIFT DETECTION] %v", err)
 				return "", err

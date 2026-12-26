@@ -100,10 +100,11 @@ func certificateReplaced(oldThumb, newThumb string) bool {
 // validCurrentCertificateDER). After a certificate replacement the previously
 // compiled MOF is stale: it is encrypted for the PREVIOUS certificate, so the
 // node — which now holds the new private key — can no longer decrypt those
-// credentials. needs_recompile is the trigger that (re)compiles the MOF with the
+// credentials. needs_recompile records that the MOF must be compiled again with the
 // new certificate. It is deliberately NOT recompiled here: after a rotation the
 // node's certificate_der is still the OLD certificate until the node presents
-// its new certificate at the next TLS handshake (refreshAgentCertificateDER), so
+// its new certificate at the next TLS handshake (refreshAgentCertificateDER, which
+// then starts the compilation), so
 // an immediate recompile would produce a MOF without an injected credential.
 func markNodeRecompileOnCertificateReplace(database *sql.DB, agentId, oldThumb, newThumb string) {
 	if database == nil || agentId == "" || !certificateReplaced(oldThumb, newThumb) {

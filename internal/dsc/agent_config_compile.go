@@ -15,12 +15,19 @@ import (
 // compilation is not enabled or the repository is incomplete (nothing to do).
 func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
 	repoSettings, err := store.GetConfigurationRepoSettings(database)
-	if err != nil || !repoSettings.CompileOnNodeRegistration {
+	if err != nil || !repoSettings.CompileOnNodeRegistration || !repositoryConfigured(repoSettings) {
 		return nil
 	}
-	if strings.TrimSpace(repoSettings.URL) == "" || strings.TrimSpace(repoSettings.Directory) == "" || strings.TrimSpace(repoSettings.CompilerScript) == "" {
-		return nil
-	}
+	return compileNodeFrom(database, repoSettings, agentId, nodeName)
+}
+
+// repositoryConfigured reports whether the server has what it takes to compile.
+func repositoryConfigured(s store.ConfigurationRepoSettings) bool {
+	return strings.TrimSpace(s.URL) != "" && strings.TrimSpace(s.Directory) != "" && strings.TrimSpace(s.CompilerScript) != ""
+}
+
+// compileNodeFrom compiles the configuration of one node from the repository.
+func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentId, nodeName string) error {
 	nodeTags, _ := store.GetLegacyCompilationTags(database, agentId)
 	if nodeTags == nil {
 		nodeTags = map[string][]string{}
@@ -74,6 +81,57 @@ func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
 // has already responded, so it runs on its own goroutine using the injected pool
 // (which is safe: the pool is owned by the server and outlives a request).
 func TriggerNodeRecompileAsync(dbConn *sql.DB, agentId, nodeName string) {
+	recompileAsync(dbConn, agentId, nodeName, compileNodeConfig)
+}
+
+// compileForCertificate compiles a node whose certificate was replaced. A variable, so
+// that the tests need neither a repository nor PowerShell.
+var compileForCertificate = func(database *sql.DB, agentID, nodeName string) error {
+	settings, err := store.GetConfigurationRepoSettings(database)
+	if err != nil {
+		return err
+	}
+	return compileNodeFrom(database, settings, agentID, nodeName)
+}
+
+// RecompileForCertificateAsync compiles a node again after its certificate was
+// replaced: the credentials of its MOF are encrypted for the previous one. It does not
+// depend on compile_configuration_on_node_registration, which is about new nodes.
+// Without a repository there is nothing to compile from and needs_recompile stays set.
+//
+// It only acts when the node is marked needs_recompile and its new certificate is
+// known. It reports whether a compilation was started.
+func RecompileForCertificateAsync(dbConn *sql.DB, agentID string) bool {
+	return recompileForCertificate(dbConn, agentID, false)
+}
+
+// recompileForCertificate is RecompileForCertificateAsync. With replaced, the caller saw
+// the certificate change and the mark is not needed: a compilation of the same node
+// that was already running clears it when it ends.
+func recompileForCertificate(dbConn *sql.DB, agentID string, replaced bool) bool {
+	var marked int
+	var nodeName string
+	found, err := store.QueryOptional(dbConn.QueryRow(`SELECT CAST(COALESCE(needs_recompile, 0) AS INT), COALESCE(node_name, '') FROM agents WHERE agent_id = ? AND deleted_at IS NULL`, agentID), &marked, &nodeName)
+	if err != nil {
+		logs.Errorf("[RECOMPILE] Error reading agent %s after its certificate was replaced: %v", agentID, err)
+		return false
+	}
+	if !found || (marked == 0 && !replaced) || nodeName == "" {
+		return false
+	}
+	if der, err := store.GetAgentCurrentCertificateDER(dbConn, agentID); err != nil || der == "" {
+		return false // the node has not presented its new certificate yet
+	}
+	if settings, err := store.GetConfigurationRepoSettings(dbConn); err != nil || !repositoryConfigured(settings) {
+		logs.Warnf("[RECOMPILE] The certificate of %s was replaced and no configuration repository is set: publish its MOF again if it has encrypted credentials", nodeName)
+		return false
+	}
+	logs.Infof("[RECOMPILE] The certificate of %s was replaced: compiling its configuration again", nodeName)
+	recompileAsync(dbConn, agentID, nodeName, compileForCertificate)
+	return true
+}
+
+func recompileAsync(dbConn *sql.DB, agentId, nodeName string, compile func(*sql.DB, string, string) error) {
 	finish := service.MarkNodeCompileStart(nodeName)
 	go func() {
 		defer finish()
@@ -84,7 +142,7 @@ func TriggerNodeRecompileAsync(dbConn *sql.DB, agentId, nodeName string) {
 		if dbConn == nil {
 			return
 		}
-		if err := compileNodeConfig(dbConn, agentId, nodeName); err != nil {
+		if err := compile(dbConn, agentId, nodeName); err != nil {
 			logs.Errorf("[RECOMPILE] Compilation failed for %s: %v", nodeName, err)
 			return
 		}

@@ -156,3 +156,42 @@ func TestBuildScheduledTasks(t *testing.T) {
 		}
 	}
 }
+
+// The tasks are built once, at start-up: each run must use the current time.
+func TestDetectionTasksUseTheCurrentTime(t *testing.T) {
+	old := config.Current
+	config.Current = &config.AppConfig{
+		Database:      config.DBConfig{Driver: "sqlite"},
+		DSCPullServer: config.HTTPConfig{EnableErrorDetection: true, EnableDriftDetection: true},
+	}
+	t.Cleanup(func() { config.Current = old })
+	db := setupMigratedDB(t)
+	tasks := BuildScheduledTasks(db, store.ConfigurationRepoSettings{})
+	for _, q := range []string{
+		`INSERT INTO drift_events (agent_id, config_checksum, config_version, resource_id, resource_name, instance_name, module_name, drift_type, transition_count, status, first_seen, last_seen) VALUES ('a', 'c', '', 'r', '', '', '', 'flip', 5, 'open', '2026-01-01 00:00:00', '2026-01-01 00:00:00')`,
+		`INSERT INTO error_groups (fingerprint, category, resource_type, first_config_version, status, first_seen, last_seen) VALUES ('f', 'c', 'r', '', 'open', datetime('now', '-1 hour'), datetime('now'))`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(1100 * time.Millisecond)
+	start := time.Now().UTC().Format("2006-01-02 15:04:05")
+	for key, query := range map[string]string{
+		taskDriftDetection: `SELECT COALESCE(datetime(last_alerted_at), '') FROM drift_events`,
+		taskErrorDetection: `SELECT COALESCE(datetime(last_alerted_at), '') FROM error_groups`,
+	} {
+		for _, task := range tasks {
+			if task.Key != key {
+				continue
+			}
+			if _, err := task.Run(db, "sqlite"); err != nil {
+				t.Fatalf("%s: %v", key, err)
+			}
+		}
+		var alerted string
+		if err := db.QueryRow(query).Scan(&alerted); err != nil || alerted < start {
+			t.Errorf("%s: alert dated %q, want %q or later (%v)", key, alerted, start, err)
+		}
+	}
+}

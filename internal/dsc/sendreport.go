@@ -280,7 +280,7 @@ func (f *sendReportFlow) applyNodeState() {
 		// the rollout/gate side effects remain conditional on the switch.
 		if !f.txFailed {
 			if checksum := store.ReportChecksum(f.report.StatusData); checksum != "" {
-				if err := store.SetAgentAppliedConfigTx(f.tx, config.Current.Database.Driver, f.agentId, store.AgentConfigName(f.db, f.agentId), checksum, reportedOK); err != nil {
+				if err := store.SetAgentAppliedConfigTx(f.tx, config.Current.Database.Driver, f.agentId, store.AgentConfigNameTx(f.tx, f.agentId), checksum, reportedOK); err != nil {
 					slog.Error(fmt.Sprintf("[SENDREPORT] Error recording applied config for rollout: %v", err))
 					f.txFailed = true
 				}

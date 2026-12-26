@@ -51,7 +51,7 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - Create a user.
 
 ### PUT `/api/v1/users/{id}`
-- Update a user.
+- Update a user. `409` when it would remove the last active administrator (role or status); the same applies to the two routes below.
 
 ### DELETE `/api/v1/users/{id}`
 - Delete a user, with their console sessions and API tokens.

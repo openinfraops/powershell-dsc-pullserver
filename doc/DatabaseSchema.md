@@ -6,8 +6,8 @@ This page documents the database schema for the DSC Pull Server. The same data m
 
 | Backend | Migration files | Notes |
 |---------|-----------------|-------|
-| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
-| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
+| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql`, `0005_v2_0_0_approved_members.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
+| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql`, `0005_v2_0_0_approved_members.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
 
 > Type mapping (SQLite → MSSQL): `TEXT`→`NVARCHAR`, `INTEGER`→`INT`, `BOOLEAN`→`BIT`, `TIMESTAMP`→`DATETIME`, `BLOB`→`VARBINARY(MAX)`, auto-increment `INTEGER PRIMARY KEY AUTOINCREMENT`→`INT IDENTITY(1,1) PRIMARY KEY`.
 
@@ -512,6 +512,7 @@ The materialized gate state per ring, computed by the rollout monitor and read b
 | approved_by          | TEXT      | Who approved the promotion (item 6; nullable). |
 | approved_at          | TIMESTAMP | When approved (item 6; nullable). |
 | approved_reason      | TEXT      | Approval justification (item 6; nullable). |
+| approved_members     | TEXT      | Nodes the approval covers, each with a hash of its configuration name and checksum (JSON; nullable). |
 | updated_at           | TIMESTAMP | Last update timestamp (default now). |
 
 ### `group_gate_events`

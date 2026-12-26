@@ -36,6 +36,11 @@ func checkUserSessions(t *testing.T, db *sql.DB) {
 		t.Fatal(err)
 	}
 	id := strconv.FormatInt(uid, 10)
+	// Another administrator, so that the first one can be disabled and deleted.
+	if _, err := InsertReturningID(db, `INSERT INTO users (first_name, last_name, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?, ?)`,
+		"c", "d", "other@example.test", "x", "admin", true); err != nil {
+		t.Fatal(err)
+	}
 	if err := StoreAPIToken(db, uid, "plain-token", "t"); err != nil {
 		t.Fatal(err)
 	}

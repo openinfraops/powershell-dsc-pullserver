@@ -206,3 +206,18 @@ test('renderPolicyForm defaults empty_dependency to block', () => {
     hook.renderPolicyForm({ policy: { promotion_mode: 'automatic' } });
     assert.equal(dom.window.document.getElementById('rp-empty-dep').value, 'block');
 });
+
+// The API sends the gate events with the field names of the Go structure
+// (internal/api/rollout_r8_test.go checks them).
+test('the gate history shows the fields sent by the API', () => {
+    const dom = createWindow();
+    const hook = loadScript(dom, 'rollout.js');
+    const texts = (e) => Array.from(hook.eventRow(e).children).map((td) => td.textContent);
+    assert.deepEqual(texts({
+        ID: 1, GroupID: 2, Action: 'approval_revoked', Version: 'ABC', Percent: 67,
+        Actor: 'system', Reason: 'blocked by "validation"', CreatedAt: '2026-12-26 14:40:00',
+    }), ['approval_revoked', 'ABC', '67', 'system', 'blocked by "validation"', '2026-12-26 14:40:00']);
+    // Actor and Reason are not sent to a non-admin.
+    assert.deepEqual(texts({ ID: 1, GroupID: 2, Action: 'open', Version: '', Percent: 0, CreatedAt: 'x' }),
+        ['open', '', '0', '', '', 'x']);
+});

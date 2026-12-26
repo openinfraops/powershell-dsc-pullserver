@@ -57,7 +57,10 @@ function Copy-DirectoryContent {
 # after copying content (Copy-Item preserves the destination file's existing
 # ACL, so overwritten files must be re-protected).
 function Protect-InstallTree {
-    param([Parameter(Mandatory = $true)][string]$Root)
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [string]$ReadAccount
+    )
 
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
         throw "InstallPath introuvable: $Root"
@@ -79,6 +82,10 @@ function Protect-InstallTree {
     }
     $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($admin, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow")))
     $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($system, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow")))
+    if ($ReadAccount) {
+        $reader = New-Object System.Security.Principal.NTAccount($ReadAccount)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($reader, "ReadAndExecute", "ContainerInherit,ObjectInherit", "None", "Allow")))
+    }
     [System.IO.Directory]::SetAccessControl($Root, $acl)
 
     # Re-apply inheritance to every existing child so it inherits the protected
@@ -88,9 +95,60 @@ function Protect-InstallTree {
         try {
             $itemAcl = $_.GetAccessControl()
             $itemAcl.SetAccessRuleProtection($true, $true)
+            # The children do not inherit any more: the read access is set on each one.
+            if ($ReadAccount) {
+                $inheritance = if ($_.PSIsContainer) { "ContainerInherit,ObjectInherit" } else { "None" }
+                $itemAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($reader, "ReadAndExecute", $inheritance, "None", "Allow")))
+            }
             $_.SetAccessControl($itemAcl)
         } catch { }
     }
+}
+
+# Get-ServiceReadAccount returns the account that runs the service when it is not
+# LocalSystem, or $null. The installation tree is closed to everybody else, so this
+# account needs an explicit read access.
+function Get-ServiceReadAccount {
+    param([Parameter(Mandatory = $true)][string]$Name)
+
+    $service = Get-CimInstance -ClassName Win32_Service | Where-Object { $_.Name -ieq $Name }
+    if ($null -eq $service -or [string]::IsNullOrWhiteSpace($service.StartName)) {
+        return $null
+    }
+    $account = $service.StartName
+    if ($account -in @("LocalSystem", "NT AUTHORITY\SYSTEM")) {
+        return $null
+    }
+    if ($account.StartsWith(".\")) {
+        $account = $env:COMPUTERNAME + $account.Substring(1)
+    }
+    try {
+        [void](New-Object System.Security.Principal.NTAccount($account)).Translate([System.Security.Principal.SecurityIdentifier])
+    } catch {
+        Write-Warning "Compte de service introuvable, aucun droit de lecture accorde: $account"
+        return $null
+    }
+    return $account
+}
+
+# Set-ServiceRecovery asks Windows to restart the service after a failure: by default
+# it does nothing. failureflag covers the stops with an error code, which Windows does
+# not count as a crash. Settings made by the administrator are left alone.
+function Set-ServiceRecovery {
+    param([Parameter(Mandatory = $true)][string]$Name)
+
+    $key = Get-Item -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" -ErrorAction SilentlyContinue
+    if ($null -eq $key -or $null -ne $key.GetValue("FailureActions")) {
+        return
+    }
+    & sc.exe failure $Name reset= 86400 actions= restart/60000/restart/60000/restart/300000 | Out-Null
+    $failed = $LASTEXITCODE -ne 0
+    & sc.exe failureflag $Name 1 | Out-Null
+    if ($failed -or $LASTEXITCODE -ne 0) {
+        Write-Warning "La relance automatique du service $Name n a pas pu etre configuree."
+        return
+    }
+    Write-Host "Relance automatique configuree pour le service: $Name"
 }
 
 function Ensure-RegistryInstallPath {
@@ -190,8 +248,9 @@ if (-not (Test-Path -Path $resolvedInstallPath)) {
 # Harden the installation tree before it is populated (and validate that an
 # existing tree can be secured). It will hold the service binary and the
 # uninstall script, so it must not be writable by a standard user or the service
-# account.
-Protect-InstallTree -Root $resolvedInstallPath
+# account. An existing service that runs with its own account keeps a read access.
+$readAccount = Get-ServiceReadAccount -Name $ServiceName
+Protect-InstallTree -Root $resolvedInstallPath -ReadAccount $readAccount
 
 $skipConfig = $false
 if ((Test-Path -Path (Join-Path $resolvedInstallPath "config.json")) -and (-not $OverwriteConfig)) {
@@ -202,7 +261,7 @@ Copy-DirectoryContent -From $source -To $resolvedInstallPath -SkipConfig:$skipCo
 
 # Re-apply the protected ACL to the copied/overwritten files (Copy-Item preserves
 # the destination file's ACL).
-Protect-InstallTree -Root $resolvedInstallPath
+Protect-InstallTree -Root $resolvedInstallPath -ReadAccount $readAccount
 
 $installedExePath = Join-Path $resolvedInstallPath $ExeName
 $version = $null
@@ -215,6 +274,7 @@ Ensure-AppwizUninstallEntry -KeyPath $AppwizUninstallKeyPath -InstallPathValue $
 
 if ($CreateService) {
     Ensure-Service -Name $ServiceName -BinaryPath $installedExePath -DisplayName $DisplayName
+    Set-ServiceRecovery -Name $ServiceName
 }
 
 Write-Host "Installation terminee."

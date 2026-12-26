@@ -340,6 +340,14 @@ jobs:
           $result = Invoke-Pester -Path ./scripts/tests/Generate-SecureKeys.Tests.ps1 -Output Detailed -PassThru
           if ($result.FailedCount -gt 0) { throw "Pester reported $($result.FailedCount) failed test(s)." }
 
+      # Installs, updates and removes a real (never started) service.
+      - name: Run install, update and uninstall tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $result = Invoke-Pester -Path ./scripts/tests/Windows-Service.Tests.ps1 -Output Detailed -PassThru
+          if ($result.FailedCount -gt 0 -or $result.PassedCount -eq 0) { throw "Pester: $($result.PassedCount) passed, $($result.FailedCount) failed." }
+
   mssql-test:
     # SQL Server schema + migration on a real engine, run on every push to main and
     # every PR (previously it only ran at tag time in release.yml, so a SQL Server

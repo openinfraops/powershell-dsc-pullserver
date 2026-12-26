@@ -53,6 +53,9 @@ $(function() {
             data: JSON.stringify(data),
             success: function() {
                 window.location.href = '/web/users';
+            },
+            error: function(xhr) {
+                alert((xhr.status === 409 && xhr.responseText) || 'The change could not be saved.');
             }
         });
     });

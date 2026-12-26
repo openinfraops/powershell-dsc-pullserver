@@ -218,7 +218,11 @@ func refreshAgentCertificateDER(dbConn *sql.DB, agentId, presentedDER string) {
 	}
 	if _, err := dbConn.Exec(`UPDATE agents SET certificate_der = ? WHERE agent_id = ?`, presentedDER, agentId); err != nil {
 		logs.Errorf("[DSC][CERT] Error refreshing agent certificate DER: %v (agentId=%s)", err, agentId)
+		return
 	}
+	// First contact with a new certificate: its MOF can now be encrypted for it.
+	// An empty stored value is only filled in: the certificate did not change.
+	recompileForCertificate(dbConn, agentId, storedDER.String != "")
 }
 
 // agentIsSoftDeleted reports whether the agent row exists and has been moved to

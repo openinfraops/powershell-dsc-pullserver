@@ -11,6 +11,11 @@ function esc(text) {
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// Shows why the server refused a change (for example: the last administrator).
+function showError(xhr) {
+    alert((xhr && xhr.status === 409 && xhr.responseText) || 'The change could not be saved.');
+}
+
 $(function() {
     let usersTable = $('#users-table').DataTable({
         ajax: {
@@ -50,7 +55,8 @@ $(function() {
                 type: 'DELETE',
                 success: function() {
                     usersTable.ajax.reload(null, false);
-                }
+                },
+                error: showError
             });
         }
     });
@@ -59,7 +65,7 @@ $(function() {
         const active = !$(this).data('active');
         $.post('/api/v1/users/' + id + '/active?active=' + (active ? '1' : '0'), function() {
             usersTable.ajax.reload(null, false);
-        });
+        }).fail(showError);
     });
     $('#users-table').on('click', '.edit-user', function() {
         window.location.href = '/web/user_edit?id=' + $(this).data('id');
