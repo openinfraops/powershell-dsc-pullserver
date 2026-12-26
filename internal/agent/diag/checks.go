@@ -171,6 +171,9 @@ func certCheck(get func() (tls.Certificate, crypto.Signer, error), expected stri
 				Details: fmt.Sprintf("cert=%s lcm=%s", thumb, expected)}, nil
 		}
 		ekus := describeEKUs(leaf)
+		if !strings.Contains(ekus, "documentEncryption") {
+			return Result{ID: "D4", Status: StatusWarn, Summary: "the certificate cannot protect credentials: run install.ps1 again with -KeyFile", Details: ekus}, nil
+		}
 		return Result{ID: "D4", Status: StatusOK, Summary: "certificate valid",
 			Details: fmt.Sprintf("thumbprint=%s expires=%s %s", thumb, leaf.NotAfter.UTC().Format(time.RFC3339), ekus)}, nil
 	}

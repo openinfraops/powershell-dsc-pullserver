@@ -74,8 +74,12 @@ func (a *App) neutraliseLCM(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read the LCM settings: %w", err)
 	}
+	st, err := a.stateStore().Load()
+	if err != nil {
+		return fmt.Errorf("load state: %w", err)
+	}
 	changed := !lcm.IsNeutral(cur)
-	if changed {
+	if changed || !lcm.UsesCertificate(cur, st.WindowsCert) {
 		cur.LCMState, cur.LCMStateDetail = "", "" // a state, not a setting
 		if err := a.stateStore().Update(func(st *state.State) error {
 			if st.LCMPrevious == nil {
@@ -85,7 +89,7 @@ func (a *App) neutraliseLCM(ctx context.Context) error {
 		}); err != nil {
 			return fmt.Errorf("save the previous LCM settings: %w", err)
 		}
-		if err := m.Neutralise(ctx); err != nil {
+		if err := m.Neutralise(ctx, st.WindowsCert); err != nil {
 			return err
 		}
 	}

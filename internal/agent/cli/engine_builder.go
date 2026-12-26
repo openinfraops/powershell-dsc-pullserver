@@ -161,6 +161,9 @@ func (a *App) newEngine(logger *logx.Logger) (*engine.Engine, error) {
 		logger,
 	)
 	eng.Signer = newMofSigner(certs, logger)
+	if id, err := certs.Current(); err == nil && st.WindowsCert != "" && st.WindowsCert == id.Cert.Thumbprint {
+		eng.CertSerial = id.Serial()
+	}
 	eng.AgentVers = version.Short()
 	eng.Disk = diag.NewReaderSet().Disk
 	client.SetSpaceCheck(eng.CheckSpace)

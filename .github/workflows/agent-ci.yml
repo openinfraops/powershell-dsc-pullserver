@@ -11,7 +11,7 @@ name: Agent CI
 
 on:
   push:
-    branches: [v2.1-agent]
+    branches: [v2.1-agent, v2.1.0/agent]
   pull_request:
 
 permissions:
@@ -136,6 +136,15 @@ jobs:
           go build -o dsc-agent.exe ./cmd/dsc-agent
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash dsc-agent.exe -Algorithm SHA256 | Out-File SHA256SUMS.txt
+
+      - name: An encrypted password, with the real LCM
+        shell: powershell
+        run: |
+          $env:DSC_AGENT_MOF_OUT = Join-Path $env:RUNNER_TEMP 'credential.mof'
+          .\test\agent-scripts\windows-credentials.ps1 -Binary .\dsc-agent.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test ./internal/agent/engine -run TestRealWindowsMof -v
+          exit $LASTEXITCODE
 
       - name: Upload the binary and its checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

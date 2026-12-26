@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"errors"
 	"math/big"
 	"net/http"
@@ -281,6 +282,7 @@ func makeCert(t *testing.T, notBefore, notAfter time.Time, ekus []x509.ExtKeyUsa
 		NotAfter:              notAfter,
 		BasicConstraintsValid: true,
 		ExtKeyUsage:           ekus,
+		UnknownExtKeyUsage:    []asn1.ObjectIdentifier{{1, 3, 6, 1, 4, 1, 311, 80, 1}},
 	}
 	switch kind {
 	case ecdsaKey:

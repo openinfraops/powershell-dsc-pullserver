@@ -44,7 +44,7 @@ func pullLCM() lcm.Settings {
 }
 
 func (f *fakeLCM) Read(ctx context.Context) (lcm.Settings, error) { return f.s, f.readErr }
-func (f *fakeLCM) Neutralise(ctx context.Context) error {
+func (f *fakeLCM) Neutralise(ctx context.Context, cert string) error {
 	if f.onChange != nil {
 		f.onChange()
 	}
@@ -52,6 +52,7 @@ func (f *fakeLCM) Neutralise(ctx context.Context) error {
 		return f.neutralErr
 	}
 	f.neutral, f.s = true, neutralLCM()
+	f.s.CertificateID = cert
 	return nil
 }
 func (f *fakeLCM) Clean(ctx context.Context, dir string) (lcm.Cleaned, error) {

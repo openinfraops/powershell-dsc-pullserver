@@ -79,8 +79,8 @@ func TestRestoreLCMForUninstallPropagatesRestoreError(t *testing.T) {
 // errLCM fails Restore to exercise the error path of restoreLCMForUninstall.
 type errLCM struct{}
 
-func (e *errLCM) Read(ctx context.Context) (lcm.Settings, error) { return lcm.Settings{}, nil }
-func (e *errLCM) Neutralise(ctx context.Context) error           { return nil }
+func (e *errLCM) Read(ctx context.Context) (lcm.Settings, error)    { return lcm.Settings{}, nil }
+func (e *errLCM) Neutralise(ctx context.Context, cert string) error { return nil }
 func (e *errLCM) Clean(ctx context.Context, dir string) (lcm.Cleaned, error) {
 	return lcm.Cleaned{}, nil
 }

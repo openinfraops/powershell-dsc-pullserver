@@ -103,7 +103,7 @@ func TestE2EServerUpdatesMOF(t *testing.T) {
 
 	mofB := []byte("// mof v2")
 	expectedB := hashOf(mofB)
-	mustExecDB(t, srv.db, `UPDATE configuration_model SET mof_file = ? WHERE name = 'app'`, mofB)
+	mustExecDB(t, srv.db, `UPDATE configuration_model SET mof_file = ?, mof_sha256 = '' WHERE name = 'app'`, mofB)
 	fs.metaEntries = []string{metaDataEntry("app", expectedB)}
 
 	if err := eng.Run(context.Background()); err != nil {
@@ -387,7 +387,7 @@ func TestE2EModuleDownloadVerified(t *testing.T) {
 	eng, fs, stStore, _, modRoot := newE2EEngine(t, srv, false)
 	for i, step := range steps {
 		if i > 0 {
-			mustExecDB(t, srv.db, `UPDATE configuration_model SET mof_file = ? WHERE name = 'app'`, []byte(step.mof))
+			mustExecDB(t, srv.db, `UPDATE configuration_model SET mof_file = ?, mof_sha256 = '' WHERE name = 'app'`, []byte(step.mof))
 		}
 		fs.applied = false
 		fs.metaEntries = []string{metaDataEntry("app", hashOf([]byte(step.mof)))}

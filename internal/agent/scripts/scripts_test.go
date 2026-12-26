@@ -42,7 +42,7 @@ func TestHashesMatchFiles(t *testing.T) {
 
 func TestPermittedArgs(t *testing.T) {
 	// A script that takes arguments must declare non-empty allow-listed args. A
-	// script that takes no arguments (e.g. get-lcm-settings, new-agent-certificate)
+	// script that takes no arguments (e.g. get-lcm-settings)
 	// legitimately has an empty allow-list.
 	for _, s := range All() {
 		for _, a := range s.PermittedArgs {
@@ -110,12 +110,11 @@ func sharedBlocks(t *testing.T, file string, text string) map[string]string {
 // and run on its own), so the functions they share are copied between markers.
 func TestSharedBlocksAreIdentical(t *testing.T) {
 	need := map[string][]string{
-		"apply.ps1":                 {"ascii-json", "resource-list", "status-entry"},
-		"report.ps1":                {"ascii-json", "resource-list", "status-entry"},
-		"test-state.ps1":            {"ascii-json", "resource-list"},
-		"get-lcm-settings.ps1":      {"ascii-json"},
-		"lcm.ps1":                   {"ascii-json"},
-		"new-agent-certificate.ps1": {"ascii-json"},
+		"apply.ps1":            {"ascii-json", "resource-list", "status-entry"},
+		"report.ps1":           {"ascii-json", "resource-list", "status-entry"},
+		"test-state.ps1":       {"ascii-json", "resource-list"},
+		"get-lcm-settings.ps1": {"ascii-json"},
+		"lcm.ps1":              {"ascii-json"},
 	}
 	first := map[string]string{}
 	owner := map[string]string{}

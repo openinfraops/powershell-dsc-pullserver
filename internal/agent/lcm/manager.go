@@ -62,20 +62,22 @@ func (m *scriptManager) Read(ctx context.Context) (Settings, error) {
 }
 
 // Neutralise makes the LCM inert, then reads it back.
-func (m *scriptManager) Neutralise(ctx context.Context) error {
+func (m *scriptManager) Neutralise(ctx context.Context, certificateID string) error {
 	cur, err := m.Read(ctx)
 	if err != nil {
 		return fmt.Errorf("lcm: neutralise: %w", err)
 	}
-	if IsNeutral(cur) {
+	if IsNeutral(cur) && UsesCertificate(cur, certificateID) {
 		return nil
 	}
 	if err := os.MkdirAll(m.workDir, 0o700); err != nil {
 		return fmt.Errorf("lcm: neutralise: work directory: %w", err)
 	}
 	args := []string{"-WorkDir", m.workDir}
-	if cur.CertificateID != "" {
-		args = append(args, "-CertificateID", cur.CertificateID)
+	if keep := cur.CertificateID; certificateID == "" && keep != "" {
+		args = append(args, "-CertificateID", keep)
+	} else if certificateID != "" {
+		args = append(args, "-CertificateID", certificateID)
 	}
 	if _, err := m.call(ctx, setLcmAgentModeScript, args...); err != nil {
 		return fmt.Errorf("lcm: neutralise: %w", err)
@@ -87,6 +89,9 @@ func (m *scriptManager) Neutralise(ctx context.Context) error {
 	if !IsNeutral(after) {
 		return fmt.Errorf("lcm: neutralise: the LCM is still not neutral (refresh mode %q, configuration mode %q)",
 			logx.Escape(after.RefreshMode), logx.Escape(after.ConfigurationMode))
+	}
+	if !UsesCertificate(after, certificateID) {
+		return fmt.Errorf("lcm: neutralise: the LCM did not take the certificate %s", certificateID)
 	}
 	return nil
 }

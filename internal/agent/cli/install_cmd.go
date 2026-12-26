@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/certstore"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/installer"
 )
@@ -104,11 +102,10 @@ func (a *App) restoreLCMForUninstall() error {
 	return nil
 }
 
-// removeCert deletes the agent certificate identity (best-effort).
+// removeCert deletes the agent certificate and its key: the files, and the copy in the
+// Windows store.
 func (a *App) removeCert() error {
-	dir := filepath.Join(filepath.Dir(a.ConfigPath), "certs")
-	certs := certstore.NewStore(dir, hostname(), 2048, 365*24*time.Hour, 30)
-	return certs.Remove()
+	return errors.Join(a.removeWindowsCert(), a.certStore().Remove())
 }
 
 // installOptions builds the installer options from the config path and exe.

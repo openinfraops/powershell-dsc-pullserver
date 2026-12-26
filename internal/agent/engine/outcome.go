@@ -61,8 +61,10 @@ func (e *Engine) refreshOutcome(ctx context.Context, st *state.State, at applyAt
 		out.fail("apply_failed", "")
 	case at.refused:
 		out.result, out.code = state.ResultFailed, "server_refused"
+	case at.waiting:
+		out.result, out.code = state.ResultFailed, "waiting_for_credentials"
 	}
-	if out.checksum == "" && at.failures == 0 && !failedCurrent(st) {
+	if out.checksum == "" && at.failures == 0 && !at.waiting && !failedCurrent(st) {
 		e.info("apply", notReleased, nil)
 	}
 	return out

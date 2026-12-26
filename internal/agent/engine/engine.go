@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math/big"
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/apply"
@@ -138,6 +139,9 @@ type Engine struct {
 	Reboot RebootHandler
 	// LCM gives the LCMState a resume waits for. When nil it does not wait.
 	LCM LCMStater
+	// CertSerial is the serial number of the certificate the LCM decrypts credentials
+	// with, nil when it is not the one of the agent (see encryptedForOther).
+	CertSerial *big.Int
 	// Disk reads the free space before a download. When nil it is not checked.
 	Disk DiskReader
 	// Sleep is the wait of the engine. Injectable for tests.

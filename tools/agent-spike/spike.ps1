@@ -48,7 +48,7 @@
   One or more of S01 to S13. Empty: only the read-only blocks.
 
 .PARAMETER All
-  Every step: S01 to S09, S11, S12, S13, then S10. At least 40 minutes with -Mutate.
+  Every step: S01 to S09, S12, S13, then S10. At least 40 minutes with -Mutate.
 
 .PARAMETER Mutate
   Allow the steps that change the machine. What they create is removed at the end.
@@ -863,23 +863,6 @@ $Steps['S10'] = @{ Title = 'Restore of the LCM settings'; Mutates = $true; Run =
     [ordered]@{ comparison = @($rows) }
 } }
 
-$Steps['S11'] = @{ Title = 'Certificate made by the script of the agent'; Mutates = $true; Run = {
-    $file = Get-AgentScript 'new-agent-certificate'
-    $c = Invoke-Native 'powershell.exe' ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $file + '"')
-    if ($c.exit_code -ne 0) { throw "new-agent-certificate.ps1: $($c.stderr)" }
-    $thumb = [string](ConvertFrom-Json -InputObject $c.stdout).Thumbprint
-    if ($thumb -notmatch '^[0-9A-Fa-f]{40}$') { throw 'new-agent-certificate.ps1 gave no thumbprint' }
-    Add-SpikeCertificate $thumb
-    $cert = Get-Item -LiteralPath "Cert:\LocalMachine\My\$thumb"
-    $f = Get-KeyFact $cert
-    try {
-        $clear = [guid]::NewGuid().ToString('N')
-        $cms = Protect-CmsMessage -To $cert -Content $clear -ErrorAction Stop
-        $f.decryption_returns_the_text = ((Unprotect-CmsMessage -Content $cms -ErrorAction Stop) -eq $clear)
-    } catch { $f.decryption_exception = ConvertTo-SafeText $_.Exception.Message 800 }
-    $f
-} }
-
 # Runs each command line like psrun does.
 $RunText = @'
 $list = @()
@@ -1033,7 +1016,7 @@ function Invoke-Step([string]$Id) {
     $r.steps.Add($row)
 }
 
-$order = 'S01', 'S02', 'S03', 'S04', 'S05', 'S06', 'S07', 'S08', 'S09', 'S11', 'S12', 'S13', 'S10'
+$order = 'S01', 'S02', 'S03', 'S04', 'S05', 'S06', 'S07', 'S08', 'S09', 'S12', 'S13', 'S10'
 if ($All) { $wanted = $order }
 try {
     foreach ($id in $order) {

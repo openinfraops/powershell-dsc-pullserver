@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 
@@ -24,6 +25,9 @@ type applyAttempts struct {
 	// refused is set when the server refused a download (a 4xx: quarantine, gate,
 	// pending registration). It means "no new configuration", not a failed node.
 	refused bool
+	// waiting is set when the MOF is encrypted for another certificate: nothing was
+	// tried, the server compiles it again.
+	waiting bool
 	// repairFailures counts the stored MOFs that failed their integrity check and
 	// could not be replaced.
 	repairFailures int
@@ -62,6 +66,10 @@ func (at *applyAttempts) note(a *apply.Result, err error) {
 	}
 	if downloadRefused(err) {
 		at.refused = true
+		return
+	}
+	if errors.Is(err, errOtherCertificate) {
+		at.waiting = true // execution.ended logged it
 		return
 	}
 	at.failures++
@@ -126,6 +134,9 @@ func (e *Engine) applyOne(ctx context.Context, st *state.State, configName, reas
 	}()
 	if err != nil {
 		return nil, downloadError(configName, err)
+	}
+	if e.CertSerial != nil && encryptedForOther(mof, e.CertSerial) {
+		return nil, fmt.Errorf("configuration %s: %w", configName, errOtherCertificate)
 	}
 	// The checksum was verified by the adapter (fail closed); store the MOF.
 	if err := e.store().Save(configName, checksum, mof); err != nil {

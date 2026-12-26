@@ -28,6 +28,8 @@ func (a *App) Run(args []string) int {
 		return a.runDiagnose(rest)
 	case "lcm":
 		return a.runLcm(rest)
+	case "cert":
+		return a.runCert(rest)
 	case "logs":
 		return a.runLogs(rest)
 	case "install":
@@ -55,6 +57,7 @@ func (a *App) usage() {
 		"enroll [--key-file <path>] [--cancel]",
 		"status",
 		"diagnose",
+		"cert install [--renew]",
 		"lcm show|neutralise|restore",
 		"logs --tail <n>",
 		"update-configuration [-verbose]",

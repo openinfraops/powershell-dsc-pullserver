@@ -124,6 +124,9 @@ type State struct {
 	// LCMStatus is what the last check of the LCM saw: neutral, not_neutral or
 	// unreadable; empty when it was never checked.
 	LCMStatus string `json:"lcm_status,omitempty"`
+	// WindowsCert is the thumbprint of the agent certificate in LocalMachine\My, set
+	// by "dsc-agent cert install"; the LCM then decrypts credentials with it.
+	WindowsCert string `json:"windows_cert,omitempty"`
 	// Reboot is the reboot in progress, nil when there is none.
 	Reboot *RebootState `json:"reboot,omitempty"`
 	// ReportedSwitch records that the lcm-to-agent-switch event was already added

@@ -35,11 +35,33 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -ConfigTemplate .\site.json
 - Without `-KeyFile` (or the variable `DSC_AGENT_KEY`) the node is not enrolled and
   the command to run is printed.
 - The script checks everything it can before it changes anything, and stops at the
-  first failure. If the LCM cannot be neutralised, the node is not enrolled and the
-  service is not started.
+  first failure. If the certificate cannot be installed or the LCM cannot be
+  neutralised, the node is not enrolled and the service is not started.
 
 To **upgrade**, run `install.ps1` again next to the new `dsc-agent.exe`. The agent
-never replaces its own binary.
+never replaces its own binary. A node installed before the credentials were supported
+has a certificate that cannot protect them: add `-KeyFile` to the upgrade to replace it.
+
+### Credentials in a configuration
+
+A node has one certificate. `install.ps1` runs `dsc-agent cert install`, which creates it
+and puts it, with its key, in `LocalMachine\My`; `lcm neutralise` then tells the LCM to
+decrypt credentials with it (`CertificateID`), and the enrolment gives it to the server,
+which encrypts the `PSCredential` values of the MOF for this node only.
+
+- The server learns the certificate from the TLS connection: over plain HTTP it cannot
+  encrypt anything.
+- After the enrolment the server must compile the configuration again. Until then the
+  agent downloads the MOF but does not apply it when its credentials are encrypted for
+  another certificate (`waiting_for_credentials` in `dsc-agent status`), and does not
+  report a failure.
+- The private key is also a file of `C:\ProgramData\DscAgent\certs`, which only SYSTEM
+  and the administrators can read. The copy in the Windows store is not exportable.
+- `lcm restore` and `uninstall` give the LCM its former certificate back.
+  `uninstall --remove-cert` removes the certificate and its key from both places.
+- **Renewal is not supported yet.** The certificate lasts one year. 30 days before the
+  end the agent makes another one that neither the server nor the LCM knows. Run
+  `install.ps1` with `-KeyFile` before that.
 
 ### With another tool (GPO, Ansible, SCCM)
 
@@ -51,11 +73,13 @@ Run the same steps, in this order, and stop when one exits with a code other tha
    it exists);
 3. `dsc-agent install`: creates or updates the service, the directories and their
    ACLs. Without a valid `config.json` it changes nothing;
-4. `dsc-agent lcm neutralise`: saves the current LCM settings in the state file, makes
+4. `dsc-agent cert install --renew`: puts the agent certificate in the Windows store. On
+   an upgrade without a registration key, leave `--renew` out;
+5. `dsc-agent lcm neutralise`: saves the current LCM settings in the state file, makes
    the LCM inert and reads it back. It exits with 0 only when the LCM is neutral;
-5. `dsc-agent enroll --key-file <path>`: refuses to run, without reading the key, when
+6. `dsc-agent enroll --key-file <path>`: refuses to run, without reading the key, when
    the LCM is not neutral;
-6. `sc.exe start DscAgent` (or the service module of your tool).
+7. `sc.exe start DscAgent` (or the service module of your tool).
 
 ### Open point: the LCM after a failed apply
 
@@ -136,6 +160,7 @@ dsc-agent status
 dsc-agent update-configuration [-verbose]   # ask the server now, apply what changed
 dsc-agent start-configuration [-verbose]    # apply the configuration again now
 dsc-agent diagnose
+dsc-agent cert install [--renew]
 dsc-agent lcm show|neutralise|restore
 dsc-agent logs --tail <n>
 dsc-agent install

@@ -5,7 +5,7 @@
 # Arguments (allow-listed by psrun):
 #   -WorkDir <path>        protected directory of the agent; the meta-configuration
 #                          is compiled in a new sub-directory, always removed
-#   -CertificateID <hex>   certificate the LCM already uses, kept unchanged
+#   -CertificateID <hex>   certificate the LCM decrypts credentials with
 # Output: {"Status":"OK"} and exit code 0. On error nothing on stdout, the message
 # on stderr and exit code 1.
 # VERIFY(V-020, V-031, V-044): on a real node.

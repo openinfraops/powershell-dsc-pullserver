@@ -11,7 +11,7 @@ the LCM. The configuration documents of the LCM are replaced, then removed.
 
 ## Run it
 
-Keep the layout of the repository: S11 and S12 use `internal/agent/scripts`. They are
+Keep the layout of the repository: S12 uses `internal/agent/scripts`. They are
 skipped when it is missing (a `scripts` directory next to `spike.ps1` also works).
 
 ```powershell
@@ -37,7 +37,7 @@ for the maintainer.
 
 ## Steps
 
-`-All` runs S01 to S09, S11, S12, S13, then S10. S13 waits at least 20 minutes twice, so
+`-All` runs S01 to S09, S12, S13, then S10. S13 waits at least 20 minutes twice, so
 `-All -Mutate` takes at least 40 minutes, even with `-WaitMinutes 0`.
 
 | Id | Mutates | What it does | VERIFY |
@@ -52,7 +52,6 @@ for the maintainer.
 | S08 | yes | a module under `Program Files`, as SYSTEM sees it | V-035 |
 | S09 | no | WinHTTP, registry and environment proxy settings | V-008 |
 | S10 | yes | puts the LCM settings back and compares each field | V-032, V-046 |
-| S11 | yes | certificate made by `new-agent-certificate.ps1`, then encrypts and decrypts with it | V-013 |
 | S12 | yes | the real scripts of the agent, as SYSTEM, with an apply that works and one that fails | V-031, V-041, V-042, V-043, V-045, V-048 |
 | S13 | yes | a configuration that always fails, then waits to see if the neutral LCM tries again | V-049 |
 
@@ -66,8 +65,7 @@ Each item is written in `created`, then in `removed`. A note says so when they d
 - the directories `%TEMP%\DscAgentSpike` and `C:\ProgramData\DscAgentSpike` (only SYSTEM and
   the administrators can write in the second one: SYSTEM runs scripts from it). A
   directory left by an earlier run is deleted first;
-- the certificate `CN=dsc-agent-spike`, and the one of S11, removed by thumbprint with
-  their keys;
+- the certificate `CN=dsc-agent-spike`, removed by thumbprint with its key;
 - the scheduled tasks `DscAgentSpike-s03`, `-s08` and `-s12`;
 - the module `C:\Program Files\WindowsPowerShell\Modules\DscAgentSpikeModule`;
 - the LCM settings and the configuration documents: restored, or removed, at the end even

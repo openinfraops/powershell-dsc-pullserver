@@ -38,6 +38,9 @@ type App struct {
 	// LCM returns the LCM manager. When nil, lcm.NewManager is used. It is
 	// injectable so tests can simulate a neutralised or reverted LCM.
 	LCM func() lcm.Manager
+	// WindowsCert runs agent-certificate.ps1. When nil the real script runs. It is
+	// injectable because only Windows has the store.
+	WindowsCert func(ctx context.Context, args ...string) error
 	// Env/SetEnv read/clear environment variables (used to clear DSC_AGENT_KEY).
 	Env    func(string) string
 	SetEnv func(string) error

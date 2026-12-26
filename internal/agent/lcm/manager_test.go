@@ -77,7 +77,7 @@ func TestNeutraliseReadsBack(t *testing.T) {
 	want := neutral()
 	f := &fakeLcm{cur: pulling(), next: &want}
 	m := newManager(t, f)
-	if err := m.Neutralise(context.Background()); err != nil {
+	if err := m.Neutralise(context.Background(), ""); err != nil {
 		t.Fatalf("Neutralise: %v", err)
 	}
 	if f.count(getLcmSettingsScript) != 2 || f.count(setLcmAgentModeScript) != 1 {
@@ -88,8 +88,34 @@ func TestNeutraliseReadsBack(t *testing.T) {
 	}
 	// Already neutral: only read.
 	f.calls = nil
-	if err := m.Neutralise(context.Background()); err != nil || len(f.calls) != 1 {
+	if err := m.Neutralise(context.Background(), ""); err != nil || len(f.calls) != 1 {
 		t.Fatalf("already neutral: err = %v, calls = %d, want one read", err, len(f.calls))
+	}
+}
+
+// TestNeutraliseGivesTheCertificate: the certificate of the agent replaces the one of
+// the LCM, on a neutral LCM too, and it is read back.
+func TestNeutraliseGivesTheCertificate(t *testing.T) {
+	agent := strings.Repeat("0a", 20)
+	want := neutral()
+	want.CertificateID = strings.ToUpper(agent)
+	for name, cur := range map[string]Settings{"pulling": pulling(), "neutral": neutral()} {
+		f := &fakeLcm{cur: cur, next: &want}
+		m := newManager(t, f)
+		if err := m.Neutralise(context.Background(), agent); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.Join(f.calls[1].Args, " "); !strings.HasSuffix(got, "-CertificateID "+agent) {
+			t.Fatalf("%s: arguments = %q", name, got)
+		}
+		f.calls = nil
+		if err := m.Neutralise(context.Background(), agent); err != nil || len(f.calls) != 1 {
+			t.Fatalf("%s, again: err = %v, calls = %d, want one read", name, err, len(f.calls))
+		}
+	}
+	without := neutral()
+	if err := newManager(t, &fakeLcm{cur: pulling(), next: &without}).Neutralise(context.Background(), agent); err == nil {
+		t.Fatal("the LCM did not take the certificate: want an error")
 	}
 }
 
@@ -98,7 +124,7 @@ func TestNeutraliseOmitsEmptyCertificate(t *testing.T) {
 	cur := pulling()
 	cur.CertificateID = ""
 	f := &fakeLcm{cur: cur, next: &want}
-	if err := newManager(t, f).Neutralise(context.Background()); err != nil {
+	if err := newManager(t, f).Neutralise(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(f.calls[1].Args, " "); strings.Contains(got, "CertificateID") {
@@ -111,7 +137,7 @@ func TestNeutraliseOmitsEmptyCertificate(t *testing.T) {
 func TestNeutraliseFailsOnNonZeroExit(t *testing.T) {
 	want := neutral()
 	f := &fakeLcm{cur: pulling(), next: &want, exit: map[string]int{setLcmAgentModeScript: 1}}
-	err := newManager(t, f).Neutralise(context.Background())
+	err := newManager(t, f).Neutralise(context.Background(), "")
 	if err == nil || !strings.Contains(err.Error(), "access denied") {
 		t.Fatalf("err = %v, want the stderr of the script", err)
 	}
@@ -119,14 +145,14 @@ func TestNeutraliseFailsOnNonZeroExit(t *testing.T) {
 		t.Fatalf("the stderr is not escaped: %q", err)
 	}
 	f = &fakeLcm{cur: neutral(), exit: map[string]int{getLcmSettingsScript: 1}}
-	if err := newManager(t, f).Neutralise(context.Background()); err == nil || len(f.calls) != 1 {
+	if err := newManager(t, f).Neutralise(context.Background(), ""); err == nil || len(f.calls) != 1 {
 		t.Fatalf("unreadable LCM: err = %v, calls = %d; want an error and nothing changed", err, len(f.calls))
 	}
 }
 
 func TestNeutraliseFailsWhenNothingChanged(t *testing.T) {
 	f := &fakeLcm{cur: pulling()} // the script says OK but the LCM did not change
-	if err := newManager(t, f).Neutralise(context.Background()); err == nil {
+	if err := newManager(t, f).Neutralise(context.Background(), ""); err == nil {
 		t.Fatal("Neutralise must fail when the LCM is read back as not neutral")
 	}
 }

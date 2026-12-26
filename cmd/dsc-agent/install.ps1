@@ -12,10 +12,11 @@
 #   -ProgramDir, -DataDir   other directories, for the tests of this script only.
 #
 # Order: checks (nothing is changed), stop the service, copy the binary, write
-# config.json, "dsc-agent install", "dsc-agent lcm neutralise", "dsc-agent enroll",
-# start the service. The script stops at the first failure. The LCM is neutralised
-# before the enrolment because registering replaces the certificate the LCM uses: if
-# that step fails, the node is not enrolled and the service is not started.
+# config.json, "dsc-agent install", "dsc-agent cert install", "dsc-agent lcm
+# neutralise", "dsc-agent enroll", start the service. The script stops at the first
+# failure: the node is then not enrolled and the service is not started.
+# The certificate comes first: the agent creates it and puts it in LocalMachine\My, the
+# LCM is told to decrypt credentials with it, and the enrolment gives it to the server.
 #
 # Upgrade: run it again with the new binary. The agent never replaces its own binary.
 # VERIFY(V-037): twice on a node, and once with the LCM busy.
@@ -121,6 +122,10 @@ if ($writeConfig) {
 $global = @()
 if ($DataDir -ne 'C:\ProgramData\DscAgent') { $global = @('--config', $config) }
 Invoke-Agent $exe ($global + @('install')) 'The node is not enrolled and the service is not started.'
+# With a key the node registers again below, so an old certificate can be replaced.
+$cert = @('cert', 'install')
+if ($KeyFile -ne '' -or $env:DSC_AGENT_KEY) { $cert += '--renew' }
+Invoke-Agent $exe ($global + $cert) 'The node is not enrolled and the service is not started.'
 if ($writeConfig) { Write-RebootDifference }
 Invoke-Agent $exe ($global + @('lcm', 'neutralise')) 'The node is not enrolled and the service is not started.'
 if ($KeyFile -ne '') {

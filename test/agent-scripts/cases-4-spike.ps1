@@ -21,7 +21,7 @@ Test-Case 'spike: the file parses and has every step' {
     Assert ($errors.Count -eq 0) "$($errors.Count) parse errors: $($errors | Select-Object -First 1)"
     $text = [IO.File]::ReadAllText($spike)
     Assert ($text -notmatch '[^\x00-\x7F]') 'the file is not ASCII'
-    foreach ($i in 1..13) { Assert ($text.Contains(('$Steps[''S{0:00}'']' -f $i))) "no step S$i" }
+    foreach ($i in (@(1..10) + 12, 13)) { Assert ($text.Contains(('$Steps[''S{0:00}'']' -f $i))) "no step S$i" }
 }
 Test-Case 'spike: read-only steps' {
     $x = Invoke-Spike @('-Step', 'S01,S09')
@@ -31,8 +31,8 @@ Test-Case 'spike: read-only steps' {
     Assert (@($x.Json.created).Count -eq 0 -and $x.Left.Count -eq 0) 'a read-only step created something'
 }
 Test-Case 'spike: without -Mutate the steps that change the machine are skipped' {
-    $x = Invoke-Spike @('-Step', 'S02,S03,S05,S07,S08,S10,S11,S12,S13')
-    Assert (@($x.Json.steps).Count -eq 9) "steps: $(@($x.Json.steps).Count)"
+    $x = Invoke-Spike @('-Step', 'S02,S03,S05,S07,S08,S10,S12,S13')
+    Assert (@($x.Json.steps).Count -eq 8) "steps: $(@($x.Json.steps).Count)"
     foreach ($s in $x.Json.steps) {
         Assert ($s.skipped -and -not $s.ok -and $s.reason -eq 'requires -Mutate') "$($s.id) is not skipped"
     }

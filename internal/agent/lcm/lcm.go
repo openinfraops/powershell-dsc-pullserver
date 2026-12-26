@@ -23,7 +23,7 @@ type Settings struct {
 	// registration (never the agent version, WP4).
 	LCMVersion string `json:"lcm_version,omitempty"`
 	// CertificateID is the thumbprint of the certificate the LCM uses to decrypt
-	// credentials. Neutralising keeps it unchanged (until R8).
+	// credentials. Neutralising replaces it with the certificate of the agent.
 	CertificateID string `json:"certificate_id,omitempty"`
 	// ConfigurationID is the legacy pull identifier.
 	ConfigurationID string `json:"configuration_id,omitempty"`
@@ -96,8 +96,10 @@ type Manager interface {
 	// Read returns the current LCM settings.
 	Read(ctx context.Context) (Settings, error)
 	// Neutralise makes the LCM inert and reads it back: a nil error means that the
-	// LCM was seen neutral. It does nothing when the LCM is already neutral.
-	Neutralise(ctx context.Context) error
+	// LCM was seen neutral. certificateID is the certificate it decrypts credentials
+	// with; when it is empty the LCM keeps its own. Nothing is done when the LCM is
+	// already as wanted.
+	Neutralise(ctx context.Context, certificateID string) error
 	// Clean removes the pending configuration of a neutral LCM and moves its history
 	// to backupDir. Current.mof is kept.
 	Clean(ctx context.Context, backupDir string) (Cleaned, error)
@@ -123,6 +125,12 @@ func IsNeutral(s Settings) bool {
 		strings.EqualFold(s.ActionAfterReboot, NeutralRebootAction) &&
 		len(s.DownloadManagers) == 0 && len(s.ModuleManagers) == 0 &&
 		len(s.ReportManagers) == 0 && len(s.NotRestorable) == 0
+}
+
+// UsesCertificate reports whether the LCM decrypts credentials with this certificate.
+// An empty thumbprint asks for nothing.
+func UsesCertificate(s Settings, certificateID string) bool {
+	return certificateID == "" || strings.EqualFold(s.CertificateID, certificateID)
 }
 
 // NewManager returns the platform manager. protectedDir is the agent's protected

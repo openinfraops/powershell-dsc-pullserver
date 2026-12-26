@@ -40,7 +40,7 @@ $install = [ordered]@{}
 $install['install: order of the steps'] = {
     $n = New-Node; $key = Join-Path $n.Package 'reg.key'; [IO.File]::WriteAllText($key, 'k')
     $r = Invoke-Install $n @('-ConfigTemplate', $n.Template, '-KeyFile', $key) @{}
-    Assert-Calls $r 0 "config validate $($n.Template) | install | lcm show | lcm neutralise | enroll --key-file $key | Start-Service"
+    Assert-Calls $r 0 "config validate $($n.Template) | install | cert install --renew | lcm show | lcm neutralise | enroll --key-file $key | Start-Service"
     $bytes = [IO.File]::ReadAllBytes($n.Config)
     Assert ($bytes[0] -eq 0x7B) "config.json starts with byte $($bytes[0]): a byte-order mark"
     Assert (Test-Path -LiteralPath (Join-Path $n.Program 'dsc-agent.exe')) 'the binary was not copied'
@@ -48,19 +48,19 @@ $install['install: order of the steps'] = {
 $install['install: key in the environment'] = {
     $n = New-Node
     $r = Invoke-Install $n @('-ConfigTemplate', $n.Template) @{ DSC_AGENT_KEY = 'k' }
-    Assert-Calls $r 0 "config validate $($n.Template) | install | lcm show | lcm neutralise | enroll | Start-Service"
+    Assert-Calls $r 0 "config validate $($n.Template) | install | cert install --renew | lcm show | lcm neutralise | enroll | Start-Service"
 }
 $install['install: no key prints the command'] = {
     $n = New-Node
     $r = Invoke-Install $n @('-ConfigTemplate', $n.Template) @{}
-    Assert-Calls $r 0 "config validate $($n.Template) | install | lcm show | lcm neutralise | Start-Service"
+    Assert-Calls $r 0 "config validate $($n.Template) | install | cert install | lcm show | lcm neutralise | Start-Service"
     Assert ($r.Stdout -like '*enroll --key-file*') "stdout: $($r.Stdout)"
 }
 $install['install: upgrade keeps config.json'] = {
     $n = New-Node; New-Item -ItemType Directory -Path $n.Data | Out-Null
     [IO.File]::WriteAllText($n.Config, 'operator settings')
     $r = Invoke-Install $n @('-ConfigTemplate', $n.Template) @{ DSC_STUB_SERVICE = 'running' }
-    Assert-Calls $r 0 "config validate $($n.Config) | Stop-Service | install | lcm neutralise | Start-Service"
+    Assert-Calls $r 0 "config validate $($n.Config) | Stop-Service | install | cert install | lcm neutralise | Start-Service"
     Assert ([IO.File]::ReadAllText($n.Config) -eq 'operator settings') 'config.json was overwritten'
 }
 $install['install: upgrade replaces the binary'] = {
@@ -105,14 +105,19 @@ $install['install: stops when the service cannot be installed'] = {
     $n = New-Node; $r = Invoke-Install $n @('-ConfigTemplate', $n.Template) @{ DSC_STUB_FAIL = 'install'; DSC_AGENT_KEY = 'k' }
     Assert-Calls $r 1 "config validate $($n.Template) | install"
 }
+$install['install: stops when the certificate cannot be installed'] = {
+    $n = New-Node; $r = Invoke-Install $n @('-ConfigTemplate', $n.Template) @{ DSC_STUB_FAIL = 'cert install'; DSC_AGENT_KEY = 'k' }
+    Assert-Calls $r 1 "config validate $($n.Template) | install | cert install --renew"
+    Assert ($r.Stderr -like '*not enrolled*') "stderr: $($r.Stderr)"
+}
 $install['install: stops when the LCM is not neutralised'] = {
     $n = New-Node; $r = Invoke-Install $n @('-ConfigTemplate', $n.Template) @{ DSC_STUB_FAIL = 'lcm neutralise'; DSC_AGENT_KEY = 'k' }
-    Assert-Calls $r 1 "config validate $($n.Template) | install | lcm show | lcm neutralise"
+    Assert-Calls $r 1 "config validate $($n.Template) | install | cert install --renew | lcm show | lcm neutralise"
     Assert ($r.Stderr -like '*not enrolled*') "stderr: $($r.Stderr)"
 }
 $install['install: stops when the enrolment fails'] = {
     $n = New-Node; $r = Invoke-Install $n @('-ConfigTemplate', $n.Template) @{ DSC_STUB_FAIL = 'enroll'; DSC_AGENT_KEY = 'k' }
-    Assert-Calls $r 1 "config validate $($n.Template) | install | lcm show | lcm neutralise | enroll"
+    Assert-Calls $r 1 "config validate $($n.Template) | install | cert install --renew | lcm show | lcm neutralise | enroll"
 }
 foreach ($name in $install.Keys) {
     if ($env:OS -ne 'Windows_NT') { Test-Case $name $install[$name] } else { Skip-Case $name 'the fake binary is a shell script (Linux job)' }
