@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
@@ -166,6 +167,9 @@ type GateDecision struct {
 	// Outdated reports a decision that is refused only because the configuration
 	// revision changed since it was computed: a new evaluation settles it.
 	Outdated bool
+	// ManualFreeze reports a ring held by an administrator's freeze, as opposed to an
+	// automatic one.
+	ManualFreeze bool
 }
 
 // checksumExecer is satisfied by both *sql.DB and *sql.Tx, so the checksum
@@ -912,6 +916,10 @@ func ListGroupDependents(database *sql.DB, groupID int64) ([]int64, error) {
 	return out, rows.Err()
 }
 
+// dependencyMu makes the cycle check and the insertion of an edge one step: two
+// opposite edges added together would each pass the check.
+var dependencyMu sync.Mutex
+
 // AddGroupDependency inserts a dependency edge (group depends_on dep). It
 // rejects a self-dependency and any change that would create a cycle.
 func AddGroupDependency(database *sql.DB, groupID, dependsOn int64) error {
@@ -925,6 +933,8 @@ func AddGroupDependency(database *sql.DB, groupID, dependsOn int64) error {
 	if groupID <= 0 || dependsOn <= 0 {
 		return fmt.Errorf("dependencies are only allowed between real deployment rings (positive group ids); the virtual Orphaned/Quarantine groups cannot be a dependency")
 	}
+	dependencyMu.Lock()
+	defer dependencyMu.Unlock()
 	// Reject cycles before persisting.
 	if err := ensureNoCycleFrom(database, groupID, dependsOn); err != nil {
 		return err
@@ -941,30 +951,35 @@ func RemoveGroupDependency(database *sql.DB, groupID, dependsOn int64) error {
 
 // ensureNoCycleFrom performs a DFS from the candidate dependency to detect
 // whether adding edge groupID->dependsOn would create a cycle (i.e. dependsOn
-// already reaches groupID via existing edges).
+// already reaches groupID via existing edges). An edge that cannot be read is an
+// error: the cycle could go through it.
 func ensureNoCycleFrom(database *sql.DB, groupID, dependsOn int64) error {
 	seen := map[int64]bool{}
-	var dfs func(int64) bool
-	dfs = func(node int64) bool {
+	var dfs func(int64) (bool, error)
+	dfs = func(node int64) (bool, error) {
 		if node == groupID {
-			return true
+			return true, nil
 		}
 		if seen[node] {
-			return false
+			return false, nil
 		}
 		seen[node] = true
 		deps, err := ListGroupDependencies(database, node)
 		if err != nil {
-			return false
+			return false, err
 		}
 		for _, d := range deps {
-			if dfs(d) {
-				return true
+			if cycle, err := dfs(d); cycle || err != nil {
+				return cycle, err
 			}
 		}
-		return false
+		return false, nil
 	}
-	if dfs(dependsOn) {
+	cycle, err := dfs(dependsOn)
+	if err != nil {
+		return fmt.Errorf("check the dependencies: %w", err)
+	}
+	if cycle {
 		return fmt.Errorf("adding this dependency would create a deployment-ring cycle")
 	}
 	return nil
@@ -1344,14 +1359,17 @@ func evaluateGroupGate(database *sql.DB, groupID int64, groupName string) (GateD
 }
 
 // evaluateGroupGateMemo evaluates a ring's gate, recursing on its dependencies
-// and memoizing each result. The dependency DAG is acyclic (cycles are rejected
-// on save), so the recursion terminates; the memo keeps the cost linear in the
-// number of rings. The pull path reads the persisted decision, so the extra work
+// and memoizing each result. Cycles are rejected on save; if the database holds one
+// anyway, the ring that is met again is an error, so the recursion always ends and
+// the rings of the cycle stay closed. The memo keeps the cost linear in the number
+// of rings. The pull path reads the persisted decision, so the extra work
 // is in the monitor only.
 func evaluateGroupGateMemo(database *sql.DB, driver string, groupID int64, groupName string, memo map[int64]GateDecision) (GateDecision, error) {
 	if d, ok := memo[groupID]; ok {
 		return d, nil
 	}
+	memo[groupID] = GateDecision{Blocked: true, State: GateStateError, GroupName: groupName,
+		Reason: fmt.Sprintf("group %q depends on itself through a dependency cycle: remove one of the dependencies", groupName)}
 	d, err := evaluateGroupGateBody(database, driver, groupID, groupName, memo)
 	if err == nil {
 		memo[groupID] = d
@@ -1380,7 +1398,7 @@ func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, group
 	// ratio (recomputed on every evaluation), so a manual freeze is never
 	// silently cleared by the monitor.
 	if cur.FrozenManually {
-		return GateDecision{Blocked: true, State: GateStateFrozen, GroupName: groupName,
+		return GateDecision{Blocked: true, State: GateStateFrozen, GroupName: groupName, ManualFreeze: true,
 			Reason: fmt.Sprintf("group %q is frozen by an administrator", groupName)}, nil
 	}
 	// A version-scoped force keeps the gate open for the current version, and
@@ -2145,6 +2163,11 @@ func saveGateEvaluation(database *sql.DB, driver string, seen GroupGate, dec Gat
 		// version, and it goes stale if the errors last.
 		return true, nil
 	}
+	if dec.State != GateStateError && dec.ManualFreeze != seen.FrozenManually {
+		// The freeze changed between the read of the row and the evaluation. The guard
+		// below cannot see it when the row is back to what it was.
+		return false, nil
+	}
 	exists, err := groupGateRowExists(database, groupID)
 	if err != nil {
 		return false, err
@@ -2195,6 +2218,7 @@ func saveGateEvaluation(database *sql.DB, driver string, seen GroupGate, dec Gat
 	if err != nil || n == 0 {
 		return false, err
 	}
+	recordGateTransition(database, driver, seen, dec, version)
 	if revoked != "" {
 		reason := "approval revoked: " + dec.Reason
 		_ = RecordGateEvent(database, driver, groupID, GateEventApprovalRevoked, reason, "system", revoked, dec.Percent)
@@ -2202,6 +2226,37 @@ func saveGateEvaluation(database *sql.DB, driver string, seen GroupGate, dec Gat
 			fmt.Sprintf("Manual promotion approval revoked for group id=%d version=%s: %s", groupID, revoked, dec.Reason), "")
 	}
 	return true, nil
+}
+
+// recordGateTransition adds the openings, closings and automatic freezes decided by
+// an evaluation to the history. The actions of an administrator write their own
+// entry. A ring that waits for an approval, or whose evaluation failed, is closed
+// for its nodes, so moving between those states is not a transition.
+func recordGateTransition(database *sql.DB, driver string, seen GroupGate, dec GateDecision, version string) {
+	held := func(state string) bool { return isBlockedGateState(state) && state != GateStateFrozen }
+	action := ""
+	switch {
+	case dec.State == GateStateFrozen:
+		if seen.State != GateStateFrozen && !seen.FrozenManually {
+			action = GateEventAutoFrozen
+		}
+	case held(dec.State):
+		if !held(seen.State) {
+			action = GateEventClosed
+		}
+	case isBlockedGateState(seen.State):
+		action = GateEventOpen
+	}
+	if action == "" {
+		return
+	}
+	percent := dec.Percent
+	if action == GateEventOpen {
+		percent = 100
+	}
+	if err := RecordGateEvent(database, driver, seen.GroupID, action, dec.Reason, "system", version, percent); err != nil {
+		logs.Errorf("[ROLLOUT] record %s of group %d: %v", action, seen.GroupID, err)
+	}
 }
 
 // isBlockedGateState reports whether a gate decision state keeps the ring closed
@@ -2285,6 +2340,30 @@ func GatherRolloutMetrics(database *sql.DB) (RolloutMetrics, error) {
 // default and the load-test fallback.
 const membershipRefreshBatch = defaultMembershipRefreshBatch
 
+// forcedRing identifies a ring whose force was kept while its evaluation failed.
+type forcedRing struct {
+	database *sql.DB
+	groupID  int64
+}
+
+// failingForces holds the rings already reported. Their row keeps "forced_open" (see
+// saveGateEvaluation), so the stored state cannot show that the alert was raised.
+// It is guarded by rolloutPassMu.
+var failingForces = map[forcedRing]bool{}
+
+// failureAlreadyReported reports whether a decision repeats an evaluation error that
+// was already raised for a forced ring. Any other decision ends the episode.
+func failureAlreadyReported(database *sql.DB, prev GroupGate, dec GateDecision, groupID int64) bool {
+	key := forcedRing{database, groupID}
+	if prev.State != GateStateForcedOpen || dec.State != GateStateError {
+		delete(failingForces, key)
+		return false
+	}
+	reported := failingForces[key]
+	failingForces[key] = true
+	return reported
+}
+
 func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	// One pass at a time: a pass can also be requested between two ticks.
 	rolloutPassMu.Lock()
@@ -2344,7 +2423,7 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 			logs.Warnf("[ROLLOUT] monitor evaluation error for group %q (id=%d): %v", g.Name, g.ID, err)
 			continue
 		}
-		if !dec.Blocked {
+		if failureAlreadyReported(database, prev, dec, g.ID) || !dec.Blocked {
 			continue
 		}
 		// Alert only on a transition into a blocked / frozen state, so a ring

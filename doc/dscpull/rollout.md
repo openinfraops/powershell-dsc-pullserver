@@ -349,6 +349,7 @@ Per-ring policy (`gate_enabled`, `promotion_*`, `failure_tolerance_percent`, `em
 
 - **Audit actions:** `group.create`, `group.update`, `group.delete`, `group.rule.create|update|delete`, `group.force.set|clear`, `group.move`, `group.node.moved`, `group.sync`, `rollout.policy.update`, `rollout.dependency.add|remove`, `rollout.gate.force`, `rollout.gate.manual_freeze`, `rollout.gate.auto_frozen`, `rollout.gate.blocked`, `rollout.gate.approve`, `rollout.gate.unapprove`, `rollout.pause`, `rollout.resume`, `agent.maintenance.enter|exit`.
 - **Alerts (notification tray):** one alert on the transition of a ring into *blocked* (`rollout.gate.blocked`, medium), an auto-freeze (`rollout.gate.auto_frozen`, high) and a force (`rollout.gate.force`, medium). They are raised on the transition, not on every pull or monitor tick.
+- **Gate history (2.0.0-rc4):** besides the actions of administrators, the history of a ring records `open`, `closed` and `auto_frozen`, with the reason and the actor `system`. A ring that waits for an approval, or whose evaluation failed, is recorded as `closed`. The global pause is only in the audit.
 - **Metrics (`/metrics`):** `dsc_rollout_enabled`, `dsc_rollout_gates` (by state), `dsc_rollout_nodes_total`, `dsc_rollout_nodes_validated`.
 
 ## 11. Setting up three rings: example

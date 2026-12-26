@@ -494,3 +494,133 @@ func TestTagReadErrorKeepsTheNodeInItsRing(t *testing.T) {
 		wantServed(t, db, "p1", false)
 	}
 }
+
+// A forced ring whose evaluation keeps failing raises one alert per episode.
+func TestFailingForcedRingAlertsOnce(t *testing.T) {
+	db, hook, _ := ringLab(t, "automatic")
+	tick(t, db)
+	if err := ForceGroupGateOpen(db, "sqlite", 2, "admin", "urgent"); err != nil {
+		t.Fatalf("force: %v", err)
+	}
+	for episode := 1; episode <= 2; episode++ {
+		hook.failOn("FROM group_rollout_policy", 0)
+		for i := 0; i < 5; i++ {
+			_, _ = RunRolloutMonitor(db, "sqlite")
+		}
+		hook.set(nil)
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'rollout.gate.blocked' AND details LIKE '%"prod"%'`).Scan(&n); err != nil {
+			t.Fatalf("count: %v", err)
+		}
+		if n != episode {
+			t.Errorf("episode %d: %d alerts, want %d", episode, n, episode)
+		}
+		tick(t, db)
+		wantServed(t, db, "p1", true)
+	}
+}
+
+// A cycle must neither be accepted when the dependencies cannot be read, nor stop the
+// server when the database holds one.
+func TestDependencyCycle(t *testing.T) {
+	t.Run("read error", func(t *testing.T) {
+		db, hook, _ := ringLab(t, "automatic")
+		hook.failOn("SELECT depends_on_group_id FROM group_dependencies", 0)
+		if err := AddGroupDependency(db, 1, 2); err == nil {
+			t.Error("the dependency was accepted without a check")
+		}
+	})
+	t.Run("opposite edges together", func(t *testing.T) {
+		db, _, _ := ringLab(t, "automatic")
+		for round := 0; round < 20; round++ {
+			mustExecStore(t, db, `DELETE FROM group_dependencies`)
+			var wg sync.WaitGroup
+			for _, edge := range [][2]int64{{1, 2}, {2, 1}} {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					_ = AddGroupDependency(db, edge[0], edge[1])
+				}()
+			}
+			wg.Wait()
+			var n int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM group_dependencies`).Scan(&n); err != nil || n != 1 {
+				t.Fatalf("round %d: %d edges (%v), want 1", round, n, err)
+			}
+		}
+	})
+	t.Run("already stored", func(t *testing.T) {
+		db, _, _ := ringLab(t, "automatic")
+		mustExecStore(t, db, `INSERT INTO group_dependencies (group_id, depends_on_group_id) VALUES (1, 2)`)
+		tick(t, db)
+		wantServed(t, db, "p1", false)
+		if g, _ := GetGroupGate(db, 2); !strings.Contains(g.BlockingReason, "dependency cycle") {
+			t.Errorf("reason = %q, want the cycle", g.BlockingReason)
+		}
+		if err := RemoveGroupDependency(db, 1, 2); err != nil {
+			t.Fatalf("remove: %v", err)
+		}
+		tick(t, db)
+		wantServed(t, db, "p1", true)
+	})
+}
+
+// A ring released then frozen again during an evaluation is in the state that was
+// read, but the decision was computed without the freeze (issue #9).
+func TestEvaluationMadeWithoutTheFreezeIsRefused(t *testing.T) {
+	db, _, _ := ringLab(t, "automatic")
+	tick(t, db)
+	if err := FreezeGroupGate(db, "sqlite", 1, "admin", "stop"); err != nil {
+		t.Fatalf("freeze: %v", err)
+	}
+	seen, err := GetGroupGate(db, 1)
+	if err != nil {
+		t.Fatalf("gate: %v", err)
+	}
+	if saved, err := saveGateEvaluation(db, "sqlite", seen, GateDecision{State: GateStateOpen}, "v", 0); err != nil || saved {
+		t.Fatalf("saved=%v err=%v, want the evaluation refused", saved, err)
+	}
+	wantServed(t, db, "r1", false)
+}
+
+// The history shows each opening, closing and automatic freeze once, in order.
+func TestGateHistoryRecordsTransitions(t *testing.T) {
+	db, _, ck := ringLab(t, "automatic")
+	step := func(query string, args ...interface{}) {
+		if query != "" {
+			mustExecStore(t, db, query, args...)
+		}
+		tick(t, db)
+		tick(t, db)
+	}
+	step("")
+	step(`UPDATE agents SET applied_config_checksum = 'OLD' WHERE agent_id = 'r1'`)
+	step(`UPDATE agents SET applied_config_checksum = ? WHERE agent_id = 'r1'`, ck)
+	step(`UPDATE agents SET state = 'Failure', has_error_last_report = 1 WHERE agent_id = 'p1'`)
+	step(`UPDATE agents SET state = 'Success', has_error_last_report = 0 WHERE agent_id = 'p1'`)
+	if err := FreezeGroupGate(db, "sqlite", 2, "admin", "stop"); err != nil {
+		t.Fatalf("freeze: %v", err)
+	}
+	step("")
+	if err := UnfreezeGroupGate(db, "sqlite", 2, "admin", "go"); err != nil {
+		t.Fatalf("unfreeze: %v", err)
+	}
+	step(`UPDATE group_rollout_policy SET promotion_mode = 'manual' WHERE group_id = 2`)
+
+	events, err := ListGroupGateEvents(db, 2, 0)
+	if err != nil {
+		t.Fatalf("events: %v", err)
+	}
+	var got []string
+	for i := len(events) - 1; i >= 0; i-- {
+		e := events[i]
+		got = append(got, e.Action)
+		if (e.Action == GateEventClosed || e.Action == GateEventAutoFrozen) && (e.Reason == "" || e.Actor != "system") {
+			t.Errorf("incomplete entry: %+v", e)
+		}
+	}
+	want := "open closed open auto_frozen open freeze unfreeze open closed"
+	if strings.Join(got, " ") != want {
+		t.Errorf("history = %v, want %s", got, want)
+	}
+}

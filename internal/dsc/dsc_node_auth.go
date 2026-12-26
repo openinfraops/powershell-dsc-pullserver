@@ -160,9 +160,11 @@ func verifyNodeCertBinding(r *http.Request, dbConn *sql.DB, agentId string) (boo
 	if dbConn != nil && agentId != "" {
 		softDeleted, err := agentIsSoftDeleted(dbConn, agentId)
 		if err != nil {
-			// Best effort: on a query error we cannot determine the lifecycle state.
+			// Fail closed: a node that may be in the trash must not go further.
 			logs.Errorf("[DSC][AUTH] Failed to check soft-delete state for agentId=%q: %v", agentId, err)
-		} else if softDeleted {
+			return false, "the state of the agent could not be read"
+		}
+		if softDeleted {
 			_ = notifySoftDeletedAgentContact(dbConn, agentId)
 			return false, "agent is soft-deleted"
 		}

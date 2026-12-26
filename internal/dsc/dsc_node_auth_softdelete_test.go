@@ -144,3 +144,19 @@ func TestVerifyNodeCertBinding_ActiveAgentAccepted(t *testing.T) {
 		t.Fatalf("expected 0 security notifications for an active agent, got %d", n)
 	}
 }
+
+// TestVerifyNodeCertBinding_UnreadableStateRefused verifies that a node is refused
+// when the server cannot read whether it is in the trash, whatever the certificate
+// mode.
+func TestVerifyNodeCertBinding_UnreadableStateRefused(t *testing.T) {
+	for _, certValidation := range []bool{false, true} {
+		database := setupSoftDeleteTestDB(t, certValidation)
+		cert := testutil.GenDSCClientCert(t)
+		const agentID = "UNREADABLE-1"
+		seedAgentWithThumb(t, database, agentID, certThumbprint(cert), sql.NullString{})
+		database.Close()
+		if ok, _ := verifyNodeCertBinding(nodeCertRequest(t, agentID, cert), database, agentID); ok {
+			t.Errorf("cert validation=%v: a node of unknown state was accepted", certValidation)
+		}
+	}
+}

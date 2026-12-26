@@ -295,7 +295,8 @@ state of the gate, no longer always `open`.
   ring from its first configuration report, or 24 hours after its registration if it
   never reports. See "What validated means" in `doc/dscpull/rollout.md`.
 - **A manual freeze is no longer lost** when it is set while the monitor evaluates the
-  ring. The same goes for a forced opening and an approval.
+  ring, even if the ring was unfrozen just before. The same goes for a forced opening
+  and an approval.
 - **No refusal while the ring is open or ready.** A stored refusal older than the last
   configuration change, a ring without a stored decision and several registrations at
   once are evaluated again before the node gets its answer.
@@ -306,6 +307,11 @@ state of the gate, no longer always `open`.
   maintenance of a node of the ring.
 - **Gates fail closed in more cases**: unreadable configuration revision or tags, first
   evaluation of a ring, publication at the same moment as a force or an approval.
+- **Dependency cycles.** A dependency is refused when the existing ones cannot be read. A
+  cycle that is already in the database closes its rings instead of stopping the server.
+- **Gate history.** Openings, closings and automatic freezes are recorded, not only the
+  actions of administrators.
+- **Trash.** A node is refused when the server cannot read whether it is in the trash.
 - **Node page.** "Show raw data" and the full text of a truncated error work again; the
   Content-Security-Policy blocked their script.
 
