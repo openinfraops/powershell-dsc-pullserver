@@ -411,6 +411,9 @@ See "Upgrade by a DBA" in `doc/installation.md`.
   needs its own approval.
 - A ring without any node can no longer be approved (`409`).
 - The gate history of a ring is displayed again.
+- **The last active administrator can no longer be deleted, disabled or given another
+  role** (`409`), including when two administrators do it to each other at the same time.
+  The role that an identity provider sends at a SAML login is still applied as is.
 
 ## Upgrade notes
 

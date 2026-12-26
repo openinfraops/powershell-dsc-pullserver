@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 // SessionAccount is the account a console session belongs to, as it is now.
@@ -95,10 +97,72 @@ func SetUserPassword(db *sql.DB, userID, passwordHash, keepSession string) error
 	})
 }
 
+// ErrLastAdmin refuses a change that would leave the console without any active
+// administrator: nobody could sign in to repair it.
+var ErrLastAdmin = errors.New("this is the last active administrator: give the role to another active account first")
+
+// keepingAnAdmin runs a change of an account in a transaction, and cancels it with
+// ErrLastAdmin when it removes the last active administrator. The administrators are
+// locked first, so two of them cannot remove each other at the same time.
+func keepingAnAdmin(db *sql.DB, do func(tx *sql.Tx) error) error {
+	return inTx(db, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE users SET is_active = is_active WHERE role = 'admin'`); err != nil {
+			return err
+		}
+		before, err := hasActiveAdmin(tx)
+		if err != nil {
+			return err
+		}
+		if err := do(tx); err != nil {
+			return err
+		}
+		after, err := hasActiveAdmin(tx)
+		if err != nil {
+			return err
+		}
+		if before && !after {
+			return ErrLastAdmin
+		}
+		return nil
+	})
+}
+
+// hasActiveAdmin compares the role in Go, as auth.IsAdmin does: SQL Server usually
+// ignores the case, and "Admin" gives no right.
+func hasActiveAdmin(tx *sql.Tx) (bool, error) {
+	rows, err := tx.Query(`SELECT role FROM users WHERE is_active = 1 AND role = 'admin'`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return false, err
+		}
+		found = found || role == "admin"
+	}
+	return found, rows.Err()
+}
+
+// UpdateUser stores the profile, the role and the status of an account. An account
+// that is not active keeps no console session.
+func UpdateUser(db *sql.DB, userID string, u schema.User) error {
+	return keepingAnAdmin(db, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE users SET first_name=?, last_name=?, email=?, role=?, is_active=?, last_logon_date=? WHERE id=?`,
+			u.FirstName, u.LastName, u.Email, u.Role, u.IsActive, u.LastLogonDate, userID); err != nil || u.IsActive {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM user_sessions WHERE user_id = ?`, userID)
+		return err
+	})
+}
+
 // SetUserActive enables or disables an account. Disabling it ends its console
 // sessions, so that enabling it again does not bring them back.
 func SetUserActive(db *sql.DB, userID string, active bool) error {
-	return inTx(db, func(tx *sql.Tx) error {
+	return keepingAnAdmin(db, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`UPDATE users SET is_active = ? WHERE id = ?`, active, userID); err != nil || active {
 			return err
 		}
@@ -109,7 +173,7 @@ func SetUserActive(db *sql.DB, userID string, active bool) error {
 
 // DeleteUser removes an account with its console sessions and its API tokens.
 func DeleteUser(db *sql.DB, userID string) error {
-	return inTx(db, func(tx *sql.Tx) error {
+	return keepingAnAdmin(db, func(tx *sql.Tx) error {
 		for _, q := range []string{
 			lockAccount,
 			`DELETE FROM user_sessions WHERE user_id = ?`,
