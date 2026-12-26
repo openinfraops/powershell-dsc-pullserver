@@ -98,8 +98,9 @@ Configuration CredentialTestConfig {
     Assert ([IO.File]::ReadAllText($seen) -eq "demo|$password") 'the resource received another password'
     Assert ([bool](Test-DscConfiguration -Detailed).InDesiredState) 'the LCM cannot test the configuration it applied'
 
-    Write-Host '5. the same password encrypted by PowerShell 7, that the server uses by default'
-    # PowerShell 7 protects the key with RSA-OAEP. The block replaces the one of the MOF.
+    Write-Host '5. the same password encrypted by PowerShell 7'
+    # DSC protects the key with RSA-OAEP, PowerShell 7 with PKCS #1 v1.5: the LCM must read
+    # both. The block replaces the one of the MOF.
     $env:DSC_TEST_PASSWORD = $password
     $block = @(& pwsh.exe -NoProfile -Command "Protect-CmsMessage -To '$cer' -Content `$env:DSC_TEST_PASSWORD") -join "`n"
     $env:DSC_TEST_PASSWORD = $null
@@ -108,18 +109,15 @@ Configuration CredentialTestConfig {
         $cms = New-Object Security.Cryptography.Pkcs.EnvelopedCms
         $cms.Decode([Convert]::FromBase64String(($b[1] -replace '-----[A-Z ]+-----', '' -replace '\s', '')))
         Write-Host "  $($b[0]): key $($cms.RecipientInfos[0].KeyEncryptionAlgorithm.Oid.Value), content $($cms.ContentEncryptionAlgorithm.Oid.Value)"
-        $last = $cms.RecipientInfos[0].KeyEncryptionAlgorithm.Oid.Value
     }
-    Assert ($last -eq '1.2.840.113549.1.1.7') "not RSA-OAEP: $last"
-    $oaep = Join-Path $root 'mof-oaep'
-    New-Item -ItemType Directory -Path $oaep | Out-Null
+    $other = Join-Path $root 'mof-pwsh'
+    New-Item -ItemType Directory -Path $other | Out-Null
     $new = [regex]::Replace($text, '(?s)-----BEGIN CMS.*?END CMS-----', [Text.RegularExpressions.MatchEvaluator] { ($block -replace "`r", '').Trim().Replace("`n", '\n') })
-    [IO.File]::WriteAllText((Join-Path $oaep 'localhost.mof'), $new, [Text.Encoding]::Unicode)
+    [IO.File]::WriteAllText((Join-Path $other 'localhost.mof'), $new, [Text.Encoding]::Unicode)
     Remove-Item -LiteralPath $seen
-    Start-DscConfiguration -Path $oaep -Wait -Force
+    Start-DscConfiguration -Path $other -Wait -Force
     Assert (Test-Path -LiteralPath $seen) 'the resource did not run'
     Assert ([IO.File]::ReadAllText($seen) -eq "demo|$password") 'the resource received another password'
-    if ($env:DSC_AGENT_MOF_OUT) { Copy-Item -LiteralPath (Join-Path $oaep 'localhost.mof') -Destination $env:DSC_AGENT_MOF_OUT -Force }
 
     Write-Host '6. the LCM gets its own settings back, and the certificate goes away'
     Invoke-Agent @('lcm', 'restore')
