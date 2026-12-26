@@ -914,17 +914,14 @@ func TestMSSQL_RolloutGate(t *testing.T) {
 	}
 
 	// 7. ListGroupGateEvents reads the history with a row limit; on SQL Server
-	// that is OFFSET/FETCH, not LIMIT. After force + freeze + unfreeze the newest
-	// event is the unfreeze.
+	// that is OFFSET/FETCH, not LIMIT. The unfreeze is followed by the opening
+	// it leads to.
 	events, err := ListGroupGateEvents(db, gid, 10)
 	if err != nil {
 		t.Fatalf("ListGroupGateEvents: %v", err)
 	}
-	if len(events) == 0 {
-		t.Fatalf("expected at least one gate event, got none")
-	}
-	if events[0].Action != GateEventUnfreeze {
-		t.Fatalf("newest gate event action = %q, want %q", events[0].Action, GateEventUnfreeze)
+	if len(events) < 2 || events[0].Action != GateEventOpen || events[1].Action != GateEventUnfreeze {
+		t.Fatalf("gate events (newest first) = %+v, want %q then %q", events, GateEventOpen, GateEventUnfreeze)
 	}
 }
 
