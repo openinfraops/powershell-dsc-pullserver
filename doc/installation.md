@@ -139,7 +139,7 @@ The three scripts are in `scripts\` of the release. Run them as Administrator in
 | Restart after a failure | configured if nothing is set | same | |
 | Access to the folder | Administrators and SYSTEM; read for the account of an existing service | same | |
 
-**Before an update:** copy the database (`dsc.db`, `dsc.db-wal` and `dsc.db-shm` together, service stopped) and `config.json`. A previous version refuses to start on a database that was already migrated.
+**Before an update:** make the two backups of [Back up and roll back an update](#back-up-and-roll-back-an-update).
 
 ### Uninstall (2.0.0-rc5)
 
@@ -159,10 +159,76 @@ The three scripts are in `scripts\` of the release. Run them as Administrator in
 
 **To get the data back:** install again, copy `config.json` and **all** the files of `database-<date>` to the folder where the database was, then start the service. The version you install must be the same or a newer one.
 
+## Back up and roll back an update
+
+An update changes two things: the **application** (executable, `config.json`, certificates) and the **database** (its schema is migrated when the server starts). Back up both before, and roll back **both together**: a previous version refuses to start on a database that a newer one has migrated.
+
+### 1. Back up, before the update
+
+Stop the service first, so that both backups are from the same moment and no change is lost:
+
+```powershell
+Stop-Service DSC-Console
+```
+
+**The application**, one of:
+
+- **a snapshot of the virtual machine**. It is the simplest and covers everything on the machine;
+- **a copy of the whole application folder**, with its permissions:
+  ```powershell
+  robocopy "C:\Program Files\DSC-Admin-Console" "D:\Backup\DSC-Admin-Console" /MIR /COPYALL
+  ```
+  `robocopy` succeeded when its exit code is below 8. The copy holds the secrets of `config.json` and the private keys: put it where only administrators can read.
+
+  Outside this folder, also copy the certificates, the `ui_dir` folder and the Git checkout if `config.json` points elsewhere. The certificate that decrypts the `[Encrypted]` values is in the Windows store (`Cert:\LocalMachine\My`), not in the folder: an update does not touch it, but you need it on a new machine.
+
+**The database**:
+
+- **SQL Server:** a full backup. A snapshot of the pull server does not contain a database that is on another server.
+  ```sql
+  BACKUP DATABASE [DSC] TO DISK = N'D:\Backup\DSC-before-update.bak' WITH COPY_ONLY, CHECKSUM, INIT;
+  ```
+- **SQLite:** copy `dsc.db`, and `dsc.db-wal` and `dsc.db-shm` if they exist, together and with the service stopped. When the database is in the application folder, which is the default, the copy of the folder or the snapshot already contains it.
+
+Then update: `update-windows.ps1` starts the service at the end (unless you give `-NoServiceRestart`), and the server migrates the database.
+
+### 2. Roll back
+
+1. Stop the service: `Stop-Service DSC-Console`.
+2. **Restore the application:** go back to the snapshot of the virtual machine, or copy the folder back. `/MIR` also deletes the files that the update added:
+   ```powershell
+   robocopy "D:\Backup\DSC-Admin-Console" "C:\Program Files\DSC-Admin-Console" /MIR /COPYALL
+   ```
+   After a snapshot, stop the service again if it started: the database is not restored yet.
+3. **Restore the database**, before the service starts:
+   - **SQL Server:**
+     ```sql
+     USE master;
+     ALTER DATABASE [DSC] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+     RESTORE DATABASE [DSC] FROM DISK = N'D:\Backup\DSC-before-update.bak' WITH REPLACE, CHECKSUM;
+     ALTER DATABASE [DSC] SET MULTI_USER;
+     ```
+   - **SQLite in the application folder:** nothing to do, step 2 restored it.
+   - **SQLite elsewhere:** delete the current `dsc.db`, `dsc.db-wal` and `dsc.db-shm`, then copy back **all** the files of the backup. A `-wal` file left from the newer version would damage the restored database.
+4. Start the service: `Start-Service DSC-Console`.
+5. Check the version on the About page, the end of `dsc-pull-server.log`, and that the nodes report again.
+
+After a copy of the folder, "Add/Remove Programs" still shows the version you left: it reads the registry, which a snapshot restores but the copy does not.
+
+### What a roll back loses
+
+The database goes back to the moment of the backup:
+
+- the reports, the audit entries, the approvals and the settings changed since then are lost;
+- a node **registered since then** is unknown and must register again;
+- a node whose **certificate was renewed since then** is refused when the validation of client certificates is enabled, and must register again.
+
+So roll back early: keep the snapshot and the backups until the new version has run long enough, then delete the snapshot.
+
 ## Upgrade/Migration
 
 - **Minimum supported source version:** you can upgrade to 2.0.0 from **v1.16.0** or later. To upgrade from an older version, first upgrade to the most recent v1.16.x release, then to 2.0.0. `migrate` (and the server at start-up) refuses a database whose recorded schema version is older than v1.16.0 with an explicit message, leaving it untouched. See the [2.0.0 release note](releases/release_v2.0.0.md) for the supported versions matrix.
-- **Backup** your database (and the configuration-repository checkout if used) before upgrading.
+- **Back up** the application and the database before upgrading: see [Back up and roll back an update](#back-up-and-roll-back-an-update).
 - **Apply the migration:** replace the executable, then run the `migrate` subcommand (or simply start the server, which applies any pending migration on start):
   ```sh
   .\DSC-Admin-Console.exe migrate
@@ -233,9 +299,9 @@ of truth for the schema:
 - **Open only the needed ports** in the firewall (DSC `8484`, web UI `443`). Do not expose plain HTTP to the network.
 - **Enable log rotation** (`enable_log_rotation: true`) and monitor the size of the log files (`dsc-pull-server.log` and the per-category `dsc-pull-server-*.log`) and their rotated backups. To keep only the combined log, set `dsc_pullserver.disable_category_logs: true`.
 - **Graceful shutdown.** Stopping the Windows service lets in-flight requests finish and the scheduler tasks stop cleanly (the service uses a cancellable context): prefer `sc.exe stop DSC-Console` over killing the process. Avoid `taskkill /F`, which tears down requests mid-flight. On **non-Windows** (Docker, systemd), send **`SIGTERM`** or **`SIGINT`** so the process shuts down gracefully (it drains in-flight requests within the 10 s shutdown window) instead of `SIGKILL`.
-- **Upgrade procedure.** Back up the database and `config.json` first. Replace the executable, then run `.\DSC-Admin-Console.exe migrate` (or simply start the server, which applies any pending migration on start), then restart the service. Verify `schema_migrations` and the schema-initialisation lines in `dsc-pull-server.log`.
+- **Upgrade procedure.** [Back up the application and the database](#back-up-and-roll-back-an-update) first. Replace the executable, then run `.\DSC-Admin-Console.exe migrate` (or simply start the server, which applies any pending migration on start), then restart the service. Verify `schema_migrations` and the schema-initialisation lines in `dsc-pull-server.log`.
 - **Upgrading an existing deployment with a configuration-repository credential.** The Git password/token previously stored in **plaintext** in the database is now **encrypted at rest**. On first start after this upgrade, the server **migrates the existing credential to ciphertext** automatically — **provided `dsc_pullserver.credential_encryption_key` is set**. If that key is missing while a repository credential exists, the server **refuses to start**: run `.\scripts\Generate-CredentialEncryptionKey.ps1` to add the key, then start. (If you do not use the configuration repository, no key is required.)
-- **Back up the database** (and the configuration-repository checkout if used) before any upgrade or maintenance.
+- **Back up the application and the database** before any upgrade or maintenance ([how, and how to go back](#back-up-and-roll-back-an-update)).
 
 ## Security Notes
 - Always use HTTPS in production.

@@ -538,7 +538,8 @@ refuses a database whose recorded schema version is older than v1.16.0, with an
 explicit "upgrade to the most recent v1.16.x release first" message, and leaves it
 untouched.
 
-1. Back up the database (all three SQLite files if you use WAL).
+1. Back up the application folder (or take a snapshot of the machine) **and** the database:
+   see [Back up and roll back an update](../installation.md#back-up-and-roll-back-an-update).
 2. Run the migrations — automatic on start-up, or `go-dsc-pull migrate` for SQL
    Server.
 3. Review your `group_rules` (name-only rules are now inert `both` rules) and
