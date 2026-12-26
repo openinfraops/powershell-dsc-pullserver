@@ -149,7 +149,9 @@ func ApproveReregistrationHandler(dbConn *sql.DB) http.HandlerFunc {
 			return
 		}
 		if found {
-			dsc.TriggerNodeRecompileAsync(database, agentId, nodeName)
+			if !dsc.RecompileForCertificateAsync(database, agentId) {
+				dsc.TriggerNodeRecompileAsync(database, agentId, nodeName)
+			}
 		} else {
 			logs.Warnf("[API][APPROVE-REREG] agent %s no longer present; skipping recompile", agentId)
 		}

@@ -431,6 +431,11 @@ See "Upgrade by a DBA" in `doc/installation.md`.
   commit keeps the state of the nodes and the approvals.
 - **Error and drift alerts use the current time.** They used the start time of the server:
   an open drift was only reported once, and an error stayed "new" until the next restart.
+- **A node is compiled again when its certificate is replaced**, as soon as it presents
+  the new one (rotation, new registration or approval), whatever
+  `compile_configuration_on_node_registration` is. Its MOF stayed encrypted for the
+  previous certificate until the next commit. A MOF with encrypted credentials is then a
+  new version: it goes through the gates and a manual ring asks for an approval.
 - On SQL Server, the report of a node without a linked configuration no longer waits for
   its own transaction.
 - The gate history of a ring is displayed again.
