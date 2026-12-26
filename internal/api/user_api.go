@@ -3,14 +3,13 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
@@ -101,8 +100,8 @@ func MyUserInfoHandler(db *sql.DB) http.HandlerFunc {
 		// omitted.
 		resp := myUserResponse{User: u}
 		if config.Current != nil {
-			if claims, reason := auth.ParseCookieJWT(r, config.Current); reason == "" {
-				exp, _, maxExp := auth.SessionTimesOfClaims(claims, config.Current)
+			if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" && s.FromCookie {
+				exp, _, maxExp := auth.SessionTimesOfClaims(s.Claims, config.Current)
 				e := exp.Unix()
 				m := maxExp.Unix()
 				resp.SessionExpiresAt = &e
@@ -233,10 +232,23 @@ func DeleteUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
+// Limits of an anonymous login request. The name is that of the users.email column.
+const (
+	maxLoginBody = 8 << 10
+	maxLoginName = 255
+)
+
+// tooManyLogins answers a login refused by the brute-force limiter.
+func tooManyLogins(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "900")
+	w.Header().Set("X-RateLimit-Limit", "5")
+	http.Error(w, "Too many attempts. Please try again later.", http.StatusTooManyRequests)
+}
+
 // JWT login handler
 func LoginHandler(db *sql.DB) http.HandlerFunc {
 	// In-memory per-IP limiter for login brute-force protection.
-	limiter := auth.NewLoginRateLimiter(auth.MaxLoginAttempts, auth.LoginRateLimitWindow)
+	limiter := auth.NewLoginRateLimiter(auth.MaxLoginAttempts, auth.MaxLoginAttemptsPerIP, auth.LoginRateLimitWindow)
 	return func(w http.ResponseWriter, r *http.Request) {
 		type LoginRequest struct {
 			Username string `json:"username"`
@@ -247,26 +259,43 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		ip := auth.ClientIP(r, config.Current.WebUI.TrustedProxies)
 		driverName := config.Current.Database.Driver
 		if !limiter.LoginAllowed(ip) {
-			w.Header().Set("Retry-After", "900")
-			w.Header().Set("X-RateLimit-Limit", "5")
-			http.Error(w, "Too many attempts. Please try again later.", http.StatusTooManyRequests)
+			tooManyLogins(w)
 			return
 		}
 		// No need for LoginResponse anymore, the token will be in the cookie
 		var req LoginRequest
+		r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "Request too large", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "Bad request", http.StatusBadRequest)
 			return
 		}
+		// No account has such a name, and it would go to the audit log.
+		if len(req.Username) > maxLoginName {
+			http.Error(w, "Bad request", http.StatusBadRequest)
+			return
+		}
+		// Opened only once the body is read, so a slow client holds no attempt.
+		attempt := limiter.Begin(ip, req.Username)
+		if attempt == nil {
+			tooManyLogins(w)
+			return
+		}
+		defer attempt.Release()
 		// We also fetch the source
-		row := db.QueryRow("SELECT id, password_hash, source, role FROM users WHERE email = ? AND is_active = 1", req.Username)
+		row := db.QueryRow("SELECT id, email, password_hash, source, role FROM users WHERE email = ? AND is_active = 1", req.Username)
 		var id int64
+		var email string
 		var hash string
 		var source string
 		var role string
-		err := row.Scan(&id, &hash, &source, &role)
+		err := row.Scan(&id, &email, &hash, &source, &role)
 		if err == sql.ErrNoRows {
-			limiter.LoginFailed(ip)
+			attempt.Failed()
 			_ = store.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (no such user)", ip)
 			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			return
@@ -280,22 +309,17 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		// endpoint does not act as an account / identity-provider oracle; the
 		// detailed reason is recorded only in the server-side audit log.
 		if strings.ToLower(source) == "saml" {
-			limiter.LoginFailed(ip)
+			attempt.Failed()
 			_ = store.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (password auth not allowed for SAML user)", ip)
 			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			return
 		}
 		// Password verification
 		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
-			limiter.LoginFailed(ip)
+			attempt.Failed()
 			_ = store.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (invalid password)", ip)
 			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			return
-		}
-		limiter.LoginSucceeded(ip)
-		// Updates the last login date
-		if err := store.UpdateLastLogon(db, id); err != nil {
-			slog.Error(fmt.Sprintf("[LOGIN] Error updating last_logon_date: %v", err))
 		}
 		appCfg := config.Current
 		if appCfg == nil {
@@ -303,42 +327,31 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Server configuration error: unable to load config", http.StatusInternalServerError)
 			return
 		}
-		secretValue := auth.ResolveJWTSecret(appCfg)
-		if secretValue == "" {
-			http.Error(w, "Server configuration error: missing shared_secret", http.StatusInternalServerError)
+		// The console session uses an idle lifetime (session_idle_minutes, default
+		// 60) renewed on activity, and an absolute one (session_max_hours, default
+		// 12). It is recorded on the server so that it can be ended.
+		token, err := auth.OpenSession(db, store.SessionAccount{UserID: id, Email: email, Role: role}, auth.LoginProof{PasswordHash: hash}, appCfg)
+		if errors.Is(err, store.ErrAccountChanged) {
+			attempt.Failed()
+			_ = store.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (account changed during the login)", ip)
+			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
+			return
+		} else if err != nil {
+			internalError(w, r, "login: open session", err)
 			return
 		}
-		secret := []byte(secretValue)
-		// The console session uses an idle lifetime (session_idle_minutes,
-		// default 60) and keeps an absolute start (auth_time), so a role change
-		// takes effect at the next renewal at the latest. The absolute window
-		// (session_max_hours, default 12) bounds how long a session may live.
-		now := time.Now()
-		idleMin := appCfg.WebUI.SessionIdleMinutesValue()
-		maxHours := appCfg.WebUI.SessionMaxHoursValue()
-		authTime := now.Unix()
-		expiresAt := auth.SessionExpiry(now, now, appCfg).Unix()
-		claims := jwt.MapClaims{
-			"sub":       req.Username,
-			"exp":       expiresAt,
-			"role":      role,
-			"auth_time": authTime,
-			"iat":       authTime,
+		attempt.Succeeded()
+		// Updates the last login date
+		if err := store.UpdateLastLogon(db, id, ip); err != nil {
+			slog.Error(fmt.Sprintf("[LOGIN] Error updating last_logon_date: %v", err))
 		}
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-		signed, err := token.SignedString(secret)
-		if err != nil {
-			http.Error(w, "Token error", http.StatusInternalServerError)
-			return
-		}
-		maxExpiresAt := time.Unix(authTime, 0).Add(time.Duration(maxHours) * time.Hour).Unix()
-		SetJWTCookie(w, signed, time.Unix(expiresAt, 0))
+		SetJWTCookie(w, token.Signed, token.Expires)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"expires_at":             expiresAt,
-			"session_expires_at":     expiresAt,
-			"session_max_expires_at": maxExpiresAt,
-			"session_idle_minutes":   idleMin,
+			"expires_at":             token.Expires.Unix(),
+			"session_expires_at":     token.Expires.Unix(),
+			"session_max_expires_at": token.MaxExpires.Unix(),
+			"session_idle_minutes":   appCfg.WebUI.SessionIdleMinutesValue(),
 		})
 	}
 }
@@ -456,6 +469,12 @@ func UpdateUserHandler(db *sql.DB) http.HandlerFunc {
 			internalError(w, r, "user_api: update user", err)
 			return
 		}
+		if !u.IsActive {
+			if err := store.SetUserActive(db, id, false); err != nil {
+				internalError(w, r, "user_api: end sessions of disabled user", err)
+				return
+			}
+		}
 		// Audit: user update is a documented audited event. Record the actor,
 		// the target account and non-secret details — never the password/hash.
 		actorEmail := currentUserEmail(r, db)
@@ -478,7 +497,7 @@ func DeleteUserHandler(db *sql.DB) http.HandlerFunc {
 		if err := row.Scan(&email); err == nil {
 			deletedEmail = email
 		}
-		_, err := db.Exec("DELETE FROM users WHERE id=?", id)
+		err := store.DeleteUser(db, id)
 		if err != nil {
 			internalError(w, r, "user_api: delete user", err)
 			return
@@ -508,7 +527,7 @@ func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
 		if err := row.Scan(&email); err == nil {
 			targetEmail = email
 		}
-		_, err := db.Exec("UPDATE users SET is_active=? WHERE id=?", isActive, id)
+		err := store.SetUserActive(db, id, isActive == 1)
 		if err != nil {
 			internalError(w, r, "user_api: set user active", err)
 			return
@@ -551,7 +570,12 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 		}
 		// userId context contains JWT sub (email in this app).
 		actorEmail := currentUserEmail(r, db)
-		_, err = db.Exec("UPDATE users SET password_hash=? WHERE id=?", string(hash), id)
+		// The other sessions of the account end; the one making the change stays.
+		keep := ""
+		if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" {
+			keep = s.ID
+		}
+		err = store.SetUserPassword(db, id, string(hash), keep)
 		if err != nil {
 			internalError(w, r, "user_api: change password", err)
 			return
@@ -563,8 +587,8 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
-// Logout handler: deletes the JWT cookie server-side
-func LogoutHandler() http.HandlerFunc {
+// LogoutHandler ends the console session on the server and clears its cookies.
+func LogoutHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ClearJWTCookie(w)
 		// Deleting the SAML session uses the LIVE runtime middleware so a logout
@@ -574,6 +598,10 @@ func LogoutHandler() http.HandlerFunc {
 			if err := smw.Session.DeleteSession(w, r); err != nil {
 				slog.Error(fmt.Sprintf("[LOGOUT] Failed to delete SAML session: %v", err))
 			}
+		}
+		if err := auth.EndRequestSession(r, db, config.Current); err != nil {
+			internalError(w, r, "logout: end session", err)
+			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}

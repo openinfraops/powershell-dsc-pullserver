@@ -75,21 +75,14 @@ func InsertAuditBeforeAfter(db *sql.DB, driverName string, userEmail, action, ta
 	return err
 }
 
-func UpdateLastLogon(db *sql.DB, userId interface{}) error {
-
-	// Determines the driver type via LoadAppConfig.
-	appCfg, err := config.LoadAppConfig("config.json")
-	if err != nil {
-		slog.Error(fmt.Sprintf("[ERROR] Could not load app config: %v", err))
+// UpdateLastLogon records a login: the date on the account, and an audit entry with
+// the client address.
+func UpdateLastLogon(db *sql.DB, userId interface{}, ip string) error {
+	driverName := currentDriver()
+	if _, err := db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", NowValue(driverName), userId); err != nil {
 		return err
 	}
-	driverName := appCfg.Database.Driver
-	_, err = db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", NowValue(driverName), userId)
-	if err != nil {
-		return err
-	}
-	// Audit entry: user login.
-	err = InsertAudit(db, driverName, getUserEmail(db, userId), "login", "users", "User login", "")
+	err := InsertAudit(db, driverName, getUserEmail(db, userId), "login", "users", "User login", ip)
 	if err != nil {
 		slog.Error(fmt.Sprintf("[ERROR] Could not insert audit entry: %v", err))
 	}

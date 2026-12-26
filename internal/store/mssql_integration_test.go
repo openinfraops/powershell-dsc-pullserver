@@ -266,8 +266,8 @@ func TestMSSQL_0001_0002MigrationsAndAgentIDUniqueIndex(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("rows: %v", err)
 	}
-	if len(versions) != 3 || versions[0] != 1 || versions[1] != 2 || versions[2] != 3 {
-		t.Fatalf("schema_migrations versions = %v, want [1 2 3]", versions)
+	if len(versions) != 4 || versions[0] != 1 || versions[1] != 2 || versions[2] != 3 || versions[3] != 4 {
+		t.Fatalf("schema_migrations versions = %v, want [1 2 3 4]", versions)
 	}
 
 	// The unique index must exist.
@@ -603,10 +603,10 @@ func TestMSSQL_MigrateOutMatchesNormal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildMigrationScript: %v", err)
 	}
-	// A legacy DB is stamped at the baseline (v1) and has v2 (2.0.0) and v3
-	// (rc3 config_apply_state) pending.
-	if len(script.Migrations) != 2 || script.Migrations[0].Version != 2 || script.Migrations[1].Version != 3 {
-		t.Fatalf("expected migrations 0002 and 0003 to be pending for a legacy DB, got %+v", script.Migrations)
+	// A legacy DB is stamped at the baseline (v1) and has v2 (2.0.0), v3
+	// (rc3) and v4 (rc4) pending.
+	if len(script.Migrations) != 3 || script.Migrations[0].Version != 2 || script.Migrations[1].Version != 3 || script.Migrations[2].Version != 4 {
+		t.Fatalf("expected migrations 0002 to 0004 to be pending for a legacy DB, got %+v", script.Migrations)
 	}
 	// The migration's own SQL relies on a single transaction spanning its GO
 	// batches (an ALTER in an earlier batch is visible to an UPDATE in a later
@@ -873,8 +873,8 @@ func TestMSSQL_RolloutGate(t *testing.T) {
 		t.Fatalf("ForceGroupGateOpen: %v", err)
 	}
 
-	// 3. Read the gate back and write it through setGroupGateState, exactly as the
-	// rollout monitor does (ensureGroupGateRefreshed): the string forced_at must be
+	// 3. Read the gate back and write it through setGroupGateState (the seed
+	// helper of the tests): the string forced_at must be
 	// rebound as a time.Time into the forced_at DATETIME column.
 	g, err := GetGroupGate(db, gid)
 	if err != nil {
@@ -914,17 +914,14 @@ func TestMSSQL_RolloutGate(t *testing.T) {
 	}
 
 	// 7. ListGroupGateEvents reads the history with a row limit; on SQL Server
-	// that is OFFSET/FETCH, not LIMIT. After force + freeze + unfreeze the newest
-	// event is the unfreeze.
+	// that is OFFSET/FETCH, not LIMIT. The unfreeze is followed by the opening
+	// it leads to.
 	events, err := ListGroupGateEvents(db, gid, 10)
 	if err != nil {
 		t.Fatalf("ListGroupGateEvents: %v", err)
 	}
-	if len(events) == 0 {
-		t.Fatalf("expected at least one gate event, got none")
-	}
-	if events[0].Action != GateEventUnfreeze {
-		t.Fatalf("newest gate event action = %q, want %q", events[0].Action, GateEventUnfreeze)
+	if len(events) < 2 || events[0].Action != GateEventOpen || events[1].Action != GateEventUnfreeze {
+		t.Fatalf("gate events (newest first) = %+v, want %q then %q", events, GateEventOpen, GateEventUnfreeze)
 	}
 }
 

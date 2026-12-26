@@ -52,7 +52,7 @@ func GetDscActionNodeHandlerWithId(s *store.NodeStore, w http.ResponseWriter, r 
 	// maintenance: it keeps its currently applied configuration but is not
 	// assigned a new/updated one. We answer OK so the LCM stops pulling. The
 	// heartbeat is still refreshed so the node does not appear stale.
-	if decision, err := store.PullGateDecision(database, agentId); err == nil && decision.Blocked {
+	if decision, err := store.PullGateDecisionRefreshed(database, agentId); err == nil && decision.Blocked {
 		slog.Warn(fmt.Sprintf("[GETDSCACTION-NODE] agentId=%q gated by rollout (group=%q, state=%s): %s", agentId, decision.GroupName, decision.State, decision.Reason))
 		writeFrozenOK(w, database, agentId, in.configNames, false)
 		return

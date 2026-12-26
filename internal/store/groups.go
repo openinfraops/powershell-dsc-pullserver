@@ -213,10 +213,16 @@ func CountGroupMembers(database *sql.DB, groupID int64) (int, error) {
 	for _, id := range ids {
 		// A node pinned to a group is counted as a forced member of that group
 		// only, never as an auto member here.
-		if ass, err := GetAgentGroupAssignment(database, id); err == nil && ass != nil {
+		if ass, err := GetAgentGroupAssignment(database, id); err != nil {
+			return 0, err
+		} else if ass != nil {
 			continue
 		}
-		if resolveAutoGroupID(database, id) == groupID {
+		auto, err := resolveAutoGroupID(database, id)
+		if err != nil {
+			return 0, err
+		}
+		if auto == groupID {
 			count++
 		}
 	}
@@ -410,12 +416,18 @@ func ListAutoGroupMembers(database *sql.DB, groupID int64) ([]schema.GroupAssign
 	for _, id := range ids {
 		// A node pinned to a group is listed as a forced member of that group,
 		// never as an auto member of this or any other group.
-		if ass, err := GetAgentGroupAssignment(database, id); err == nil && ass != nil {
+		if ass, err := GetAgentGroupAssignment(database, id); err != nil {
+			return nil, fmt.Errorf("read the assignment of agent %s: %w", id, err)
+		} else if ass != nil {
 			continue
 		}
 		// A node belongs to one effective group: only include it here when the
 		// global rule resolution assigns it to this group.
-		if resolveAutoGroupID(database, id) != groupID {
+		auto, err := resolveAutoGroupID(database, id)
+		if err != nil {
+			return nil, err
+		}
+		if auto != groupID {
 			continue
 		}
 		var nodeName, state string
@@ -784,7 +796,10 @@ func resolveAgentMembershipMode(database *sql.DB, agentID string, quarantineOn b
 		// Agent deleted between listing and this read; treat as unresolvable.
 		return nil, false, nil
 	}
-	tags, _ := GetAgentTags(database, agentID)
+	tags, err := membershipTags(database, agentID)
+	if err != nil {
+		return nil, false, err
+	}
 
 	group, err := ruleMatchingGroup(database, nodeName, tags)
 	if err != nil {
@@ -839,27 +854,37 @@ func ResolveAgentGroup(database *sql.DB, agentID string) (*schema.ResolvedGroup,
 
 // resolveAutoGroupID returns the id of the group an unforced node belongs to
 // through the membership rules, or 0 when no enabled rule matches. It is used to
-// count/catalog real-ring members only; orphan and quarantined nodes return 0.
-func resolveAutoGroupID(database *sql.DB, agentID string) int64 {
+// count/catalog real-ring members only; orphan and quarantined nodes return 0. A
+// read error is returned: a member that silently disappears changes the progression
+// and the version of its ring.
+func resolveAutoGroupID(database *sql.DB, agentID string) (int64, error) {
 	var nodeName string
 	found, err := QueryOptional(database.QueryRow(`SELECT COALESCE(node_name, '') FROM agents WHERE agent_id = ?`, agentID), &nodeName)
 	if err != nil {
-		logs.Errorf("[GROUPS] resolveAutoGroupID: read agent %s: %v", agentID, err)
-		return 0
+		return 0, fmt.Errorf("read agent %s: %w", agentID, err)
 	}
 	if !found {
-		return 0 // agent no longer exists
+		return 0, nil // agent no longer exists
 	}
-	tags, err := GetAgentTags(database, agentID)
+	tags, err := membershipTags(database, agentID)
 	if err != nil {
-		logs.Errorf("[GROUPS] resolveAutoGroupID: read tags for %s: %v", agentID, err)
-		return 0
+		return 0, err
 	}
 	g, err := ruleMatchingGroup(database, nodeName, tags)
 	if err != nil || g == nil {
-		return 0
+		return 0, err
 	}
-	return g.ID
+	return g.ID, nil
+}
+
+// membershipTags reads the tags that decide the ring of a node. A database without
+// the tag table has no tags; any other error is returned.
+func membershipTags(database *sql.DB, agentID string) (map[string][]string, error) {
+	tags, err := GetAgentTags(database, agentID)
+	if err != nil && !isMissingTable(err) {
+		return nil, fmt.Errorf("read tags of agent %s: %w", agentID, err)
+	}
+	return tags, nil
 }
 
 // MatchingGroupsAfterTagAdd returns the matched groups a node would resolve to if

@@ -27,6 +27,8 @@ func newUserActorTestDB(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { database.Close() })
 	stmts := []string{
+		testutil.UserSessionsDDL,
+		`CREATE TABLE user_api_tokens (id INTEGER PRIMARY KEY, user_id INTEGER)`,
 		`CREATE TABLE users (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			email TEXT NOT NULL UNIQUE,

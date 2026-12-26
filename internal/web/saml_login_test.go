@@ -73,6 +73,7 @@ func newSAMLLoginTestDB(t *testing.T) *sql.DB {
 	)`); err != nil {
 		t.Fatalf("create users: %v", err)
 	}
+	testutil.MustExec(t, database, testutil.UserSessionsDDL)
 	if _, err := database.Exec(`CREATE TABLE audit (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_email TEXT,
@@ -472,7 +473,7 @@ func TestSAMLLogin_AutoProvisionWritesAuditEvent(t *testing.T) {
 	}
 
 	var action, target, details, actor, ip string
-	if err := database.QueryRow(`SELECT action, target, details, user_email, ip_address FROM audit ORDER BY id DESC LIMIT 1`).Scan(&action, &target, &details, &actor, &ip); err != nil {
+	if err := database.QueryRow(`SELECT action, target, details, user_email, ip_address FROM audit WHERE action <> 'login' ORDER BY id DESC LIMIT 1`).Scan(&action, &target, &details, &actor, &ip); err != nil {
 		t.Fatalf("query audit: %v", err)
 	}
 	if action != "create" || target != "user" {

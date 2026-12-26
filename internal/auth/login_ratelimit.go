@@ -1,111 +1,211 @@
 package auth
 
 import (
+	"crypto/sha256"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
-// MaxLoginAttempts is the default number of failed login attempts allowed
-// within a single window before the client IP is temporarily blocked.
+// MaxLoginAttempts is the number of failed login attempts one client address may
+// make on one account within the window.
 const MaxLoginAttempts = 5
 
+// MaxLoginAttemptsPerIP is the number of failed login attempts one client address
+// may make in all within the window. It is higher because several people can share
+// an address: the typing errors of some must not lock the others out.
+const MaxLoginAttemptsPerIP = 20
+
 // LoginRateLimitWindow is the default window (duration) during which failed
-// attempts are counted. When the number of failures reaches MaxLoginAttempts,
-// further attempts are rejected (HTTP 429) until the oldest failure leaves the
-// window.
+// attempts are counted. Once a limit is reached, further attempts are rejected
+// (HTTP 429) until the oldest failure leaves the window.
 const LoginRateLimitWindow = 15 * time.Minute
 
-// LoginRateLimiter is an in-memory, per-client-IP limiter for failed login
-// attempts. It provides brute-force protection for the /api/v1/login endpoint
+// LoginRateLimiter is an in-memory limiter for failed login attempts, per client
+// address and per account tried from it. An IPv6 client is counted by its /64
+// network, where it can take any address. It provides brute-force protection for the /api/v1/login endpoint
 // without any external dependency.
 //
-// It is safe for concurrent use.
+// It is safe for concurrent use. An attempt must be opened with Begin before the
+// password is checked, so that simultaneous requests cannot all pass the limit
+// before the first failure is recorded.
 type LoginRateLimiter struct {
 	mu          sync.Mutex
-	maxAttempts int
+	settled     *sync.Cond // signalled when an attempt ends
+	maxAttempts int        // per client and account
+	maxPerIP    int        // per client, all accounts
 	window      time.Duration
-	// failures maps a client IP to the timestamps of its failed attempts
-	// that are still inside the window.
-	failures map[string][]time.Time
+	// failures maps a client to its failed attempts that are still inside the
+	// window.
+	failures map[string][]loginFailure
+	// inFlight lists, per client, the attempts begun and not yet settled.
+	inFlight map[string][]*LoginAttempt
 }
 
-// NewLoginRateLimiter creates a limiter that allows up to maxAttempts failed
-// attempts per IP within window. Non-positive values fall back to the defaults.
-func NewLoginRateLimiter(maxAttempts int, window time.Duration) *LoginRateLimiter {
+// loginFailure is one failed attempt. The account is kept as a digest: the name
+// is caller-supplied text of any length.
+type loginFailure struct {
+	at      time.Time
+	account [sha256.Size]byte
+}
+
+// LoginAttempt is one attempt opened by Begin. It ends with Failed,
+// Succeeded, or Release when no verdict was reached. Only the first of these calls
+// counts, so Release can be deferred.
+type LoginAttempt struct {
+	limiter *LoginRateLimiter
+	client  string
+	account [sha256.Size]byte
+	once    sync.Once
+}
+
+// NewLoginRateLimiter creates a limiter that allows, within window, up to
+// maxAttempts failed attempts per client and account and maxPerIP per client.
+// Non-positive values fall back to the defaults.
+func NewLoginRateLimiter(maxAttempts, maxPerIP int, window time.Duration) *LoginRateLimiter {
 	if maxAttempts <= 0 {
 		maxAttempts = MaxLoginAttempts
+	}
+	if maxPerIP <= 0 {
+		maxPerIP = MaxLoginAttemptsPerIP
 	}
 	if window <= 0 {
 		window = LoginRateLimitWindow
 	}
-	return &LoginRateLimiter{
+	l := &LoginRateLimiter{
 		maxAttempts: maxAttempts,
+		maxPerIP:    maxPerIP,
 		window:      window,
-		failures:    make(map[string][]time.Time),
+		failures:    make(map[string][]loginFailure),
+		inFlight:    make(map[string][]*LoginAttempt),
 	}
+	l.settled = sync.NewCond(&l.mu)
+	return l
 }
 
-// purgeLocked removes, for a given IP, the failure timestamps that are older
-// than the window. Callers must hold l.mu.
-func (l *LoginRateLimiter) purgeLocked(ip string, now time.Time) []time.Time {
-	stamps := l.failures[ip]
-	cutoff := now.Add(-l.window)
-	kept := stamps[:0]
-	for _, t := range stamps {
-		if t.After(cutoff) {
-			kept = append(kept, t)
+// limiterClient returns the key a client address is counted under: the address, or
+// its /64 network for IPv6.
+func limiterClient(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
+}
+
+// accountDigest identifies an account name regardless of case and outer spaces.
+func accountDigest(account string) [sha256.Size]byte {
+	return sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(account))))
+}
+
+// keepLocked keeps, for a given client, only the failures that satisfy keep.
+// Callers must hold l.mu.
+func (l *LoginRateLimiter) keepLocked(client string, keep func(loginFailure) bool) {
+	kept := l.failures[client][:0]
+	for _, f := range l.failures[client] {
+		if keep(f) {
+			kept = append(kept, f)
 		}
 	}
 	if len(kept) == 0 {
-		delete(l.failures, ip)
-		return nil
+		delete(l.failures, client)
+		return
 	}
-	l.failures[ip] = kept
-	return kept
+	l.failures[client] = kept
 }
 
-// LoginAllowed reports whether the given client IP may attempt a login.
-// It is false when the IP has accumulated maxAttempts failures inside the
-// window. Calling it does not record a failure.
+// countLocked drops the failures older than the window and returns how many are
+// left for the client: in all, and on the account. Callers must hold l.mu.
+func (l *LoginRateLimiter) countLocked(client string, account [sha256.Size]byte) (all, onAccount int) {
+	cutoff := time.Now().Add(-l.window)
+	l.keepLocked(client, func(f loginFailure) bool { return f.at.After(cutoff) })
+	for _, f := range l.failures[client] {
+		if f.account == account {
+			onAccount++
+		}
+	}
+	return len(l.failures[client]), onAccount
+}
+
+// LoginAllowed reports whether the given client IP may still attempt a login on
+// some account. It lets a blocked client be refused before its request is read. It
+// reserves nothing: use Begin before checking a password.
 func (l *LoginRateLimiter) LoginAllowed(ip string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	stamps := l.purgeLocked(ip, time.Now())
-	return len(stamps) < l.maxAttempts
+	all, _ := l.countLocked(limiterClient(ip), [sha256.Size]byte{})
+	return all < l.maxPerIP
 }
 
-// LoginFailed records a failed login attempt for the given client IP.
-func (l *LoginRateLimiter) LoginFailed(ip string) {
+// Begin opens a login attempt, or returns nil when the client is blocked, for this
+// account or for all. The attempts being checked count against the limits: when
+// they could reach one, Begin waits for one of them to end rather than refusing a
+// user who may be entitled to sign in.
+func (l *LoginRateLimiter) Begin(ip, account string) *LoginAttempt {
+	a := &LoginAttempt{limiter: l, client: limiterClient(ip), account: accountDigest(account)}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := time.Now()
-	stamps := l.purgeLocked(ip, now)
-	l.failures[ip] = append(stamps, now)
-}
-
-// LoginSucceeded clears all recorded failures for the given client IP
-// (typically after a successful login).
-func (l *LoginRateLimiter) LoginSucceeded(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.failures, ip)
-}
-
-// RemainingAttempts returns how many additional failed attempts the IP is
-// allowed before being blocked (0 when already blocked at the moment of the
-// call).
-func (l *LoginRateLimiter) RemainingAttempts(ip string) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	stamps := l.purgeLocked(ip, time.Now())
-	remaining := l.maxAttempts - len(stamps)
-	if remaining < 0 {
-		remaining = 0
+	for {
+		all, onAccount := l.countLocked(a.client, a.account)
+		if all >= l.maxPerIP || onAccount >= l.maxAttempts {
+			return nil
+		}
+		for _, other := range l.inFlight[a.client] {
+			all++
+			if other.account == a.account {
+				onAccount++
+			}
+		}
+		if all < l.maxPerIP && onAccount < l.maxAttempts {
+			l.inFlight[a.client] = append(l.inFlight[a.client], a)
+			return a
+		}
+		l.settled.Wait()
 	}
-	return remaining
+}
+
+// settle ends the attempt once, applying record under the limiter's lock.
+func (a *LoginAttempt) settle(record func(l *LoginRateLimiter)) {
+	a.once.Do(func() {
+		l := a.limiter
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		left := slices.DeleteFunc(l.inFlight[a.client], func(o *LoginAttempt) bool { return o == a })
+		if l.inFlight[a.client] = left; len(left) == 0 {
+			delete(l.inFlight, a.client)
+		}
+		record(l)
+		l.settled.Broadcast()
+	})
+}
+
+// Failed records the attempt as a failure.
+func (a *LoginAttempt) Failed() {
+	a.settle(func(l *LoginRateLimiter) {
+		l.failures[a.client] = append(l.failures[a.client], loginFailure{at: time.Now(), account: a.account})
+	})
+}
+
+// Succeeded clears the failures this client recorded for the same account. The
+// failures on other accounts stay: signing in with one's own account must not give
+// new attempts against somebody else's.
+func (a *LoginAttempt) Succeeded() {
+	a.settle(func(l *LoginRateLimiter) {
+		l.keepLocked(a.client, func(f loginFailure) bool { return f.account != a.account })
+	})
+}
+
+// Release ends an attempt that reached no verdict (internal error).
+func (a *LoginAttempt) Release() {
+	a.settle(func(*LoginRateLimiter) {})
 }
 
 // ClientIP extracts the client IP address from a request, suitable for use as a

@@ -131,6 +131,15 @@ func RolloutOverviewHandler(s *store.RolloutStore) http.HandlerFunc {
 						}
 						return progress.NotEnrolledNames
 					}(),
+					// Newly registered nodes that have not reported yet: not counted
+					// either, names for administrators only.
+					"awaiting_first_report": progress.AwaitingFirstReport,
+					"awaiting_first_report_names": func() []string {
+						if !admin {
+							return []string{}
+						}
+						return progress.AwaitingFirstReportNames
+					}(),
 				},
 				// Empty flags a ring that currently has NO active member (all nodes
 				// in maintenance/trash, or a rule that matches nothing). The tracking
@@ -250,6 +259,10 @@ func RolloutGateForceHandler(s *store.RolloutStore) http.HandlerFunc {
 			return
 		}
 		if err := s.ForceGroupGateOpen(id, currentUserEmail(r, database), req.Reason); err != nil {
+			if errors.Is(err, store.ErrGatePublishedMeanwhile) {
+				conflictError(w, r, "rollout: force gate", err)
+				return
+			}
 			badRequestError(w, r, "rollout: force gate", err)
 			return
 		}
@@ -284,7 +297,7 @@ func RolloutGateApproveHandler(s *store.RolloutStore) http.HandlerFunc {
 			return
 		}
 		if err := s.ApproveGroupGate(id, currentUserEmail(r, database), req.Reason); err != nil {
-			if errors.Is(err, store.ErrGateNotManualWait) {
+			if errors.Is(err, store.ErrGateNotManualWait) || errors.Is(err, store.ErrGatePublishedMeanwhile) {
 				conflictError(w, r, "rollout: approve gate", err)
 				return
 			}

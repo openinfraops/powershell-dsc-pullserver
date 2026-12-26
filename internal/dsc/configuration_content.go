@@ -81,7 +81,7 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
-	decision, err := store.PullGateDecision(dbConn, agentId)
+	decision, err := store.PullGateDecisionRefreshed(dbConn, agentId)
 	if err != nil {
 		slog.Error(fmt.Sprintf("[CONFIGURATIONCONTENT] Error evaluating gate for agentId=%q: %v", agentId, err))
 		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)

@@ -70,9 +70,13 @@ changing them will need a new major version:
   priority can overlap (a ring that is upstream of another matched ring is
   flagged `High`).
 
+- `GET /api/v1/rollout` — each ring's `progress` gains `awaiting_first_report` and
+  `awaiting_first_report_names` (names for administrators only).
+
 **Behavioural (non-additive):** `ConfigurationContent` may now return `403` or
 `503` per the breaking changes above. `DELETE /api/v1/groups/{id}` may return `409`,
-and the `status` returned by `POST /api/v1/rollout/gates/{id}/unfreeze` is the real
+`POST /api/v1/rollout/gates/{id}/force` may return `409` when a configuration is
+published at the same moment, and the `status` returned by `POST /api/v1/rollout/gates/{id}/unfreeze` is the real
 state of the gate, no longer always `open`.
 
 ## Changes
@@ -279,6 +283,58 @@ state of the gate, no longer always `open`.
 - **Trash.** Purging works for a node that belongs to a deployment window.
 - **SQLite indexes.** Six indexes that existed only on SQL Server are added; storing
   a report no longer scans the whole `reports` table.
+
+### Fixes made between rc3 and rc4
+
+- **Everyone signs in again once after this upgrade.** Console sessions are now
+  recorded on the server (migration `0004_v2_0_0_user_sessions`). A logout ends the
+  session, a password change ends the other sessions of the account, and disabling or
+  deleting an account ends them all. API tokens are not affected by a logout or a
+  password change.
+- **A SAML login is refused when its profile cannot be recorded**, for example when the
+  asserted e-mail belongs to another account.
+- **An answer of the SAML IdP opens one console session**, within 2 minutes. After that
+  the sign-in starts again at the IdP.
+- **Deleting a user who owns API tokens works**: the tokens are deleted with the
+  account.
+- **The login attempt limit changes.** One address may fail 5 times on the same account
+  and 20 times in all in 15 minutes, so the typing errors of some users no longer lock
+  out the others. A successful login clears only the failures of the same account,
+  simultaneous attempts count, and an IPv6 client is counted by its `/64` network.
+- **The audit log gives the client address of successful logins**, and records the first
+  login of a SAML account.
+- **Login requests are limited** to 8 KiB, and the user name to 255 bytes.
+- **A registration no longer blocks the open rings.** The arrival of a node, then the
+  compilation of its MOF, made every stored gate decision outdated: until the next
+  tick of the monitor, the new node and all the open rings were refused, while the
+  console showed them open. The gates are now evaluated at the registration, and when
+  a node asks for its configuration with an outdated decision.
+- **A new node does not close the next rings.** It counts in the progression of its
+  ring from its first configuration report, or 24 hours after its registration if it
+  never reports. See "What validated means" in `doc/dscpull/rollout.md`.
+- **A manual freeze is no longer lost** when it is set while the monitor evaluates the
+  ring, even if the ring was unfrozen just before. The same goes for a forced opening
+  and an approval.
+- **No refusal while the ring is open or ready.** A stored refusal older than the last
+  configuration change, a ring without a stored decision and several registrations at
+  once are evaluated again before the node gets its answer.
+- **Validation follows the last report.** Importing an identical MOF, reverting a version
+  or approving a re-registration no longer closes the next rings nor revokes their
+  approval while every node is up to date.
+- **A force survives a failed evaluation**, and a force or an approval survives the
+  maintenance of a node of the ring.
+- **Gates fail closed in more cases**: unreadable configuration revision or tags, first
+  evaluation of a ring, publication at the same moment as a force or an approval.
+- **Dependency cycles.** A dependency is refused when the existing ones cannot be read. A
+  cycle that is already in the database closes its rings instead of stopping the server.
+- **Gate history.** Openings, closings and automatic freezes are recorded, not only the
+  actions of administrators.
+- **Trash.** A node is refused when the server cannot read whether it is in the trash,
+  and a node in the trash can no longer download modules.
+- **Modules.** `ModuleContent` answers `503` when the node of the certificate cannot be
+  looked up, instead of sending the module without a check.
+- **Node page.** "Show raw data" and the full text of a truncated error work again; the
+  Content-Security-Policy blocked their script.
 
 ### Logging (OPT4)
 

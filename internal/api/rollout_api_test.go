@@ -133,6 +133,7 @@ func TestRolloutOverview_NotEnrolledCount(t *testing.T) {
 		{"a1", "Success"},
 		{"a2", "Success"},
 		{"p1", "waiting_for_registration"},
+		{"n1", "pending_apply"}, // registered just now, no report yet
 	} {
 		testutil.MustExec(t, database, `INSERT INTO agents (agent_id, node_name, state, effective_group_id) VALUES (?, ?, ?, 1)`, a.id, "NODE-"+a.id, a.state)
 		testutil.MustExec(t, database, `INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, 'cfg')`, a.id)
@@ -141,6 +142,8 @@ func TestRolloutOverview_NotEnrolledCount(t *testing.T) {
 	type progressBody struct {
 		NotEnrolled      int      `json:"not_enrolled"`
 		NotEnrolledNames []string `json:"not_enrolled_names"`
+		Awaiting         int      `json:"awaiting_first_report"`
+		AwaitingNames    []string `json:"awaiting_first_report_names"`
 	}
 	decode := func(token string) progressBody {
 		w := httptest.NewRecorder()
@@ -174,8 +177,14 @@ func TestRolloutOverview_NotEnrolledCount(t *testing.T) {
 	if len(adm.NotEnrolledNames) != 1 || adm.NotEnrolledNames[0] != "NODE-p1" {
 		t.Fatalf("expected admin to see pre-enrolled names, got %v", adm.NotEnrolledNames)
 	}
+	if adm.Awaiting != 1 || len(adm.AwaitingNames) != 1 || adm.AwaitingNames[0] != "NODE-n1" {
+		t.Fatalf("expected admin to see the node awaiting its first report, got %+v", adm)
+	}
 	// Non-admin sees the count but not the names.
 	usr := decode(userToken)
+	if usr.Awaiting != 1 || len(usr.AwaitingNames) != 0 {
+		t.Fatalf("expected the count without the names for user, got %+v", usr)
+	}
 	if usr.NotEnrolled != 1 {
 		t.Fatalf("expected not_enrolled=1 for user, got %d", usr.NotEnrolled)
 	}

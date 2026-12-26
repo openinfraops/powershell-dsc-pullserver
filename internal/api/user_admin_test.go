@@ -126,7 +126,7 @@ func TestMyUserInfoHandler(t *testing.T) {
 
 // TestLogoutHandler verifies logout returns 204 and clears the JWT cookie.
 func TestLogoutHandler(t *testing.T) {
-	handler := LogoutHandler()
+	handler := LogoutHandler(setupMigratedAPI(t))
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/logout", nil)
 	handler(w, req)

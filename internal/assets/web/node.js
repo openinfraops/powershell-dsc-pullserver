@@ -742,51 +742,52 @@ function renderSelectedReport() {
                 <pre id="report-json" style="background:#eee; padding:10px;">${escapeHtml(JSON.stringify(report, null, 2))}</pre>
             </div>
         </div>
-                <script>
-                        $(function(){
-                                $('#toggle-raw-json').off('click').on('click', function() {
-                                        const block = $('#raw-json-block');
-                                        if(block.is(':visible')) {
-                                                block.slideUp(150);
-                                                $(this).text('Show raw data');
-                                        } else {
-                                                block.slideDown(150);
-                                                $(this).text('Hide raw data');
-                                        }
-                                });
-                                // Detailed error modal handling
-                                $(document).off('click', '.show-error-modal').on('click', '.show-error-modal', function(e) {
-                                        e.preventDefault();
-                                        var err = decodeURIComponent($(this).data('error'));
-                                        if($('#errorDetailModal').length === 0) {
-                                                var modalHtml = '<div class="modal fade" id="errorDetailModal" tabindex="-1" role="dialog" aria-labelledby="errorDetailModalLabel" aria-hidden="true">'+
-                                                    '<div class="modal-dialog modal-lg" role="document">'+
-                                                        '<div class="modal-content">'+
-                                                            '<div class="modal-header bg-danger text-white">'+
-                                                                '<h5 class="modal-title" id="errorDetailModalLabel">Full error</h5>'+ 
-                                                                '<button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">'+
-                                                                    '<span aria-hidden="true">&times;</span>'+ 
-                                                                '</button>'+ 
-                                                            '</div>'+ 
-                                                            '<div class="modal-body" id="errorDetailModalBody" style="background:#222;color:#fff;white-space:pre-wrap;font-family:monospace;font-size:1em;max-height:70vh;overflow:auto;border-radius:6px;padding:18px 16px;"></div>'+ 
-                                                        '</div>'+ 
-                                                    '</div>'+ 
-                                                '</div>';
-                                                $('body').append(modalHtml);
-                                        }
-                                        // Format JSON if possible
-                                        let formatted = err;
-                                        try {
-                                                let obj = JSON.parse(err);
-                                                formatted = JSON.stringify(obj, null, 2);
-                                        } catch(e) {}
-                                        $('#errorDetailModalBody').text(formatted);
-                                        $('#errorDetailModal').modal('show');
-                                });
-                        });
-                </script>
     `;
 }
+
+// Handlers for the markup returned by renderSelectedReport(). They are delegated
+// from the document, and registered once here, because renderAll() replaces that
+// markup on every render. Never put a script tag in the returned HTML: the CSP
+// (script-src 'self') blocks inline scripts.
+$(document).on('click', '#toggle-raw-json', function() {
+    const block = $('#raw-json-block');
+    if (block.is(':visible')) {
+        block.slideUp(150);
+        $(this).text('Show raw data');
+    } else {
+        block.slideDown(150);
+        $(this).text('Hide raw data');
+    }
+});
+
+// Full text of a truncated error, in a modal created on first use.
+$(document).on('click', '.show-error-modal', function(e) {
+    e.preventDefault();
+    const err = decodeURIComponent($(this).data('error'));
+    if ($('#errorDetailModal').length === 0) {
+        const modalHtml = '<div class="modal fade" id="errorDetailModal" tabindex="-1" role="dialog" aria-labelledby="errorDetailModalLabel" aria-hidden="true">' +
+            '<div class="modal-dialog modal-lg" role="document">' +
+                '<div class="modal-content">' +
+                    '<div class="modal-header bg-danger text-white">' +
+                        '<h5 class="modal-title" id="errorDetailModalLabel">Full error</h5>' +
+                        '<button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">' +
+                            '<span aria-hidden="true">&times;</span>' +
+                        '</button>' +
+                    '</div>' +
+                    '<div class="modal-body" id="errorDetailModalBody" style="background:#222;color:#fff;white-space:pre-wrap;font-family:monospace;font-size:1em;max-height:70vh;overflow:auto;border-radius:6px;padding:18px 16px;"></div>' +
+                '</div>' +
+            '</div>' +
+        '</div>';
+        $('body').append(modalHtml);
+    }
+    // Format JSON if possible
+    let formatted = err;
+    try {
+        formatted = JSON.stringify(JSON.parse(err), null, 2);
+    } catch(e) {}
+    $('#errorDetailModalBody').text(formatted);
+    $('#errorDetailModal').modal('show');
+});
 
 function renderReportsDropdown() {
     if (!Array.isArray(state.reports) || state.reports.length === 0) {

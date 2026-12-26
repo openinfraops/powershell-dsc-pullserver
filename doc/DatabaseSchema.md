@@ -6,8 +6,8 @@ This page documents the database schema for the DSC Pull Server. The same data m
 
 | Backend | Migration files | Notes |
 |---------|-----------------|-------|
-| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
-| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
+| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
+| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
 
 > Type mapping (SQLite → MSSQL): `TEXT`→`NVARCHAR`, `INTEGER`→`INT`, `BOOLEAN`→`BIT`, `TIMESTAMP`→`DATETIME`, `BLOB`→`VARBINARY(MAX)`, auto-increment `INTEGER PRIMARY KEY AUTOINCREMENT`→`INT IDENTITY(1,1) PRIMARY KEY`.
 
@@ -56,6 +56,16 @@ API tokens used for programmatic access (stored as a hash, not plaintext).
 | revoked_at   | TIMESTAMP | Revocation timestamp (nullable)   |
 
 > **Verification (v1.16).** Tokens are verified only by the indexed `token_sha256` lookup. Any token that still has a `NULL` `token_sha256` (created before v1.12 and never re-verified) is revoked on startup by `RevokeLegacyAPITokens`; the legacy bcrypt `token_hash` path was retired.
+
+### `user_sessions`
+**v2.0.0-rc4.** Open console sessions, one row per login (migration `0004`). A console token whose row is gone is refused.
+
+| Column | Type | Description |
+|---|---|---|
+| id | TEXT | PK, random; the `sid` claim of the token |
+| user_id | INTEGER | FK → `users.id` |
+| created_at | TIMESTAMP | Login (UTC) |
+| expires_at | TIMESTAMP | Absolute end (`session_max_hours`), UTC; older rows are removed at the next login |
 
 ### `agents`
 DSC nodes (agents). Also stores the node certificate used for client-cert authentication.
@@ -565,6 +575,7 @@ PK = (`group_id`, `version`, `agent_id`). Index: `idx_ring_deployment_members_gr
 ## Relationships
 
 - `user_api_tokens.user_id` → `users.id`
+- `user_sessions.user_id` → `users.id`
 - `agents.certificate_*` — node certificate identity used by the client-cert middleware (enrollment thumbprint).
 - `agent_tags.agent_id` → `agents.agent_id`
 - `agent_configurations.agent_id` → `agents.agent_id`

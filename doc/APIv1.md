@@ -10,8 +10,9 @@ This document lists the REST endpoints exposed under `/api/v1/` by the DSC Pull 
 - Authenticates a user, returns a JWT.
 - Body: `{ "username": "...", "password": "..." }`
 - Response: `{ "token": "..." }`
+- Returns `413` for a body over 8 KiB, `400` for a user name over 255 bytes.
 
-> **Brute-force protection:** this endpoint is rate-limited per client IP. After **5 failed attempts** within a **15-minute window**, further attempts from that IP return **HTTP 429** with `Retry-After: 900`. A successful login resets the counter.
+> **Brute-force protection:** this endpoint is rate-limited per client IP. After **5 failed attempts** on the same account, or **20** in all, within a **15-minute window**, further attempts from that IP return **HTTP 429** with `Retry-After: 900`. A successful login clears only the failures of the same account from that IP.
 
 ### POST `/api/v1/session/refresh`  (new in 2.0.0-rc3)
 - Renews the console session of the caller. **Session cookie only**, any role, same-origin requests only. A request with an `Authorization` header is refused: API clients keep their own token.
@@ -53,13 +54,13 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - Update a user.
 
 ### DELETE `/api/v1/users/{id}`
-- Delete a user.
+- Delete a user, with their console sessions and API tokens.
 
 ### POST `/api/v1/users/{id}/active`
-- Activate/deactivate a user.
+- Activate/deactivate a user. Deactivating ends their console sessions.
 
 ### POST `/api/v1/users/{id}/password`
-- Change user password.
+- Change user password. Ends the console sessions of the account, except the one making the change. API tokens stay valid.
 
 ### GET `/api/v1/users/{id}/tokens`
 - List user's API tokens.
@@ -385,6 +386,10 @@ are readable by **any authenticated user**; every mutating endpoint is
   members, excluded from the denominator — see [rollout.md](dscpull/rollout.md))
   and `not_enrolled_names` (the member names; **admin only**, empty for other
   roles, mirroring `missing_nodes`).
+- `progress` also carries `awaiting_first_report` (count of newly registered members
+  that have not reported a configuration yet, excluded from the denominator for 24
+  hours at most) and `awaiting_first_report_names` (**admin only**, empty for other
+  roles).
 - Each ring carries two counters that are kept in sync by the rollout monitor:
   `progress` (live, `applied`/`validated`/`total`) and `gate.applied_members`,
   `gate.validated_members`, `gate.total_members` (the materialized `group_gate`
@@ -404,7 +409,8 @@ are readable by **any authenticated user**; every mutating endpoint is
 ### POST `/api/v1/rollout/gates/{id}/force`
 - **Admin only.** Opens a group's gate for the current version with a mandatory
   non-empty `reason` (`400` otherwise). Version-scoped: when the group moves to
-  a newer version the force no longer applies and the gate re-evaluates.
+  a newer version the force no longer applies and the gate re-evaluates. Answers
+  **409** when a configuration is published at the same moment.
 - Body: `{ "reason": string }`.
 - Audited (`rollout.gate.force`) and historized in `group_gate_events`.
 
@@ -425,7 +431,8 @@ are readable by **any authenticated user**; every mutating endpoint is
 ### POST `/api/v1/rollout/gates/{id}/approve`
 - **Admin only.** Releases a `manual` ring that is waiting for approval. The
   ring must evaluate to `manual_wait` (dependencies satisfied, observation
-  window elapsed, not frozen/paused, gate enabled), otherwise it answers **409**.
+  window elapsed, not frozen, gate enabled), otherwise it answers **409**. It also
+  answers **409** when a configuration is published at the same moment.
 - Body: `{ "reason": string }` (mandatory, non-empty).
 - Version-scoped: the approval applies only to the current configuration version;
   a newer version resets it and the gate returns to `manual_wait`.
@@ -540,7 +547,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ## Logout
 
 ### POST `/api/v1/logout`
-- Clears the JWT session cookie. Returns `204 No Content`.
+- Ends the console session on the server and clears its cookie. Returns `204 No Content`.
 
 ## Modules
 

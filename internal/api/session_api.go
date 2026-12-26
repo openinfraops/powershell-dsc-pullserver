@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
@@ -53,79 +52,49 @@ func SessionRefreshHandler(db *sql.DB) http.HandlerFunc {
 		driver := appCfg.Database.Driver
 		ip := auth.ClientIP(r, appCfg.WebUI.TrustedProxies)
 
-		// Parse + validate the cookie token (signature, expiry, SAML revocation).
-		// The request middleware already did this, but re-checking here yields a
-		// precise rejection reason for the log/metric and the audit entry.
-		claims, reason := auth.ParseCookieJWT(r, appCfg)
+		// The request middleware already validated the session, but re-checking here
+		// yields a precise rejection reason for the log/metric and the audit entry.
+		// The role and the active flag come from the database, so a demotion takes
+		// effect in the new token.
+		session, reason := auth.ResolveSession(r, db, appCfg)
 		if reason != "" {
 			auth.RecordAuthRejection(reason)
-			http.Error(w, "Session expired", http.StatusUnauthorized)
-			return
-		}
-		sub, _ := claims["sub"].(string)
-
-		// Active-user check (defense in depth; the middleware also does this).
-		if !store.IsUserActive(db, sub) {
-			auth.RecordAuthRejection(auth.AuthRejectInactiveUser)
-			_ = store.InsertAudit(db, driver, sub, "session.refresh", "session",
-				"Refresh refused: user inactive", ip)
+			if reason == auth.AuthRejectInactiveUser {
+				_ = store.InsertAudit(db, driver, session.Email, "session.refresh", "session",
+					"Refresh refused: user inactive", ip)
+			}
+			if reason == auth.AuthRejectUnavailable {
+				http.Error(w, "Service unavailable", http.StatusServiceUnavailable)
+				return
+			}
 			http.Error(w, "Session expired", http.StatusUnauthorized)
 			return
 		}
 
 		// Absolute maximum window (auth_time + session_max_hours). A user who is
 		// actively working past this must sign in again.
-		_, authTime, maxExp := auth.SessionTimesOfClaims(claims, appCfg)
-		now := time.Now()
-		if now.After(maxExp) {
+		if _, _, maxExp := auth.SessionTimesOfClaims(session.Claims, appCfg); time.Now().After(maxExp) {
 			auth.RecordAuthRejection(auth.AuthRejectMaxExceeded)
-			_ = store.InsertAudit(db, driver, sub, "session.refresh", "session",
+			_ = store.InsertAudit(db, driver, session.Email, "session.refresh", "session",
 				"Refresh refused: absolute session maximum exceeded", ip)
 			http.Error(w, "Session maximum reached; please sign in again", http.StatusUnauthorized)
 			return
 		}
 
-		// Re-read the current role so a demotion takes effect at the next renewal.
-		_, role, err := store.GetUserRole(db, sub)
+		token, err := auth.RenewSession(session, appCfg)
 		if err != nil {
-			internalError(w, r, "session.refresh: read role", err)
+			internalError(w, r, "session.refresh: sign token", err)
 			return
 		}
-
-		// Issue a new token keeping the absolute start (auth_time), with a fresh
-		// idle window and the current role. Preserve the SAML markers so a
-		// SAML-derived session stays revocable at runtime.
-		idleMin := appCfg.WebUI.SessionIdleMinutesValue()
-		newExp := auth.SessionExpiry(now, authTime, appCfg)
-		newClaims := jwt.MapClaims{
-			"sub":       sub,
-			"exp":       newExp.Unix(),
-			"role":      role,
-			"auth_time": authTime.Unix(),
-			"iat":       now.Unix(),
-		}
-		if src, ok := claims["src"]; ok {
-			newClaims["src"] = src
-		}
-		if iss, ok := claims["saml_issuer"]; ok {
-			newClaims["saml_issuer"] = iss
-		}
-		secret := []byte(auth.ResolveJWTSecret(appCfg))
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, newClaims)
-		signed, err := token.SignedString(secret)
-		if err != nil {
-			http.Error(w, "Token error", http.StatusInternalServerError)
-			return
-		}
-		SetJWTCookie(w, signed, newExp)
+		SetJWTCookie(w, token.Signed, token.Expires)
 
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"expires_at":             newExp.Unix(),
-			"session_expires_at":     newExp.Unix(),
-			"session_max_expires_at": maxExp.Unix(),
-			"session_idle_minutes":   idleMin,
-			"role":                   role,
+			"expires_at":             token.Expires.Unix(),
+			"session_expires_at":     token.Expires.Unix(),
+			"session_max_expires_at": token.MaxExpires.Unix(),
+			"session_idle_minutes":   appCfg.WebUI.SessionIdleMinutesValue(),
+			"role":                   session.Role,
 		})
 	}
 }

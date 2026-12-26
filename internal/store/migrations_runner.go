@@ -64,6 +64,7 @@ func migrationList() []Migration {
 		{Version: 1, Name: "initial", Baseline: true},
 		{Version: 2, Name: "v2_0_0", Preflight: preflightAgentIDCanonicalisation},
 		{Version: 3, Name: "v2_0_0_config_apply_state"},
+		{Version: 4, Name: "v2_0_0_user_sessions"},
 	}
 }
 
