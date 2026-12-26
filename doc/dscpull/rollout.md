@@ -296,7 +296,7 @@ detail the "Approve promotion" button is shown only in `manual_wait`, and
 1. A background task, the **rollout monitor**, evaluates every gated ring and writes the decision to the database. It runs every `rollout_monitor_interval_mins` (default 1) and **only while `group_deployment_enabled` is on**.
 2. When a node pulls (`GetDscAction`), the server reads the node's cached ring and that ring's stored decision. It does not recompute anything per node, so the cost does not grow with the size of the ring.
 3. If the gate is closed, frozen or paused, the node is told "OK" for each of its configurations: it **keeps what it runs**, the LCM stops pulling, and its heartbeat is still updated.
-4. `ConfigurationContent` and `ModuleContent` apply the same quarantine and gate check, so a node cannot bypass the gate by requesting the MOF or a module directly.
+4. `ConfigurationContent` and `ModuleContent` apply the same quarantine and gate check, so a node cannot bypass the gate by requesting the MOF or a module directly. A node in the trash is refused too (`403`), and a database error during the check answers `503`.
 
 **Fail closed.** A stored decision is trusted only if it is **fresh** and **for the current configuration**:
 

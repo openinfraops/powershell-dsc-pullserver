@@ -24,10 +24,22 @@ func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 		}
 		// F4 — ModuleContent must honour the same quarantine and gate rules as
 		// ConfigurationContent. When the caller presents a client certificate that
-		// resolves to a registered node, refuse a quarantined or gated node. Callers
-		// with no resolvable node (mTLS off, bypass mode) are left unchanged. A
+		// resolves to a registered node, refuse a trashed, quarantined or gated node.
+		// Callers with no resolvable node (mTLS off, bypass mode) are left unchanged. A
 		// database error on a serving path fails closed (F9/F20).
-		if agentID := agentIDForRequestCert(r, db); agentID != "" {
+		agentID, trashed, err := agentForRequestCert(r, db)
+		if err != nil {
+			slog.Error(fmt.Sprintf("[MODULECONTENT] Error looking up the node of the client certificate: %v", err))
+			http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if trashed {
+			slog.Warn(fmt.Sprintf("[MODULECONTENT] Refusing module to trashed agentId=%q", agentID))
+			_ = notifySoftDeletedAgentContact(db, agentID)
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		if agentID != "" {
 			awaiting, err := store.AgentAwaitsApproval(db, agentID)
 			if err != nil {
 				slog.Error(fmt.Sprintf("[MODULECONTENT] Error reading the state of agentId=%q: %v", agentID, err))
@@ -68,7 +80,7 @@ func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 		// compared leniently (see below) rather than assumed to be one encoding.
 		var zipBlob []byte
 		var dbChecksum string
-		err := db.QueryRow(`SELECT zip_blob, checksum FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&zipBlob, &dbChecksum)
+		err = db.QueryRow(`SELECT zip_blob, checksum FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&zipBlob, &dbChecksum)
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
 			w.Write([]byte("Module not found"))
@@ -130,19 +142,23 @@ func nodeIDForRequestCert(r *http.Request, database *sql.DB) string {
 	return NodeActor(id)
 }
 
-// agentIDForRequestCert returns the raw agent_id of the node that presented the
-// client certificate at TLS, or "" when no certificate is presented or no live
-// (non-soft-deleted) node carries that thumbprint. Unlike nodeIDForRequestCert it
-// returns the id itself (not an audit label) and ignores soft-deleted nodes, so a
-// serving path can apply quarantine/gate checks to the node (F4).
-func agentIDForRequestCert(r *http.Request, database *sql.DB) string {
+// agentForRequestCert returns the agent_id of the node that presented the client
+// certificate at TLS, or "" when no certificate is presented or no node carries its
+// thumbprint. Unlike nodeIDForRequestCert it returns the id itself (not an audit
+// label), so a serving path can apply quarantine/gate checks to the node (F4).
+//
+// trashed is true when only nodes in the trash carry the certificate; a live node
+// wins, as after a server registered again with the same certificate. A database
+// error is returned: it must not be mistaken for an unknown certificate.
+func agentForRequestCert(r *http.Request, database *sql.DB) (id string, trashed bool, err error) {
 	ct, _, _, _, _ := clientCertInfo(r)
 	if ct == "" {
-		return ""
+		return "", false, nil
 	}
-	var id string
-	if err := database.QueryRow(`SELECT agent_id FROM agents WHERE certificate_thumbprint = ? AND deleted_at IS NULL`, ct).Scan(&id); err != nil {
-		return ""
+	found, err := store.QueryOptional(database.QueryRow(`SELECT agent_id FROM agents WHERE certificate_thumbprint = ? AND deleted_at IS NULL`, ct), &id)
+	if err != nil || found {
+		return id, false, err
 	}
-	return id
+	trashed, err = store.QueryOptional(database.QueryRow(`SELECT agent_id FROM agents WHERE certificate_thumbprint = ?`, ct), &id)
+	return id, trashed, err
 }

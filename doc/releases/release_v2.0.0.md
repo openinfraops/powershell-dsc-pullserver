@@ -311,7 +311,10 @@ state of the gate, no longer always `open`.
   cycle that is already in the database closes its rings instead of stopping the server.
 - **Gate history.** Openings, closings and automatic freezes are recorded, not only the
   actions of administrators.
-- **Trash.** A node is refused when the server cannot read whether it is in the trash.
+- **Trash.** A node is refused when the server cannot read whether it is in the trash,
+  and a node in the trash can no longer download modules.
+- **Modules.** `ModuleContent` answers `503` when the node of the certificate cannot be
+  looked up, instead of sending the module without a check.
 - **Node page.** "Show raw data" and the full text of a truncated error work again; the
   Content-Security-Policy blocked their script.
 
