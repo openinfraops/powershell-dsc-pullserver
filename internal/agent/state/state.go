@@ -128,16 +128,22 @@ type State struct {
 	Reboot *RebootState `json:"reboot,omitempty"`
 	// ReportedSwitch records that the lcm-to-agent-switch event was already added
 	// to a report, so it is only sent once (brief WP4 / SendReport marker).
-	ReportedSwitch bool      `json:"reported_switch"`
-	LastRun        RunInfo   `json:"last_run"`
-	Runs           []RunInfo `json:"runs"`
+	ReportedSwitch bool `json:"reported_switch"`
+	// ReportedOutcome identifies the outcome in the last report with a status entry
+	// that the server received at ReportedAt; empty when that is not known. An idle
+	// refresh with the same outcome does not send its entry again.
+	ReportedOutcome string    `json:"reported_outcome,omitempty"`
+	ReportedAt      time.Time `json:"reported_at"`
+	LastRun         RunInfo   `json:"last_run"`
+	Runs            []RunInfo `json:"runs"`
 }
 
 // Store persists State to a single file.
 //
 // A caller that changes the state uses Update and touches only the fields it owns:
-// the engine owns ConfigNames, Configs, LastRun, Runs, ReportedSwitch and Reboot; the
-// CLI and the service code outside the engine own everything else.
+// the engine owns ConfigNames, Configs, LastRun, Runs, ReportedSwitch,
+// ReportedOutcome, ReportedAt and Reboot; the CLI and the service code outside the
+// engine own everything else.
 type Store struct {
 	path     string
 	mu       sync.Mutex

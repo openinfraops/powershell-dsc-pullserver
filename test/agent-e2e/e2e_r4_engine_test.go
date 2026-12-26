@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -491,4 +492,41 @@ func lenDir(dir string) int {
 		return -1
 	}
 	return len(ents)
+}
+
+// TestE2EIdleRefreshIsNotListed: the server lists the apply in the DSC reports of
+// the node and not the refreshes that follow, but still sees the node.
+func TestE2EIdleRefreshIsNotListed(t *testing.T) {
+	srv := startServerWrapped(t)
+	expected := seedConfig(t, srv.db, "app", []byte("// mof app"))
+	seedAgent(t, srv.db, e2eAgentID, e2eNodeName, "OK", "app")
+	disableQuarantine(t, srv.db)
+
+	eng, fs, _, _, _ := newE2EEngine(t, srv, false)
+	jobs := 0
+	eng.NewJobID = func() string { jobs++; return fmt.Sprintf("00000000-0000-4000-8000-%012d", jobs) }
+	fs.metaEntries = []string{metaDataEntry("app", expected)}
+	for i := 0; i < 4; i++ {
+		if err := eng.Run(context.Background()); err != nil {
+			t.Fatalf("Run %d: %v", i, err)
+		}
+		if i == 0 {
+			mustExecDB(t, srv.db, `UPDATE agents SET last_communication = NULL WHERE agent_id = '`+e2eAgentID+`'`)
+		}
+	}
+	var all, listed int
+	if err := srv.db.QueryRow(`SELECT COUNT(*), SUM(mof_applied) FROM reports WHERE agent_id = ?`, e2eAgentID).Scan(&all, &listed); err != nil {
+		t.Fatalf("read reports: %v", err)
+	}
+	if all != 4 || listed != 1 {
+		t.Fatalf("%d reports, %d listed, want 4 and 1", all, listed)
+	}
+	var nodeState, applied string
+	var seen bool
+	if err := srv.db.QueryRow(`SELECT state, applied_config_checksum, last_communication IS NOT NULL FROM agents WHERE agent_id = ?`, e2eAgentID).Scan(&nodeState, &applied, &seen); err != nil {
+		t.Fatalf("read agent: %v", err)
+	}
+	if nodeState != "Success" || applied != expected || !seen {
+		t.Fatalf("server has state=%q checksum=%q seen=%v, want Success, %q and true", nodeState, applied, seen, expected)
+	}
 }

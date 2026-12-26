@@ -230,6 +230,15 @@ Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'DscAge
 These records are as reliable as the machine: a local administrator can erase them. Forward
 the events to a collector when they have to serve as evidence.
 
+### Which reports the server lists
+
+The console lists the reports whose `StatusData` has an entry. The agent sends one for
+every apply and every consistency check. A refresh that applied nothing sends
+`StatusData: []`, like the LCM: it only updates the last communication of the node. It
+still sends an entry when the outcome changed since the last one the server received
+(status, errors, checksum, reboot, warnings), and once a day if no other report carried
+one.
+
 ## Switching to another configuration
 
 Bind the node to another configuration on the pull server: the agent takes it at its next

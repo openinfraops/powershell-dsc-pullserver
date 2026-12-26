@@ -261,6 +261,9 @@ func (e *Engine) runRefresh(ctx context.Context, st *state.State, jobID string, 
 
 	// Always report, even when nothing was applied, so the server sees the node.
 	rep := e.buildRunReport(st, jobID, start, &out, at, unknownStatusValues(action.Details))
+	if at.last == nil {
+		rep = e.withoutKnownEntry(st, rep)
+	}
 	if err := e.sendReport(ctx, st, rep); err != nil {
 		return fmt.Errorf("engine: send report: %w", err)
 	}
@@ -407,6 +410,7 @@ func (e *Engine) saveState(st *state.State) error {
 		s.ConfigNames, s.Configs = st.ConfigNames, st.Configs
 		s.LastRun, s.Runs = st.LastRun, st.Runs
 		s.ReportedSwitch, s.Reboot = st.ReportedSwitch, st.Reboot
+		s.ReportedOutcome, s.ReportedAt = st.ReportedOutcome, st.ReportedAt
 		return nil
 	})
 }

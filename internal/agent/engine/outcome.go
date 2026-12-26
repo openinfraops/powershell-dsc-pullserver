@@ -270,7 +270,11 @@ func (e *Engine) refuseSeveral(ctx context.Context, st *state.State, jobID strin
 	if runType == state.RunTypeConsistency {
 		in.OperationType = report.OperationConsistency
 	}
-	if err := e.sendReport(ctx, st, e.buildReport(st, start, in, &out)); err != nil {
+	rep := e.buildReport(st, start, in, &out)
+	if runType != state.RunTypeConsistency {
+		rep = e.withoutKnownEntry(st, rep)
+	}
+	if err := e.sendReport(ctx, st, rep); err != nil {
 		return fmt.Errorf("engine: send report: %w", err)
 	}
 	return e.recordOutcome(st, out)

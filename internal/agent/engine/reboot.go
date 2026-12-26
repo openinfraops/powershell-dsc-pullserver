@@ -290,6 +290,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 func (e *Engine) sendReport(ctx context.Context, st *state.State, rep report.WireReport) error {
 	path := filepath.Join(e.Work.Root(), storedReportFile)
 	err := e.deliverReport(ctx, st.AgentID, rep)
+	e.noteReported(st, rep, err)
 	if err == nil {
 		// A newer report reached the server: an older one would only confuse it.
 		_ = os.Remove(path)
