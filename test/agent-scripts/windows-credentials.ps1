@@ -95,7 +95,7 @@ Configuration CredentialTestConfig {
     Start-DscConfiguration -Path $mof -Wait -Force
     Assert (Test-Path -LiteralPath $seen) 'the resource did not run'
     Assert ([IO.File]::ReadAllText($seen) -eq "demo|$password") 'the resource received another password'
-    Assert (Test-DscConfiguration) 'the LCM cannot test the configuration it applied'
+    Assert ([bool](Test-DscConfiguration -Detailed).InDesiredState) 'the LCM cannot test the configuration it applied'
 
     Write-Host '5. the LCM gets its own settings back, and the certificate goes away'
     Invoke-Agent @('lcm', 'restore')
