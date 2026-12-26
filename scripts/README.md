@@ -24,7 +24,7 @@ There are two similarly-named directories — this one (`scripts/`) and
 | `build-windows.ps1` | Builds `DSC-Admin-Console.exe` with the version/commit/build-date stamped via `-ldflags` (and the `goversioninfo` Windows resource file). Run from the repository root. |
 | `install-windows.ps1` | Installs the console (copies the binary, registers the Windows service, writes the uninstall/registry keys). Run as Administrator. |
 | `update-windows.ps1` | Replaces an existing installation with a newer build, keeping the service and configuration. Run as Administrator. |
-| `uninstall-windows.ps1` | Removes the console, the service and the registry keys. |
+| `uninstall-windows.ps1` | Removes the console, the service and the registry keys. A SQLite database inside the installation directory is first copied to `%ProgramData%\go-dsc-pull\database-<date>`; `-DeleteDatabase` skips that copy, `-KeepConfig` also keeps `config.json`. |
 | `Generate-SecureKeys.ps1` | Generates cryptographically secure random values for the two secrets the console config requires. |
 | `Generate-CredentialEncryptionKey.ps1` | Generates `dsc_pullserver.credential_encryption_key` (a 256-bit key) and writes it into `config.json`. |
 

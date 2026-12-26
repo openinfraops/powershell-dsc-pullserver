@@ -436,6 +436,10 @@ See "Upgrade by a DBA" in `doc/installation.md`.
   `compile_configuration_on_node_registration` is. Its MOF stayed encrypted for the
   previous certificate until the next commit. A MOF with encrypted credentials is then a
   new version: it goes through the gates and a manual ring asks for an approval.
+- **Windows scripts.** Uninstalling no longer deletes a SQLite database that is in the
+  installation directory: it is first copied to `%ProgramData%\go-dsc-pull`. The install
+  and update scripts ask Windows to restart the service after a failure, and an update
+  keeps the read access of a service account other than `LocalSystem`.
 - On SQL Server, the report of a node without a linked configuration no longer waits for
   its own transaction.
 - The gate history of a ring is displayed again.

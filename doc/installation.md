@@ -81,7 +81,7 @@ The server is a single self-contained **Go** executable (no Go runtime required 
 5. **Deploy the server (install as a Windows service):**
    - The recommended deployment is as a **Windows service** so it starts automatically and runs in the background. The provided script installs the files, the registry, the service and the "Add/Remove Programs" entries:
      ```sh
-     .\scripts\install-windows.ps1 -CreateService
+     .\scripts\install-windows.ps1 -SourcePath . -CreateService
      ```
      This registers the service as **`DSC-Console`** (binary `DSC-Admin-Console.exe`).
    - Alternatively, register it manually with `sc.exe`:
@@ -187,6 +187,12 @@ of truth for the schema:
   - read: the executable, `config.json`, the TLS certificate/key, the SAML SP key/cert, and the optional `ui_dir` overlay folder (if used);
   - write: a **separate data directory** (for the SQLite `dsc.db` file and the log files `dsc-pull-server.log` + `dsc-pull-server-*.log`) and the configuration-repository checkout directory (if used). **Do not grant the service account write access to the installation (code) tree**: it contains the service binary and the uninstall script, and a writable tree would let a low-privilege principal replace them for later privileged execution.
   - If the account does not have rights to `C:\Windows\System32\...` etc., that is expected — do not widen permissions.
+- **Changing the service account.** After you change it, give it a read access to the installation tree: `icacls "C:\Program Files\DSC-Admin-Console" /grant "DOMAIN\account:(OI)(CI)RX" /T`. `update-windows.ps1` keeps that access at each update (2.0.0-rc5).
+- **Restart after a failure.** Windows does not restart a failed service unless it is told to. The install and update scripts configure it (after 1, 1 and 5 minutes) when no recovery action is set yet; your own settings are kept. For a service created by hand:
+  ```sh
+  sc.exe failure DSC-Console reset= 86400 actions= restart/60000/restart/60000/restart/300000
+  sc.exe failureflag DSC-Console 1
+  ```
 - **Protect the installation tree.** The install/update scripts now restrict the installation directory so only **Administrators** and **SYSTEM** can modify it (inheritance disabled, owner = Administrators). Keep the executable and the uninstall script under this protected tree; never place the writable data directory (DB, logs) inside it. Use the default protected `Program Files` path, or verify that a custom install path is not writable by a standard user.
 - **Restrict file permissions.** Set `config.json` to `0600` (it holds secrets and the DB password). Protect the TLS private key and the SAML SP key the same way. The server writes `config.json` with `0600` when it persists settings.
 - **Use a properly formed HTTPS certificate.** The certificate hostname/SAN must match the hostname or IP the clients use. For the DSC endpoint the certificate is presented to the node LCM; for the web UI it is presented to browsers. The server warns at startup when HTTPS is disabled, and **refuses to start** (fail-closed) if `enable_client_cert_validation` is enabled while the DSC endpoint is served over plain HTTP (see [DSC security](dscpull/security.md)).
