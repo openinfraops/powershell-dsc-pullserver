@@ -92,7 +92,8 @@ func (c *hookConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.T
 
 // ringLab is a database opened as the server does (file, foreign keys, WAL), with
 // "rec" (1: r1, r2) and "prod" (2: p1, p2), which depends on it at 100 %. Every node
-// is assigned by a tag rule and has applied the configuration "cfg".
+// is assigned by a tag rule and has applied the configuration "cfg", except those of a
+// manual "prod", which run an older version: there is something to approve.
 func ringLab(t *testing.T, prodMode string) (*sql.DB, *queryHook, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "lab.db")
@@ -130,6 +131,9 @@ func ringLab(t *testing.T, prodMode string) (*sql.DB, *queryHook, string) {
 		t.Fatalf("dependency: %v", err)
 	}
 	mustExecStore(t, db, `UPDATE group_rollout_policy SET promotion_mode = ? WHERE group_id = 2`, prodMode)
+	if prodMode == "manual" {
+		mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = 'OLD' WHERE agent_id IN ('p1', 'p2')`)
+	}
 	return db, hook, ck
 }
 
@@ -605,6 +609,7 @@ func TestGateHistoryRecordsTransitions(t *testing.T) {
 	if err := UnfreezeGroupGate(db, "sqlite", 2, "admin", "go"); err != nil {
 		t.Fatalf("unfreeze: %v", err)
 	}
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = 'OLD' WHERE agent_id = 'p1'`)
 	step(`UPDATE group_rollout_policy SET promotion_mode = 'manual' WHERE group_id = 2`)
 
 	events, err := ListGroupGateEvents(db, 2, 0)

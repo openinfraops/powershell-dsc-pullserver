@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 )
@@ -121,7 +122,11 @@ func TestEvaluateGroupGate_ManualWaitBlocksDependents(t *testing.T) {
 	if err := AddGroupDependency(database, 2, 1); err != nil {
 		t.Fatalf("dep: %v", err)
 	}
-	// A is in manual promotion -> its gate is manual_wait (blocked).
+	// A is in manual promotion and one of its nodes is behind, in maintenance: every
+	// counted node is validated, but its gate is manual_wait (blocked).
+	rolloutSeedAgent(t, database, "a2", "NODE-A2", "cfg", "OLD", "Success")
+	assignAgent(t, database, "a2", 1)
+	mustExecStore(t, database, `UPDATE agents SET maintenance = 1 WHERE agent_id = 'a2'`)
 	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 50, FailureTolerancePct: 10}); err != nil {
 		t.Fatalf("policy A: %v", err)
 	}
@@ -130,8 +135,8 @@ func TestEvaluateGroupGate_ManualWaitBlocksDependents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("evaluateGroupGate: %v", err)
 	}
-	if !dec.Blocked {
-		t.Fatalf("expected B blocked by A manual_wait, got open (%s)", dec.Reason)
+	if !dec.Blocked || !strings.Contains(dec.Reason, "requires manual promotion approval") {
+		t.Fatalf("expected B blocked by A manual_wait, got blocked=%v (%s)", dec.Blocked, dec.Reason)
 	}
 }
 

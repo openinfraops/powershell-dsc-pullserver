@@ -40,7 +40,7 @@ func TestMSSQL_ManualApproval(t *testing.T) {
 		t.Fatalf("CreateGroup returned id %d, want positive", gid)
 	}
 	ck := seedConfig(t, db, "cfg", "mof-content")
-	rolloutSeedAgent(t, db, "a1", "NODE-A1", "cfg", ck, "Success")
+	rolloutSeedAgent(t, db, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, db, "a1", gid)
 
 	setRolloutMaster(t, db, true)

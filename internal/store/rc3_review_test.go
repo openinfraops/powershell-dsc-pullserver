@@ -18,7 +18,7 @@ func rc3ManualRing(t *testing.T, db *sql.DB) string {
 	setRolloutMaster(t, db, true)
 	seedGroup(t, db, 1, "prod")
 	ck := seedConfig(t, db, "cfg", "v1")
-	rolloutSeedAgent(t, db, "a1", "N1", "cfg", ck, "Success")
+	rolloutSeedAgent(t, db, "a1", "N1", "cfg", "OLD", "Success")
 	assignAgent(t, db, "a1", 1)
 	rolloutSeedAgent(t, db, "TEMP-2", "N2", "cfg", "", "waiting_for_registration")
 	assignAgent(t, db, "TEMP-2", 1)
@@ -160,7 +160,7 @@ func TestUndoRefusedWhenNodeBoundByNameWasServed(t *testing.T) {
 	setRolloutMaster(t, db, true)
 	seedGroup(t, db, 1, "prod")
 	ck := seedConfig(t, db, "N1", "v1")
-	rolloutSeedAgent(t, db, "a1", "N1", "", ck, "Success")
+	rolloutSeedAgent(t, db, "a1", "N1", "", "OLD", "Success")
 	assignAgent(t, db, "a1", 1)
 	if err := SaveRolloutPolicy(db, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
 		t.Fatal(err)

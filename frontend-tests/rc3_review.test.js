@@ -48,6 +48,7 @@ test('C9: "Undo approval" does not depend on an old force', () => {
     const src = readWeb('rollout.js').match(/function approvalButtonVisibility[\s\S]*?\n    }/)[0];
     const f = new Function('return (' + src + ')')();
     assert.deepEqual(f({ state: 'open', approved_version: 'V', forced_by: 'old' }), { approve: false, unapprove: true });
+    assert.deepEqual(f({ state: 'open', approved_version: 'V', approved_by: 'system' }), { approve: false, unapprove: false });
     assert.deepEqual(f({ state: 'open' }), { approve: false, unapprove: false });
     assert.deepEqual(f({ state: 'manual_wait' }), { approve: true, unapprove: false });
 });

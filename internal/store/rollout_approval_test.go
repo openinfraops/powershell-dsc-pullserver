@@ -17,10 +17,10 @@ func TestApproveGroupGate_ManualWaitOpens(t *testing.T) {
 	database := setupRolloutDB(t)
 	setRolloutMaster(t, database, true)
 	seedGroup(t, database, 1, "A")
-	ck := seedConfig(t, database, "cfg", "mof-content")
-	// One applied+Success member keeps the ring from being empty (and avoids an
-	// auto-freeze), so a fresh evaluation returns manual_wait.
-	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	seedConfig(t, database, "cfg", "mof-content")
+	// A member that runs an older version keeps the ring from being up to date , so a fresh evaluation
+	// returns manual_wait.
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
 		t.Fatalf("policy: %v", err)
@@ -85,8 +85,8 @@ func TestApproveGroupGate_DependencyUnmetRejected(t *testing.T) {
 	setRolloutMaster(t, database, true)
 	seedGroup(t, database, 1, "A")
 	seedGroup(t, database, 2, "B")
-	ck := seedConfig(t, database, "cfg", "mof-content")
-	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	// Ring 1 depends on ring 2, which has no validated member -> gate closed.
 	if err := AddGroupDependency(database, 1, 2); err != nil {
@@ -105,8 +105,8 @@ func TestApproveGroupGate_NewVersionResets(t *testing.T) {
 	database := setupRolloutDB(t)
 	setRolloutMaster(t, database, true)
 	seedGroup(t, database, 1, "A")
-	ck := seedConfig(t, database, "cfg", "mof-content")
-	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
 		t.Fatalf("policy: %v", err)
@@ -136,8 +136,8 @@ func TestUndoApprovalGroupGate_NoActiveApproval(t *testing.T) {
 	database := setupRolloutDB(t)
 	setRolloutMaster(t, database, true)
 	seedGroup(t, database, 1, "A")
-	ck := seedConfig(t, database, "cfg", "mof-content")
-	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
 		t.Fatalf("policy: %v", err)
@@ -151,8 +151,8 @@ func TestUndoApprovalGroupGate_BeforeServeSucceeds(t *testing.T) {
 	database := setupRolloutDB(t)
 	setRolloutMaster(t, database, true)
 	seedGroup(t, database, 1, "A")
-	ck := seedConfig(t, database, "cfg", "mof-content")
-	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
 		t.Fatalf("policy: %v", err)
@@ -192,7 +192,7 @@ func TestUndoApprovalGroupGate_AfterServeRejected(t *testing.T) {
 	setRolloutMaster(t, database, true)
 	seedGroup(t, database, 1, "A")
 	ck := seedConfig(t, database, "cfg", "mof-content")
-	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	rolloutSeedAgent(t, database, "a2", "NODE-A2", "cfg", "", "")
 	assignAgent(t, database, "a2", 1)
@@ -219,8 +219,8 @@ func TestApprove_ForceDifferentEvents(t *testing.T) {
 	database := setupRolloutDB(t)
 	setRolloutMaster(t, database, true)
 	seedGroup(t, database, 1, "A")
-	ck := seedConfig(t, database, "cfg", "mof-content")
-	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
 		t.Fatalf("policy: %v", err)
@@ -252,8 +252,8 @@ func TestApproveGroupGate_FrozenRejected(t *testing.T) {
 	database := setupRolloutDB(t)
 	setRolloutMaster(t, database, true)
 	seedGroup(t, database, 1, "A")
-	ck := seedConfig(t, database, "cfg", "mof-content")
-	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
 		t.Fatalf("policy: %v", err)
@@ -271,8 +271,8 @@ func TestUndoApprovalGroupGate_FrozenStaysClosed(t *testing.T) {
 	database := setupRolloutDB(t)
 	setRolloutMaster(t, database, true)
 	seedGroup(t, database, 1, "A")
-	ck := seedConfig(t, database, "cfg", "mof-content")
-	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
 		t.Fatalf("policy: %v", err)
@@ -297,8 +297,8 @@ func TestApproveGroupGate_PreconditionIsManualWait(t *testing.T) {
 	database := setupRolloutDB(t)
 	setRolloutMaster(t, database, true)
 	seedGroup(t, database, 1, "A")
-	ck := seedConfig(t, database, "cfg", "mof-content")
-	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", ck, "Success")
+	seedConfig(t, database, "cfg", "mof-content")
+	rolloutSeedAgent(t, database, "a1", "NODE-A1", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	if err := SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
 		t.Fatalf("policy: %v", err)
