@@ -408,7 +408,8 @@ are readable by **any authenticated user**; every mutating endpoint is
 ### POST `/api/v1/rollout/gates/{id}/force`
 - **Admin only.** Opens a group's gate for the current version with a mandatory
   non-empty `reason` (`400` otherwise). Version-scoped: when the group moves to
-  a newer version the force no longer applies and the gate re-evaluates.
+  a newer version the force no longer applies and the gate re-evaluates. Answers
+  **409** when a configuration is published at the same moment.
 - Body: `{ "reason": string }`.
 - Audited (`rollout.gate.force`) and historized in `group_gate_events`.
 
@@ -429,7 +430,8 @@ are readable by **any authenticated user**; every mutating endpoint is
 ### POST `/api/v1/rollout/gates/{id}/approve`
 - **Admin only.** Releases a `manual` ring that is waiting for approval. The
   ring must evaluate to `manual_wait` (dependencies satisfied, observation
-  window elapsed, not frozen/paused, gate enabled), otherwise it answers **409**.
+  window elapsed, not frozen, gate enabled), otherwise it answers **409**. It also
+  answers **409** when a configuration is published at the same moment.
 - Body: `{ "reason": string }` (mandatory, non-empty).
 - Version-scoped: the approval applies only to the current configuration version;
   a newer version resets it and the gate returns to `manual_wait`.

@@ -259,6 +259,10 @@ func RolloutGateForceHandler(s *store.RolloutStore) http.HandlerFunc {
 			return
 		}
 		if err := s.ForceGroupGateOpen(id, currentUserEmail(r, database), req.Reason); err != nil {
+			if errors.Is(err, store.ErrGatePublishedMeanwhile) {
+				conflictError(w, r, "rollout: force gate", err)
+				return
+			}
 			badRequestError(w, r, "rollout: force gate", err)
 			return
 		}
@@ -293,7 +297,7 @@ func RolloutGateApproveHandler(s *store.RolloutStore) http.HandlerFunc {
 			return
 		}
 		if err := s.ApproveGroupGate(id, currentUserEmail(r, database), req.Reason); err != nil {
-			if errors.Is(err, store.ErrGateNotManualWait) {
+			if errors.Is(err, store.ErrGateNotManualWait) || errors.Is(err, store.ErrGatePublishedMeanwhile) {
 				conflictError(w, r, "rollout: approve gate", err)
 				return
 			}

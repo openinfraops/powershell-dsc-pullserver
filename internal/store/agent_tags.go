@@ -58,7 +58,7 @@ func GetAgentTags(db *sql.DB, agentId string) (map[string][]string, error) {
 			tags[k] = append(tags[k], v)
 		}
 	}
-	return tags, nil
+	return tags, rows.Err()
 }
 
 // ListAgentsByTag returns the agent_ids having a given key/value tag. The key is

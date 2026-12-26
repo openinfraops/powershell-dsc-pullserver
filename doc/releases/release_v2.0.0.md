@@ -75,7 +75,8 @@ changing them will need a new major version:
 
 **Behavioural (non-additive):** `ConfigurationContent` may now return `403` or
 `503` per the breaking changes above. `DELETE /api/v1/groups/{id}` may return `409`,
-and the `status` returned by `POST /api/v1/rollout/gates/{id}/unfreeze` is the real
+`POST /api/v1/rollout/gates/{id}/force` may return `409` when a configuration is
+published at the same moment, and the `status` returned by `POST /api/v1/rollout/gates/{id}/unfreeze` is the real
 state of the gate, no longer always `open`.
 
 ## Changes
@@ -295,6 +296,16 @@ state of the gate, no longer always `open`.
   never reports. See "What validated means" in `doc/dscpull/rollout.md`.
 - **A manual freeze is no longer lost** when it is set while the monitor evaluates the
   ring. The same goes for a forced opening and an approval.
+- **No refusal while the ring is open or ready.** A stored refusal older than the last
+  configuration change, a ring without a stored decision and several registrations at
+  once are evaluated again before the node gets its answer.
+- **Validation follows the last report.** Importing an identical MOF, reverting a version
+  or approving a re-registration no longer closes the next rings nor revokes their
+  approval while every node is up to date.
+- **A force survives a failed evaluation**, and a force or an approval survives the
+  maintenance of a node of the ring.
+- **Gates fail closed in more cases**: unreadable configuration revision or tags, first
+  evaluation of a ring, publication at the same moment as a force or an approval.
 - **Node page.** "Show raw data" and the full text of a truncated error work again; the
   Content-Security-Policy blocked their script.
 

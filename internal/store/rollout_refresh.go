@@ -90,9 +90,10 @@ func RefreshRolloutForNewNode(database *sql.DB, driver, agentID string) {
 }
 
 // PullGateDecisionRefreshed is PullGateDecision for the node requests. When the
-// stored decision is only outdated by a configuration change, it waits for a new
-// evaluation: answering at once would hold the node back for a whole LCM cycle
-// although its ring may be open.
+// stored decision is only outdated by a configuration change, or does not exist
+// yet, it waits for a new evaluation: answering at once would hold the node back
+// for a whole LCM cycle although its ring may be open. Another change can outdate
+// that evaluation in turn (several nodes registering together), hence the loop.
 func PullGateDecisionRefreshed(database *sql.DB, agentID string) (GateDecision, error) {
 	dec, err := PullGateDecision(database, agentID)
 	if err != nil || !dec.Outdated {
@@ -100,10 +101,18 @@ func PullGateDecisionRefreshed(database *sql.DB, agentID string) (GateDecision, 
 	}
 	timeout := time.NewTimer(pullRefreshTimeout)
 	defer timeout.Stop()
-	select {
-	case <-RequestRolloutRefresh(database, currentDriver()):
-		return PullGateDecision(database, agentID)
-	case <-timeout.C:
-		return dec, nil
+	for {
+		revision := currentConfigRevision(database)
+		select {
+		case <-RequestRolloutRefresh(database, currentDriver()):
+		case <-timeout.C:
+			return dec, nil
+		}
+		dec, err = PullGateDecision(database, agentID)
+		// Still outdated for the same revision: the evaluation failed, another one
+		// would not help this request.
+		if err != nil || !dec.Outdated || currentConfigRevision(database) == revision {
+			return dec, err
+		}
 	}
 }
