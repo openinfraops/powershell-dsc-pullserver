@@ -83,7 +83,7 @@ The server is a single self-contained **Go** executable (no Go runtime required 
      ```sh
      .\scripts\install-windows.ps1 -SourcePath . -CreateService
      ```
-     This registers the service as **`DSC-Console`** (binary `DSC-Admin-Console.exe`).
+     Run it from the extracted release folder, in **Windows PowerShell 5.1** as Administrator. This registers the service as **`DSC-Console`** (binary `DSC-Admin-Console.exe`) and does not start it. See [Install, update and uninstall on Windows](#install-update-and-uninstall-on-windows) for what the scripts change and keep.
    - Alternatively, register it manually with `sc.exe`:
      1. Open a command prompt as Administrator.
      2. Run the following command (adapt the path as needed):
@@ -125,6 +125,39 @@ The server is a single self-contained **Go** executable (no Go runtime required 
 - Check the `dsc-pull-server.log` file (written next to the executable) for errors. Logs are also split by area into `dsc-pull-server-{ui,dsc,scheduler,core}.log` (see [Log files & log rotation](logging.md)).
 - Ensure all ports are open and certificates are valid.
 - Review `config.json` for correct paths and settings.
+
+## Install, update and uninstall on Windows
+
+The three scripts are in `scripts\` of the release. Run them as Administrator in **Windows PowerShell 5.1** (`powershell.exe`): they do not work in PowerShell 7.
+
+| | `install-windows.ps1` | `update-windows.ps1` | `uninstall-windows.ps1` |
+| --- | --- | --- | --- |
+| Files | copied to `%ProgramFiles%\DSC-Admin-Console` | replaced by the new release | the whole folder is **deleted** |
+| `config.json` | kept if it exists (`-OverwriteConfig` replaces it) | same | deleted, saved with `-KeepConfig` |
+| SQLite database | not touched | not touched; migrated when the server starts | saved, then deleted with the folder |
+| Service | created with `-CreateService`, not started | stopped, then started again | stopped and removed |
+| Restart after a failure | configured if nothing is set | same | |
+| Access to the folder | Administrators and SYSTEM; read for the account of an existing service | same | |
+
+**Before an update:** copy the database (`dsc.db`, `dsc.db-wal` and `dsc.db-shm` together, service stopped) and `config.json`. A previous version refuses to start on a database that was already migrated.
+
+### Uninstall (2.0.0-rc5)
+
+"Add/Remove Programs" and `uninstall-windows.ps1` do the same thing.
+
+> **Up to 2.0.0-rc4, uninstalling deletes a SQLite database that is in the installation folder**, which is where a relative path such as `dsc.db` puts it. The installed script is the one that runs, so update to 2.0.0-rc5 first, or copy the database by hand.
+
+- The SQLite database is copied to `%ProgramData%\go-dsc-pull\database-<date>`, which only Administrators and SYSTEM can read. If the copy fails, nothing is deleted. `-DeleteDatabase` skips the copy.
+- `-KeepConfig` saves `config.json` to `%ProgramData%\go-dsc-pull`. Use it if you plan to install again: it holds the key that decrypts the password of the configuration repository.
+- `-BackupOperator "DOMAIN\account"` gives that account a read access to these copies.
+- **Not saved:** the logs, the certificates and keys stored in the folder, and the Git checkout. Copy the certificates first if you need them.
+- A database outside the folder, or on SQL Server, is not touched.
+
+```powershell
+.\scripts\uninstall-windows.ps1 -KeepConfig
+```
+
+**To get the data back:** install again, copy `config.json` and **all** the files of `database-<date>` to the folder where the database was, then start the service. The version you install must be the same or a newer one.
 
 ## Upgrade/Migration
 
@@ -185,7 +218,8 @@ of truth for the schema:
 
 - **Run as a least-privilege service account**, not `LocalSystem`. Grant only the permissions the server needs:
   - read: the executable, `config.json`, the TLS certificate/key, the SAML SP key/cert, and the optional `ui_dir` overlay folder (if used);
-  - write: a **separate data directory** (for the SQLite `dsc.db` file and the log files `dsc-pull-server.log` + `dsc-pull-server-*.log`) and the configuration-repository checkout directory (if used). **Do not grant the service account write access to the installation (code) tree**: it contains the service binary and the uninstall script, and a writable tree would let a low-privilege principal replace them for later privileged execution.
+  - write: a **separate data directory** (for the SQLite `dsc.db` file) and the configuration-repository checkout directory (if used). **Do not grant the service account write access to the installation (code) tree**: it contains the service binary and the uninstall script, and a writable tree would let a low-privilege principal replace them for later privileged execution.
+  - **Not possible yet for such an account** ([#19](https://github.com/openinfraops/powershell-dsc-pullserver/issues/19)): the log files are written next to the executable and the console saves some settings in `config.json`. Both are in the installation tree, so there are no log files and those settings cannot be saved. Use `LocalSystem` if you need them.
   - If the account does not have rights to `C:\Windows\System32\...` etc., that is expected — do not widen permissions.
 - **Changing the service account.** After you change it, give it a read access to the installation tree: `icacls "C:\Program Files\DSC-Admin-Console" /grant "DOMAIN\account:(OI)(CI)RX" /T`. `update-windows.ps1` keeps that access at each update (2.0.0-rc5).
 - **Restart after a failure.** Windows does not restart a failed service unless it is told to. The install and update scripts configure it (after 1, 1 and 5 minutes) when no recovery action is set yet; your own settings are kept. For a service created by hand:
@@ -193,7 +227,7 @@ of truth for the schema:
   sc.exe failure DSC-Console reset= 86400 actions= restart/60000/restart/60000/restart/300000
   sc.exe failureflag DSC-Console 1
   ```
-- **Protect the installation tree.** The install/update scripts now restrict the installation directory so only **Administrators** and **SYSTEM** can modify it (inheritance disabled, owner = Administrators). Keep the executable and the uninstall script under this protected tree; never place the writable data directory (DB, logs) inside it. Use the default protected `Program Files` path, or verify that a custom install path is not writable by a standard user.
+- **Protect the installation tree.** The install/update scripts now restrict the installation directory so only **Administrators** and **SYSTEM** can modify it (inheritance disabled, owner = Administrators). Keep the executable and the uninstall script under this protected tree; never place the writable data directory inside it. Use the default protected `Program Files` path, or verify that a custom install path is not writable by a standard user.
 - **Restrict file permissions.** Set `config.json` to `0600` (it holds secrets and the DB password). Protect the TLS private key and the SAML SP key the same way. The server writes `config.json` with `0600` when it persists settings.
 - **Use a properly formed HTTPS certificate.** The certificate hostname/SAN must match the hostname or IP the clients use. For the DSC endpoint the certificate is presented to the node LCM; for the web UI it is presented to browsers. The server warns at startup when HTTPS is disabled, and **refuses to start** (fail-closed) if `enable_client_cert_validation` is enabled while the DSC endpoint is served over plain HTTP (see [DSC security](dscpull/security.md)).
 - **Open only the needed ports** in the firewall (DSC `8484`, web UI `443`). Do not expose plain HTTP to the network.
