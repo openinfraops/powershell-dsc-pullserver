@@ -25,6 +25,8 @@ type outcome struct {
 	checksum string // checksum of the entry
 	result   string // local last_run.result
 	code     string // local last_run.error_code
+	// history is set when the DSC history of the node could not be read.
+	history bool
 }
 
 func (o *outcome) fail(code, text string) {
@@ -37,6 +39,9 @@ func (o *outcome) fail(code, text string) {
 		o.errors = append(o.errors, logx.Escape(text))
 	}
 }
+
+// notReleased tells the administrator of the node where to look.
+const notReleased = "nothing is applied yet: the server did not release a configuration (check the ring, the tag and the approvals of the node on the server)"
 
 // refreshOutcome decides the outcome of a refresh from its attempts, or from the
 // last DSC run when nothing was applied.
@@ -57,6 +62,9 @@ func (e *Engine) refreshOutcome(ctx context.Context, st *state.State, at applyAt
 	case at.refused:
 		out.result, out.code = state.ResultFailed, "server_refused"
 	}
+	if out.checksum == "" && at.failures == 0 && !failedCurrent(st) {
+		e.info("apply", notReleased, nil)
+	}
 	return out
 }
 
@@ -68,6 +76,9 @@ func (e *Engine) attemptOutcome(st *state.State, a *apply.Result) outcome {
 		out.fail("apply_failed", "")
 	}
 	out.errors = escapeAll(a.Script.Errors)
+	for _, w := range a.Script.Warnings {
+		e.warnHistory(&out, w)
+	}
 	entry, err := report.DecodeStatusEntry(a.Script.StatusData)
 	if err != nil {
 		e.warn("report", "malformed status entry", map[string]any{"error": logx.Escape(err.Error())})
@@ -84,13 +95,18 @@ func (e *Engine) attemptOutcome(st *state.State, a *apply.Result) outcome {
 // idleOutcome is the outcome of a run that applied nothing: the health of the
 // node as the last DSC run left it, unless a later consistency check passed. The
 // entry has the recorded checksum and no resource (WithoutResources says why).
+//
+// The DSC history can be empty (Windows then returns an error, not an empty list) or
+// unreadable, often on a node that comes from the LCM. That says nothing of the
+// configuration: the outcome is then what the agent recorded itself (failedCurrent).
 func (e *Engine) idleOutcome(ctx context.Context, st *state.State) outcome {
 	out := outcome{ok: true, checksum: recordedChecksum(st), result: state.ResultOK}
 	entry := report.ObservedEntry(nil, nil)
 	run, err := e.Script.Report(ctx)
 	if err != nil {
-		e.warn("report", "cannot read the last DSC run", map[string]any{"error": logx.Escape(err.Error())})
-		out.fail("status_unreadable", "the last DSC run cannot be read: "+err.Error())
+		if out.checksum != "" || failedCurrent(st) {
+			e.warnHistory(&out, err.Error())
+		}
 	} else {
 		decoded, derr := report.DecodeStatusEntry(run.StatusData)
 		if derr != nil {
@@ -111,6 +127,13 @@ func (e *Engine) idleOutcome(ctx context.Context, st *state.State) outcome {
 		out.entry = entry
 	}
 	return out
+}
+
+// warnHistory logs that the DSC history could not be read and marks the report. It
+// is not a failure of the node.
+func (e *Engine) warnHistory(out *outcome, text string) {
+	out.history = true
+	e.warn("report", "the DSC history of this node cannot be read; the result comes from the agent and from Test-DscConfiguration", map[string]any{"error": logx.Escape(text)})
 }
 
 // recordOutcome writes the outcome to the last run and returns an error when the
@@ -204,6 +227,9 @@ func (e *Engine) buildReport(st *state.State, start time.Time, in report.RunInpu
 	if e.rebootLoop(st) {
 		out.fail("reboot_loop", fmt.Sprintf("the configuration still asks for a reboot after %d reboots, the agent stopped rebooting", maxReboots))
 		in.Warnings = append(in.Warnings, report.WarnRebootLoop)
+	}
+	if out.history {
+		in.Warnings = append(in.Warnings, report.WarnHistory)
 	}
 	if e.signerProblem {
 		in.Integrity = append(slices.Clone(in.Integrity), mofstore.SignerUnavailable)

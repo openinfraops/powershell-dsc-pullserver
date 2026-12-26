@@ -10,7 +10,8 @@
 #   DSC_STUB_START  ok (default) | throw
 #   DSC_STUB_RUN    success (default) | failure | reboot | stale | none | throw
 #   DSC_STUB_TEST   ok (default) | drift | throw
-#   DSC_STUB_LCM    pull (default) | share | neutral | incomplete | refuse | throw
+#   DSC_STUB_LCM    pull (default) | share | neutral | incomplete | refuse | throw |
+#                   reboot | pendingconfig (LCMState)
 #   DSC_STUB_SERVICE  running: the service exists and runs (install.ps1)
 #   DSC_STUB_FAIL   arguments at which the fake dsc-agent fails (install.ps1)
 #   DSC_STUB_ERROR  text of the resource error (default "resource failed")
@@ -148,6 +149,8 @@ function global:Get-DscLocalConfigurationManager {
         StatusRetentionTimeInDays = [uint32]12; PSComputerName = ''
     }
     if ($kind -eq 'incomplete') { $o.RefreshMode = '' }
+    if ($kind -eq 'reboot') { $o.LCMState = 'PendingReboot' }
+    if ($kind -eq 'pendingconfig') { $o.LCMState = 'PendingConfiguration' }
     if ($kind -eq 'neutral') {
         $o.RefreshMode = 'PUSH'; $o.ConfigurationMode = 'ApplyOnly'; $o.RebootNodeIfNeeded = $false
         $o.ActionAfterReboot = 'StopConfiguration'; $o.AllowModuleOverwrite = $false

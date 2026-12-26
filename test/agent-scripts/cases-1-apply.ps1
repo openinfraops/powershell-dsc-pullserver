@@ -15,7 +15,7 @@ function Invoke-Apply([hashtable]$environment) {
 function Get-ApplyJson($r, [string]$status, [int]$entries) {
     $j = Get-Json $r
     $keys = @($j.PSObject.Properties | ForEach-Object { $_.Name }) -join ','
-    Assert ($keys -eq 'Status,RebootRequested,Errors,StatusData') "keys: $keys"
+    Assert ($keys -eq 'Status,RebootRequested,Errors,StatusData,Warnings') "keys: $keys"
     Assert ($j.Status -eq $status) "Status = $($j.Status), errors: $($j.Errors -join ' / ')"
     Assert ($j.RebootRequested -is [bool]) 'RebootRequested is not a Boolean'
     Assert ($r.Stdout -match '"Errors":\[') 'Errors is not an array'
@@ -74,7 +74,37 @@ Test-Case 'apply: no status' {
     $j = Get-ApplyJson (Invoke-Apply @{ DSC_STUB_RUN = 'none' }) 'Failure' 0
     Assert ($j.Errors -contains 'no run status for this apply') "errors: $($j.Errors)"
 }
-Test-Case 'apply: status unreadable' { $null = Get-ApplyJson (Invoke-Apply @{ DSC_STUB_RUN = 'throw' }) 'Failure' 0 }
+Test-Case 'apply: status unreadable, node compliant' {
+    $j = Get-ApplyJson (Invoke-Apply @{ DSC_STUB_RUN = 'throw'; DSC_STUB_LCM = 'neutral' }) 'Success' 1
+    Assert (@($j.Errors).Count -eq 0) "errors: $($j.Errors)"
+    Assert (($j.Warnings -join ' ') -like '*cannot be read*') "warnings: $($j.Warnings)"
+    $e = Get-Entry $j
+    Assert ($e.Status -eq 'Success' -and $e.NumberOfResources -eq '2') "entry: $($e.Status) $($e.NumberOfResources)"
+    Assert (@($e.ResourcesInDesiredState).Count -eq 2) 'want the two resources of the test'
+}
+Test-Case 'apply: status unreadable, node not compliant' {
+    $j = Get-ApplyJson (Invoke-Apply @{ DSC_STUB_RUN = 'throw'; DSC_STUB_LCM = 'neutral'; DSC_STUB_TEST = 'drift' }) 'Failure' 1
+    Assert (($j.Errors -join ' ').Contains('[File]B')) "errors: $($j.Errors)"
+    Assert ((Get-Entry $j).Status -eq 'Failure') 'the entry must be a failure'
+}
+Test-Case 'apply: status unreadable, reboot requested' {
+    $j = Get-ApplyJson (Invoke-Apply @{ DSC_STUB_RUN = 'throw'; DSC_STUB_LCM = 'reboot'; DSC_STUB_TEST = 'drift' }) 'Success' 1
+    Assert $j.RebootRequested 'RebootRequested is false'
+}
+Test-Case 'apply: status unreadable, apply not ended' {
+    $j = Get-ApplyJson (Invoke-Apply @{ DSC_STUB_RUN = 'throw'; DSC_STUB_LCM = 'pendingconfig' }) 'Failure' 0
+    Assert (($j.Errors -join ' ') -like '*did not end*cannot be read*') "errors: $($j.Errors)"
+}
+Test-Case 'apply: status and LCM unreadable' {
+    $null = Get-ApplyJson (Invoke-Apply @{ DSC_STUB_RUN = 'throw'; DSC_STUB_LCM = 'throw' }) 'Failure' 0
+}
+Test-Case 'apply: status unreadable, error raised' {
+    $j = Get-ApplyJson (Invoke-Apply @{ DSC_STUB_RUN = 'throw'; DSC_STUB_LCM = 'neutral'; DSC_STUB_START = 'throw' }) 'Failure' 0
+    Assert (($j.Errors -join ' ') -like '*resource failed*') "errors: $($j.Errors)"
+}
+Test-Case 'apply: status unreadable, test in error' {
+    $null = Get-ApplyJson (Invoke-Apply @{ DSC_STUB_RUN = 'throw'; DSC_STUB_LCM = 'neutral'; DSC_STUB_TEST = 'throw' }) 'Failure' 1
+}
 Test-Case 'apply: test in error' {
     $j = Get-ApplyJson (Invoke-Apply @{ DSC_STUB_TEST = 'throw' }) 'Failure' 1
     Assert (($j.Errors -join ' ') -like '*could not run*') "errors: $($j.Errors)"

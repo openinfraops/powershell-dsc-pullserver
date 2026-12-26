@@ -6,7 +6,8 @@
 #   -Force              always passed by the agent: an apply can be refused while
 #                       the LCM holds a pending configuration
 # stdout is one JSON object with the same keys on every path: Status (Success or
-# Failure), RebootRequested, Errors (strings), StatusData ([] or one string).
+# Failure), RebootRequested, Errors (strings), StatusData ([] or one string),
+# Warnings (strings; they do not change the Status).
 # Exit code 0 for Success, 1 otherwise.
 param(
     [Parameter(Mandatory=$true)]
@@ -96,6 +97,7 @@ function New-StatusEntry($run) {
 }
 # <<< shared: status-entry
 
+$warnings = @()
 function Write-Result([bool]$ok, [bool]$reboot, [string[]]$errors, [string[]]$statusData) {
     $status = 'Failure'; $code = 1
     if ($ok) { $status = 'Success'; $code = 0 }
@@ -104,6 +106,7 @@ function Write-Result([bool]$ok, [bool]$reboot, [string[]]$errors, [string[]]$st
         RebootRequested = $reboot
         Errors          = @($errors | Where-Object { $_ })
         StatusData      = @($statusData | Where-Object { $_ })
+        Warnings        = @($script:warnings | Where-Object { $_ })
     }
     Write-Output (ConvertTo-AsciiJson (ConvertTo-Json -Compress -Depth 5 -InputObject $out))
     exit $code
@@ -147,11 +150,35 @@ try {
 }
 
 $run = $null
+$history = ''
 try {
     $run = @(Get-DscConfigurationStatus @cim -ErrorAction Stop 3>$null)[0]
 } catch {
-    $errors += "Get-DscConfigurationStatus failed: $($_.Exception.Message)"
+    $history = "Get-DscConfigurationStatus failed: $($_.Exception.Message)"
 }
+if ($history -and $errors.Count -eq 0) {
+    # The DSC history of the node cannot be read (seen on nodes that come from the
+    # LCM). The apply raised no error: the state of the LCM says whether it ended,
+    # and the test below whether the node has what it asked for.
+    $lcm = ''
+    try {
+        $lcm = [string](Get-DscLocalConfigurationManager @cim -ErrorAction Stop 3>$null).LCMState
+    } catch {
+        $history += " / Get-DscLocalConfigurationManager failed: $($_.Exception.Message)"
+    }
+    if ($lcm -eq 'Idle' -or $lcm -eq 'PendingReboot') {
+        $script:warnings += $history
+        $run = [pscustomobject]@{
+            Status = 'Success'; StartDate = $started; Type = 'Initial'; Mode = 'Push'
+            DurationInSeconds = [int]((Get-Date).ToUniversalTime() - $started).TotalSeconds
+            RebootRequested = ($lcm -eq 'PendingReboot'); NumberOfResources = ''
+            ResourcesInDesiredState = $null; ResourcesNotInDesiredState = $null
+        }
+    } else {
+        $errors += "the LCM did not end the apply (state '$lcm')"
+    }
+}
+if ($history -and $script:warnings.Count -eq 0) { $errors += $history }
 if ($null -eq $run -or $null -eq $run.StartDate -or $run.StartDate.ToUniversalTime() -lt $started) {
     $errors += 'no run status for this apply'
     Write-Result $false $false $errors @()
@@ -176,6 +203,14 @@ try {
         $ok = $false
         $ids = @($test.ResourcesNotInDesiredState | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_.ResourceId })
         $errors += "not in the desired state after the apply: $($ids -join ', ')"
+    }
+    if ($history) {
+        # No run to describe: the resources are those of the test.
+        $run.ResourcesInDesiredState = $test.ResourcesInDesiredState
+        $run.ResourcesNotInDesiredState = $test.ResourcesNotInDesiredState
+        $run.NumberOfResources = @(@($test.ResourcesInDesiredState) + @($test.ResourcesNotInDesiredState) | Where-Object { $null -ne $_ }).Count
+        if (-not $ok) { $run.Status = 'Failure' }
+        $data = @(New-StatusEntry $run)
     }
 } catch {
     $ok = $false

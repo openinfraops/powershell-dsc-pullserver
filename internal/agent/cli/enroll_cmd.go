@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/enrol"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/logx"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/state"
 )
 
@@ -96,6 +97,11 @@ func (a *App) runEnroll(args []string) int {
 		// The key was stored; report the cleanup failure but do not fail.
 		a.errorf("enroll: warning: %v", err)
 	}
+	reason := res.Outcome.String()
+	if rerr != nil {
+		reason += ": " + logx.Escape(rerr.Error())
+	}
+	a.errorf("enroll: not enrolled yet (%s)", reason)
 	fmt.Fprintln(a.Stdout, "registration key received; enrolment pending (service will retry)")
 	return 0
 }

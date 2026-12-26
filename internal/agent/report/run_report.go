@@ -16,6 +16,7 @@ const (
 	WarnUnknownStatus    = "unknown-action-status"
 	WarnMultipleConfigs  = "multiple-configurations-unsupported"
 	WarnRebootLoop       = "reboot-loop"
+	WarnHistory          = "dsc-history-unreadable"
 	OperationRefresh     = "Initial"
 	OperationConsistency = "Consistency"
 )

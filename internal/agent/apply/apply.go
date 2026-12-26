@@ -23,6 +23,8 @@ type ScriptResult struct {
 	Errors          []string
 	// StatusData is empty or holds one entry, a JSON string (see the report package).
 	StatusData []string
+	// Warnings do not change the Status.
+	Warnings []string
 }
 
 // Script applies the MOF of a run directory.

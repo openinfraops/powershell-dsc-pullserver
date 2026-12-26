@@ -322,6 +322,14 @@ Notes:
 - **Enrolment stuck in `pending`:** the server may be in `deny` mode or the node
   `pending_reregistration`. Open a registration window or change the mode; the
   service retries with backoff and does not fall back to anything unsafe.
+- **`nothing is applied yet: the server did not release a configuration`:** the node is
+  fine. Look on the server at its ring (gate, freeze, approval), its tag and its
+  re-registration.
+- **`the DSC history of this node cannot be read`:** seen on nodes that come from the
+  LCM. The agent then relies on the state of the LCM and on `Test-DscConfiguration`. To
+  repair the history, stop the service, move
+  `C:\Windows\System32\Configuration\DSCStatusHistory.mof` and the content of
+  `...\Configuration\ConfigurationStatus` elsewhere, and start the service.
 - **`status` shows no run:** confirm the service is running and the intervals
   have elapsed; check `logs --tail`.
 - **Apply failures:** check the report (`Status` is never fabricated) and the

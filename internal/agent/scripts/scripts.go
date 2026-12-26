@@ -188,7 +188,7 @@ func All() []Script {
 // (WP6). Regenerate with: Get-FileHash internal/agent/scripts/*.ps1 -Algorithm SHA256.
 var hashes = map[string]string{
 	"lcm.ps1":                   "8b91fcc5360e990f7b2aee6288e4ccc2a76def982c14bddea6ae20ef31a4d626",
-	"apply.ps1":                 "eeba673fe74c265ae26a966348a58cd2a7a119b5994da454ef8532ead671ac66",
+	"apply.ps1":                 "7520e1739cdcff8b2e470b4078aa86d8f66369e92cd5b51a4ee9f298f2513a75",
 	"report.ps1":                "e1d6353bda914784e5173a94aa1736d5292bfbee1ab00b35c03e0f06735c8ea5",
 	"test-state.ps1":            "f8e05dd2a3499613a1a05824319f1b57ca546116a0d32ec1c4ec173dbf49421b",
 	"get-lcm-settings.ps1":      "a11ff9567775d112c21c6b76b2969b54fc58a9967b8083a1e707cb588dad9b27",

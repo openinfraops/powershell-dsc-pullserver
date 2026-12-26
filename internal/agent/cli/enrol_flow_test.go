@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -241,4 +242,17 @@ func TestLcmRestoreNoPrevious(t *testing.T) {
 // enrolmentKeyPath is the pending key path next to the config.
 func enrolmentKeyPath(configPath string) string {
 	return filepath.Join(filepath.Dir(configPath), pendingKeyName)
+}
+
+// TestEnrollPrintsWhyItIsPending: the administrator sees the reason at once.
+func TestEnrollPrintsWhyItIsPending(t *testing.T) {
+	ta := newTestApp(t, t.TempDir())
+	ta.env[envAgentKey] = "key"
+	ta.App.EnrolAttempt = enrolmentAttempt(enrol.Result{Outcome: enrol.OutcomeRefused}, errors.New("HTTP 403"), nil)
+	if code := ta.Run([]string{"enroll"}); code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+	if out := ta.stderr.String(); !strings.Contains(out, "refused: HTTP 403") {
+		t.Fatalf("stderr = %q, want the reason", out)
+	}
 }

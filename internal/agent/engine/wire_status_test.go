@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/dscpm"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/report"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/state"
 )
 
@@ -60,6 +61,8 @@ type wireCase struct {
 
 	wire, result, code string
 	applies            int
+	runErr             error
+	history            bool   // the report has the warning of an unreadable history
 	checksum           string // CurrentChecksum; "-" = StatusData is []
 	resources          int
 }
@@ -85,6 +88,10 @@ func wireCases() []wireCase {
 		{name: "idle, nothing ever applied", action: actionOK("web"), run: RunStatus{Status: "Success"}, wire: "Success", result: "ok", checksum: "-"},
 		{name: "idle, last run failed", action: actionOK("web"), applied: true, run: failedRun, wire: "Failure", result: "failed", code: "last_run_failed", checksum: "abcdef"},
 		{name: "idle, last run failed then a check passed", action: actionOK("web"), applied: true, checkedAt: after, run: failedRun, wire: "Success", result: "ok", checksum: "abcdef"},
+		{name: "idle, nothing ever applied, history empty or unreadable", action: actionOK("web"), runErr: errors.New("No status information available"), wire: "Success", result: "ok", checksum: "-"},
+		{name: "idle, history unreadable", action: actionOK("web"), applied: true, runErr: errors.New("LCM failed to deserialize"), wire: "Success", result: "ok", checksum: "abcdef", history: true},
+		{name: "applied, history unreadable", action: actionGet("web"), apply: ApplyResult{Status: "Success", StatusData: good.StatusData, Warnings: []string{"LCM failed to deserialize"}}, wire: "Success", result: "ok", applies: 1, checksum: "abcdef", resources: 1, history: true},
+		{name: "download refused, nothing ever applied", action: actionGet("web"), contentErr: dscpm.NewHTTPError("configurationcontent", 403), runErr: errors.New("No status information available"), wire: "Success", result: "failed", code: "server_refused", checksum: "-"},
 		{name: "download refused", action: actionGet("web"), applied: true, contentErr: dscpm.NewHTTPError("configurationcontent", 403), run: okRun, wire: "Success", result: "failed", code: "server_refused", checksum: "abcdef"},
 		{name: "check passed", consistency: true, applied: true, test: TestResult{InDesiredState: true, ResourcesInDesiredState: drift.ResourcesInDesiredState}, wire: "Success", result: "ok", checksum: "abcdef", resources: 1},
 		{name: "monitored drift", consistency: true, applied: true, test: drift, wire: "Success", result: "drift", checksum: "abcdef", resources: 2},
@@ -118,6 +125,7 @@ func runWireCase(t *testing.T, c wireCase) {
 		}
 	}
 	script.applyResult, script.runStatus, script.testResult, script.testErr = c.apply, c.run, c.test, c.testErr
+	script.reportErr = c.runErr
 	run := e.Run
 	if c.consistency {
 		run = e.RunConsistency
@@ -134,6 +142,9 @@ func runWireCase(t *testing.T, c wireCase) {
 	}
 	if st.st.LastRun.Result != c.result || st.st.LastRun.ErrorCode != c.code {
 		t.Fatalf("local = %q/%q, want %q/%q", st.st.LastRun.Result, st.st.LastRun.ErrorCode, c.result, c.code)
+	}
+	if got := reportHas(pull.report.AdditionalData, report.MarkerWarning, report.WarnHistory); got != c.history {
+		t.Fatalf("history warning = %v, want %v", got, c.history)
 	}
 	if script.applyCount != c.applies {
 		t.Fatalf("applies = %d, want %d", script.applyCount, c.applies)

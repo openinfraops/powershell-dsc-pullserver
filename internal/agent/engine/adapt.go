@@ -115,6 +115,7 @@ func (s *scriptAdapter) Apply(ctx context.Context, runDir string) (ApplyResult, 
 		RebootRequested: f.boolean("RebootRequested"),
 		Errors:          f.strings("Errors"),
 		StatusData:      f.strings("StatusData"),
+		Warnings:        f.strings("Warnings"),
 	}
 	if f.err != nil {
 		return ApplyResult{}, f.err

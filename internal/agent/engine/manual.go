@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/report"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/state"
 )
 
@@ -50,26 +49,20 @@ func (e *Engine) StartConfiguration(ctx context.Context) error {
 		at.note(a, err)
 	}
 
-	out := outcome{ok: true, checksum: recordedChecksum(&st), result: state.ResultOK, entry: report.ObservedEntry(nil, nil)}
-	if at.last != nil {
-		out = e.attemptOutcome(&st, at.last)
-	}
-	out.errors = append(out.errors, at.errors...)
-	switch {
-	case at.failures > 0:
-		out.fail("apply_failed", "")
-	case at.refused:
-		out.fail("server_refused", "")
-	}
-
+	// Same outcome as a refresh: a download that the server refuses is not a failure
+	// of the node.
+	out := e.refreshOutcome(ctx, &st, at)
 	rep := e.buildRunReport(&st, jobID, start, &out, at, nil)
+	if at.last == nil {
+		rep = e.withoutKnownEntry(&st, rep)
+	}
 	if err := e.sendReport(ctx, &st, rep); err != nil {
 		e.warn("report", "the report could not be sent", map[string]any{"error": err.Error()})
 	}
 	err = e.noteRun(&st, e.recordOutcome(&st, out))
 	e.rebootIfRequested(ctx, &st)
 	if at.refused {
-		return errors.Join(err, errors.New("engine: the server refused the download"))
+		return errors.Join(err, errors.New("engine: the server refused the download (check the ring, the tag and the approvals of the node on the server)"))
 	}
 	return err
 }
