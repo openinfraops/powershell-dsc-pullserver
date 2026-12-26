@@ -73,6 +73,7 @@ func newSAMLLoginTestDB(t *testing.T) *sql.DB {
 	)`); err != nil {
 		t.Fatalf("create users: %v", err)
 	}
+	testutil.MustExec(t, database, testutil.UserSessionsDDL)
 	if _, err := database.Exec(`CREATE TABLE audit (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_email TEXT,

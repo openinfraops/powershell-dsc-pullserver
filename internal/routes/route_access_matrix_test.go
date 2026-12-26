@@ -179,8 +179,8 @@ func setupMatrix(t *testing.T) (*http.ServeMux, *sql.DB, *matrixTokens) {
 	tk.userAPIToken = seedMatrixUser(t, db, "user@matrix.local", "user")
 	tk.otherAPIToken = seedMatrixUser(t, db, "other@matrix.local", "user")
 
-	tk.adminJWT = issueJWT("admin@matrix.local")
-	tk.userJWT = issueJWT("user@matrix.local")
+	tk.adminJWT = issueJWT(t, db, "admin@matrix.local")
+	tk.userJWT = issueJWT(t, db, "user@matrix.local")
 
 	tk.userID = userIDByEmail(t, db, "user@matrix.local")
 	tk.otherID = userIDByEmail(t, db, "other@matrix.local")
@@ -258,9 +258,11 @@ func seedExtraToken(t *testing.T, db *sql.DB, userID int64) int64 {
 	return latestTokenID(t, db, userID)
 }
 
-func issueJWT(email string) string {
+func issueJWT(t *testing.T, db *sql.DB, email string) string {
+	t.Helper()
 	claims := jwt.MapClaims{
 		"sub": email,
+		"sid": testutil.OpenUserSession(t, db, email),
 		"iat": time.Now().Unix(),
 		"exp": time.Now().Add(time.Hour).Unix(),
 	}

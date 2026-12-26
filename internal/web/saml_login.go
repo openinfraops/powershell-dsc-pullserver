@@ -6,10 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	samlsp "github.com/crewjam/saml/samlsp"
-	jwt "github.com/golang-jwt/jwt/v5"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/api"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
@@ -210,7 +208,9 @@ func (f *samlLoginFlow) bindOrProvision() bool {
 		http.Redirect(f.w, f.r, "/web/login?error=blocked", http.StatusFound)
 		return false
 	}
-	f.refreshBoundAccount(userId)
+	if !f.refreshBoundAccount(userId) {
+		return false
+	}
 	f.userId = userId
 	return true
 }
@@ -254,6 +254,8 @@ func (f *samlLoginFlow) handleNoBoundAccount() (int, bool) {
 			prevRoleErr := dbConn.QueryRow(`SELECT role FROM users WHERE id = ?`, userId).Scan(&prevRole)
 			if uerr := store.UpdateSamlUserProfile(dbConn, userId, email, firstName, lastName, role); uerr != nil {
 				slog.Error(fmt.Sprintf("[SAML][LAX] Error updating profile after switch: %v", uerr))
+				f.denyProfileRefresh(userId)
+				return 0, false
 			} else if prevRoleErr == nil && prevRole != role {
 				_ = store.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role (lax switch): "+prevRole+" -> "+role, r.RemoteAddr)
 			}
@@ -306,8 +308,10 @@ func (f *samlLoginFlow) handleNoBoundAccount() (int, bool) {
 
 // refreshBoundAccount refreshes the mutable profile (e-mail, names, role) from
 // the current assertion for an already-bound account, and audits a role change
-// only when it is actually detected.
-func (f *samlLoginFlow) refreshBoundAccount(userId int) {
+// only when it is actually detected. When the refresh fails (the asserted e-mail
+// belongs to another account, database error) the login is denied: the account
+// would keep a role the IdP may have withdrawn.
+func (f *samlLoginFlow) refreshBoundAccount(userId int) bool {
 	dbConn := f.dbConn
 	driverName := f.appCfg.Database.Driver
 	email := f.email
@@ -318,12 +322,22 @@ func (f *samlLoginFlow) refreshBoundAccount(userId int) {
 	prevRoleErr := dbConn.QueryRow(`SELECT role FROM users WHERE id = ?`, userId).Scan(&prevRole)
 	if err := store.UpdateSamlUserProfile(dbConn, userId, email, firstName, lastName, role); err != nil {
 		slog.Error(fmt.Sprintf("[SAML] Error updating profile: %v", err))
+		f.denyProfileRefresh(userId)
+		return false
 	} else if prevRoleErr == nil && prevRole != role {
 		_ = store.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role: "+prevRole+" -> "+role, f.r.RemoteAddr)
 	}
 	if err := store.UpdateLastLogon(dbConn, userId); err != nil {
 		slog.Error(fmt.Sprintf("[SAML] Error updating last_logon_date: %v", err))
 	}
+	return true
+}
+
+// denyProfileRefresh refuses a login whose profile could not be recorded.
+func (f *samlLoginFlow) denyProfileRefresh(userId int) {
+	_ = store.InsertAudit(f.dbConn, f.appCfg.Database.Driver, f.email, "login.failed", "user",
+		fmt.Sprintf("SAML login denied: the asserted profile (e-mail %s) could not be recorded on account id=%d", f.email, userId), f.r.RemoteAddr)
+	http.Redirect(f.w, f.r, "/web/login?error=deny", http.StatusFound)
 }
 
 // issueSession enforces the CURRENT runtime SAML enabled state, then mints and
@@ -341,38 +355,15 @@ func (f *samlLoginFlow) issueSession() bool {
 		return false
 	}
 
-	secretValue := auth.ResolveJWTSecret(f.appCfg)
-	if secretValue == "" {
-		slog.Warn("[SAML] Missing shared_secret in config")
-		http.Error(w, "Server configuration error: missing shared_secret", http.StatusInternalServerError)
-		return false
-	}
-	secret := []byte(secretValue)
-	// SAML sessions follow the same idle lifetime / absolute maximum as the
-	// password login (item 7), so a role change is picked up at the next renewal.
-	now := time.Now()
-	authTime := now.Unix()
-	expiresAt := auth.SessionExpiry(now, now, f.appCfg).Unix()
-	claims := jwt.MapClaims{
-		"sub":       f.email,
-		"exp":       expiresAt,
-		"role":      f.role,
-		"auth_time": authTime,
-		"iat":       authTime,
-		// Mark the session as SAML-derived and record the IdP issuer it was
-		// minted under, so that disabling SAML or rotating the IdP trust can
-		// revoke this session at request time (see SamlIssuedSessionRevoked).
-		"src":         "saml",
-		"saml_issuer": f.issuer,
-	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signed, err := token.SignedString(secret)
+	// Same idle lifetime / absolute maximum as the password login (item 7). The
+	// session belongs to the resolved account id, never to the asserted e-mail.
+	token, err := auth.OpenSession(f.dbConn, store.SessionAccount{UserID: int64(f.userId), Email: f.email, Role: f.role}, f.issuer, f.appCfg)
 	if err != nil {
-		slog.Error(fmt.Sprintf("[SAML] Error generating JWT: %v", err))
-		http.Error(w, "JWT error", http.StatusInternalServerError)
+		slog.Error(fmt.Sprintf("[SAML] Error opening the session: %v", err))
+		http.Error(w, "Internal error", http.StatusInternalServerError)
 		return false
 	}
-	api.SetJWTCookie(w, signed, time.Unix(expiresAt, 0))
+	api.SetJWTCookie(w, token.Signed, token.Expires)
 	http.Redirect(w, r, "/web", http.StatusFound)
 	return true
 }

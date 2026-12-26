@@ -3,12 +3,9 @@ package auth
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
@@ -17,85 +14,39 @@ import (
 func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Always set auth
-			auth := r.Header.Get("Authorization")
-
-			// 1. Try to read the JWT from the cookie
-			var tokenStr string
-			fromCookie := false
-			if cookie, err := r.Cookie("jwt_token"); err == nil {
-				tokenStr = cookie.Value
-				fromCookie = true
-			} else if strings.HasPrefix(auth, "Bearer ") {
-				// 2. Otherwise, fall back to the Authorization header (API, compatibility)
-				tokenStr = strings.TrimPrefix(auth, "Bearer ")
-			}
-
-			if tokenStr != "" {
-				appCfg, err := config.LoadAppConfig("config.json")
-				if err != nil {
-					http.Error(w, "Server configuration error: unable to load config", http.StatusInternalServerError)
-					return
-				}
-				secretValue := ResolveJWTSecret(appCfg)
-				if secretValue == "" {
+			// 1. Console session (cookie, else Authorization: Bearer).
+			if token, fromCookie := sessionToken(r); token != "" {
+				appCfg := config.Current
+				if appCfg == nil || ResolveJWTSecret(appCfg) == "" {
 					http.Error(w, "Server configuration error: missing shared_secret", http.StatusInternalServerError)
 					return
 				}
-				secret := []byte(secretValue)
-				jwtToken, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
-					if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-						return nil, fmt.Errorf("Unexpected signing method")
+				session, reason := ResolveSession(r, dbConn, appCfg)
+				if reason != "" {
+					RecordAuthRejection(reason)
+					if reason == AuthRejectUnavailable {
+						http.Error(w, "Service unavailable", http.StatusServiceUnavailable)
+						return
 					}
-					return secret, nil
-				})
-				if err == nil && jwtToken.Valid {
-					if claims, ok := jwtToken.Claims.(jwt.MapClaims); ok {
-						// Revoke a SAML-derived session when SAML was disabled at
-						// runtime or its IdP trust was rotated.
-						if SamlIssuedSessionRevoked(claims) {
-							RecordAuthRejection(AuthRejectSamlRevoked)
-							http.Error(w, "SAML session revoked", http.StatusUnauthorized)
-							return
-						}
-						if sub, ok := claims["sub"].(string); ok {
-							// Reject a deactivated user: disabling an account must
-							// revoke access granted by an already-issued JWT rather
-							// than let it stay valid until expiry (GHSA-5x62).
-							if !store.IsUserActive(dbConn, sub) {
-								RecordAuthRejection(AuthRejectInactiveUser)
-								http.Error(w, "User not found or inactive", http.StatusUnauthorized)
-								return
-							}
-							ctx := context.WithValue(r.Context(), "userId", sub)
-							r = r.WithContext(ctx)
-						}
-					}
-					// CSRF protection: a state-changing request authenticated via
-					// the browser cookie must originate from the same host as the
-					// server. This blocks cross-origin forgery from a same-site
-					// sibling origin, which SameSite=Lax does not prevent. When the
-					// token came from an Authorization header (bearer/API client) the
-					// request is not browser-driven and is exempt.
-					if fromCookie && isStateChangingMethod(r.Method) {
-						if !verifySameOriginRequest(w, r) {
-							RecordAuthRejection(AuthRejectCrossOrigin)
-							return
-						}
-					}
-					next.ServeHTTP(w, r)
+					http.Error(w, "Invalid or expired session", http.StatusUnauthorized)
 					return
 				}
-				reason := AuthRejectInvalidSig
-				if err != nil && errors.Is(err, jwt.ErrTokenExpired) {
-					reason = AuthRejectExpired
+				// CSRF protection: a state-changing request authenticated via
+				// the browser cookie must originate from the same host as the
+				// server. This blocks cross-origin forgery from a same-site
+				// sibling origin, which SameSite=Lax does not prevent. When the
+				// token came from an Authorization header (bearer/API client) the
+				// request is not browser-driven and is exempt.
+				if fromCookie && isStateChangingMethod(r.Method) && !verifySameOriginRequest(w, r) {
+					RecordAuthRejection(AuthRejectCrossOrigin)
+					return
 				}
-				RecordAuthRejection(reason)
-				http.Error(w, "Invalid or expired token", http.StatusUnauthorized)
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), "userId", session.Email)))
 				return
 			}
 
-			// If it is not Bearer, try the API token
+			// 2. Otherwise, the API token.
+			auth := r.Header.Get("Authorization")
 			if strings.HasPrefix(auth, "Token ") {
 				tokenStr := strings.TrimPrefix(auth, "Token ")
 				userId, apiErr := store.CheckAPIToken(dbConn, tokenStr)

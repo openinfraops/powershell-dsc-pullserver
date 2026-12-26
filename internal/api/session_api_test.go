@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,10 +10,12 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
 )
 
-// mintSessionToken signs a console-session JWT with the configured test secret.
-func mintSessionToken(t *testing.T, email, role string, authTime, exp time.Time) string {
+// mintSessionToken records a console session for the account and signs its JWT with
+// the configured test secret.
+func mintSessionToken(t *testing.T, db *sql.DB, email, role string, authTime, exp time.Time) string {
 	t.Helper()
 	claims := jwt.MapClaims{
 		"sub":       email,
@@ -20,6 +23,7 @@ func mintSessionToken(t *testing.T, email, role string, authTime, exp time.Time)
 		"exp":       exp.Unix(),
 		"auth_time": authTime.Unix(),
 		"iat":       authTime.Unix(),
+		"sid":       testutil.OpenUserSession(t, db, email),
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	s, err := tok.SignedString([]byte(config.Current.WebUI.SharedAccessSecret))
@@ -60,7 +64,7 @@ func TestSessionRefreshKeepsAuthTimeAndRole(t *testing.T) {
 	seedUser(t, db, "admin@x.local", "admin")
 
 	now := time.Now()
-	tok := mintSessionToken(t, "admin@x.local", "admin", now.Add(-10*time.Minute), now.Add(50*time.Minute))
+	tok := mintSessionToken(t, db, "admin@x.local", "admin", now.Add(-10*time.Minute), now.Add(50*time.Minute))
 
 	w := httptest.NewRecorder()
 	SessionRefreshHandler(db)(w, refreshCookieReq(tok, "http://example.com"))
@@ -113,7 +117,7 @@ func TestSessionRefreshRefusesPastMax(t *testing.T) {
 
 	now := time.Now()
 	// Valid expiry but an absolute start beyond session_max_hours (12h) -> 401.
-	tok := mintSessionToken(t, "admin@x.local", "admin", now.Add(-13*time.Hour), now.Add(50*time.Minute))
+	tok := mintSessionToken(t, db, "admin@x.local", "admin", now.Add(-13*time.Hour), now.Add(50*time.Minute))
 
 	w := httptest.NewRecorder()
 	SessionRefreshHandler(db)(w, refreshCookieReq(tok, "http://example.com"))
@@ -132,7 +136,7 @@ func TestSessionRefreshRefusesInactiveUser(t *testing.T) {
 	}
 
 	now := time.Now()
-	tok := mintSessionToken(t, "admin@x.local", "admin", now.Add(-10*time.Minute), now.Add(50*time.Minute))
+	tok := mintSessionToken(t, db, "admin@x.local", "admin", now.Add(-10*time.Minute), now.Add(50*time.Minute))
 
 	w := httptest.NewRecorder()
 	SessionRefreshHandler(db)(w, refreshCookieReq(tok, "http://example.com"))
@@ -151,7 +155,7 @@ func TestSessionRefreshRereadsRoleAfterDemotion(t *testing.T) {
 	}
 
 	now := time.Now()
-	tok := mintSessionToken(t, "admin@x.local", "admin", now.Add(-10*time.Minute), now.Add(50*time.Minute))
+	tok := mintSessionToken(t, db, "admin@x.local", "admin", now.Add(-10*time.Minute), now.Add(50*time.Minute))
 
 	w := httptest.NewRecorder()
 	SessionRefreshHandler(db)(w, refreshCookieReq(tok, "http://example.com"))
@@ -188,7 +192,7 @@ func TestSessionRefreshCrossOriginRefused(t *testing.T) {
 	seedUser(t, db, "admin@x.local", "admin")
 
 	now := time.Now()
-	tok := mintSessionToken(t, "admin@x.local", "admin", now.Add(-10*time.Minute), now.Add(50*time.Minute))
+	tok := mintSessionToken(t, db, "admin@x.local", "admin", now.Add(-10*time.Minute), now.Add(50*time.Minute))
 
 	// A cross-origin POST (hostile sibling origin) is a CSRF attempt -> 403.
 	w := httptest.NewRecorder()

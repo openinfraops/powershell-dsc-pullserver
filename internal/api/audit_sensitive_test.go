@@ -27,6 +27,7 @@ func newAuditTestDB(t *testing.T) *sql.DB {
 	t.Cleanup(func() { database.Close() })
 
 	stmts := []string{
+		testutil.UserSessionsDDL,
 		`CREATE TABLE users (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			email TEXT NOT NULL,

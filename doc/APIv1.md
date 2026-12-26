@@ -53,13 +53,13 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - Update a user.
 
 ### DELETE `/api/v1/users/{id}`
-- Delete a user.
+- Delete a user, with their console sessions and API tokens.
 
 ### POST `/api/v1/users/{id}/active`
-- Activate/deactivate a user.
+- Activate/deactivate a user. Deactivating ends their console sessions.
 
 ### POST `/api/v1/users/{id}/password`
-- Change user password.
+- Change user password. Ends the console sessions of the account, except the one making the change. API tokens stay valid.
 
 ### GET `/api/v1/users/{id}/tokens`
 - List user's API tokens.
@@ -546,7 +546,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ## Logout
 
 ### POST `/api/v1/logout`
-- Clears the JWT session cookie. Returns `204 No Content`.
+- Ends the console session on the server and clears its cookie. Returns `204 No Content`.
 
 ## Modules
 

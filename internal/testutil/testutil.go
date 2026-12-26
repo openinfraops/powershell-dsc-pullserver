@@ -481,6 +481,29 @@ func CreateAuthTables(t *testing.T, dbConn *sql.DB) {
 	}
 }
 
+// UserSessionsDDL is the user_sessions table (migration 0004) for tests that build
+// their own schema.
+const UserSessionsDDL = `CREATE TABLE IF NOT EXISTS user_sessions (
+	id TEXT NOT NULL PRIMARY KEY,
+	user_id INTEGER NOT NULL,
+	created_at TIMESTAMP NOT NULL,
+	expires_at TIMESTAMP NOT NULL)`
+
+// OpenUserSession records a console session for the account and returns its id, to
+// be placed in the "sid" claim of a token.
+func OpenUserSession(t *testing.T, dbConn *sql.DB, email string) string {
+	t.Helper()
+	var userID int64
+	if err := dbConn.QueryRow(`SELECT id FROM users WHERE email = ?`, email).Scan(&userID); err != nil {
+		t.Fatalf("find user %s: %v", email, err)
+	}
+	id, err := store.CreateUserSession(dbConn, userID, time.Now().Add(12*time.Hour))
+	if err != nil {
+		t.Fatalf("open session: %v", err)
+	}
+	return id
+}
+
 // SeedAPIToken creates a user with the given role and associates an active API
 // token; returns the plaintext token to place in the Authorization header.
 func SeedAPIToken(t *testing.T, dbConn *sql.DB, role string) string {

@@ -20,6 +20,8 @@ const (
 	AuthRejectAPIClient       = "api_client_refused"
 	AuthRejectCrossOrigin     = "cross_origin"
 	AuthRejectInvalidAPIToken = "invalid_api_token"
+	AuthRejectSessionEnded    = "session_ended"
+	AuthRejectUnavailable     = "database_error"
 )
 
 // authRejectCounters is a mutex-protected map of reason -> cumulative count.

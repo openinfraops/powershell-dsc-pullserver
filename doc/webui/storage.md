@@ -20,7 +20,7 @@ The engine is chosen in `config.json` → `database.driver`:
 > **SQLite WAL (2.0.0).** SQLite is opened in **WAL** mode (`journal_mode=WAL`, `busy_timeout=5000`, `synchronous=NORMAL`, `foreign_keys=1`). WAL creates two extra files next to the database: `dsc.db-wal` and `dsc.db-shm`. Backups must copy **all three** (or use `VACUUM INTO` / the SQLite backup API, which produce a single consistent file). The database must **not** sit on a network share (WAL needs local filesystem semantics).
 - **`mssql`** (or `sqlserver`). Connection via `server` / `port` / `user` / `password` / `name`. **Timestamps are stored in UTC** (`GETUTCDATE()`).
 
-The schema is applied automatically at startup by the migration runner (`db.InitDB` → `db.Migrate`), which applies the embedded ordered migrations (`0001_initial`, `0002_v2_0_0`, `0003_v2_0_0_config_apply_state`, each with a SQLite and an MSSQL variant) — idempotent (`CREATE TABLE IF NOT EXISTS` on SQLite, `IF NOT EXISTS`/`ALTER TABLE` guards on MSSQL).
+The schema is applied automatically at startup by the migration runner (`db.InitDB` → `db.Migrate`), which applies the embedded ordered migrations (`0001_initial`, `0002_v2_0_0`, `0003_v2_0_0_config_apply_state`, `0004_v2_0_0_user_sessions`, each with a SQLite and an MSSQL variant) — idempotent (`CREATE TABLE IF NOT EXISTS` on SQLite, `IF NOT EXISTS`/`ALTER TABLE` guards on MSSQL).
 
 See [Database Schema](../DatabaseSchema.md) for the full table reference.
 

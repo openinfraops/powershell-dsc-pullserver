@@ -13,6 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
 var isactiveDBSec uint64
@@ -34,6 +35,9 @@ func openIsActiveDB(t *testing.T) *sql.DB {
 		is_active BOOLEAN DEFAULT 1,
 		role TEXT DEFAULT 'user')`); err != nil {
 		t.Fatalf("create users table: %v", err)
+	}
+	if _, err := database.Exec(`CREATE TABLE user_sessions (id TEXT PRIMARY KEY, user_id INTEGER, created_at TIMESTAMP, expires_at TIMESTAMP)`); err != nil {
+		t.Fatalf("create user_sessions table: %v", err)
 	}
 	return database
 }
@@ -64,9 +68,18 @@ func itoa(v uint64) string {
 	return string(b[i:])
 }
 
-func jwtFor(t *testing.T, secret, sub string) string {
+func jwtFor(t *testing.T, dbConn *sql.DB, secret, sub string) string {
 	t.Helper()
+	var userID int64
+	if err := dbConn.QueryRow(`SELECT id FROM users WHERE email = ?`, sub).Scan(&userID); err != nil {
+		t.Fatalf("find user: %v", err)
+	}
+	sid, err := store.CreateUserSession(dbConn, userID, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("open session: %v", err)
+	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sid": sid,
 		"sub": sub,
 		"exp": time.Now().Add(1 * time.Hour).Unix(),
 	})
@@ -96,8 +109,8 @@ func TestIsAdmin_JWTRejectsInactiveUser(t *testing.T) {
 	seedUser(t, dbConn, "active@admin.local", "admin", true)
 	seedUser(t, dbConn, "dead@admin.local", "admin", false)
 
-	active := jwtFor(t, secret, "active@admin.local")
-	dead := jwtFor(t, secret, "dead@admin.local")
+	active := jwtFor(t, dbConn, secret, "active@admin.local")
+	dead := jwtFor(t, dbConn, secret, "dead@admin.local")
 
 	if !IsAdmin(bearerReq(active), dbConn) {
 		t.Fatalf("active admin must be recognized as admin")

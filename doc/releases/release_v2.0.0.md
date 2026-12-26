@@ -286,6 +286,15 @@ state of the gate, no longer always `open`.
 
 ### Fixes made between rc3 and rc4
 
+- **Everyone signs in again once after this upgrade.** Console sessions are now
+  recorded on the server (migration `0004_v2_0_0_user_sessions`). A logout ends the
+  session, a password change ends the other sessions of the account, and disabling or
+  deleting an account ends them all. API tokens are not affected by a logout or a
+  password change.
+- **A SAML login is refused when its profile cannot be recorded**, for example when the
+  asserted e-mail belongs to another account.
+- **Deleting a user who owns API tokens works**: the tokens are deleted with the
+  account.
 - **The login attempt limit is stricter.** A successful login clears only the failures
   of the same account from that address, and simultaneous attempts count against the
   limit.

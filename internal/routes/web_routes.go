@@ -278,7 +278,7 @@ func (c *webRouteCtx) registerModulePropertyConfigRoutes() {
 func (c *webRouteCtx) registerAuthRoutes() {
 	mux := c.mux
 	mux.Handle("POST /api/v1/login", api.LoginHandler(c.dbConn))
-	mux.Handle("POST /api/v1/logout", api.LogoutHandler())
+	mux.Handle("POST /api/v1/logout", api.LogoutHandler(c.dbConn))
 	mux.Handle("POST /api/v1/session/refresh", c.jwtAuthMiddleware(http.HandlerFunc(api.SessionRefreshHandler(c.dbConn))))
 	mux.HandleFunc("/web/login", WebLoginHandler)
 	mux.Handle("/web/login/saml", samlRequireAccount(web.SAMLLoginHandler(c.dbConn)))
