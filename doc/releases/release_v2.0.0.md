@@ -8,6 +8,21 @@ database and logging paths, and fixes the documentation. The database schema is
 changed once (migration `0002_v2_0_0`); a server that has never run 2.0.0 will
 refuse to start against a database that is already newer than the binary.
 
+## Known issues
+
+- Only the first configuration of a node, in alphabetical order, goes through the gates.
+  A new version of another one can reach the last ring without any validation. Link one
+  configuration per node until this is fixed ([#37](https://github.com/openinfraops/powershell-dsc-pullserver/issues/37)).
+- A manual freeze and the global pause have no effect on a ring whose gate is disabled ([#38](https://github.com/openinfraops/powershell-dsc-pullserver/issues/38)).
+- A new node can close the next rings before it could report ([#39](https://github.com/openinfraops/powershell-dsc-pullserver/issues/39)).
+- The first download of a new node is not recorded as served ([#40](https://github.com/openinfraops/powershell-dsc-pullserver/issues/40)). An approval can
+  then still be undone, and a first apply that fails without reporting a checksum is not
+  counted as a failure of the ring: if the ring is frozen, that node cannot retry.
+- A node in maintenance can still download its configuration ([#41](https://github.com/openinfraops/powershell-dsc-pullserver/issues/41)).
+- The console can show another gate state than the one nodes get ([#12](https://github.com/openinfraops/powershell-dsc-pullserver/issues/12), [#42](https://github.com/openinfraops/powershell-dsc-pullserver/issues/42)).
+- "Recompute configuration" compiles nothing when compile-on-registration is off ([#7](https://github.com/openinfraops/powershell-dsc-pullserver/issues/7)).
+- The trash is never purged on SQLite ([#8](https://github.com/openinfraops/powershell-dsc-pullserver/issues/8)).
+
 ## Breaking changes
 
 > Read these first. They change the behaviour of an existing deployment on
