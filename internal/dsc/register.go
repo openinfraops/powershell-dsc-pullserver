@@ -601,7 +601,7 @@ func (f *registerFlow) maybeRecompile() {
 	if f.agentOK && f.mergeTargetID != "" {
 		// Same node, new identity: it keeps the MOF made for its previous certificate.
 		markNodeRecompileOnCertificateReplace(f.database, f.agentId, f.dec.OldThumb, f.thumbprint)
-		if RecompileForCertificateAsync(f.database, f.agentId) {
+		if recompileForCertificate(f.database, f.agentId, certificateReplaced(f.dec.OldThumb, f.thumbprint)) {
 			return
 		}
 	}
@@ -610,7 +610,7 @@ func (f *registerFlow) maybeRecompile() {
 		return
 	}
 	if f.agentOK && !f.isNewNode {
-		RecompileForCertificateAsync(f.database, f.agentId)
+		recompileForCertificate(f.database, f.agentId, certificateReplaced(f.dec.OldThumb, f.thumbprint) && f.dec.OldThumb != "")
 	}
 }
 

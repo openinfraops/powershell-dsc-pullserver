@@ -100,9 +100,15 @@ var compileForCertificate = func(database *sql.DB, agentID, nodeName string) err
 // Without a repository there is nothing to compile from and needs_recompile stays set.
 //
 // It only acts when the node is marked needs_recompile and its new certificate is
-// known, so it can be called at each contact that stores a certificate. It reports
-// whether a compilation was started.
+// known. It reports whether a compilation was started.
 func RecompileForCertificateAsync(dbConn *sql.DB, agentID string) bool {
+	return recompileForCertificate(dbConn, agentID, false)
+}
+
+// recompileForCertificate is RecompileForCertificateAsync. With replaced, the caller saw
+// the certificate change and the mark is not needed: a compilation of the same node
+// that was already running clears it when it ends.
+func recompileForCertificate(dbConn *sql.DB, agentID string, replaced bool) bool {
 	var marked int
 	var nodeName string
 	found, err := store.QueryOptional(dbConn.QueryRow(`SELECT CAST(COALESCE(needs_recompile, 0) AS INT), COALESCE(node_name, '') FROM agents WHERE agent_id = ? AND deleted_at IS NULL`, agentID), &marked, &nodeName)
@@ -110,7 +116,7 @@ func RecompileForCertificateAsync(dbConn *sql.DB, agentID string) bool {
 		logs.Errorf("[RECOMPILE] Error reading agent %s after its certificate was replaced: %v", agentID, err)
 		return false
 	}
-	if !found || marked == 0 || nodeName == "" {
+	if !found || (marked == 0 && !replaced) || nodeName == "" {
 		return false
 	}
 	if der, err := store.GetAgentCurrentCertificateDER(dbConn, agentID); err != nil || der == "" {

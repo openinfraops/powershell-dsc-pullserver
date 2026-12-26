@@ -53,6 +53,8 @@ func (c *compilations) want(t *testing.T, step string, n int) {
 func certificateLab(t *testing.T, repository bool) (*sql.DB, machine, machine, *compilations) {
 	t.Helper()
 	db, node, renewed := identityLab(t)
+	// The registrations of the lab start a compilation that clears needs_recompile.
+	service.WaitForCompiles(5 * time.Second)
 	c := &compilations{}
 	t.Cleanup(dsc.SetCertificateCompiler(c.compile))
 	t.Cleanup(func() { service.WaitForCompiles(5 * time.Second) })
@@ -102,6 +104,16 @@ func TestRotationCompilesAtTheFirstContact(t *testing.T) {
 	renewed.action(victimID)
 	renewed.download(victimID, "DC01")
 	c.want(t, "next contacts", 1)
+}
+
+// Another compilation of the node, started before the rotation, ends after it and
+// clears the mark: the new certificate must still be taken into account.
+func TestRotationSurvivesAnotherCompilation(t *testing.T) {
+	db, node, renewed, c := certificateLab(t, true)
+	node.rotate(victimID, renewed)
+	testutil.MustExec(t, db, `UPDATE agents SET needs_recompile = 0`)
+	renewed.action(victimID)
+	c.want(t, "first contact", 1)
 }
 
 func TestNewRegistrationCompilesForItsCertificate(t *testing.T) {

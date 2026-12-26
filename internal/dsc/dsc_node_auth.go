@@ -221,7 +221,8 @@ func refreshAgentCertificateDER(dbConn *sql.DB, agentId, presentedDER string) {
 		return
 	}
 	// First contact with a new certificate: its MOF can now be encrypted for it.
-	RecompileForCertificateAsync(dbConn, agentId)
+	// An empty stored value is only filled in: the certificate did not change.
+	recompileForCertificate(dbConn, agentId, storedDER.String != "")
 }
 
 // agentIsSoftDeleted reports whether the agent row exists and has been moved to
