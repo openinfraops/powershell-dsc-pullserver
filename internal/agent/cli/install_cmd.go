@@ -105,7 +105,7 @@ func (a *App) restoreLCMForUninstall() error {
 // removeCert deletes the agent certificate and its key: the files, and the copy in the
 // Windows store.
 func (a *App) removeCert() error {
-	return errors.Join(a.removeWindowsCert(), a.certStore().Remove())
+	return errors.Join(a.removeWindowsCert(), a.certStore().Next().Remove(), a.certStore().Remove())
 }
 
 // installOptions builds the installer options from the config path and exe.

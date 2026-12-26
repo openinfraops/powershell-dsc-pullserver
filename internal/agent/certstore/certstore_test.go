@@ -75,26 +75,27 @@ func TestSignerMatchesCert(t *testing.T) {
 	}
 }
 
-func TestRenewalWhenExpiring(t *testing.T) {
-	dir := t.TempDir()
-	s := newTestStore(t, dir)
-	// Generate a cert far in the future.
-	s.lifetime = 365 * 24 * time.Hour
-	cert, _ := s.Ensure()
-
-	// Move the clock 340 days forward, near the 30-day renewal window.
-	s.now = func() time.Time { return time.Now().Add(340 * 24 * time.Hour) }
-	renewed, err := s.Ensure()
+// TestNoSilentRenewal: the server knows the certificate, so it is kept until a rotation.
+func TestNoSilentRenewal(t *testing.T) {
+	s := newTestStore(t, t.TempDir())
+	first, err := s.Current()
 	if err != nil {
-		t.Fatalf("Ensure after clock advance: %v", err)
+		t.Fatal(err)
 	}
-	if renewed.Thumbprint == cert.Thumbprint {
-		t.Fatalf("cert not renewed when within renewal window")
+	if s.NeedsRenewal(first) || !first.CanEncrypt() {
+		t.Fatal("a new certificate must be good")
 	}
-	// The renewed cert is valid 365 days from the new clock.
-	notAfter, _ := time.Parse(time.RFC3339, renewed.NotAfter)
-	if notAfter.Before(time.Now().Add(340 * 24 * time.Hour)) {
-		t.Fatalf("renewed cert NotAfter too soon: %v", notAfter)
+	s.now = func() time.Time { return time.Now().Add(340 * 24 * time.Hour) }
+	again, err := s.Current()
+	if err != nil || again.Cert.Thumbprint != first.Cert.Thumbprint || !s.NeedsRenewal(again) {
+		t.Fatalf("err = %v, thumbprint %q -> %q", err, first.Cert.Thumbprint, again.Cert.Thumbprint)
+	}
+	// A damaged file is an error, not a reason to lose the identity of the node.
+	if err := os.WriteFile(s.certPath(), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ensure(); err == nil {
+		t.Fatal("a damaged certificate was replaced")
 	}
 }
 

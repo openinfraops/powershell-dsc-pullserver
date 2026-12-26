@@ -28,15 +28,17 @@ func verboseFlag(args []string) (bool, error) {
 
 // runUpdateConfiguration asks the server now and applies what changed.
 func (a *App) runUpdateConfiguration(args []string) int {
-	return a.runManual("update-configuration", args, (*engine.Engine).Run)
+	return a.runManual("update-configuration", args, a.refresh)
 }
 
 // runStartConfiguration applies the configuration now, changed or not.
 func (a *App) runStartConfiguration(args []string) int {
-	return a.runManual("start-configuration", args, (*engine.Engine).StartConfiguration)
+	return a.runManual("start-configuration", args, func(ctx context.Context, eng *engine.Engine, _ *logx.Logger) error {
+		return eng.StartConfiguration(ctx)
+	})
 }
 
-func (a *App) runManual(name string, args []string, action func(*engine.Engine, context.Context) error) int {
+func (a *App) runManual(name string, args []string, action func(context.Context, *engine.Engine, *logx.Logger) error) int {
 	verbose, err := verboseFlag(args)
 	if err != nil {
 		a.errorf("%s: %v", name, err)
@@ -84,7 +86,7 @@ func (a *App) runManual(name string, args []string, action func(*engine.Engine, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, eng.RunTimeout())
 	defer cancel()
-	runErr := action(eng, ctx)
+	runErr := action(ctx, eng, logger)
 
 	if st, err := a.stateStore().Load(); err == nil {
 		fmt.Fprintf(a.Stdout, "result: %s %s\n", st.LastRun.Result, st.LastRun.ErrorCode)

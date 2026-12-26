@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/certrotate"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/certstore"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/logx"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/psrun"
@@ -32,25 +33,29 @@ func (a *App) runCert(args []string) int {
 
 // installCert puts the agent certificate in the Windows store, where the LCM needs it
 // to decrypt the credentials of a MOF. A certificate of an older agent cannot encrypt:
-// it is replaced when the server does not know it yet, or when the caller registers the
-// node again next (renew). Otherwise it is kept, because the server would refuse
-// another one. A new certificate is written only once Windows has it.
+// it is replaced, like one that expires soon, when the server does not know it yet, or
+// when the caller registers the node again next (renew). Otherwise it is kept, because
+// the server would refuse another one. A new certificate is written only once Windows has it.
 func (a *App) installCert(renew bool) error {
+	certs := a.certStore()
+	if err := (&certrotate.Rotator{State: a.stateStore(), Certs: certs}).Finish(); err != nil {
+		return fmt.Errorf("end the certificate rotation: %w", err)
+	}
 	st, err := a.stateStore().Load()
 	if err != nil {
 		return fmt.Errorf("load state: %w", err)
 	}
-	certs := a.certStore()
 	id, err := certs.Current()
 	if err != nil {
 		return err
 	}
-	replace := !id.CanEncrypt()
-	if replace && st.Enrolled && !renew {
+	replace := (!id.CanEncrypt() || certs.NeedsRenewal(id)) && (renew || !st.Enrolled)
+	if !id.CanEncrypt() && !replace {
 		a.errorf("cert install: warning: the certificate of this node was made by an older agent and cannot protect credentials. " +
 			"To replace it, run install.ps1 again with -KeyFile.")
 		return nil
 	}
+	old := id
 	if replace {
 		if id, err = certs.New(); err != nil {
 			return err
@@ -60,8 +65,15 @@ func (a *App) installCert(renew bool) error {
 		return err
 	}
 	if err := a.stateStore().Update(func(s *state.State) error {
-		s.WindowsCert = id.Cert.Thumbprint
-		if replace && s.Enrolled {
+		if !replace {
+			s.WindowsCert = id.Cert.Thumbprint
+			return nil
+		}
+		s.Rotation = "" // the registration that follows replaces it
+		if err := certrotate.Adopt(s, old, id); err != nil {
+			return err
+		}
+		if s.Enrolled {
 			// The server still knows the old certificate. If it cannot be reached now,
 			// the service must register again with the pending key.
 			s.Enrolled, s.Enrolment = false, "pending"
@@ -102,16 +114,28 @@ func (a *App) importCert(id certstore.Identity) (err error) {
 	return a.windowsCert("-ImportFile", f.Name())
 }
 
-// removeWindowsCert removes what installCert put in the Windows store.
+// removeWindowsCert removes every certificate that the agent put in the Windows store.
 func (a *App) removeWindowsCert() error {
 	st, err := a.stateStore().Load()
-	if err != nil || st.WindowsCert == "" {
+	if err != nil {
 		return err
 	}
-	if err := a.windowsCert("-Remove", st.WindowsCert); err != nil {
-		return err
+	list := []string{st.WindowsCert, st.FormerCert.Thumbprint}
+	if next, err := a.certStore().Next().Load(); err == nil {
+		list = append(list, next.Cert.Thumbprint)
 	}
-	return a.stateStore().Update(func(s *state.State) error { s.WindowsCert = ""; return nil })
+	for _, thumbprint := range list {
+		if thumbprint == "" {
+			continue
+		}
+		if err := a.windowsCert("-Remove", thumbprint); err != nil {
+			return err
+		}
+	}
+	return a.stateStore().Update(func(s *state.State) error {
+		s.WindowsCert, s.FormerCert, s.Rotation = "", state.CertRef{}, ""
+		return nil
+	})
 }
 
 // windowsCert runs agent-certificate.ps1.

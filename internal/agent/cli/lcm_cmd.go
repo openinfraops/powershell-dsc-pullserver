@@ -78,8 +78,12 @@ func (a *App) neutraliseLCM(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load state: %w", err)
 	}
+	want := st.WindowsCert
+	if former := st.FormerCert.Thumbprint; former != "" && lcm.UsesCertificate(cur, former) {
+		want = "" // after a rotation: it still reads the applied configuration (see credentialKey)
+	}
 	changed := !lcm.IsNeutral(cur)
-	if changed || !lcm.UsesCertificate(cur, st.WindowsCert) {
+	if changed || !lcm.UsesCertificate(cur, want) {
 		cur.LCMState, cur.LCMStateDetail = "", "" // a state, not a setting
 		if err := a.stateStore().Update(func(st *state.State) error {
 			if st.LCMPrevious == nil {
@@ -89,7 +93,7 @@ func (a *App) neutraliseLCM(ctx context.Context) error {
 		}); err != nil {
 			return fmt.Errorf("save the previous LCM settings: %w", err)
 		}
-		if err := m.Neutralise(ctx, st.WindowsCert); err != nil {
+		if err := m.Neutralise(ctx, want); err != nil {
 			return err
 		}
 	}

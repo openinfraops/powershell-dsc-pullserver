@@ -59,9 +59,24 @@ which encrypts the `PSCredential` values of the MOF for this node only.
   and the administrators can read. The copy in the Windows store is not exportable.
 - `lcm restore` and `uninstall` give the LCM its former certificate back.
   `uninstall --remove-cert` removes the certificate and its key from both places.
-- **Renewal is not supported yet.** The certificate lasts one year. 30 days before the
-  end the agent makes another one that neither the server nor the LCM knows. Run
-  `install.ps1` with `-KeyFile` before that.
+
+### Renewal of the certificate
+
+The certificate lasts one year. **The server decides when it changes**: enable the
+certificate rotation in its settings, or use the renewal button of a node. It also needs
+the validation of client certificates; without it the server refuses every rotation.
+
+At the next refresh the agent creates a certificate, puts it in the Windows store, and
+gives it to the server over a connection made with the current one. Then it uses the new
+one (event 1500). The LCM changes later, with the first MOF whose credentials are
+encrypted for the new certificate: until then it needs the former one to read the
+configuration it applied. The former certificate stays in the Windows store until the
+next rotation.
+
+When the answer of the server is lost, or the service stops in the middle, the next
+refresh asks the server which of the two certificates it knows and ends the rotation.
+Event 1501 says that a rotation failed, or that the certificate ends within 30 days and
+the server does not ask for another one.
 
 ### With another tool (GPO, Ansible, SCCM)
 

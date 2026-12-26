@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"os"
@@ -82,28 +83,26 @@ func NewStore(dir, hostname string, keyBits int, lifetime time.Duration, renewDa
 func (s *Store) certPath() string { return filepath.Join(s.dir, "agent.cer") }
 func (s *Store) keyPath() string  { return filepath.Join(s.dir, "agent.key") }
 
-// Ensure returns the current certificate, generating a fresh self-signed one
-// and persisting it when none exists or when the existing one is within the
-// renewal window (or already expired).
-func (s *Store) Ensure() (Cert, error) {
-	cert, err := s.load()
-	if err == nil && !s.needsRenewal(&cert) {
-		return cert, nil
-	}
-	return s.generate()
+// Next returns the store of the certificate that a rotation prepares.
+func (s *Store) Next() *Store {
+	n := *s
+	n.dir = filepath.Join(s.dir, "next")
+	return &n
 }
 
-// needsRenewal reports whether the loaded certificate should be replaced.
-func (s *Store) needsRenewal(cert *Cert) bool {
-	notAfter, err := time.Parse(time.RFC3339, cert.NotAfter)
-	if err != nil {
-		// Unreadable date: cannot trust it, renew.
-		return true
+// Ensure returns the current certificate, and creates it when there is none. It never
+// replaces one: the server knows it, and would refuse the node with another.
+func (s *Store) Ensure() (Cert, error) {
+	cert, err := s.load()
+	if errors.Is(err, os.ErrNotExist) {
+		return s.generate()
 	}
-	if s.renewDays <= 0 {
-		return false
-	}
-	return !notAfter.After(s.now().Add(time.Duration(s.renewDays) * 24 * time.Hour))
+	return cert, err
+}
+
+// NeedsRenewal reports whether the certificate expired or will soon.
+func (s *Store) NeedsRenewal(id Identity) bool {
+	return s.renewDays > 0 && !id.x509.NotAfter.After(s.now().Add(time.Duration(s.renewDays)*24*time.Hour))
 }
 
 // load reads the persisted certificate and key (PEM). It returns an error when
@@ -151,6 +150,17 @@ func (id Identity) CanEncrypt() bool {
 	return slices.ContainsFunc(id.x509.UnknownExtKeyUsage, docEncryption.Equal)
 }
 
+// Key returns the private key.
+func (id Identity) Key() crypto.Signer { return id.key }
+
+// X509 returns the certificate.
+func (id Identity) X509() *x509.Certificate { return id.x509 }
+
+// TLS returns the certificate and the key as a client presents them.
+func (id Identity) TLS() tls.Certificate {
+	return tls.Certificate{Certificate: [][]byte{id.x509.Raw}, PrivateKey: id.key, Leaf: id.x509}
+}
+
 // Serial returns the serial number, by which an encrypted credential names its reader.
 func (id Identity) Serial() *big.Int { return id.x509.SerialNumber }
 
@@ -177,13 +187,21 @@ func (id Identity) WindowsImport() ([]byte, error) {
 	})
 }
 
-// Current returns the certificate and the key in use, after Ensure.
+// Current returns the certificate and the key in use, and creates them like Ensure.
 func (s *Store) Current() (Identity, error) {
-	tlsCert, signer, err := s.Signer()
-	if err != nil {
+	if _, err := s.Ensure(); err != nil {
 		return Identity{}, err
 	}
-	key, ok := signer.(*rsa.PrivateKey)
+	return s.Load()
+}
+
+// Load returns the certificate and the key. They must exist and belong together.
+func (s *Store) Load() (Identity, error) {
+	tlsCert, err := tls.LoadX509KeyPair(s.certPath(), s.keyPath())
+	if err != nil {
+		return Identity{}, fmt.Errorf("certstore: %w", err)
+	}
+	key, ok := tlsCert.PrivateKey.(*rsa.PrivateKey)
 	if !ok {
 		return Identity{}, fmt.Errorf("certstore: the key is not an RSA key")
 	}
@@ -271,38 +289,13 @@ func publicKeyB64(pub crypto.PublicKey) string {
 	return base64Std(der)
 }
 
-// Signer returns a crypto.Signer and its tls.Certificate for mTLS (implements
-// netclient.ClientCertProvider). It loads the persisted key, generating a fresh
-// pair if needed.
+// Signer returns the certificate for mTLS and its key.
 func (s *Store) Signer() (tls.Certificate, crypto.Signer, error) {
-	if _, err := s.Ensure(); err != nil {
+	id, err := s.Current()
+	if err != nil {
 		return tls.Certificate{}, nil, err
 	}
-	keyPEM, err := os.ReadFile(s.keyPath())
-	if err != nil {
-		return tls.Certificate{}, nil, fmt.Errorf("certstore: read key: %w", err)
-	}
-	certPEM, err := os.ReadFile(s.certPath())
-	if err != nil {
-		return tls.Certificate{}, nil, fmt.Errorf("certstore: read cert: %w", err)
-	}
-	keyBlock, _ := pem.Decode(keyPEM)
-	if keyBlock == nil {
-		return tls.Certificate{}, nil, fmt.Errorf("certstore: invalid key PEM")
-	}
-	key, err := x509.ParsePKCS8PrivateKey(keyBlock.Bytes)
-	if err != nil {
-		return tls.Certificate{}, nil, fmt.Errorf("certstore: parse key: %w", err)
-	}
-	signer, ok := key.(crypto.Signer)
-	if !ok {
-		return tls.Certificate{}, nil, fmt.Errorf("certstore: key is not a signer")
-	}
-	tlsCert, err := tls.X509KeyPair(certPEM, keyPEM)
-	if err != nil {
-		return tls.Certificate{}, nil, fmt.Errorf("certstore: tls key pair: %w", err)
-	}
-	return tlsCert, signer, nil
+	return id.TLS(), id.key, nil
 }
 
 func base64Std(b []byte) string {

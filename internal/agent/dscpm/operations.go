@@ -15,12 +15,16 @@ import (
 // certificate rotation (§2.2.2.8).
 const headerRotation = "DSC-certificateRotation"
 
-// HeaderCertificateRotation reports whether a server response solicits a
-// certificate rotation. It is set on GetDscAction, ConfigurationContent and
-// SendReport responses.
-func HeaderCertificateRotation(h http.Header) bool {
-	return h.Get(headerRotation) == "True"
+// noteRotation remembers that a response asks for another certificate.
+func (c *Client) noteRotation(h http.Header) {
+	if h.Get(headerRotation) == "True" {
+		c.rotation.Store(true)
+	}
 }
+
+// RotationRequested reports whether the server asked for another certificate since the
+// last call. It does so on GetDscAction, ConfigurationContent and SendReport.
+func (c *Client) RotationRequested() bool { return c.rotation.Swap(false) }
 
 // GetDscAction asks the server whether the node must apply a configuration
 // (§3.10). statuses are the checksums of the configurations the node already
@@ -45,6 +49,7 @@ func (c *Client) GetDscAction(ctx context.Context, agentID string, statuses []Cl
 		return nil, nil, fmt.Errorf("dscpm: getdscaction: %w", err)
 	}
 	defer resp.Body.Close()
+	c.noteRotation(resp.Header)
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return nil, resp.Header, newStatusError("getdscaction", resp)
 	}
@@ -77,6 +82,7 @@ func (c *Client) ConfigurationContent(ctx context.Context, agentID, configName s
 		return nil, nil, fmt.Errorf("dscpm: configurationcontent: %w", err)
 	}
 	defer resp.Body.Close()
+	c.noteRotation(resp.Header)
 	if resp.StatusCode != http.StatusOK {
 		return nil, resp.Header, newStatusError("configurationcontent", resp)
 	}
@@ -158,6 +164,7 @@ func (c *Client) SendReport(ctx context.Context, agentID string, report Report) 
 		return nil, fmt.Errorf("dscpm: sendreport: %w", err)
 	}
 	defer resp.Body.Close()
+	c.noteRotation(resp.Header)
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return resp.Header, newStatusError("sendreport", resp)
 	}

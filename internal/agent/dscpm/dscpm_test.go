@@ -238,8 +238,8 @@ func TestConfigurationContent(t *testing.T) {
 	if hdr.Get("Checksum") != "ABCDEF" {
 		t.Fatalf("checksum = %q", hdr.Get("Checksum"))
 	}
-	if !HeaderCertificateRotation(hdr) {
-		t.Fatalf("expected certificate-rotation hint")
+	if !c.RotationRequested() || c.RotationRequested() {
+		t.Fatalf("the certificate-rotation hint must be given once")
 	}
 }
 

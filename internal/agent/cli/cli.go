@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/dscpm"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/enrol"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/installer"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/lcm"
@@ -56,6 +57,11 @@ type App struct {
 	// functions of the installer package are used.
 	StopService func() error
 	Uninstall   func(opts installer.Options, purge bool) error
+
+	// client is the one of the engine: it knows whether the server asked for another
+	// certificate. expiryWarned is when the end of the certificate was last logged.
+	client       *dscpm.Client
+	expiryWarned time.Time
 
 	// LogProblem records a non-fatal logging problem (e.g. a log directory that
 	// cannot be written), so `dsc-agent status` can report it (brief §7.5). It is

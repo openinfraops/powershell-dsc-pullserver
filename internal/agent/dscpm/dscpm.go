@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/netclient"
 )
@@ -19,6 +20,8 @@ type Client struct {
 	base string // base URL, e.g. https://pull.example.com/PSDSCPullServer.svc
 	// space, when set, is asked before the body of a MOF or module is read.
 	space func(contentLength int64) error
+	// rotation: see RotationRequested.
+	rotation atomic.Bool
 }
 
 // SetSpaceCheck sets the function called with the announced size (-1 when there is

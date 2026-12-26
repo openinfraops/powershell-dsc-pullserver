@@ -20,25 +20,27 @@ func mofFor(cms string) []byte {
 	return []byte(`instance of MSFT_Credential as $c1ref { Password = "-----BEGIN CMS-----\n` + cms + `\n-----END CMS-----"; UserName = "u"; };`)
 }
 
-func TestEncryptedForOther(t *testing.T) {
+func TestCredentialReader(t *testing.T) {
 	ours, other := big.NewInt(0x1122334455667788), big.NewInt(42)
 	folded := realCMS[:64] + `\r\n` + realCMS[64:]
 	notEnveloped, _ := asn1.Marshal(struct{ A int }{1})
 	for name, c := range map[string]struct {
-		mof    []byte
-		serial *big.Int
-		want   bool
+		mof     []byte
+		serials []*big.Int
+		want    int
+		other   bool
 	}{
-		"ours":           {mofFor(realCMS), ours, false},
-		"another":        {mofFor(realCMS), other, true},
-		"folded lines":   {mofFor(folded), other, true},
-		"UTF-16":         {utf16LE(string(mofFor(realCMS))), other, true},
-		"no credential":  {[]byte("// mof"), other, false},
-		"not base64":     {mofFor("***"), other, false},
-		"unknown format": {mofFor(base64.StdEncoding.EncodeToString(notEnveloped)), other, false},
+		"ours":           {mofFor(realCMS), []*big.Int{ours, other}, 0, false},
+		"the former one": {mofFor(realCMS), []*big.Int{other, ours}, 1, false},
+		"another":        {mofFor(realCMS), []*big.Int{other}, -1, true},
+		"folded lines":   {mofFor(folded), []*big.Int{other}, -1, true},
+		"UTF-16":         {utf16LE(string(mofFor(realCMS))), []*big.Int{ours}, 0, false},
+		"no credential":  {[]byte("// mof"), []*big.Int{other}, -1, false},
+		"not base64":     {mofFor("***"), []*big.Int{other}, -1, false},
+		"unknown format": {mofFor(base64.StdEncoding.EncodeToString(notEnveloped)), []*big.Int{other}, -1, false},
 	} {
-		if got := encryptedForOther(c.mof, c.serial); got != c.want {
-			t.Errorf("%s: %v, want %v", name, got, c.want)
+		if got, err := CredentialReader(c.mof, c.serials); got != c.want || errors.Is(err, ErrOtherCertificate) != c.other {
+			t.Errorf("%s: %d, %v; want %d, other = %v", name, got, err, c.want, c.other)
 		}
 	}
 }
@@ -61,7 +63,7 @@ func TestRealWindowsMof(t *testing.T) {
 	if !ok {
 		t.Fatalf("serial = %q", text)
 	}
-	if encryptedForOther(mof, serial) || !encryptedForOther(mof, big.NewInt(42)) {
+	if i, err := CredentialReader(mof, []*big.Int{big.NewInt(42), serial}); i != 1 || err != nil {
 		t.Fatal("the recipient of a real MOF is not recognised")
 	}
 }
@@ -71,7 +73,10 @@ func TestRealWindowsMof(t *testing.T) {
 func TestWaitsForItsOwnCredentials(t *testing.T) {
 	pull := &fakePuller{action: actionGet("a"), mof: mofFor(realCMS), mofByConfig: map[string]string{"a": "aa11"}}
 	e, script, st := newTestEngineState(t, pull, fresh())
-	e.CertSerial = big.NewInt(42)
+	e.CredentialKey = func(_ context.Context, mof []byte) error {
+		_, err := CredentialReader(mof, []*big.Int{big.NewInt(42)})
+		return err
+	}
 	if err := e.Run(context.Background()); err == nil || errors.Is(err, ErrNotEnrolled) {
 		t.Fatalf("Run: %v, want a run that is not a success", err)
 	}
@@ -84,7 +89,7 @@ func TestWaitsForItsOwnCredentials(t *testing.T) {
 	if c := st.st.Configs["a"]; c.LastFailedChecksum != "" {
 		t.Fatalf("a failure was recorded: %+v", c)
 	}
-	e.CertSerial = big.NewInt(0x1122334455667788)
+	e.CredentialKey = func(context.Context, []byte) error { return nil }
 	if err := e.Run(context.Background()); err != nil || script.applyCount != 1 {
 		t.Fatalf("own credentials: err = %v, applies = %d", err, script.applyCount)
 	}

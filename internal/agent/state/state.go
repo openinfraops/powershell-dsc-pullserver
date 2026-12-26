@@ -101,6 +101,18 @@ type RebootState struct {
 	Attempts int `json:"attempts"`
 }
 
+// Values of State.Rotation.
+const (
+	RotationSent     = "sent"     // the server was asked, its answer is not known
+	RotationAccepted = "accepted" // the server knows only the new certificate now
+)
+
+// CertRef names a certificate of the Windows store. Serial is in hexadecimal.
+type CertRef struct {
+	Thumbprint string `json:"thumbprint"`
+	Serial     string `json:"serial"`
+}
+
 // State is the persisted agent state.
 type State struct {
 	SchemaVersion   int    `json:"schema_version"`
@@ -127,6 +139,11 @@ type State struct {
 	// WindowsCert is the thumbprint of the agent certificate in LocalMachine\My, set
 	// by "dsc-agent cert install"; the LCM then decrypts credentials with it.
 	WindowsCert string `json:"windows_cert,omitempty"`
+	// FormerCert is the certificate before the last rotation. It is still in the
+	// Windows store: the applied configuration can be encrypted for it.
+	FormerCert CertRef `json:"former_cert,omitzero"`
+	// Rotation is how far a certificate rotation went, empty when there is none.
+	Rotation string `json:"rotation,omitempty"`
 	// Reboot is the reboot in progress, nil when there is none.
 	Reboot *RebootState `json:"reboot,omitempty"`
 	// ReportedSwitch records that the lcm-to-agent-switch event was already added
@@ -155,6 +172,9 @@ type Store struct {
 
 // NewStore returns a Store reading/writing path.
 func NewStore(path string) *Store { return &Store{path: path, lockWait: lockWait} }
+
+// Path returns the path of the state file.
+func (s *Store) Path() string { return s.path }
 
 // Default returns a fresh, valid State.
 func Default() State {

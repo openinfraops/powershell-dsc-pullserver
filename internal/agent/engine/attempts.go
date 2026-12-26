@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"slices"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/apply"
@@ -68,7 +69,7 @@ func (at *applyAttempts) note(a *apply.Result, err error) {
 		at.refused = true
 		return
 	}
-	if errors.Is(err, errOtherCertificate) {
+	if errors.Is(err, ErrOtherCertificate) {
 		at.waiting = true // execution.ended logged it
 		return
 	}
@@ -135,8 +136,10 @@ func (e *Engine) applyOne(ctx context.Context, st *state.State, configName, reas
 	if err != nil {
 		return nil, downloadError(configName, err)
 	}
-	if e.CertSerial != nil && encryptedForOther(mof, e.CertSerial) {
-		return nil, fmt.Errorf("configuration %s: %w", configName, errOtherCertificate)
+	if e.CredentialKey != nil {
+		if err := e.CredentialKey(ctx, mof); err != nil {
+			return nil, fmt.Errorf("configuration %s: %w", configName, err)
+		}
 	}
 	// The checksum was verified by the adapter (fail closed); store the MOF.
 	if err := e.store().Save(configName, checksum, mof); err != nil {
@@ -190,6 +193,16 @@ func named(details []ActionDetail, name string) bool {
 func (e *Engine) applyStored(ctx context.Context, st *state.State, name, checksum, reason string) (*apply.Result, error) {
 	jobID := e.newJobID()
 	x := e.newExecution(st, name, checksum, jobID, reason)
+	if e.CredentialKey != nil {
+		mof, err := os.ReadFile(e.store().Path(name, checksum))
+		if err == nil {
+			err = e.CredentialKey(ctx, mof)
+		}
+		if err != nil {
+			x.ended(err)
+			return nil, fmt.Errorf("configuration %s: %w", name, err)
+		}
+	}
 	a, err := e.applier(x.started).ApplyMOF(ctx, name, checksum, jobID)
 	x.ended(err)
 	if a == nil {

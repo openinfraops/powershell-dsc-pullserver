@@ -3,14 +3,13 @@ package cli
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/certrotate"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/certstore"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/diag"
@@ -51,23 +50,20 @@ func (c *certSource) CertInfo() (dscpm.CertInfo, error) {
 	if err != nil {
 		return dscpm.CertInfo{}, err
 	}
-	return dscpm.CertInfo{
-		Thumbprint:   cert.Thumbprint,
-		Subject:      cert.Subject,
-		Issuer:       cert.Issuer,
-		NotBefore:    cert.NotBefore,
-		NotAfter:     cert.NotAfter,
-		PublicKey:    cert.PublicKey,
-		KeyAlgorithm: cert.KeyAlgorithm,
-	}, nil
+	return certrotate.CertInfo(cert), nil
 }
 
 // buildClient builds the netclient + dscpm client and the certificate store from
 // the config. It is shared by newEngine (the run loop) and newEnrolFlow (the
 // registration flow) so both use the exact same TLS/proxy/CA settings (F2).
 func (a *App) buildClient(cfg config.Config) (*dscpm.Client, *certstore.Store, error) {
-	dir := filepath.Dir(a.ConfigPath)
-	certs := certstore.NewStore(filepath.Join(dir, "certs"), hostname(), 2048, 365*24*time.Hour, 30)
+	certs := a.certStore()
+	client, err := newClient(cfg, &certProvider{store: certs})
+	return client, certs, err
+}
+
+// newClient builds a client that presents the certificate of provider.
+func newClient(cfg config.Config, provider netclient.ClientCertProvider) (*dscpm.Client, error) {
 	hc, err := netclient.New(netclient.Options{
 		ServerURL:        cfg.ServerURL,
 		ProxyURL:         cfg.Proxy.URL,
@@ -77,12 +73,12 @@ func (a *App) buildClient(cfg config.Config) (*dscpm.Client, *certstore.Store, e
 		ResponseTimeout:  30 * time.Second,
 		MaxResponseBytes: int64(cfg.Policy.MaxDownloadMB) * 1024 * 1024,
 		UserAgent:        "dsc-agent",
-		CertProvider:     &certProvider{store: certs},
+		CertProvider:     provider,
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("run: build http client: %w", err)
+		return nil, fmt.Errorf("run: build http client: %w", err)
 	}
-	return dscpm.New(hc, cfg.ServerURL), certs, nil
+	return dscpm.New(hc, cfg.ServerURL), nil
 }
 
 // newEnrolFlow assembles an enrol.Flow from the config, certificate and LCM. It
@@ -130,10 +126,14 @@ func (a *App) newEngine(logger *logx.Logger) (*engine.Engine, error) {
 		return nil, fmt.Errorf("run: agent is not enrolled (run `dsc-agent enroll`)")
 	}
 
+	if err := a.rotator(cfg).Finish(); err != nil {
+		return nil, fmt.Errorf("run: end the certificate rotation: %w", err)
+	}
 	client, certs, err := a.buildClient(cfg)
 	if err != nil {
 		return nil, err
 	}
+	a.client = client
 
 	// The executor for the embedded PowerShell scripts (WP6). The scripts are
 	// written into the agent's protected directory so a local user cannot replace
@@ -161,9 +161,7 @@ func (a *App) newEngine(logger *logx.Logger) (*engine.Engine, error) {
 		logger,
 	)
 	eng.Signer = newMofSigner(certs, logger)
-	if id, err := certs.Current(); err == nil && st.WindowsCert != "" && st.WindowsCert == id.Cert.Thumbprint {
-		eng.CertSerial = id.Serial()
-	}
+	eng.CredentialKey = a.credentialKey
 	eng.AgentVers = version.Short()
 	eng.Disk = diag.NewReaderSet().Disk
 	client.SetSpaceCheck(eng.CheckSpace)
@@ -190,23 +188,11 @@ func buildMofSigner(certs *certstore.Store) (mofstore.MofSigner, error) {
 	if certs == nil {
 		return nil, errors.New("no certificate store")
 	}
-	_, key, err := certs.Signer()
+	id, err := certs.Current()
 	if err != nil {
-		return nil, fmt.Errorf("read the private key: %w", err)
+		return nil, err
 	}
-	c, err := certs.Ensure()
-	if err != nil {
-		return nil, fmt.Errorf("read the certificate: %w", err)
-	}
-	der, err := base64.StdEncoding.DecodeString(c.DER)
-	if err != nil {
-		return nil, fmt.Errorf("decode the certificate: %w", err)
-	}
-	xc, err := x509.ParseCertificate(der)
-	if err != nil {
-		return nil, fmt.Errorf("parse the certificate: %w", err)
-	}
-	return mofstore.NewMofSigner(key, xc), nil
+	return certrotate.Signer(id), nil
 }
 
 // lcmStater gives the engine the LCMState a resume waits for.

@@ -102,7 +102,7 @@ func (a *App) runService(ctx context.Context) error {
 		defer wg.Done()
 		_ = sch.Run(ctx, refreshJob, a.guarded(logger, func(ctx context.Context) error {
 			a.reloadPolicy(engine, logger)
-			return engine.Run(ctx)
+			return a.refresh(ctx, engine, logger)
 		}))
 	}()
 

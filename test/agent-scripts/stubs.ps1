@@ -51,7 +51,7 @@ function global:New-StubResource([string]$name, [bool]$inState, [bool]$changed, 
 
 function global:Start-DscConfiguration {
     [CmdletBinding()]
-    param([string]$Path, [switch]$Wait, [switch]$Force)
+    param([string]$Path, [switch]$Wait, [switch]$Force, [object]$CimSession)
     Write-Warning 'stub: Start-DscConfiguration'
     Add-StubCall "Start-DscConfiguration Wait=$Wait Force=$Force"
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) { throw "stub: -Path is not a directory: $Path" }
@@ -66,7 +66,7 @@ function global:Start-DscConfiguration {
 
 function global:Get-DscConfigurationStatus {
     [CmdletBinding()]
-    param([switch]$All)
+    param([switch]$All, [object]$CimSession)
     Write-Warning 'stub: Get-DscConfigurationStatus'
     $kind = Get-StubSetting 'DSC_STUB_RUN' 'success'
     $start = Get-Date
@@ -106,7 +106,7 @@ function global:Get-DscConfigurationStatus {
 
 function global:Test-DscConfiguration {
     [CmdletBinding()]
-    param([switch]$Detailed)
+    param([switch]$Detailed, [object]$CimSession)
     Write-Warning 'stub: Test-DscConfiguration'
     Add-StubCall 'Test-DscConfiguration'
     $kind = Get-StubSetting 'DSC_STUB_TEST' 'ok'
@@ -134,7 +134,7 @@ function global:New-StubManager([string]$id, [hashtable]$more) {
 
 function global:Get-DscLocalConfigurationManager {
     [CmdletBinding()]
-    param()
+    param([object]$CimSession)
     Write-Warning 'stub: Get-DscLocalConfigurationManager'
     $kind = Get-StubSetting 'DSC_STUB_LCM' 'pull'
     if ($kind -eq 'throw') { throw 'stub: the LCM cannot be read' }
@@ -172,7 +172,7 @@ function global:Get-DscLocalConfigurationManager {
 
 function global:Remove-DscConfigurationDocument {
     [CmdletBinding()]
-    param([string]$Stage, [switch]$Force)
+    param([string]$Stage, [switch]$Force, [object]$CimSession)
     Write-Warning 'stub: Remove-DscConfigurationDocument'
     if ($Stage -ne 'Pending') { throw "stub: only the pending document may be removed, not $Stage" }
     $dir = Get-StubSetting 'DSC_STUB_CONFDIR' ''
@@ -183,7 +183,7 @@ function global:Remove-DscConfigurationDocument {
 # Never applies anything: it keeps the compiled meta-configuration for the test.
 function global:Set-DscLocalConfigurationManager {
     [CmdletBinding()]
-    param([string]$Path, [switch]$Force)
+    param([string]$Path, [switch]$Force, [object]$CimSession)
     Write-Warning 'stub: Set-DscLocalConfigurationManager'
     $mof = @(Get-ChildItem -LiteralPath $Path -Filter '*.meta.mof')
     if ($mof.Count -ne 1) { throw 'stub: want exactly one meta.mof' }
