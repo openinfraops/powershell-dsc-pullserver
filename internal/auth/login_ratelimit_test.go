@@ -107,13 +107,13 @@ func TestLoginRateLimiterAllowsUpToMax(t *testing.T) {
 		t.Fatalf("expected the first attempt to be allowed")
 	}
 
-	l.LoginFailed(ip)
-	l.LoginFailed(ip)
+	l.Begin(ip, "user@example.test").Failed()
+	l.Begin(ip, "user@example.test").Failed()
 	if !l.LoginAllowed(ip) {
 		t.Fatalf("expected the 3rd attempt to be allowed (limit of 3)")
 	}
 
-	l.LoginFailed(ip)
+	l.Begin(ip, "user@example.test").Failed()
 	if l.LoginAllowed(ip) {
 		t.Fatalf("expected the IP to be blocked after reaching the limit")
 	}
@@ -123,18 +123,15 @@ func TestLoginRateLimiterAllowsUpToMax(t *testing.T) {
 }
 
 func TestLoginSucceededClearsFailures(t *testing.T) {
-	l := NewLoginRateLimiter(2, time.Minute)
+	l := NewLoginRateLimiter(3, time.Minute)
 	ip := "10.0.0.2"
 
-	l.LoginFailed(ip)
-	l.LoginFailed(ip)
-	if l.LoginAllowed(ip) {
-		t.Fatalf("expected the IP to be blocked")
-	}
-
-	l.LoginSucceeded(ip)
-	if !l.LoginAllowed(ip) {
-		t.Fatalf("expected the IP to be unblocked after a successful login")
+	l.Begin(ip, "victim@example.test").Failed()
+	l.Begin(ip, "Me@example.test ").Failed()
+	// Only the failures of the account that signed in are cleared.
+	l.Begin(ip, "me@example.test").Succeeded()
+	if got := l.RemainingAttempts(ip); got != 2 {
+		t.Fatalf("remaining attempts = %d, want 2 (the failure on the other account stays)", got)
 	}
 }
 
@@ -142,7 +139,7 @@ func TestLoginRateLimiterWindowExpiry(t *testing.T) {
 	l := NewLoginRateLimiter(1, 50*time.Millisecond)
 	ip := "10.0.0.3"
 
-	l.LoginFailed(ip)
+	l.Begin(ip, "user@example.test").Failed()
 	if l.LoginAllowed(ip) {
 		t.Fatalf("expected the IP to be blocked")
 	}
@@ -159,11 +156,32 @@ func TestLoginRateLimiterIsPerIP(t *testing.T) {
 	ip1 := "10.0.0.4"
 	ip2 := "10.0.0.5"
 
-	l.LoginFailed(ip1)
+	l.Begin(ip1, "user@example.test").Failed()
 	if l.LoginAllowed(ip1) {
 		t.Fatalf("expected ip1 to be blocked")
 	}
 	if !l.LoginAllowed(ip2) {
 		t.Fatalf("expected ip2 to be unaffected by ip1")
+	}
+}
+
+// TestLoginAttemptReleaseCountsNothing verifies that an attempt without verdict is
+// neither a failure nor a leaked reservation, and that a deferred Release does not
+// undo a verdict.
+func TestLoginAttemptReleaseCountsNothing(t *testing.T) {
+	l := NewLoginRateLimiter(1, time.Minute)
+	ip := "10.0.0.6"
+	l.Begin(ip, "a").Release()
+	a := l.Begin(ip, "a")
+	if a == nil {
+		t.Fatal("a released attempt must not count")
+	}
+	a.Failed()
+	a.Release()
+	if l.Begin(ip, "a") != nil {
+		t.Fatal("Release after Failed must not cancel the failure")
+	}
+	if len(l.inFlight) != 0 {
+		t.Fatalf("reservations left behind: %v", l.inFlight)
 	}
 }

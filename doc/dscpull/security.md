@@ -246,7 +246,8 @@ The `/api/v1/login` endpoint is protected by an **in-memory, per-client-IP rate 
 
 - After **5 failed attempts** within a **15-minute window**, the client IP is temporarily blocked.
 - Blocked attempts return **HTTP 429** with `Retry-After: 900` and `X-RateLimit-Limit: 5`.
-- A **successful** login clears the failure counter for that IP.
+- A **successful** login clears only the failures recorded from that IP **for the same account**. Failures on other accounts still count.
+- Attempts being checked count against the limit, so simultaneous requests cannot exceed it.
 - The window is rolling: after the oldest failure ages out, the IP can try again.
 
 > **Caveat:** the limiter is per-process and in-memory. Restarting the server resets the counters, and for a multi-instance deployment the limiter is per node.

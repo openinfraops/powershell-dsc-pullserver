@@ -11,7 +11,7 @@ This document lists the REST endpoints exposed under `/api/v1/` by the DSC Pull 
 - Body: `{ "username": "...", "password": "..." }`
 - Response: `{ "token": "..." }`
 
-> **Brute-force protection:** this endpoint is rate-limited per client IP. After **5 failed attempts** within a **15-minute window**, further attempts from that IP return **HTTP 429** with `Retry-After: 900`. A successful login resets the counter.
+> **Brute-force protection:** this endpoint is rate-limited per client IP. After **5 failed attempts** within a **15-minute window**, further attempts from that IP return **HTTP 429** with `Retry-After: 900`. A successful login clears only the failures of the same account from that IP.
 
 ### POST `/api/v1/session/refresh`  (new in 2.0.0-rc3)
 - Renews the console session of the caller. **Session cookie only**, any role, same-origin requests only. A request with an `Authorization` header is refused: API clients keep their own token.

@@ -233,6 +233,13 @@ func DeleteUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
+// tooManyLogins answers a login refused by the brute-force limiter.
+func tooManyLogins(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "900")
+	w.Header().Set("X-RateLimit-Limit", "5")
+	http.Error(w, "Too many attempts. Please try again later.", http.StatusTooManyRequests)
+}
+
 // JWT login handler
 func LoginHandler(db *sql.DB) http.HandlerFunc {
 	// In-memory per-IP limiter for login brute-force protection.
@@ -247,9 +254,7 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		ip := auth.ClientIP(r, config.Current.WebUI.TrustedProxies)
 		driverName := config.Current.Database.Driver
 		if !limiter.LoginAllowed(ip) {
-			w.Header().Set("Retry-After", "900")
-			w.Header().Set("X-RateLimit-Limit", "5")
-			http.Error(w, "Too many attempts. Please try again later.", http.StatusTooManyRequests)
+			tooManyLogins(w)
 			return
 		}
 		// No need for LoginResponse anymore, the token will be in the cookie
@@ -258,6 +263,13 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Bad request", http.StatusBadRequest)
 			return
 		}
+		// Opened only once the body is read, so a slow client holds no attempt.
+		attempt := limiter.Begin(ip, req.Username)
+		if attempt == nil {
+			tooManyLogins(w)
+			return
+		}
+		defer attempt.Release()
 		// We also fetch the source
 		row := db.QueryRow("SELECT id, password_hash, source, role FROM users WHERE email = ? AND is_active = 1", req.Username)
 		var id int64
@@ -266,7 +278,7 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		var role string
 		err := row.Scan(&id, &hash, &source, &role)
 		if err == sql.ErrNoRows {
-			limiter.LoginFailed(ip)
+			attempt.Failed()
 			_ = store.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (no such user)", ip)
 			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			return
@@ -280,19 +292,19 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		// endpoint does not act as an account / identity-provider oracle; the
 		// detailed reason is recorded only in the server-side audit log.
 		if strings.ToLower(source) == "saml" {
-			limiter.LoginFailed(ip)
+			attempt.Failed()
 			_ = store.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (password auth not allowed for SAML user)", ip)
 			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			return
 		}
 		// Password verification
 		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
-			limiter.LoginFailed(ip)
+			attempt.Failed()
 			_ = store.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (invalid password)", ip)
 			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			return
 		}
-		limiter.LoginSucceeded(ip)
+		attempt.Succeeded()
 		// Updates the last login date
 		if err := store.UpdateLastLogon(db, id); err != nil {
 			slog.Error(fmt.Sprintf("[LOGIN] Error updating last_logon_date: %v", err))

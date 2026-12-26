@@ -286,6 +286,9 @@ state of the gate, no longer always `open`.
 
 ### Fixes made between rc3 and rc4
 
+- **The login attempt limit is stricter.** A successful login clears only the failures
+  of the same account from that address, and simultaneous attempts count against the
+  limit.
 - **A registration no longer blocks the open rings.** The arrival of a node, then the
   compilation of its MOF, made every stored gate decision outdated: until the next
   tick of the monitor, the new node and all the open rings were refused, while the
