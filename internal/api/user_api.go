@@ -342,7 +342,7 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		}
 		attempt.Succeeded()
 		// Updates the last login date
-		if err := store.UpdateLastLogon(db, id); err != nil {
+		if err := store.UpdateLastLogon(db, id, ip); err != nil {
 			slog.Error(fmt.Sprintf("[LOGIN] Error updating last_logon_date: %v", err))
 		}
 		SetJWTCookie(w, token.Signed, token.Expires)

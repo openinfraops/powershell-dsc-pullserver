@@ -55,3 +55,21 @@ func TestSAMLLogin_SessionBelongsToBoundAccount(t *testing.T) {
 		t.Fatalf("session owner = %q (%v)", email, err)
 	}
 }
+
+// Each accepted login is audited once with the client address; a refused one is not.
+func TestSAMLLogin_AuditGivesClientAddress(t *testing.T) {
+	samlTestConfig(t)
+	database := newSAMLLoginTestDB(t)
+	testutil.MustExec(t, database, `INSERT INTO users (first_name, last_name, email, password_hash, role, source)
+		VALUES ('Local', 'Admin', 'admin@example.test', 'x', 'admin', 'local')`)
+	runSAMLLoginNameID(t, database, "bob@example.test", "subject-bob", "dsc-user")
+	runSAMLLoginNameID(t, database, "bob@example.test", "subject-bob", "dsc-user")
+	runSAMLLoginNameID(t, database, "admin@example.test", "subject-bob", "dsc-user")
+	var n int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'login' AND user_email = 'bob@example.test' AND ip_address = '192.0.2.1'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("logins audited with their address = %d (%v), want 2", n, err)
+	}
+	if all := testutil.CountAuditAction(t, database, "login"); all != 2 {
+		t.Fatalf("login audit rows = %d, want 2", all)
+	}
+}

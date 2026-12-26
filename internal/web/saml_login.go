@@ -260,9 +260,6 @@ func (f *samlLoginFlow) handleNoBoundAccount() (int, bool) {
 			} else if prevRoleErr == nil && prevRole != role {
 				_ = store.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role (lax switch): "+prevRole+" -> "+role, r.RemoteAddr)
 			}
-			if lognErr := store.UpdateLastLogon(dbConn, userId); lognErr != nil {
-				slog.Error(fmt.Sprintf("[SAML][LAX] Error updating last_logon_date: %v", lognErr))
-			}
 			_ = store.InsertAudit(dbConn, driverName, email, "saml.migration.switched", "user",
 				"Lax mode auto-bound legacy SAML account to immutable identity (issuer: "+issuer+", subject: "+subject+")", r.RemoteAddr)
 			slog.Info(fmt.Sprintf("[SAML][LAX] Legacy SAML account id=%d (email=%s) auto-bound to subject=%q; session allowed", legacyId, email, subject))
@@ -328,9 +325,6 @@ func (f *samlLoginFlow) refreshBoundAccount(userId int) bool {
 	} else if prevRoleErr == nil && prevRole != role {
 		_ = store.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role: "+prevRole+" -> "+role, f.r.RemoteAddr)
 	}
-	if err := store.UpdateLastLogon(dbConn, userId); err != nil {
-		slog.Error(fmt.Sprintf("[SAML] Error updating last_logon_date: %v", err))
-	}
 	return true
 }
 
@@ -367,6 +361,10 @@ func (f *samlLoginFlow) issueSession() bool {
 		slog.Error(fmt.Sprintf("[SAML] Error opening the session: %v", err))
 		http.Error(w, "Internal error", http.StatusInternalServerError)
 		return false
+	}
+	// Recorded once the session is open, so a refused login does not count.
+	if err := store.UpdateLastLogon(f.dbConn, f.userId, auth.ClientIP(r, f.appCfg.WebUI.TrustedProxies)); err != nil {
+		slog.Error(fmt.Sprintf("[SAML] Error updating last_logon_date: %v", err))
 	}
 	api.SetJWTCookie(w, token.Signed, token.Expires)
 	http.Redirect(w, r, "/web", http.StatusFound)

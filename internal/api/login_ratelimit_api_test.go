@@ -195,3 +195,14 @@ func TestLoginDuringPasswordChangeOpensNoSession(t *testing.T) {
 		t.Fatalf("sessions = %d (%v), want 0", sessions, err)
 	}
 }
+
+func TestLoginAuditGivesClientAddress(t *testing.T) {
+	db, login := loginLab(t)
+	config.Current.WebUI.TrustedProxies = nil
+	login("me@example.test", "right-me@example.test")
+	var ip string
+	// httptest requests come from 192.0.2.1:1234.
+	if err := db.QueryRow(`SELECT ip_address FROM audit WHERE action = 'login' AND user_email = 'me@example.test'`).Scan(&ip); err != nil || ip != "192.0.2.1" {
+		t.Fatalf("address of the login = %q (%v), want 192.0.2.1", ip, err)
+	}
+}

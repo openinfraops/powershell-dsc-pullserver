@@ -301,6 +301,8 @@ state of the gate, no longer always `open`.
   and 20 times in all in 15 minutes, so the typing errors of some users no longer lock
   out the others. A successful login clears only the failures of the same account,
   simultaneous attempts count, and an IPv6 client is counted by its `/64` network.
+- **The audit log gives the client address of successful logins**, and records the first
+  login of a SAML account.
 - **Login requests are limited** to 8 KiB, and the user name to 255 bytes.
 - **A registration no longer blocks the open rings.** The arrival of a node, then the
   compilation of its MOF, made every stored gate decision outdated: until the next
