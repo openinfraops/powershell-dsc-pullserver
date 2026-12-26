@@ -281,7 +281,7 @@ func (c *webRouteCtx) registerAuthRoutes() {
 	mux.Handle("POST /api/v1/logout", api.LogoutHandler(c.dbConn))
 	mux.Handle("POST /api/v1/session/refresh", c.jwtAuthMiddleware(http.HandlerFunc(api.SessionRefreshHandler(c.dbConn))))
 	mux.HandleFunc("/web/login", WebLoginHandler)
-	mux.Handle("/web/login/saml", samlRequireAccount(web.SAMLLoginHandler(c.dbConn)))
+	mux.Handle("/web/login/saml", samlRequireAccount(web.SAMLSingleUse(web.SAMLLoginHandler(c.dbConn))))
 	mux.HandleFunc("/saml/login", samlServeCurrent)
 	mux.HandleFunc("/saml/acs", samlServeCurrent)
 	mux.HandleFunc("/saml/metadata", samlServeCurrent)

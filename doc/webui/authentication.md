@@ -25,6 +25,8 @@ A browser console session is a short-lived JWT held in an `HttpOnly` cookie. It 
   - on a **password change** (every session of the account, except the one making the change);
   - when the account is **disabled** or **deleted**. Enabling it again does not bring the sessions back.
 
+  A SAML sign-in opens one console session, within 2 minutes of the IdP's answer. A copy of the `saml_session` cookie cannot open another one after a logout: the sign-in starts again at the IdP.
+
   API tokens are not affected by a logout or a password change: revoke them separately. Deleting an account deletes its tokens.
 - **Role change.** The role is read from the database on every request, so a demotion takes effect at once.
 - **On expiry.** The `jwt_session.js` wrapper shows a "Your session has expired" modal with a "Sign in again" button that navigates to `/web/login?next=<same-origin relative path>`. The `next` target is validated server-side (same-origin, under `/web`, no scheme/`//`/backslash/`..`) so it can never become an open redirect. A "Your session expires in N min" banner appears 5 minutes before expiry, but only for a tab that has had user activity.

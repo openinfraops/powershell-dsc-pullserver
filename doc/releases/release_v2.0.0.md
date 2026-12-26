@@ -293,6 +293,8 @@ state of the gate, no longer always `open`.
   password change.
 - **A SAML login is refused when its profile cannot be recorded**, for example when the
   asserted e-mail belongs to another account.
+- **An answer of the SAML IdP opens one console session**, within 2 minutes. After that
+  the sign-in starts again at the IdP.
 - **Deleting a user who owns API tokens works**: the tokens are deleted with the
   account.
 - **The login attempt limit is stricter.** A successful login clears only the failures
