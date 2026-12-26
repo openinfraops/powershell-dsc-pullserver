@@ -16,6 +16,7 @@ const (
 	getLcmSettingsScript  = "get-lcm-settings"
 	setLcmAgentModeScript = "set-lcm-agent-mode"
 	restoreLcmModeScript  = "restore-lcm-mode"
+	cleanLcmScript        = "clean-lcm"
 )
 
 // scriptRunner runs an embedded, hash-verified PowerShell script. It is
@@ -31,6 +32,7 @@ type scriptRunner interface {
 type scriptManager struct {
 	run     scriptRunner
 	workDir string // protected directory of the agent
+	confDir string // System32\Configuration, where the LCM keeps its documents
 }
 
 // call runs a script and turns a non-zero exit code into an error: psrun returns a
@@ -87,6 +89,31 @@ func (m *scriptManager) Neutralise(ctx context.Context) error {
 			logx.Escape(after.RefreshMode), logx.Escape(after.ConfigurationMode))
 	}
 	return nil
+}
+
+// Clean runs clean-lcm.ps1, then reads the LCM back: it must still be neutral.
+func (m *scriptManager) Clean(ctx context.Context, backupDir string) (Cleaned, error) {
+	res, err := m.call(ctx, cleanLcmScript, "-ConfigurationDir", m.confDir, "-BackupDir", backupDir)
+	if err != nil {
+		return Cleaned{}, fmt.Errorf("lcm: clean: %w", err)
+	}
+	var c Cleaned
+	c.PendingRemoved, _ = res.Value["PendingRemoved"].(bool)
+	if n, ok := res.Value["Moved"].(float64); ok {
+		c.Moved = int(n)
+	}
+	problems, _ := res.Value["Problems"].([]any)
+	for _, p := range problems {
+		c.Problems = append(c.Problems, logx.Escape(fmt.Sprint(p)))
+	}
+	after, err := m.Read(ctx)
+	if err != nil {
+		return c, fmt.Errorf("lcm: clean: read back: %w", err)
+	}
+	if !IsNeutral(after) {
+		return c, fmt.Errorf("lcm: clean: the LCM is not neutral any more")
+	}
+	return c, nil
 }
 
 // Restore reapplies prev, then reads the LCM back and compares.

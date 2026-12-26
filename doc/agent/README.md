@@ -154,6 +154,12 @@ dsc-agent run                 # the service entrypoint (not run by hand)
   resumes by itself at the next cycle once the LCM is neutral.
 - `lcm neutralise` records the previous LCM settings in the state file first and never
   overwrites them; `lcm restore` re-applies them (works offline) and reads them back.
+- Once the LCM is neutral, `lcm neutralise` cleans what it left: it removes the pending
+  configuration and moves the DSC history to `lcm-history\<date>` in the data directory
+  of the agent. `Current.mof` and `Previous.mof` stay. This only happens when the LCM was
+  just neutralised or when the agent never applied anything, so an upgrade does not touch
+  the documents and the history of the agent. A problem is a warning, not a failure.
+  `lcm restore` does not put the history back.
 
 ## Reboots
 

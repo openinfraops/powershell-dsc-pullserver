@@ -26,6 +26,9 @@ type fakeLCM struct {
 	neutral    bool
 	restored   *lcm.Settings
 	onChange   func()
+	cleans     int
+	cleaned    lcm.Cleaned
+	cleanErr   error
 }
 
 func neutralLCM() lcm.Settings {
@@ -50,6 +53,10 @@ func (f *fakeLCM) Neutralise(ctx context.Context) error {
 	}
 	f.neutral, f.s = true, neutralLCM()
 	return nil
+}
+func (f *fakeLCM) Clean(ctx context.Context, dir string) (lcm.Cleaned, error) {
+	f.cleans++
+	return f.cleaned, f.cleanErr
 }
 func (f *fakeLCM) Restore(ctx context.Context, prev lcm.Settings) error {
 	if f.restoreErr != nil {

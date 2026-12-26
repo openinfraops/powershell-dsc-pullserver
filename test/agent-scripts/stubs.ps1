@@ -12,6 +12,8 @@
 #   DSC_STUB_TEST   ok (default) | drift | throw
 #   DSC_STUB_LCM    pull (default) | share | neutral | incomplete | refuse | throw |
 #                   reboot | pendingconfig (LCMState)
+#   DSC_STUB_CONFDIR  directory of Pending.mof (Remove-DscConfigurationDocument fails
+#                   when it is not set)
 #   DSC_STUB_SERVICE  running: the service exists and runs (install.ps1)
 #   DSC_STUB_FAIL   arguments at which the fake dsc-agent fails (install.ps1)
 #   DSC_STUB_ERROR  text of the resource error (default "resource failed")
@@ -166,6 +168,16 @@ function global:Get-DscLocalConfigurationManager {
         $o.PartialConfigurations = @((New-StubManager '[PartialConfiguration]Base' @{ RefreshMode = 'Pull' }), (New-StubManager '[PartialConfiguration]Web' @{ RefreshMode = 'Pull' }))
     }
     return [pscustomobject]$o
+}
+
+function global:Remove-DscConfigurationDocument {
+    [CmdletBinding()]
+    param([string]$Stage, [switch]$Force)
+    Write-Warning 'stub: Remove-DscConfigurationDocument'
+    if ($Stage -ne 'Pending') { throw "stub: only the pending document may be removed, not $Stage" }
+    $dir = Get-StubSetting 'DSC_STUB_CONFDIR' ''
+    if (-not $dir) { throw 'stub: the document cannot be removed' }
+    Remove-Item -LiteralPath (Join-Path $dir 'Pending.mof')
 }
 
 # Never applies anything: it keeps the compiled meta-configuration for the test.

@@ -57,6 +57,7 @@ machine.
 | V-048 | F14 | Accented error messages are intact in the console of the server. | Lab: on a French server, apply a MOF whose resource fails with an accented message. Spike S12. | |
 | V-049 | F | After a **failed** apply, the neutral LCM does not try again by itself. Microsoft documents that `ApplyOnly` only takes effect once an apply has succeeded. | Spike S13. | |
 | V-050 | modules | A module that the agent installs in `<Modules>\<name>\<version>` is found by `Start-DscConfiguration` in the same run, also when another version of it was already loaded by the DSC host process. | Lab: apply a configuration that needs a module, then a second one with a newer version of it. | |
+| V-051 | migration | After `lcm neutralise` moved the DSC history, the LCM creates it again at the next apply and `Get-DscConfigurationStatus` answers. No file of the history is locked by the DSC host process during the move. | Lab: migrate a node that pulled, enrol it, wait for one apply, run `Get-DscConfigurationStatus`. | |
 
 > Add one line per `VERIFY` comment as it is introduced. Do not silently choose
 > an answer for a `VERIFY` item.

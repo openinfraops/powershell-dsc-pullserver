@@ -98,9 +98,20 @@ type Manager interface {
 	// Neutralise makes the LCM inert and reads it back: a nil error means that the
 	// LCM was seen neutral. It does nothing when the LCM is already neutral.
 	Neutralise(ctx context.Context) error
+	// Clean removes the pending configuration of a neutral LCM and moves its history
+	// to backupDir. Current.mof is kept.
+	Clean(ctx context.Context, backupDir string) (Cleaned, error)
 	// Restore reapplies the settings captured before neutralising and reads them
 	// back. It works even when the server is unreachable (brief 7.7).
 	Restore(ctx context.Context, prev Settings) error
+}
+
+// Cleaned is what Clean did. Problems are escaped texts: a file that could not be
+// moved does not stop the rest.
+type Cleaned struct {
+	PendingRemoved bool
+	Moved          int
+	Problems       []string
 }
 
 // IsNeutral reports whether the LCM does nothing by itself. It is strict: an empty

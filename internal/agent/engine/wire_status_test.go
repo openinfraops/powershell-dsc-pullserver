@@ -86,6 +86,7 @@ func wireCases() []wireCase {
 		{name: "malformed entry", action: actionGet("web"), apply: ApplyResult{Status: "Success", StatusData: []string{"[1]"}}, wire: "Failure", result: "failed", code: "malformed_status", applies: 1, checksum: "abcdef"},
 		{name: "idle, healthy", action: actionOK("web"), applied: true, run: okRun, wire: "Success", result: "ok", checksum: "abcdef"},
 		{name: "idle, nothing ever applied", action: actionOK("web"), run: RunStatus{Status: "Success"}, wire: "Success", result: "ok", checksum: "-"},
+		{name: "idle, nothing ever applied, old failure of the LCM", action: actionOK("web"), run: failedRun, wire: "Success", result: "ok", checksum: "-"},
 		{name: "idle, last run failed", action: actionOK("web"), applied: true, run: failedRun, wire: "Failure", result: "failed", code: "last_run_failed", checksum: "abcdef"},
 		{name: "idle, last run failed then a check passed", action: actionOK("web"), applied: true, checkedAt: after, run: failedRun, wire: "Success", result: "ok", checksum: "abcdef"},
 		{name: "idle, nothing ever applied, history empty or unreadable", action: actionOK("web"), runErr: errors.New("No status information available"), wire: "Success", result: "ok", checksum: "-"},

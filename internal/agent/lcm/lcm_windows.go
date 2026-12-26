@@ -3,6 +3,8 @@
 package lcm
 
 import (
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/psrun"
@@ -15,5 +17,6 @@ const lcmScriptTimeout = 5 * time.Minute
 func newPlatformManager(protectedDir string) Manager {
 	r := psrun.New(lcmScriptTimeout)
 	r.SetScriptDir(protectedDir)
-	return &scriptManager{run: r, workDir: protectedDir}
+	return &scriptManager{run: r, workDir: protectedDir,
+		confDir: filepath.Join(os.Getenv("SystemRoot"), "System32", "Configuration")}
 }

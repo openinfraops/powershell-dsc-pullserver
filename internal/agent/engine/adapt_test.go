@@ -26,7 +26,7 @@ func scriptReturning(t *testing.T, out string, code string) Scripter {
 
 func TestScriptExitCodeIsNeverIgnored(t *testing.T) {
 	ctx := context.Background()
-	good := `{"Status":"Success","RebootRequested":false,"Errors":[],"StatusData":[]}`
+	good := `{"Status":"Success","Warnings":[],"RebootRequested":false,"Errors":[],"StatusData":[]}`
 	res, err := scriptReturning(t, good, "1").Apply(ctx, "/run")
 	if err != nil || res.Status != "Failure" || len(res.Errors) == 0 {
 		t.Fatalf("apply with exit code 1 = %+v, %v; want a failure", res, err)
@@ -46,10 +46,10 @@ func TestScriptExitCodeIsNeverIgnored(t *testing.T) {
 func TestScriptFieldOfWrongTypeIsAnError(t *testing.T) {
 	ctx := context.Background()
 	for _, out := range []string{
-		`{"Status":"Success","RebootRequested":"no","Errors":[],"StatusData":[]}`,
-		`{"Status":"Success","RebootRequested":false,"Errors":[],"StatusData":[{"MetaData":""}]}`,
-		`{"Status":"Success","RebootRequested":false,"Errors":"x","StatusData":[]}`,
-		`{"Status":"Success","RebootRequested":false,"Errors":[]}`,
+		`{"Status":"Success","Warnings":[],"RebootRequested":"no","Errors":[],"StatusData":[]}`,
+		`{"Status":"Success","Warnings":[],"RebootRequested":false,"Errors":[],"StatusData":[{"MetaData":""}]}`,
+		`{"Status":"Success","Warnings":[],"RebootRequested":false,"Errors":"x","StatusData":[]}`,
+		`{"Status":"Success","Warnings":[],"RebootRequested":false,"Errors":[]}`,
 	} {
 		if res, err := scriptReturning(t, out, "0").Apply(ctx, "/run"); err == nil {
 			t.Errorf("Apply(%s) = %+v, want an error", out, res)

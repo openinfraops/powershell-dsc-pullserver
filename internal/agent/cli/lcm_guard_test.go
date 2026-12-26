@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/enrol"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/lcm"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/logx"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/state"
 )
@@ -162,5 +163,49 @@ func TestLcmRestoreTellsWhatRemains(t *testing.T) {
 	}
 	if st := loadState(t, ta); st.LCMPrevious != nil || st.LCMStatus != state.LCMNotNeutral {
 		t.Fatalf("after a verified restore: %+v, status %q", st.LCMPrevious, st.LCMStatus)
+	}
+}
+
+// TestLcmNeutraliseCleansOnlyTheLcm: what the LCM left is cleaned at the migration,
+// never what the agent applied since. A problem does not stop the migration.
+func TestLcmNeutraliseCleansOnlyTheLcm(t *testing.T) {
+	ta := newTestApp(t, t.TempDir())
+	run := func(step string, cleans int) {
+		t.Helper()
+		if code := ta.Run([]string{"lcm", "neutralise"}); code != 0 {
+			t.Fatalf("%s: code = %d, stderr = %s", step, code, ta.stderr)
+		}
+		if ta.lcm.cleans != cleans {
+			t.Fatalf("%s: cleaned %d times, want %d", step, ta.lcm.cleans, cleans)
+		}
+	}
+	set := func(checksum string, reboot *state.RebootState) {
+		t.Helper()
+		if err := ta.stateStore().Update(func(st *state.State) error {
+			st.Configs = map[string]state.ConfigState{"web": {Checksum: checksum}}
+			st.Reboot = reboot
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ta.lcm.s, ta.lcm.cleaned = pullLCM(), lcm.Cleaned{PendingRemoved: true, Moved: 3, Problems: []string{"one file is locked"}}
+	run("migration", 1)
+	if out := ta.stdout.String(); !strings.Contains(out, "pending configuration") || !strings.Contains(out, "3 files") {
+		t.Fatalf("stdout = %q", out)
+	}
+	if !strings.Contains(ta.stderr.String(), "one file is locked") {
+		t.Fatalf("stderr = %q", ta.stderr)
+	}
+	run("again, nothing applied yet", 2)
+	set("abc", nil)
+	run("upgrade of a node in service", 2)
+	set("", &state.RebootState{})
+	run("the agent waits for a reboot", 2)
+	set("abc", nil)
+	ta.lcm.s, ta.lcm.cleanErr = pullLCM(), errors.New("access denied")
+	run("somebody configured the LCM again", 3)
+	if !strings.Contains(ta.stderr.String(), "access denied") {
+		t.Fatalf("stderr = %q", ta.stderr)
 	}
 }

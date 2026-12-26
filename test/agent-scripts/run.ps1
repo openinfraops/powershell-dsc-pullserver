@@ -17,7 +17,7 @@ $canCompile = ($env:OS -eq 'Windows_NT') -or [bool]$env:DSC_BENCH_INIT
 $root = Join-Path ([IO.Path]::GetTempPath()) ('dsc-agent-bench-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
 $script:failed = 0; $script:passed = 0; $script:skipped = 0
-$stubNames = 'DSC_STUB_DIR', 'DSC_STUB_START', 'DSC_STUB_RUN', 'DSC_STUB_TEST', 'DSC_STUB_LCM', 'DSC_STUB_ERROR', 'DSC_STUB_SERVICE', 'DSC_STUB_FAIL', 'DSC_AGENT_KEY'
+$stubNames = 'DSC_STUB_DIR', 'DSC_STUB_START', 'DSC_STUB_RUN', 'DSC_STUB_TEST', 'DSC_STUB_LCM', 'DSC_STUB_ERROR', 'DSC_STUB_SERVICE', 'DSC_STUB_FAIL', 'DSC_STUB_CONFDIR', 'DSC_AGENT_KEY'
 
 function New-Dir([string]$name) {
     $d = Join-Path $root ($name + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8))

@@ -115,7 +115,8 @@ func (e *Engine) idleOutcome(ctx context.Context, st *state.State) outcome {
 		} else if decoded != nil {
 			entry = decoded.WithoutResources()
 		}
-		if run.Status != "" && run.Status != report.StatusSuccess && !checkedSince(st, entry.StartDate()) {
+		// Before the first apply of the agent, the last run is one of the LCM.
+		if out.checksum != "" && run.Status != "" && run.Status != report.StatusSuccess && !checkedSince(st, entry.StartDate()) {
 			out.fail("last_run_failed", "")
 			out.errors = append(out.errors, escapeAll(run.Errors)...)
 		}

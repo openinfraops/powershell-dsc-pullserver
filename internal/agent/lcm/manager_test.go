@@ -265,3 +265,40 @@ func TestLcmArgumentsAcceptedByPowerShell(t *testing.T) {
 		t.Fatal("an empty certificate must be refused")
 	}
 }
+
+// TestCleanReportsProblemsAndReadsBack: the problems of the script are returned with
+// what was done, and the LCM must still be neutral afterwards.
+func TestCleanReportsProblemsAndReadsBack(t *testing.T) {
+	r := &cleanRunner{fakeLcm: fakeLcm{cur: neutral()}, value: map[string]any{
+		"PendingRemoved": true, "Moved": float64(2), "Problems": []any{"locked\r\nfile"}}}
+	m := &scriptManager{run: r, workDir: t.TempDir(), confDir: `C:\conf`}
+	c, err := m.Clean(context.Background(), `C:\backup`)
+	if err != nil || !c.PendingRemoved || c.Moved != 2 || len(c.Problems) != 1 || strings.Contains(c.Problems[0], "\n") {
+		t.Fatalf("Clean = %+v, %v", c, err)
+	}
+	if got := strings.Join(r.args, " "); got != `-ConfigurationDir C:\conf -BackupDir C:\backup` {
+		t.Fatalf("args = %s", got)
+	}
+	r.cur.RefreshMode = "Pull"
+	if _, err := m.Clean(context.Background(), `C:\backup`); err == nil {
+		t.Fatal("an LCM that pulls again must be an error")
+	}
+	r.exit = map[string]int{cleanLcmScript: 1}
+	if _, err := m.Clean(context.Background(), `C:\backup`); err == nil {
+		t.Fatal("a failed script must be an error")
+	}
+}
+
+type cleanRunner struct {
+	fakeLcm
+	value map[string]any
+	args  []string
+}
+
+func (c *cleanRunner) Run(ctx context.Context, s psrun.Script) (psrun.Result, error) {
+	res, err := c.fakeLcm.Run(ctx, s)
+	if s.Name == cleanLcmScript && res.ExitCode == 0 {
+		c.args, res.Value = s.Args, c.value
+	}
+	return res, err
+}

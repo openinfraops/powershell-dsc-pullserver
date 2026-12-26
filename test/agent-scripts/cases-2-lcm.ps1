@@ -104,3 +104,36 @@ $compiled['restore-lcm-mode: bad settings file'] = {
 foreach ($name in @($compiled.Keys | Sort-Object)) {
     if ($canCompile) { Test-Case $name $compiled[$name] } else { Skip-Case $name 'needs the DSC compiler of Windows PowerShell' }
 }
+
+function New-ConfDir([string[]]$files) {
+    $d = New-Dir 'conf'
+    New-Item -ItemType Directory -Path (Join-Path $d 'ConfigurationStatus') | Out-Null
+    foreach ($f in $files) { [IO.File]::WriteAllText((Join-Path $d $f), $f) }
+    return $d
+}
+$history = 'DSCStatusHistory.mof', (Join-Path 'ConfigurationStatus' '{A}-0.mof'), (Join-Path 'ConfigurationStatus' '{A}-0.details.json')
+Test-Case 'clean-lcm: pending configuration and history' {
+    $d = New-ConfDir (@('Current.mof', 'Previous.mof', 'Pending.mof') + $history)
+    $b = Join-Path (New-Dir 'data') 'backup'
+    $r = Invoke-AgentScript 'clean-lcm' @('-ConfigurationDir', $d, '-BackupDir', $b) @{ DSC_STUB_CONFDIR = $d }
+    $j = Get-Json $r
+    Assert ($r.ExitCode -eq 0 -and $j.PendingRemoved -eq $true -and $j.Moved -eq 3) "result: $($r.Stdout) $($r.Stderr)"
+    Assert ($r.Stdout -match '"Problems":\[\]') "problems: $($r.Stdout)"
+    $left = @(Get-ChildItem -LiteralPath $d -Recurse | Sort-Object Name | ForEach-Object { $_.Name }) -join ','
+    Assert ($left -eq 'ConfigurationStatus,Current.mof,Previous.mof') "left: $left"
+    Assert (@(Get-ChildItem -LiteralPath $b).Count -eq 3) 'the backup is not complete'
+}
+Test-Case 'clean-lcm: nothing to clean' {
+    $d = New-ConfDir @('Current.mof'); $b = Join-Path (New-Dir 'data') 'backup'
+    $j = Get-Json (Invoke-AgentScript 'clean-lcm' @('-ConfigurationDir', $d, '-BackupDir', $b) @{})
+    Assert ($j.PendingRemoved -eq $false -and $j.Moved -eq 0 -and @($j.Problems).Count -eq 0) 'something was done'
+    Assert (-not (Test-Path -LiteralPath $b)) 'an empty backup was created'
+}
+Test-Case 'clean-lcm: a problem does not stop the rest' {
+    $d = New-ConfDir (@('Pending.mof') + $history); $b = New-Dir 'backup'
+    [IO.File]::WriteAllText((Join-Path $b '{A}-0.mof'), 'already there')
+    $r = Invoke-AgentScript 'clean-lcm' @('-ConfigurationDir', $d, '-BackupDir', $b) @{}
+    $j = Get-Json $r
+    Assert ($r.ExitCode -eq 0 -and $j.PendingRemoved -eq $false -and $j.Moved -eq 2) "result: $($r.Stdout)"
+    Assert (@($j.Problems).Count -eq 2) "problems: $($j.Problems -join ' / ')"
+}

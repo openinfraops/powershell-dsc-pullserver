@@ -20,6 +20,10 @@ func (u *unsupported) Neutralise(ctx context.Context) error {
 	return ErrUnsupported
 }
 
+func (u *unsupported) Clean(ctx context.Context, backupDir string) (Cleaned, error) {
+	return Cleaned{}, ErrUnsupported
+}
+
 func (u *unsupported) Restore(ctx context.Context, prev Settings) error {
 	return ErrUnsupported
 }

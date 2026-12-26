@@ -91,6 +91,16 @@ var scripts = []Script{
 		},
 	},
 	{
+		Name:          "clean-lcm",
+		Filename:      "clean-lcm.ps1",
+		Path:          "clean-lcm",
+		PermittedArgs: []string{"-ConfigurationDir", "ConfigurationDir", "-BackupDir", "BackupDir"},
+		ArgValuePatterns: map[string]string{
+			"ConfigurationDir": absPathRe,
+			"BackupDir":        absPathRe,
+		},
+	},
+	{
 		Name:          "restore-lcm-mode",
 		Filename:      "restore-lcm-mode.ps1",
 		Path:          "restore-lcm-mode",
@@ -193,6 +203,7 @@ var hashes = map[string]string{
 	"test-state.ps1":            "f8e05dd2a3499613a1a05824319f1b57ca546116a0d32ec1c4ec173dbf49421b",
 	"get-lcm-settings.ps1":      "a11ff9567775d112c21c6b76b2969b54fc58a9967b8083a1e707cb588dad9b27",
 	"set-lcm-agent-mode.ps1":    "6fa0d385dcd42b907e1b7f46213260db5a15d7a77b34f80e83d89b3dec2daea9",
+	"clean-lcm.ps1":             "a28b31a3a238f9aeca69862e58a42fb1f2a294e827ad5aa9c495a87315a693bd",
 	"restore-lcm-mode.ps1":      "7c7944cb67d1311226e6435186f107c6353a99541fbae7d17f00027861f8d97f",
 	"new-agent-certificate.ps1": "621ae07505a0147d5b3f926718f56f73a0bf61e149bfc5a8bd63b7aa9e5c0cf5",
 }

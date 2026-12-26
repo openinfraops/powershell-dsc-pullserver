@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/agent/lcm"
@@ -73,7 +74,8 @@ func (a *App) neutraliseLCM(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read the LCM settings: %w", err)
 	}
-	if !lcm.IsNeutral(cur) {
+	changed := !lcm.IsNeutral(cur)
+	if changed {
 		cur.LCMState, cur.LCMStateDetail = "", "" // a state, not a setting
 		if err := a.stateStore().Update(func(st *state.State) error {
 			if st.LCMPrevious == nil {
@@ -88,7 +90,41 @@ func (a *App) neutraliseLCM(ctx context.Context) error {
 		}
 	}
 	a.recordLcmStatus(state.LCMNeutral)
+	a.cleanLCM(ctx, m, changed)
 	return nil
+}
+
+// cleanLCM removes what the LCM left behind. It only does so when the LCM was just
+// neutralised or when the agent never applied anything: later, the documents and the
+// history are those of the agent (an upgrade runs "lcm neutralise" again). The LCM is
+// neutral already, so a problem is a warning.
+func (a *App) cleanLCM(ctx context.Context, m lcm.Manager, changed bool) {
+	st, err := a.stateStore().Load()
+	if err != nil {
+		a.errorf("lcm neutralise: warning: the LCM was not cleaned: load state: %v", err)
+		return
+	}
+	applied := false
+	for _, c := range st.Configs {
+		applied = applied || c.Checksum != ""
+	}
+	if st.Reboot != nil || (applied && !changed) {
+		return
+	}
+	backup := filepath.Join(filepath.Dir(a.ConfigPath), "lcm-history", time.Now().UTC().Format("20060102-150405"))
+	done, err := m.Clean(ctx, backup)
+	if done.PendingRemoved {
+		fmt.Fprintln(a.Stdout, "the pending configuration of the LCM was removed")
+	}
+	if done.Moved > 0 {
+		fmt.Fprintf(a.Stdout, "the DSC history (%d files) was moved to %s\n", done.Moved, backup)
+	}
+	for _, p := range done.Problems {
+		a.errorf("lcm neutralise: warning: %s", p)
+	}
+	if err != nil {
+		a.errorf("lcm neutralise: warning: the LCM was not cleaned: %v", err)
+	}
 }
 
 // restoreLCM puts the saved settings back and says what the administrator still
