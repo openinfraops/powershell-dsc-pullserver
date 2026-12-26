@@ -430,6 +430,7 @@ func seedManualApprovalRing(t *testing.T, db *sql.DB, gid int64) string {
 	testutil.MustExec(t, db, `INSERT INTO configuration_model (name, uploaded_by, mof_file) VALUES ('cfg', 'admin', ?)`, mof)
 	testutil.MustExec(t, db, `INSERT INTO agents (agent_id, node_name, state, applied_config_checksum, effective_group_id) VALUES ('a1', 'NODE-A1', 'Success', ?, ?)`, ck, gid)
 	testutil.MustExec(t, db, `INSERT INTO agent_configurations (agent_id, configuration_name) VALUES ('a1', 'cfg')`)
+	testutil.MustExec(t, db, `INSERT INTO agent_group_assignments (agent_id, group_id) VALUES ('a1', ?)`, gid)
 	if err := store.SaveRolloutPolicy(db, "sqlite", store.RolloutPolicy{GroupID: gid, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
 		t.Fatalf("SaveRolloutPolicy: %v", err)
 	}

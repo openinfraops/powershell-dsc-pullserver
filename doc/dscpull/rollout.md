@@ -104,7 +104,7 @@ A ring's **gate** says whether the ring may receive the current configuration. I
 | `open` | all conditions met (or gate disabled) | yes |
 | `closed` | blocked by a dependency that has not reached the threshold, or by an empty upstream ring | no |
 | `manual_wait` | dependencies are fine but the ring requires manual promotion | no |
-| `frozen` | frozen manually, or automatically because too many of its own nodes fail | no |
+| `frozen` | frozen manually, or automatically because too many of its own nodes fail | no; after an automatic freeze, a node that failed on the current version may still try it again |
 | `forced_open` | an administrator forced it open for the current version | yes |
 | `paused` | global pause is on | no |
 | `error` | the decision could not be computed or is not fresh enough | no (**fails closed**) |
@@ -256,7 +256,8 @@ the gate (`approved_version`, `approved_by`, `approved_at`, `approved_reason`)
 and is **version-scoped**: if a newer configuration is published while the ring
 is approved, the stored approval no longer matches the current version and the
 gate returns to `manual_wait` (you must approve the new version too). This is by
-design: an approval never silently carries over to a newer version.
+design: an approval never silently carries over to a newer version. The nodes it
+covers are recorded with it, so a node that joins or leaves is not a new version.
 
 **When an approval is lost or kept (2.0.0-rc3):**
 
@@ -267,7 +268,8 @@ design: an approval never silently carries over to a newer version.
 | A pre-enrolled node of the ring registers | kept |
 | A node of the ring enters or leaves maintenance (2.0.0-rc4) | kept |
 | The gate cannot be evaluated for a moment (database error) | kept |
-| A node that was not pre-enrolled joins the ring, or a node leaves it | **lost** |
+| A node joins the ring or leaves it, and the approved nodes that remain keep the same configuration (2.0.0-rc5) | kept, and the new node is served; its **next** version needs an approval |
+| No approved node is left in the ring (2.0.0-rc5) | **lost** |
 | The ring is frozen, then unfrozen | kept |
 | The global pause is turned on, then off | kept |
 
@@ -277,7 +279,8 @@ design: an approval never silently carries over to a newer version.
   If the ring is `automatic`, has unmet dependencies, is still in its observation
   window, or is **frozen**, it answers **409**. A frozen ring wins over an
   approval. It also answers **409** if a configuration is published at the same
-  moment: check the ring and approve again.
+  moment: check the ring and approve again. A ring without any node cannot be
+  approved either (**409**, 2.0.0-rc5): the approval would cover nothing.
 - `unapprove` succeeds only while the approval is active **for the current
   version** and **no node of the ring has been served that version** since the
   approval (`agents.served_at`). Otherwise it answers **409** with the affected
@@ -295,7 +298,7 @@ detail the "Approve promotion" button is shown only in `manual_wait`, and
 
 1. A background task, the **rollout monitor**, evaluates every gated ring and writes the decision to the database. It runs every `rollout_monitor_interval_mins` (default 1) and **only while `group_deployment_enabled` is on**.
 2. When a node pulls (`GetDscAction`), the server reads the node's cached ring and that ring's stored decision. It does not recompute anything per node, so the cost does not grow with the size of the ring.
-3. If the gate is closed, frozen or paused, the node is told "OK" for each of its configurations: it **keeps what it runs**, the LCM stops pulling, and its heartbeat is still updated.
+3. If the gate is closed, frozen or paused, the node is told "OK" for each of its configurations: it **keeps what it runs**, the LCM stops pulling, and its heartbeat is still updated. **Exception (2.0.0-rc5):** when the ring froze **by itself**, a node whose last report is a failure of the **current** version is still served that version, so that it can recover; the ring opens again once enough nodes succeed. It never receives another version this way, and a manual freeze or the global pause still holds it.
 4. `ConfigurationContent` and `ModuleContent` apply the same quarantine and gate check, so a node cannot bypass the gate by requesting the MOF or a module directly. A node in the trash is refused too (`403`), and a database error during the check answers `503`.
 
 **Fail closed.** A stored decision is trusted only if it is **fresh** and **for the current configuration**:

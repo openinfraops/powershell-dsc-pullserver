@@ -63,6 +63,9 @@ var (
 	// while an administrator released a ring: the release would cover a version
 	// that was not on screen.
 	ErrGatePublishedMeanwhile = errors.New("a configuration was published meanwhile, check the ring and try again")
+	// ErrGateEmptyRing is returned by ApproveGroupGate when the ring has no node:
+	// such an approval covers nothing and ends with the first node that arrives.
+	ErrGateEmptyRing = errors.New("the ring has no node to release")
 	// errRingVersion reports that the members of a ring could not be read.
 	errRingVersion = errors.New("the ring version could not be computed")
 )
@@ -170,6 +173,8 @@ type GateDecision struct {
 	// ManualFreeze reports a ring held by an administrator's freeze, as opposed to an
 	// automatic one.
 	ManualFreeze bool
+	// approval is the manual approval that opened the ring, to store with the decision.
+	approval ringApproval
 }
 
 // checksumExecer is satisfied by both *sql.DB and *sql.Tx, so the checksum
@@ -1070,6 +1075,18 @@ func PullGateDecision(database *sql.DB, agentID string) (GateDecision, error) {
 	if err != nil {
 		return dec, err
 	}
+	// A ring that froze by itself still lets its failed nodes try the version they
+	// already received: they could never recover otherwise, and the ring with them.
+	if dec.State == GateStateFrozen && !dec.ManualFreeze {
+		retry, rerr := failedOnCurrentVersion(database, agentID)
+		if rerr != nil {
+			return gateErrorDecision(resolved.Name, "failed node", rerr), nil
+		}
+		if !retry {
+			return dec, nil
+		}
+		dec = GateDecision{Blocked: false, State: GateStateOpen, GroupName: resolved.Name}
+	}
 	// Global pause (B.2): a clean stop that suspends every ring without opening
 	// the gate. Precedence is force > per-ring freeze > pause > gate state, so a
 	// forced-open or manually frozen ring is NOT overridden by the pause (an
@@ -1085,6 +1102,23 @@ func PullGateDecision(database *sql.DB, agentID string) (GateDecision, error) {
 		}
 	}
 	return dec, nil
+}
+
+// failedOnCurrentVersion reports whether a node failed on the current version of its
+// configuration, which it therefore already received. It is the definition of a
+// failed member in computeGroupProgressAggregated.
+func failedOnCurrentVersion(database *sql.DB, agentID string) (bool, error) {
+	var state, applied, served string
+	err := database.QueryRow(`SELECT COALESCE(state, ''), COALESCE(applied_config_checksum, ''), COALESCE(served_config_checksum, '') FROM agents WHERE agent_id = ?`,
+		agentID).Scan(&state, &applied, &served)
+	if err != nil {
+		return false, err
+	}
+	if !strings.EqualFold(state, "Failure") {
+		return false, nil
+	}
+	current := currentChecksumForConfig(database, agentConfigName(database, agentID))
+	return current != "" && (strings.EqualFold(applied, current) || strings.EqualFold(served, current)), nil
 }
 
 // revisionUnknown is returned by currentConfigRevision when the counter cannot be
@@ -1295,6 +1329,8 @@ func readPersistedGate(database *sql.DB, groupID int64, groupName string) (GateD
 		Reason:    blockingReason,
 		GroupName: groupName,
 		Percent:   percent,
+		// An administrator's freeze applies to every node of the ring.
+		ManualFreeze: frozenManually != 0,
 		// A refusal computed before a configuration change is worth a new evaluation
 		// too: the upstream ring may have validated since.
 		Outdated: isOutdatedRefusal(rev, state, configRevision),
@@ -1472,6 +1508,14 @@ func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, group
 				Reason: fmt.Sprintf("blocked by upstream %q: %s", depName, upstream.Reason)}, nil
 		}
 	}
+	// An approval also covers the observation window that came before it, so a node
+	// that joins the ring does not start the window again.
+	manual := policy.PromotionMode == "manual"
+	if manual && cur.ApprovedVersion != "" {
+		if dec, settled := approvalDecision(database, cur, groupName); settled {
+			return dec, nil
+		}
+	}
 	// FN2/F10 — observation window: a ring with dependencies opens only once they
 	// have continuously satisfied the threshold for observation_minutes. A ring
 	// with no dependencies has nothing to observe.
@@ -1482,19 +1526,25 @@ func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, group
 	}
 	// Manual promotion mode: the gate stays closed until an admin approves the
 	// current version. An approval is version-scoped (item 6): it opens the ring
-	// only while approved_version equals the ring's current version — a newer
-	// version (or a re-publish of the same content at a new revision) resets it
+	// only while it covers the ring (see readApproval) — a newer version resets it
 	// and the ring returns to manual_wait. This branch is reached only after the
 	// dependencies are satisfied and not frozen/paused, so an approval never
 	// overrides an unmet dependency, a manual freeze or the global pause (F10).
-	if policy.PromotionMode == "manual" {
-		if cur.ApprovedVersion != "" && cur.ApprovedVersion == currentGroupVersion(database, groupID) {
-			return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}, nil
-		}
+	if manual {
 		return GateDecision{Blocked: true, State: GateStateManualWait, GroupName: groupName,
 			Reason: fmt.Sprintf("group %q requires manual promotion approval", groupName)}, nil
 	}
 	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}, nil
+}
+
+// approvalDecision returns the decision of a ring that has a manual approval, and
+// whether it settles the evaluation: it does not when the approval no longer holds.
+func approvalDecision(database *sql.DB, cur GroupGate, groupName string) (GateDecision, bool) {
+	approval, err := readApproval(database, cur.GroupID, cur.ApprovedVersion)
+	if err != nil {
+		return gateErrorDecision(groupName, "approval", err), true
+	}
+	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName, approval: approval}, approval.holds
 }
 
 // observationDecision returns the refusal of a ring that is still in its
@@ -1626,18 +1676,89 @@ func evaluateOrphanGate(database *sql.DB) (GateDecision, error) {
 // the order in which the members are read. It is empty when the members cannot be
 // read.
 func currentGroupVersion(database *sql.DB, groupID int64) string {
-	members, err := listRingMembers(database, groupID, true)
+	version, _, err := ringSnapshot(database, groupID)
 	if err != nil {
 		return ""
 	}
+	return version
+}
+
+// ringSnapshot returns the version of a ring (see currentGroupVersion) and, for each
+// of its nodes, the configuration and checksum the version was made of (hashed).
+func ringSnapshot(database *sql.DB, groupID int64) (string, map[string]string, error) {
+	members, err := listRingMembers(database, groupID, true)
+	if err != nil {
+		return "", nil, err
+	}
+	digest := func(s string) string {
+		h := sha256.Sum256([]byte(s))
+		return strings.ToUpper(hex.EncodeToString(h[:]))
+	}
 	var parts []string
+	nodes := make(map[string]string, len(members))
 	for _, m := range members {
 		configName := agentConfigName(database, m.AgentID)
-		parts = append(parts, configName+":"+currentChecksumForConfig(database, configName))
+		part := configName + ":" + currentChecksumForConfig(database, configName)
+		parts = append(parts, part)
+		nodes[m.AgentID] = digest(part)[:32]
 	}
 	sort.Strings(parts)
-	h := sha256.Sum256([]byte(strings.Join(parts, "|")))
-	return strings.ToUpper(hex.EncodeToString(h[:]))
+	return digest(strings.Join(parts, "|")), nodes, nil
+}
+
+// ringApproval is a manual approval compared with the ring as it is now.
+type ringApproval struct {
+	holds   bool
+	version string // current version of the ring
+	members string // current nodes, as stored in group_gate.approved_members
+	changed bool   // the stored approval must be moved to version and members
+}
+
+// readApproval tells whether an approval covers the ring as it is now. It does for
+// the approved version. It also does when nodes joined or left since, as long as one
+// approved node is still there and none of them got another configuration: nothing was
+// published for the ring. saveGateEvaluation then moves the approval to the new set of
+// nodes, so a later publication for a node that joined ends it as well.
+func readApproval(database *sql.DB, groupID int64, approvedVersion string) (ringApproval, error) {
+	version, nodes, err := ringSnapshot(database, groupID)
+	if err != nil {
+		return ringApproval{}, err
+	}
+	var stored string
+	if err := database.QueryRow(`SELECT COALESCE(approved_members, '') FROM group_gate WHERE group_id = ?`, groupID).Scan(&stored); err != nil {
+		return ringApproval{}, err
+	}
+	members := encodeApprovedMembers(nodes)
+	a := ringApproval{version: version, members: members, changed: version != approvedVersion || members != stored}
+	if version == approvedVersion {
+		a.holds = true
+		return a, nil
+	}
+	if stored == "" {
+		return a, nil // approved before the nodes were recorded
+	}
+	var approved map[string]string
+	if err := json.Unmarshal([]byte(stored), &approved); err != nil {
+		return ringApproval{}, fmt.Errorf("approved nodes: %w", err)
+	}
+	for id, config := range nodes {
+		before, known := approved[id]
+		if !known {
+			continue
+		}
+		if before != config {
+			a.holds = false
+			return a, nil
+		}
+		a.holds = true
+	}
+	return a, nil
+}
+
+// encodeApprovedMembers is stable: the keys of a JSON object are sorted.
+func encodeApprovedMembers(nodes map[string]string) string {
+	b, _ := json.Marshal(nodes) // strings only: it cannot fail
+	return string(b)
 }
 
 // ---------------------------------------------------------------------------
@@ -1849,27 +1970,34 @@ func ApproveGroupGate(database *sql.DB, driver string, groupID int64, actor, rea
 	if dec.State != GateStateManualWait {
 		return fmt.Errorf("%w: ring %q is %s (%s)", ErrGateNotManualWait, groupName, dec.State, dec.Reason)
 	}
-	version := currentGroupVersion(database, groupID)
+	version, nodes, err := ringSnapshot(database, groupID)
+	if err != nil {
+		return errRingVersion
+	}
+	if len(nodes) == 0 {
+		return fmt.Errorf("%w: add a node to %q first", ErrGateEmptyRing, groupName)
+	}
 	if err := checkReleaseScope(database, version, revision); err != nil {
 		return err
 	}
+	members := encodeApprovedMembers(nodes)
 	now := NowValue(driver)
 	approvedAt := now
 	if IsMSSQL(driver) {
 		_, err := database.Exec(`MERGE group_gate AS t
 USING (SELECT ? AS group_id) AS s ON t.group_id = s.group_id
-WHEN MATCHED THEN UPDATE SET state = ?, version = ?, config_revision = ?, approved_version = ?, approved_by = ?, approved_at = ?, approved_reason = ?, blocking_group_id = NULL, blocking_reason = NULL, missing_nodes = NULL, [percent] = 100, updated_at = ?
-WHEN NOT MATCHED THEN INSERT (group_id, state, version, config_revision, approved_version, approved_by, approved_at, approved_reason, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-			groupID, GateStateOpen, version, revision, version, nullIfEmpty(actor), approvedAt, nullIfEmpty(reason), now,
-			groupID, GateStateOpen, version, revision, version, nullIfEmpty(actor), approvedAt, nullIfEmpty(reason), now)
+WHEN MATCHED THEN UPDATE SET state = ?, version = ?, config_revision = ?, approved_version = ?, approved_by = ?, approved_at = ?, approved_reason = ?, approved_members = ?, blocking_group_id = NULL, blocking_reason = NULL, missing_nodes = NULL, [percent] = 100, updated_at = ?
+WHEN NOT MATCHED THEN INSERT (group_id, state, version, config_revision, approved_version, approved_by, approved_at, approved_reason, approved_members, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+			groupID, GateStateOpen, version, revision, version, nullIfEmpty(actor), approvedAt, nullIfEmpty(reason), members, now,
+			groupID, GateStateOpen, version, revision, version, nullIfEmpty(actor), approvedAt, nullIfEmpty(reason), members, now)
 		if err != nil {
 			return err
 		}
 	} else {
-		_, err := database.Exec(`INSERT INTO group_gate (group_id, state, version, config_revision, approved_version, approved_by, approved_at, approved_reason, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, config_revision = excluded.config_revision, approved_version = excluded.approved_version, approved_by = excluded.approved_by, approved_at = excluded.approved_at, approved_reason = excluded.approved_reason, blocking_group_id = NULL, blocking_reason = NULL, missing_nodes = NULL, [percent] = 100, updated_at = ?`,
-			groupID, GateStateOpen, version, revision, version, nullIfEmpty(actor), approvedAt, nullIfEmpty(reason), now, now)
+		_, err := database.Exec(`INSERT INTO group_gate (group_id, state, version, config_revision, approved_version, approved_by, approved_at, approved_reason, approved_members, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.version, config_revision = excluded.config_revision, approved_version = excluded.approved_version, approved_by = excluded.approved_by, approved_at = excluded.approved_at, approved_reason = excluded.approved_reason, approved_members = excluded.approved_members, blocking_group_id = NULL, blocking_reason = NULL, missing_nodes = NULL, [percent] = 100, updated_at = ?`,
+			groupID, GateStateOpen, version, revision, version, nullIfEmpty(actor), approvedAt, nullIfEmpty(reason), members, now, now)
 		if err != nil {
 			return err
 		}
@@ -1898,10 +2026,17 @@ func UndoApprovalGroupGate(database *sql.DB, driver string, groupID int64, actor
 	if err != nil {
 		return err
 	}
-	version := currentGroupVersion(database, groupID)
-	if cur.ApprovedVersion == "" || cur.ApprovedVersion != version {
+	if cur.ApprovedVersion == "" {
 		return ErrGateNoActiveApproval
 	}
+	approval, err := readApproval(database, groupID, cur.ApprovedVersion)
+	if err != nil {
+		return err
+	}
+	if !approval.holds {
+		return ErrGateNoActiveApproval
+	}
+	version := approval.version
 	count, err := servedMembersSinceApproval(database, driver, groupID, cur.ApprovedAt, version)
 	if err != nil {
 		return err
@@ -1918,13 +2053,13 @@ func UndoApprovalGroupGate(database *sql.DB, driver string, groupID int64, actor
 	if IsMSSQL(driver) {
 		_, err = database.Exec(`MERGE group_gate AS t
 USING (SELECT ? AS group_id) AS s ON t.group_id = s.group_id
-WHEN MATCHED THEN UPDATE SET approved_version = NULL, approved_by = NULL, approved_at = NULL, approved_reason = NULL, config_revision = ?, state = ?, version = ?, updated_at = ?;`,
+WHEN MATCHED THEN UPDATE SET approved_version = NULL, approved_by = NULL, approved_at = NULL, approved_reason = NULL, approved_members = NULL, config_revision = ?, state = ?, version = ?, updated_at = ?;`,
 			groupID, revision, GateStateManualWait, version, now)
 		if err != nil {
 			return err
 		}
 	} else {
-		_, err = database.Exec(`UPDATE group_gate SET approved_version = NULL, approved_by = NULL, approved_at = NULL, approved_reason = NULL, config_revision = ?, state = ?, version = ?, updated_at = ? WHERE group_id = ?`,
+		_, err = database.Exec(`UPDATE group_gate SET approved_version = NULL, approved_by = NULL, approved_at = NULL, approved_reason = NULL, approved_members = NULL, config_revision = ?, state = ?, version = ?, updated_at = ? WHERE group_id = ?`,
 			revision, GateStateManualWait, version, now, groupID)
 		if err != nil {
 			return err
@@ -2203,7 +2338,11 @@ func saveGateEvaluation(database *sql.DB, driver string, seen GroupGate, dec Gat
 	revoked := ""
 	if dec.State == GateStateClosed && seen.ApprovedVersion != "" {
 		revoked = seen.ApprovedVersion
-		set += `, approved_version = NULL, approved_by = NULL, approved_at = NULL, approved_reason = NULL`
+		set += `, approved_version = NULL, approved_by = NULL, approved_at = NULL, approved_reason = NULL, approved_members = NULL`
+	}
+	if dec.approval.changed {
+		set += `, approved_version = ?, approved_members = ?`
+		args = append(args, dec.approval.version, dec.approval.members)
 	}
 	frozen := 0
 	if seen.FrozenManually {

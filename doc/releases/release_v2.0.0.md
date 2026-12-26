@@ -399,6 +399,19 @@ See "Upgrade by a DBA" in `doc/installation.md`.
   documentation-review pass corrected wrong statements and documented
   previously-undocumented routes.
 
+### Fixes made between rc4 and rc5
+
+- **A node that fails its first apply can try again.** When its failure froze the ring
+  automatically, the server also refused the configuration to that node, so neither
+  could recover. A node whose last report is a failure of the current version is now
+  still served that version. A manual freeze and the global pause still hold every node.
+- **A manual approval survives a node that joins or leaves the ring**, as long as the
+  approved nodes that remain keep the same configuration. The nodes covered are recorded
+  with the approval (migration `0005_v2_0_0_approved_members`). A new version still
+  needs its own approval.
+- A ring without any node can no longer be approved (`409`).
+- The gate history of a ring is displayed again.
+
 ## Upgrade notes
 
 The default of a setting differs between a **fresh 2.0.0 install** and an

@@ -235,8 +235,8 @@ func TestUpgrade_PreservesDataAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 4 || applied[1] == "" || applied[2] == "" || applied[3] == "" || applied[4] == "" {
-		t.Fatalf("schema_migrations = %v, want versions 1 to 4", applied)
+	if len(applied) != 5 || applied[1] == "" || applied[2] == "" || applied[3] == "" || applied[4] == "" || applied[5] == "" {
+		t.Fatalf("schema_migrations = %v, want versions 1 to 5", applied)
 	}
 
 	// New indexes present.
@@ -316,7 +316,7 @@ func TestUpgrade_SecondMigrateNoOp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 4 {
-		t.Fatalf("schema_migrations = %v, want still 4 versions", applied)
+	if len(applied) != 5 {
+		t.Fatalf("schema_migrations = %v, want still 5 versions", applied)
 	}
 }
