@@ -609,20 +609,21 @@
         document.getElementById('rollout-unfreeze-btn').style.display = frozen ? '' : 'none';
     }
 
+    // eventRow renders one entry of the gate history. Unlike the rest of the rollout
+    // API, the events carry the Go field names; Actor and Reason are admin only.
+    function eventRow(e) {
+        const tr = document.createElement('tr');
+        [e.Action, e.Version || '', e.Percent || 0, e.Actor || '', e.Reason || '', e.CreatedAt || ''].forEach(function (v) {
+            tr.appendChild(cell(v));
+        });
+        return tr;
+    }
+
     function loadEvents(id) {
         req('GET', '/api/v1/rollout/gates/' + id + '/events?limit=50').then(function (events) {
             const tbody = document.querySelector('#rollout-events tbody');
             tbody.replaceChildren();
-            (events || []).forEach(function (e) {
-                const tr = document.createElement('tr');
-                tr.appendChild(cell(e.action));
-                tr.appendChild(cell(e.version || ''));
-                tr.appendChild(cell(e.percent || 0));
-                tr.appendChild(cell(e.actor || ''));
-                tr.appendChild(cell(e.reason || ''));
-                tr.appendChild(cell(e.created_at || ''));
-                tbody.appendChild(tr);
-            });
+            (events || []).forEach(function (e) { tbody.appendChild(eventRow(e)); });
         }).catch(function (err) { console.error('load events', err); });
     }
 
@@ -771,6 +772,7 @@
         window.__test.approvalButtonVisibility = approvalButtonVisibility;
         window.__test.validatedCell = validatedCell;
         window.__test.renderGate = renderGate;
+        window.__test.eventRow = eventRow;
         window.__test.renderPolicyForm = renderPolicyForm;
         window.__test.needsEmptyDepConfirm = needsEmptyDepConfirm;
     }
