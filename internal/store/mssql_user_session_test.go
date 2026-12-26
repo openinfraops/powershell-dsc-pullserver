@@ -41,7 +41,7 @@ func checkUserSessions(t *testing.T, db *sql.DB) {
 	}
 	open := func(end time.Time) string {
 		t.Helper()
-		s, err := CreateUserSession(db, uid, end)
+		s, err := CreateUserSession(db, uid, "", end)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -75,10 +75,23 @@ func checkUserSessions(t *testing.T, db *sql.DB) {
 	must(SetUserPassword(db, id, "y", third))
 	want("other session after a password change", second, false)
 	want("kept session", third, true)
+	// A login checked against the former password, or on a disabled account.
+	refused := func(what, hash string) {
+		t.Helper()
+		if _, err := CreateUserSession(db, uid, hash, later); !errors.Is(err, ErrAccountChanged) {
+			t.Fatalf("%s: err = %v, want ErrAccountChanged", what, err)
+		}
+	}
+	refused("former password", "x")
+	if _, err := CreateUserSession(db, uid, "y", later); err != nil {
+		t.Fatalf("current password: %v", err)
+	}
 	must(SetUserActive(db, id, false))
+	refused("disabled account", "y")
 	must(SetUserActive(db, id, true))
 	want("disabled then enabled", third, false)
 	last := open(later)
 	must(DeleteUser(db, id))
 	want("deleted account", last, false)
+	refused("deleted account", "y")
 }

@@ -242,17 +242,19 @@ To start the DSC pull endpoints with mutual TLS, set `enable_https: true` and pr
 
 ## Login Brute-Force Protection
 
-The `/api/v1/login` endpoint is protected by an **in-memory, per-client-IP rate limiter** (no external dependency):
+The `/api/v1/login` endpoint is protected by an **in-memory rate limiter** (no external dependency):
 
-- After **5 failed attempts** within a **15-minute window**, the client IP is temporarily blocked.
+- One client IP may make **5 failed attempts on the same account** and **20 in all** within a **15-minute window**. The first limit blocks that account from that IP; the second blocks the IP.
+- An **IPv6** client is counted by its `/64` network.
+- A login request over 8 KiB is refused (HTTP 413), and a user name over 255 bytes too (HTTP 400). Neither is written to the audit log.
 - Blocked attempts return **HTTP 429** with `Retry-After: 900` and `X-RateLimit-Limit: 5`.
 - A **successful** login clears only the failures recorded from that IP **for the same account**. Failures on other accounts still count.
 - Attempts being checked count against the limit, so simultaneous requests cannot exceed it.
-- The window is rolling: after the oldest failure ages out, the IP can try again.
+- The window is rolling: after the oldest failure ages out, another attempt is possible.
 
 > **Caveat:** the limiter is per-process and in-memory. Restarting the server resets the counters, and for a multi-instance deployment the limiter is per node.
 
-> **Reverse proxy:** the limiter keys on the client IP. When the server is fronted by a reverse proxy, the `X-Forwarded-For` / `X-Real-IP` headers are only honored if the direct peer (`RemoteAddr`) is listed in `web_ui.trusted_proxies` (a list of IPs/CIDRs). If you do not configure `trusted_proxies`, the limiter uses the direct peer and all clients behind a proxy are collapsed into the proxy's IP. Configure it (e.g. `"trusted_proxies": ["10.0.0.0/8"]`) so each real client is tracked separately. Header spoofing from an untrusted peer is ignored, preventing brute-force bypass.
+> **Reverse proxy:** the limiter keys on the client IP. When the server is fronted by a reverse proxy, the `X-Forwarded-For` / `X-Real-IP` headers are only honored if the direct peer (`RemoteAddr`) is listed in `web_ui.trusted_proxies` (a list of IPs/CIDRs). If you do not configure `trusted_proxies`, the limiter uses the direct peer and all clients behind a proxy are collapsed into the proxy's IP: 20 failures from all of them together then block every login. Configure it (e.g. `"trusted_proxies": ["10.0.0.0/8"]`) so each real client is tracked separately. Header spoofing from an untrusted peer is ignored, preventing brute-force bypass.
 
 > **Request body limits:** DSC endpoints (registration, `SendReport`, `GetDscAction`) and uploads (`modules/upload`, configuration MOF, SAML SP key/cert) are bounded server-side (`20 MiB` and `64 MiB` respectively) to prevent memory-exhaustion attacks.
 

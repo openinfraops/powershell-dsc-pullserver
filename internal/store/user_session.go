@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -17,10 +18,21 @@ type SessionAccount struct {
 	Active bool
 }
 
-// CreateUserSession records a console session for an account and returns its id.
-// expiresAt is the absolute end of the session. The rows past theirs are removed on
-// the way.
-func CreateUserSession(db *sql.DB, userID int64, expiresAt time.Time) (string, error) {
+// ErrAccountChanged means that no session was opened because the account was
+// disabled, deleted or given another password while the login was being checked.
+var ErrAccountChanged = errors.New("account changed during the login")
+
+// lockAccount changes nothing, but takes the write lock of the account's row. Every
+// transaction that opens or ends the sessions of an account starts with a write on
+// that row, so that a login and a password change follow one another.
+const lockAccount = `UPDATE users SET is_active = is_active WHERE id = ?`
+
+// CreateUserSession records a console session for an active account and returns its
+// id. passwordHash is the hash the password was checked against ("" for a SAML
+// login): the session is refused with ErrAccountChanged if it is no longer the
+// account's. expiresAt is the absolute end of the session. The rows past theirs are
+// removed on the way.
+func CreateUserSession(db *sql.DB, userID int64, passwordHash string, expiresAt time.Time) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
@@ -29,8 +41,24 @@ func CreateUserSession(db *sql.DB, userID int64, expiresAt time.Time) (string, e
 	if _, err := db.Exec(`DELETE FROM user_sessions WHERE expires_at < ?`, NowValue(driver)); err != nil {
 		slog.Warn("remove expired console sessions", "error", err)
 	}
-	if _, err := db.Exec(`INSERT INTO user_sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
-		id, userID, NowValue(driver), timeValue(driver, expiresAt)); err != nil {
+	err := inTx(db, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(lockAccount, userID); err != nil {
+			return err
+		}
+		var hash string
+		var active sql.NullBool
+		err := tx.QueryRow(`SELECT password_hash, is_active FROM users WHERE id = ?`, userID).Scan(&hash, &active)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && (!active.Bool || passwordHash != "" && hash != passwordHash) {
+			return ErrAccountChanged
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO user_sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
+			id, userID, NowValue(driver), timeValue(driver, expiresAt))
+		return err
+	})
+	if err != nil {
 		return "", fmt.Errorf("record console session: %w", err)
 	}
 	return id, nil
@@ -83,6 +111,7 @@ func SetUserActive(db *sql.DB, userID string, active bool) error {
 func DeleteUser(db *sql.DB, userID string) error {
 	return inTx(db, func(tx *sql.Tx) error {
 		for _, q := range []string{
+			lockAccount,
 			`DELETE FROM user_sessions WHERE user_id = ?`,
 			`DELETE FROM user_api_tokens WHERE user_id = ?`,
 			`DELETE FROM users WHERE id = ?`,

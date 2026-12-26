@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -231,6 +232,12 @@ func DeleteUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
+// Limits of an anonymous login request. The name is that of the users.email column.
+const (
+	maxLoginBody = 8 << 10
+	maxLoginName = 255
+)
+
 // tooManyLogins answers a login refused by the brute-force limiter.
 func tooManyLogins(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "900")
@@ -241,7 +248,7 @@ func tooManyLogins(w http.ResponseWriter) {
 // JWT login handler
 func LoginHandler(db *sql.DB) http.HandlerFunc {
 	// In-memory per-IP limiter for login brute-force protection.
-	limiter := auth.NewLoginRateLimiter(auth.MaxLoginAttempts, auth.LoginRateLimitWindow)
+	limiter := auth.NewLoginRateLimiter(auth.MaxLoginAttempts, auth.MaxLoginAttemptsPerIP, auth.LoginRateLimitWindow)
 	return func(w http.ResponseWriter, r *http.Request) {
 		type LoginRequest struct {
 			Username string `json:"username"`
@@ -257,7 +264,18 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		}
 		// No need for LoginResponse anymore, the token will be in the cookie
 		var req LoginRequest
+		r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "Request too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "Bad request", http.StatusBadRequest)
+			return
+		}
+		// No account has such a name, and it would go to the audit log.
+		if len(req.Username) > maxLoginName {
 			http.Error(w, "Bad request", http.StatusBadRequest)
 			return
 		}
@@ -303,11 +321,6 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
 			return
 		}
-		attempt.Succeeded()
-		// Updates the last login date
-		if err := store.UpdateLastLogon(db, id); err != nil {
-			slog.Error(fmt.Sprintf("[LOGIN] Error updating last_logon_date: %v", err))
-		}
 		appCfg := config.Current
 		if appCfg == nil {
 			slog.Error(fmt.Sprintf("[REGISTER][CONFIG] Error loading config: %v", err))
@@ -317,10 +330,20 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		// The console session uses an idle lifetime (session_idle_minutes, default
 		// 60) renewed on activity, and an absolute one (session_max_hours, default
 		// 12). It is recorded on the server so that it can be ended.
-		token, err := auth.OpenSession(db, store.SessionAccount{UserID: id, Email: email, Role: role}, "", appCfg)
-		if err != nil {
+		token, err := auth.OpenSession(db, store.SessionAccount{UserID: id, Email: email, Role: role}, auth.LoginProof{PasswordHash: hash}, appCfg)
+		if errors.Is(err, store.ErrAccountChanged) {
+			attempt.Failed()
+			_ = store.InsertAudit(db, driverName, req.Username, "login.failed", "users", "Failed login attempt for user: "+req.Username+" (account changed during the login)", ip)
+			http.Error(w, "Incorrect username or password", http.StatusUnauthorized)
+			return
+		} else if err != nil {
 			internalError(w, r, "login: open session", err)
 			return
+		}
+		attempt.Succeeded()
+		// Updates the last login date
+		if err := store.UpdateLastLogon(db, id); err != nil {
+			slog.Error(fmt.Sprintf("[LOGIN] Error updating last_logon_date: %v", err))
 		}
 		SetJWTCookie(w, token.Signed, token.Expires)
 		w.Header().Set("Content-Type", "application/json")

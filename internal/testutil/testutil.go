@@ -497,7 +497,7 @@ func OpenUserSession(t *testing.T, dbConn *sql.DB, email string) string {
 	if err := dbConn.QueryRow(`SELECT id FROM users WHERE email = ?`, email).Scan(&userID); err != nil {
 		t.Fatalf("find user %s: %v", email, err)
 	}
-	id, err := store.CreateUserSession(dbConn, userID, time.Now().Add(12*time.Hour))
+	id, err := store.CreateUserSession(dbConn, userID, "", time.Now().Add(12*time.Hour))
 	if err != nil {
 		t.Fatalf("open session: %v", err)
 	}

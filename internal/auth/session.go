@@ -108,19 +108,25 @@ type IssuedToken struct {
 	MaxExpires time.Time
 }
 
+// LoginProof is what a login was accepted on. Exactly one field is set.
+type LoginProof struct {
+	PasswordHash string // hash the password was checked against
+	SAMLIssuer   string // IdP entity ID of the assertion
+}
+
 // OpenSession records a new console session for an account and signs its token.
-// samlIssuer is the IdP entity ID of a SAML login, "" for a password login.
-func OpenSession(db *sql.DB, account store.SessionAccount, samlIssuer string, appCfg *config.AppConfig) (IssuedToken, error) {
+// It returns store.ErrAccountChanged when the account no longer allows this login.
+func OpenSession(db *sql.DB, account store.SessionAccount, proof LoginProof, appCfg *config.AppConfig) (IssuedToken, error) {
 	now := time.Now()
-	id, err := store.CreateUserSession(db, account.UserID, sessionEnd(now, appCfg))
+	id, err := store.CreateUserSession(db, account.UserID, proof.PasswordHash, sessionEnd(now, appCfg))
 	if err != nil {
 		return IssuedToken{}, err
 	}
 	claims := jwt.MapClaims{"sid": id}
-	if samlIssuer != "" {
+	if proof.SAMLIssuer != "" {
 		// Lets disabling SAML or changing the IdP revoke the session at request
 		// time (see SamlIssuedSessionRevoked).
-		claims["src"], claims["saml_issuer"] = "saml", samlIssuer
+		claims["src"], claims["saml_issuer"] = "saml", proof.SAMLIssuer
 	}
 	return signSession(claims, account, now, now, appCfg)
 }

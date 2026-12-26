@@ -130,13 +130,12 @@ func TestSessionRefreshRefusesInactiveUser(t *testing.T) {
 	db := setupMigratedAPI(t)
 	config.Current.WebUI.SharedAccessSecret = "session-test-secret"
 	seedUser(t, db, "admin@x.local", "admin")
+	now := time.Now()
+	tok := mintSessionToken(t, db, "admin@x.local", "admin", now.Add(-10*time.Minute), now.Add(50*time.Minute))
 	// Deactivate the account AFTER the token was issued (GHSA-5x62).
 	if _, err := db.Exec("UPDATE users SET is_active = 0 WHERE email = 'admin@x.local'"); err != nil {
 		t.Fatalf("deactivate user: %v", err)
 	}
-
-	now := time.Now()
-	tok := mintSessionToken(t, db, "admin@x.local", "admin", now.Add(-10*time.Minute), now.Add(50*time.Minute))
 
 	w := httptest.NewRecorder()
 	SessionRefreshHandler(db)(w, refreshCookieReq(tok, "http://example.com"))

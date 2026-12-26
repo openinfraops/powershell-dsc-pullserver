@@ -74,7 +74,7 @@ func jwtFor(t *testing.T, dbConn *sql.DB, secret, sub string) string {
 	if err := dbConn.QueryRow(`SELECT id FROM users WHERE email = ?`, sub).Scan(&userID); err != nil {
 		t.Fatalf("find user: %v", err)
 	}
-	sid, err := store.CreateUserSession(dbConn, userID, time.Now().Add(time.Hour))
+	sid, err := store.CreateUserSession(dbConn, userID, "", time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("open session: %v", err)
 	}
@@ -107,10 +107,13 @@ func TestIsAdmin_JWTRejectsInactiveUser(t *testing.T) {
 		os.Unsetenv("JWT_SECRET")
 	})
 	seedUser(t, dbConn, "active@admin.local", "admin", true)
-	seedUser(t, dbConn, "dead@admin.local", "admin", false)
+	seedUser(t, dbConn, "dead@admin.local", "admin", true)
 
 	active := jwtFor(t, dbConn, secret, "active@admin.local")
 	dead := jwtFor(t, dbConn, secret, "dead@admin.local")
+	if _, err := dbConn.Exec(`UPDATE users SET is_active = 0 WHERE email = 'dead@admin.local'`); err != nil {
+		t.Fatalf("deactivate: %v", err)
+	}
 
 	if !IsAdmin(bearerReq(active), dbConn) {
 		t.Fatalf("active admin must be recognized as admin")

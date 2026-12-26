@@ -2,6 +2,7 @@ package web
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -357,7 +358,11 @@ func (f *samlLoginFlow) issueSession() bool {
 
 	// Same idle lifetime / absolute maximum as the password login (item 7). The
 	// session belongs to the resolved account id, never to the asserted e-mail.
-	token, err := auth.OpenSession(f.dbConn, store.SessionAccount{UserID: int64(f.userId), Email: f.email, Role: f.role}, f.issuer, f.appCfg)
+	token, err := auth.OpenSession(f.dbConn, store.SessionAccount{UserID: int64(f.userId), Email: f.email, Role: f.role}, auth.LoginProof{SAMLIssuer: f.issuer}, f.appCfg)
+	if errors.Is(err, store.ErrAccountChanged) {
+		http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+		return false
+	}
 	if err != nil {
 		slog.Error(fmt.Sprintf("[SAML] Error opening the session: %v", err))
 		http.Error(w, "Internal error", http.StatusInternalServerError)

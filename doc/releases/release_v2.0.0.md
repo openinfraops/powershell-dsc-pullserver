@@ -297,9 +297,11 @@ state of the gate, no longer always `open`.
   the sign-in starts again at the IdP.
 - **Deleting a user who owns API tokens works**: the tokens are deleted with the
   account.
-- **The login attempt limit is stricter.** A successful login clears only the failures
-  of the same account from that address, and simultaneous attempts count against the
-  limit.
+- **The login attempt limit changes.** One address may fail 5 times on the same account
+  and 20 times in all in 15 minutes, so the typing errors of some users no longer lock
+  out the others. A successful login clears only the failures of the same account,
+  simultaneous attempts count, and an IPv6 client is counted by its `/64` network.
+- **Login requests are limited** to 8 KiB, and the user name to 255 bytes.
 - **A registration no longer blocks the open rings.** The arrival of a node, then the
   compilation of its MOF, made every stored gate decision outdated: until the next
   tick of the monitor, the new node and all the open rings were refused, while the

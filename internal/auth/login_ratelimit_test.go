@@ -100,7 +100,7 @@ func TestClientIP_XRealIPValidUsed(t *testing.T) {
 }
 
 func TestLoginRateLimiterAllowsUpToMax(t *testing.T) {
-	l := NewLoginRateLimiter(3, time.Minute)
+	l := NewLoginRateLimiter(3, 3, time.Minute)
 	ip := "10.0.0.1"
 
 	if !l.LoginAllowed(ip) {
@@ -117,26 +117,23 @@ func TestLoginRateLimiterAllowsUpToMax(t *testing.T) {
 	if l.LoginAllowed(ip) {
 		t.Fatalf("expected the IP to be blocked after reaching the limit")
 	}
-	if got := l.RemainingAttempts(ip); got != 0 {
-		t.Fatalf("expected 0 remaining attempts, got %d", got)
-	}
 }
 
 func TestLoginSucceededClearsFailures(t *testing.T) {
-	l := NewLoginRateLimiter(3, time.Minute)
+	l := NewLoginRateLimiter(3, 3, time.Minute)
 	ip := "10.0.0.2"
 
 	l.Begin(ip, "victim@example.test").Failed()
 	l.Begin(ip, "Me@example.test ").Failed()
 	// Only the failures of the account that signed in are cleared.
 	l.Begin(ip, "me@example.test").Succeeded()
-	if got := l.RemainingAttempts(ip); got != 2 {
-		t.Fatalf("remaining attempts = %d, want 2 (the failure on the other account stays)", got)
+	if got := len(l.failures[ip]); got != 1 {
+		t.Fatalf("failures = %d, want 1 (the one on the other account stays)", got)
 	}
 }
 
 func TestLoginRateLimiterWindowExpiry(t *testing.T) {
-	l := NewLoginRateLimiter(1, 50*time.Millisecond)
+	l := NewLoginRateLimiter(1, 1, 50*time.Millisecond)
 	ip := "10.0.0.3"
 
 	l.Begin(ip, "user@example.test").Failed()
@@ -152,7 +149,7 @@ func TestLoginRateLimiterWindowExpiry(t *testing.T) {
 }
 
 func TestLoginRateLimiterIsPerIP(t *testing.T) {
-	l := NewLoginRateLimiter(1, time.Minute)
+	l := NewLoginRateLimiter(1, 1, time.Minute)
 	ip1 := "10.0.0.4"
 	ip2 := "10.0.0.5"
 
@@ -169,7 +166,7 @@ func TestLoginRateLimiterIsPerIP(t *testing.T) {
 // neither a failure nor a leaked reservation, and that a deferred Release does not
 // undo a verdict.
 func TestLoginAttemptReleaseCountsNothing(t *testing.T) {
-	l := NewLoginRateLimiter(1, time.Minute)
+	l := NewLoginRateLimiter(1, 1, time.Minute)
 	ip := "10.0.0.6"
 	l.Begin(ip, "a").Release()
 	a := l.Begin(ip, "a")
@@ -183,5 +180,44 @@ func TestLoginAttemptReleaseCountsNothing(t *testing.T) {
 	}
 	if len(l.inFlight) != 0 {
 		t.Fatalf("reservations left behind: %v", l.inFlight)
+	}
+}
+
+// Each account has its own limit from one address, under a limit for the address.
+func TestLoginLimitPerAccountThenPerIP(t *testing.T) {
+	l := NewLoginRateLimiter(2, 5, time.Minute)
+	ip := "10.0.0.7"
+	fail := func(account string) bool {
+		a := l.Begin(ip, account)
+		if a == nil {
+			return false
+		}
+		a.Failed()
+		return true
+	}
+	if !fail("a") || !fail("a") || fail("a") {
+		t.Fatal("account a must be blocked after 2 failures")
+	}
+	if !fail("b") || !fail("c") || !fail("d") {
+		t.Fatal("other accounts must not be blocked by the failures on a")
+	}
+	if fail("e") || l.LoginAllowed(ip) {
+		t.Fatal("the address must be blocked after 5 failures in all")
+	}
+}
+
+func TestLimiterClient(t *testing.T) {
+	for ip, want := range map[string]string{
+		"203.0.113.5":        "203.0.113.5",
+		"::ffff:203.0.113.5": "203.0.113.5",
+		"2001:db8:1:2::1":    "2001:db8:1:2::/64",
+		"2001:db8:1:2:ff::9": "2001:db8:1:2::/64",
+		"2001:db8:1:3::1":    "2001:db8:1:3::/64",
+		"fe80::1%eth0":       "fe80::/64",
+		"not an address":     "not an address",
+	} {
+		if got := limiterClient(ip); got != want {
+			t.Errorf("limiterClient(%q) = %q, want %q", ip, got, want)
+		}
 	}
 }
