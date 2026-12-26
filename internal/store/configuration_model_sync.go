@@ -14,6 +14,9 @@ func ImportCompiledConfigurations(database *sql.DB, compiled []service.CompiledC
 	return ImportCompiledConfigurationsAndAssign(database, compiled, nil)
 }
 
+// A MOF compiled again without any change is not a new version (sameCompiledMOF), and
+// its node keeps its state: a node that failed stays in failure, so a ring frozen by
+// that failure stays frozen.
 func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.CompiledConfiguration, nodeAgentIDs map[string]string) (int, error) {
 	changed := 0
 	tx, err := database.Begin()
@@ -21,15 +24,9 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 		return 0, err
 	}
 	defer tx.Rollback()
-	assignedAgentIDs := make(map[string]bool)
-	for _, config := range compiled {
-		name := strings.ToLower(strings.TrimSpace(config.Name))
-		if agentID := nodeAgentIDs[name]; agentID != "" && !assignedAgentIDs[agentID] {
-			if _, err := tx.Exec(`DELETE FROM agent_configurations WHERE agent_id = ?`, agentID); err != nil {
-				return 0, err
-			}
-			assignedAgentIDs[agentID] = true
-		}
+	newLinks, linksChanged, err := assignCompiledConfigurationsTx(tx, compiled, nodeAgentIDs)
+	if err != nil {
+		return 0, err
 	}
 
 	for _, config := range compiled {
@@ -45,7 +42,7 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 		if err != nil && err != sql.ErrNoRows {
 			return 0, err
 		}
-		contentChanged := err == sql.ErrNoRows || string(existingMof) != string(config.Data)
+		contentChanged := err == sql.ErrNoRows || !sameCompiledMOF(existingMof, config.Data)
 		if contentChanged {
 			var previousID interface{}
 			if err == nil {
@@ -68,11 +65,8 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 			}
 			changed++
 		}
-		if agentID, ok := nodeAgentIDs[name]; ok {
-			if _, err := tx.Exec(`INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentID, name); err != nil {
-				return 0, err
-			}
-			// Same: do not move a pre-enrolled node out of its state
+		if agentID := newLinks[name]; agentID != "" && !contentChanged {
+			// The node gets a configuration it did not have. Same as above: do not move a pre-enrolled node out of its state
 			// (waiting_for_registration / legacy pending_enroll) when the
 			// configuration is assigned to it.
 			if _, err := tx.Exec(`UPDATE agents SET state = 'pending_apply', config_apply_state = 'pending', config_apply_checked_at = ? WHERE agent_id = ? AND LOWER(COALESCE(state, '')) NOT IN ('waiting_for_registration','pending_enroll','pending_reregistration')`, NowValue(currentDBDriver()), agentID); err != nil {
@@ -80,7 +74,7 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 			}
 		}
 	}
-	if changed > 0 {
+	if changed > 0 || linksChanged {
 		// A compiled-configuration publish invalidates every persisted gate
 		// decision (R10), so bump the global configuration revision atomically
 		// with the content change. This lets the pull path reject a decision that
@@ -93,4 +87,66 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 		return 0, err
 	}
 	return changed, nil
+}
+
+// assignCompiledConfigurationsTx links each node to the configurations compiled for it
+// and to nothing else. It returns the links that did not exist (configuration name to
+// agent id), and whether any node now has other configurations than before.
+func assignCompiledConfigurationsTx(tx *sql.Tx, compiled []service.CompiledConfiguration, nodeAgentIDs map[string]string) (map[string]string, bool, error) {
+	wanted := map[string][]string{}
+	var agentIDs []string // in the order of the configurations
+	for _, config := range compiled {
+		name := strings.ToLower(strings.TrimSpace(config.Name))
+		agentID := nodeAgentIDs[name]
+		if agentID == "" {
+			continue
+		}
+		if wanted[agentID] == nil {
+			agentIDs = append(agentIDs, agentID)
+		}
+		wanted[agentID] = append(wanted[agentID], name)
+	}
+	newLinks := map[string]string{}
+	changed := false
+	for _, agentID := range agentIDs {
+		linked, err := linkedConfigurationsTx(tx, agentID)
+		if err != nil {
+			return nil, false, err
+		}
+		if _, err := tx.Exec(`DELETE FROM agent_configurations WHERE agent_id = ?`, agentID); err != nil {
+			return nil, false, err
+		}
+		for _, name := range wanted[agentID] {
+			if _, err := tx.Exec(`INSERT INTO agent_configurations (agent_id, configuration_name) VALUES (?, ?)`, agentID, name); err != nil {
+				return nil, false, err
+			}
+			if !linked[name] {
+				newLinks[name] = agentID
+				changed = true
+			}
+			delete(linked, name)
+		}
+		if len(linked) > 0 {
+			changed = true // a link was removed
+		}
+	}
+	return newLinks, changed, nil
+}
+
+// linkedConfigurationsTx returns the configurations linked to a node, in lower case.
+func linkedConfigurationsTx(tx *sql.Tx, agentID string) (map[string]bool, error) {
+	rows, err := tx.Query(`SELECT configuration_name FROM agent_configurations WHERE agent_id = ?`, agentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names[strings.ToLower(strings.TrimSpace(name))] = true
+	}
+	return names, rows.Err()
 }

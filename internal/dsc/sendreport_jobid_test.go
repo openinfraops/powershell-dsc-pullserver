@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // sendreportDB creates the tables SendReportHandler touches (agents + reports +
@@ -160,5 +161,29 @@ func TestSendReport_SameNodeReSendUpdatesOwnReport(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("expected exactly 1 report for job_id, got %d", count)
+	}
+}
+
+// A node without a linked configuration: the report must not need a second connection
+// while its transaction is open. With a single one it would wait for ever, as it does
+// on SQL Server for the locked row.
+func TestSendReport_UnlinkedNodeUsesItsTransaction(t *testing.T) {
+	database := testutil.SetupReregServerDB(t)
+	testutil.MustExec(t, database, `INSERT INTO agents (agent_id, node_name) VALUES ('aaaaaaaa-1111-2222-3333-444444444444', 'NODE-A')`)
+	database.SetMaxOpenConns(1)
+	const node = "aaaaaaaa-1111-2222-3333-444444444444"
+	body := `{"JobId":"j-unlinked","Status":"Success","ReportFormatVersion":"2.0","StatusData":["{\"MetaData\":\"x\",\"CurrentChecksum\":\"ABC\"}"]}`
+	req := httptest.NewRequest(http.MethodPost, "/PSDSCPullServer.svc/Nodes(AgentId='"+node+"')/SendReport", strings.NewReader(body))
+	req.SetPathValue("node", "Nodes(AgentId='"+node+"')")
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() { defer close(done); SendReportHandler(database)(rec, req) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the report waits for its own transaction")
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
 }

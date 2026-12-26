@@ -425,6 +425,14 @@ See "Upgrade by a DBA" in `doc/installation.md`.
   with the approval (migration `0005_v2_0_0_approved_members`). A new version still
   needs its own approval.
 - A ring without any node can no longer be approved (`409`).
+- **A Git sync no longer undoes an automatic freeze.** Every compiled node was set back to
+  `pending_apply`, which cleared its failure and reopened its ring. A MOF that only
+  differs by its compilation date is no longer a new version either, so an unrelated
+  commit keeps the state of the nodes and the approvals.
+- **Error and drift alerts use the current time.** They used the start time of the server:
+  an open drift was only reported once, and an error stayed "new" until the next restart.
+- On SQL Server, the report of a node without a linked configuration no longer waits for
+  its own transaction.
 - The gate history of a ring is displayed again.
 - **The last active administrator can no longer be deleted, disabled or given another
   role** (`409`), including when two administrators do it to each other at the same time.

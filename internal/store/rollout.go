@@ -271,6 +271,13 @@ func AgentConfigName(database *sql.DB, agentID string) string {
 	return agentConfigName(database, agentID)
 }
 
+// AgentConfigNameTx is AgentConfigName inside a transaction. A transaction that wrote
+// the row of the node must use it: another connection would wait for that transaction
+// on SQL Server, which waits for the answer.
+func AgentConfigNameTx(tx *sql.Tx, agentID string) string {
+	return agentConfigNameExec(tx, agentID)
+}
+
 // agentConfigName returns the configuration name a node is bound to: its first
 // linked configuration, or its node name as the fallback (the same fallback the
 // GetDscAction path uses).

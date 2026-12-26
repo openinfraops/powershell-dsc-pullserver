@@ -60,9 +60,9 @@ The sync flow:
    ```
 
 3. The compiler must write **one `.mof` file per configuration** into `<temp_output>`. The file name maps to the configuration name; **names must be unique** (duplicate names are rejected).
-4. The generated MOFs are imported into the configuration model store, **versioned**, and agents assigned to a changed configuration are marked `pending_apply` so they receive the update.
+4. The generated MOFs are imported into the configuration model store, **versioned**, and agents assigned to a changed configuration are marked `pending_apply` so they receive the update. A MOF that only differs by its compilation date is **not** a new version (2.0.0-rc5): its node keeps its state, its ring keeps its version and its approval, and an automatic freeze stays in place. A credential that is encrypted again, or a `SourceInfo` line number that moved, is a difference.
 
-> **Compilation only runs when the Git checkout actually changed** (fresh clone or fast-forward). Because the generated MOF is not byte-stable across runs, recompiling an unchanged repository would otherwise bump every configuration version and reset agents to `pending_apply` on every tick. A newly registered node always compiles, even when the repository is current.
+> **Compilation only runs when the Git checkout actually changed** (fresh clone or fast-forward). PowerShell encrypts a credential differently at each compilation, so recompiling an unchanged repository would otherwise publish a new version for those nodes on every tick. A newly registered node always compiles, even when the repository is current.
 >
 > The server records the last commit whose configurations were **all** compiled and
 > imported (`last_imported_commit`). A commit whose compilation or import failed is
