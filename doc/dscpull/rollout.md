@@ -139,6 +139,10 @@ A node counts as **validated** when the checksum of the configuration it reports
 
 **Who counts as a member.** Only **enrolled** nodes count in the numerator and the denominator. A node is enrolled when it is **not** pre-enrolled: a pre-enrolled node (state `waiting_for_registration`, the `TEMP-*` identity, or the legacy `pending_enroll`) has never registered and therefore never reports, so it must not lower the promotion ratio or keep a downstream ring closed. Pre-enrolled members are surfaced separately in the ring list and detail as **"N pre-enrolled (not counted)"** (`progress.not_enrolled` / `not_enrolled_names`, the names admin only) and are never part of `missing_nodes` or of a blocking reason's `awaiting` list. A node in `pending_reregistration` **was** enrolled before and still counts (blocking is the safe side). Pre-enrolled nodes are also not pinned by a version-scoped deployment window: one that enrols during an open roll joins the **next** version, like any node added mid-roll. Serving rules are unchanged — a pre-enrolled node still receives nothing until it registers; this only changes the progression maths.
 
+**Newly registered nodes (2.0.0-rc4).** A node that has just registered counts from its **first configuration report**, success or failure. Until then it is shown as **"N awaiting first report"** (`progress.awaiting_first_report` / `awaiting_first_report_names`, the names admin only), so its arrival does not close the rings that follow. This lasts **24 hours at most**: after that, a node that never reported counts like any other, blocks the next rings and is named in the reason. A ring that holds only new nodes has validated nothing and blocks the rings that depend on it, even with `empty_dependency = open`.
+
+> With several new nodes in a ring, the first one that succeeds can be enough to reach `promotion_percent`. Use `observation_minutes` or `promotion_mode = manual` on the next ring when you want to wait for more of them.
+
 ### Deployment status vs. last report result (2.0.0-rc3)
 
 `agents.state` carries only the **last report result** (`Success` / `Failure` and the
@@ -295,7 +299,7 @@ detail the "Approve promotion" button is shown only in `manual_wait`, and
 - it must be newer than **twice the monitor interval** (minimum 2 minutes, maximum 120 minutes);
 - a release decision (`open`, `forced_open`) must carry the current **configuration revision**, a global counter increased by every publish, assignment change, deletion or cleanup.
 
-Otherwise the node is treated as blocked until the monitor refreshes the decision. A monitor that stops (crash, long interval) can therefore delay deployments, but cannot release a version.
+Otherwise the node is treated as blocked until the monitor refreshes the decision. Since 2.0.0-rc4 the gates are also evaluated **as soon as a node registers**, and when a node asks for its configuration while the stored decision carries an older revision: the request waits for that evaluation (5 seconds at most) instead of being refused. Simultaneous requests share one evaluation. A monitor that stops (crash, long interval) can therefore delay deployments, but cannot release a version.
 
 ## 8. Settings
 
@@ -365,8 +369,9 @@ Check the result on `/web/rings/rollout`: `dev` is open, `prod` is closed with a
 | Node in a ring but receives nothing | gate closed, frozen, paused or `manual_wait` | Open `/web/rings/rollout`; read the gate's reason. |
 | Reason says `blocked by "X": N% validated … awaiting: …` | some nodes of X have not applied the version | Wait, put the missing node in maintenance, lower `promotion_percent`, or force the ring. |
 | Reason says `blocked by empty group "X"` | no active, enrolled member in the upstream ring | Fix the rule, or set `empty_dependency` to `open`. |
+| Reason says `no node has reported yet (N awaiting first report)` | the upstream ring holds only newly registered nodes | Wait for their first report. |
 | Reason says `no enrolled node (N pre-enrolled)` | the upstream ring holds only pre-enrolled nodes | This is the intended empty-ring meaning: register the nodes (or wait for them to register) and they join the next version; or set `empty_dependency` to `open`. |
-| Reason says `persisted decision is stale` or `different configuration version` | the monitor is not running or lags | Check that `group_deployment_enabled` is on and that the monitor task is scheduled; wait one interval after a publish. |
+| Reason says `persisted decision is stale` or `different configuration version` | the monitor is not running or lags | Check that `group_deployment_enabled` is on and that the monitor task is scheduled; for a `different configuration version` that persists, look for `[ROLLOUT] evaluation on demand` errors in the log. |
 | `403` on `ConfigurationContent` or `ModuleContent` | node quarantined or its ring is gated | Same as above; this is expected. |
 | A ring awaited the observation window and stays closed | the monitor has not yet observed it for `observation_minutes` | Wait one monitor interval; check the `observation_minutes` policy. |
 | A node tagged in bulk is still quarantined | (pre-2.0.0) bulk tag did not refresh the state | On 2.0.0 the bulk path refreshes quarantine; if it still shows quarantined, re-tag or force it into a ring. |

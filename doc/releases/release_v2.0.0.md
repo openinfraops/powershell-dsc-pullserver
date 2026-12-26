@@ -70,6 +70,9 @@ changing them will need a new major version:
   priority can overlap (a ring that is upstream of another matched ring is
   flagged `High`).
 
+- `GET /api/v1/rollout` — each ring's `progress` gains `awaiting_first_report` and
+  `awaiting_first_report_names` (names for administrators only).
+
 **Behavioural (non-additive):** `ConfigurationContent` may now return `403` or
 `503` per the breaking changes above. `DELETE /api/v1/groups/{id}` may return `409`,
 and the `status` returned by `POST /api/v1/rollout/gates/{id}/unfreeze` is the real
@@ -279,6 +282,21 @@ state of the gate, no longer always `open`.
 - **Trash.** Purging works for a node that belongs to a deployment window.
 - **SQLite indexes.** Six indexes that existed only on SQL Server are added; storing
   a report no longer scans the whole `reports` table.
+
+### Fixes made between rc3 and rc4
+
+- **A registration no longer blocks the open rings.** The arrival of a node, then the
+  compilation of its MOF, made every stored gate decision outdated: until the next
+  tick of the monitor, the new node and all the open rings were refused, while the
+  console showed them open. The gates are now evaluated at the registration, and when
+  a node asks for its configuration with an outdated decision.
+- **A new node does not close the next rings.** It counts in the progression of its
+  ring from its first configuration report, or 24 hours after its registration if it
+  never reports. See "What validated means" in `doc/dscpull/rollout.md`.
+- **A manual freeze is no longer lost** when it is set while the monitor evaluates the
+  ring. The same goes for a forced opening and an approval.
+- **Node page.** "Show raw data" and the full text of a truncated error work again; the
+  Content-Security-Policy blocked their script.
 
 ### Logging (OPT4)
 

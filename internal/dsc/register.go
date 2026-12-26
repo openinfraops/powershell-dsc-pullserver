@@ -664,6 +664,9 @@ func RegisterHandler(dbConn *sql.DB) http.HandlerFunc {
 		}
 		f.applyPostRegistration()
 		f.linkConfigurations()
+		if f.isNewNode {
+			store.RefreshRolloutForNewNode(f.database, f.driver, f.agentId)
+		}
 		f.maybeRecompile()
 		f.auditAndRespond()
 	}

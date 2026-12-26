@@ -92,6 +92,16 @@
             b.title = (names.length ? names.join(', ') : ne) + ' not counted';
             td.appendChild(b);
         }
+        // Newly registered nodes are not counted until their first report.
+        const waiting = prog.awaiting_first_report || 0;
+        if (waiting > 0) {
+            const b = document.createElement('span');
+            b.className = 'badge badge-info ml-2';
+            b.textContent = waiting + ' awaiting first report';
+            const names = (prog.awaiting_first_report_names || []);
+            b.title = (names.length ? names.join(', ') : waiting) + ' not counted yet';
+            td.appendChild(b);
+        }
         return td;
     }
 
@@ -393,6 +403,14 @@
                 preRow.style.display = 'none';
                 preEl.textContent = '';
             }
+        }
+
+        const waitRow = document.getElementById('rd-awaiting-report-row');
+        const waitEl = document.getElementById('rd-awaiting-report');
+        if (waitRow && waitEl) {
+            const waiting = (g.progress || {}).awaiting_first_report || 0;
+            waitRow.style.display = waiting > 0 ? '' : 'none';
+            waitEl.textContent = waiting > 0 ? waiting + ' new node(s)' : '';
         }
 
         // Blocking reason: a full-width red alert, only when the gate is blocked.

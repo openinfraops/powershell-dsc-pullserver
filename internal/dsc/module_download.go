@@ -50,7 +50,7 @@ func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
-			decision, err := store.PullGateDecision(db, agentID)
+			decision, err := store.PullGateDecisionRefreshed(db, agentID)
 			if err != nil {
 				slog.Error(fmt.Sprintf("[MODULECONTENT] Error evaluating gate for agentId=%q: %v", agentID, err))
 				http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)

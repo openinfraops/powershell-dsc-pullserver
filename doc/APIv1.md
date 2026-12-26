@@ -385,6 +385,10 @@ are readable by **any authenticated user**; every mutating endpoint is
   members, excluded from the denominator — see [rollout.md](dscpull/rollout.md))
   and `not_enrolled_names` (the member names; **admin only**, empty for other
   roles, mirroring `missing_nodes`).
+- `progress` also carries `awaiting_first_report` (count of newly registered members
+  that have not reported a configuration yet, excluded from the denominator for 24
+  hours at most) and `awaiting_first_report_names` (**admin only**, empty for other
+  roles).
 - Each ring carries two counters that are kept in sync by the rollout monitor:
   `progress` (live, `applied`/`validated`/`total`) and `gate.applied_members`,
   `gate.validated_members`, `gate.total_members` (the materialized `group_gate`

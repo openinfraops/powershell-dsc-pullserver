@@ -873,8 +873,8 @@ func TestMSSQL_RolloutGate(t *testing.T) {
 		t.Fatalf("ForceGroupGateOpen: %v", err)
 	}
 
-	// 3. Read the gate back and write it through setGroupGateState, exactly as the
-	// rollout monitor does (ensureGroupGateRefreshed): the string forced_at must be
+	// 3. Read the gate back and write it through setGroupGateState (the seed
+	// helper of the tests): the string forced_at must be
 	// rebound as a time.Time into the forced_at DATETIME column.
 	g, err := GetGroupGate(db, gid)
 	if err != nil {

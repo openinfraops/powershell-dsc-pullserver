@@ -122,6 +122,13 @@ test('validatedCell shows the ratio and a pre-enrolled badge', () => {
     assert.match(badge.title, /n1, n2 not counted/);
 });
 
+test('validatedCell shows the nodes awaiting their first report', () => {
+    const td = validatedCell({ validated: 3, total: 3, awaiting_first_report: 1, awaiting_first_report_names: ['n9'] });
+    const badge = td.querySelector('span.badge');
+    assert.equal(badge.textContent, '1 awaiting first report');
+    assert.match(badge.title, /n9 not counted yet/);
+});
+
 test('validatedCell omits the badge when there is no pre-enrolled node', () => {
     const td = validatedCell({ validated: 3, total: 5, not_enrolled: 0, not_enrolled_names: [] });
     assert.equal(td.textContent, '3/5');
