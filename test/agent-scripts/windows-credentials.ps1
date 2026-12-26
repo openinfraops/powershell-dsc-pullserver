@@ -8,6 +8,7 @@
 # the LCM, and puts it back. ASCII only.
 param([Parameter(Mandatory = $true)][string]$Binary)
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Security
 $exe = (Resolve-Path -LiteralPath $Binary).ProviderPath
 $root = Join-Path $env:TEMP ('dsc-agent-credentials-' + [guid]::NewGuid().ToString('N'))
 $module = 'C:\Program Files\WindowsPowerShell\Modules\DscAgentCredentialTest'
@@ -97,7 +98,30 @@ Configuration CredentialTestConfig {
     Assert ([IO.File]::ReadAllText($seen) -eq "demo|$password") 'the resource received another password'
     Assert ([bool](Test-DscConfiguration -Detailed).InDesiredState) 'the LCM cannot test the configuration it applied'
 
-    Write-Host '5. the LCM gets its own settings back, and the certificate goes away'
+    Write-Host '5. the same password encrypted by PowerShell 7, that the server uses by default'
+    # PowerShell 7 protects the key with RSA-OAEP. The block replaces the one of the MOF.
+    $env:DSC_TEST_PASSWORD = $password
+    $block = @(& pwsh.exe -NoProfile -Command "Protect-CmsMessage -To '$cer' -Content `$env:DSC_TEST_PASSWORD") -join "`n"
+    $env:DSC_TEST_PASSWORD = $null
+    Assert ($block -like '*BEGIN CMS*') "pwsh did not encrypt: $block"
+    foreach ($b in @(@('Windows PowerShell', [regex]::Match($text, '(?s)-----BEGIN CMS.*?END CMS-----').Value.Replace('\n', "`n").Replace('\r', '')), @('PowerShell 7', $block))) {
+        $cms = New-Object Security.Cryptography.Pkcs.EnvelopedCms
+        $cms.Decode([Convert]::FromBase64String(($b[1] -replace '-----[A-Z ]+-----', '' -replace '\s', '')))
+        Write-Host "  $($b[0]): key $($cms.RecipientInfos[0].KeyEncryptionAlgorithm.Oid.Value), content $($cms.ContentEncryptionAlgorithm.Oid.Value)"
+        $last = $cms.RecipientInfos[0].KeyEncryptionAlgorithm.Oid.Value
+    }
+    Assert ($last -eq '1.2.840.113549.1.1.7') "not RSA-OAEP: $last"
+    $oaep = Join-Path $root 'mof-oaep'
+    New-Item -ItemType Directory -Path $oaep | Out-Null
+    $new = [regex]::Replace($text, '(?s)-----BEGIN CMS.*?END CMS-----', [Text.RegularExpressions.MatchEvaluator] { ($block -replace "`r", '').Trim().Replace("`n", '\n') })
+    [IO.File]::WriteAllText((Join-Path $oaep 'localhost.mof'), $new, [Text.Encoding]::Unicode)
+    Remove-Item -LiteralPath $seen
+    Start-DscConfiguration -Path $oaep -Wait -Force
+    Assert (Test-Path -LiteralPath $seen) 'the resource did not run'
+    Assert ([IO.File]::ReadAllText($seen) -eq "demo|$password") 'the resource received another password'
+    if ($env:DSC_AGENT_MOF_OUT) { Copy-Item -LiteralPath (Join-Path $oaep 'localhost.mof') -Destination $env:DSC_AGENT_MOF_OUT -Force }
+
+    Write-Host '6. the LCM gets its own settings back, and the certificate goes away'
     Invoke-Agent @('lcm', 'restore')
     Assert ([string](Get-DscLocalConfigurationManager).CertificateID -eq [string]$before.CertificateID) 'CertificateID was not restored'
     $script = Join-Path $PSScriptRoot '..\..\internal\agent\scripts\agent-certificate.ps1'
