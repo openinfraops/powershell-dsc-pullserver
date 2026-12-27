@@ -113,4 +113,4 @@ The operator-side secret (`[Encrypted]` in the `.psd1`) is a separate, first lay
 - The service account needs **network access** to the Git repository and **write access** to `configuration_repo_directory` and the temporary output directory.
 - **Use only a trusted repository** — the configured compiler script is **executable code** run server-side.
 
-See [`powershell/DSCConfigurationRepo/README.md`](../../powershell/DSCConfigurationRepo/README.md) for a starter repository layout (manifest, modules, compiler script) and its priority rule.
+See [`powershell/DSCConfigurationRepo/README.md`](../../powershell/DSCConfigurationRepo/README.md) for the layouts that the compiler accepts, and [DSC configuration examples](dsc-examples.md#3-a-fleet-from-git) for a complete repository that gives one MOF per node.

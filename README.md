@@ -28,6 +28,7 @@ The full [documentation index](doc/README.md) lists every reference page, sectio
 - [What a node receives when it asks](doc/dscpull/rollout.md#7-how-the-decision-reaches-the-node)
 - [Deployment rings](doc/dscpull/rollout.md#1-what-it-does)
 - [What happens when a node registers](doc/dscpull/registration.md#registration-process)
+- [DSC configuration examples](doc/dscpull/dsc-examples.md)
 - [Renew the certificate of a node](doc/dscpull/security.md#renew-the-certificate-of-a-persistent-node)
 
 ## Integrations

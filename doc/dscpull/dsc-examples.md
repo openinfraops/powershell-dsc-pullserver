@@ -1,0 +1,109 @@
+# DSC configuration examples
+
+Ready-to-use files are in [`doc/example/dsc/`](../example/dsc). Replace the names (`contoso.com`, `WEB01`, `fileserver`) with yours.
+
+| You want to | File |
+| --- | --- |
+| Connect a node to the server | [`doc/example/dsc/lcm/PullNode.ps1`](../example/dsc/lcm/PullNode.ps1) |
+| Connect a node that has its own certificate | [`doc/example/dsc/lcm/PullNodeWithCertificate.ps1`](../example/dsc/lcm/PullNodeWithCertificate.ps1) |
+| Publish one configuration by hand | [`doc/example/dsc/simple/WebServer.ps1`](../example/dsc/simple/WebServer.ps1) |
+| Manage a fleet from Git | [`doc/example/dsc/repository/`](../example/dsc/repository) |
+
+> **What was tested.** `WebServer.ps1` and the repository were compiled with PowerShell 7.1 on Linux, the repository with the compiler script of this project. The `File` resource was a stand-in there. Nothing was applied to a Windows node, and the two `lcm` scripts were not run: try them on a test node first.
+
+## 1. Connect a node
+
+On the node, in Windows PowerShell 5.1, as Administrator:
+
+```powershell
+. .\PullNode.ps1
+PullNode -ServerUrl 'https://dsc.contoso.com:8484/PSDSCPullServer.svc' -OutputPath C:\Temp\PullNode
+Set-DscLocalConfigurationManager -Path C:\Temp\PullNode -Verbose
+Remove-Item C:\Temp\PullNode -Recurse
+```
+
+The node must trust the certificate of the server. It then appears on the Nodes page. Without a tag it stays in [quarantine](rollout.md#3-quarantine) when this is enabled: add a tag to release it.
+
+## 2. One configuration, by hand
+
+Good for a first test, without a Git repository:
+
+```powershell
+. .\WebServer.ps1
+WebServer -OutputPath .\out
+```
+
+Upload `out\WEB01.mof` on the Configurations page. The name of the file is the name of the configuration, and a node that registers as `WEB01` is linked to it. For a node that is already registered under another name, link the configuration on its page.
+
+## 3. A fleet, from Git
+
+[`doc/example/dsc/repository/`](../example/dsc/repository) describes servers by layers. The tags of a node choose its layers, and the server compiles one MOF per node.
+
+```
+definitions/
+├── os/WindowsServer2022.psd1      tag OS = WindowsServer2022
+├── environnement/prod.psd1        tag Environnement = prod
+├── environnement/rec.psd1         tag Environnement = rec
+├── hostgroup/web.psd1             tag Hostgroup = web
+├── application/intranet.psd1      tag Application = intranet
+└── node/WEB01.psd1                the node WEB01 only
+configurations/
+└── Baseline.psm1                  turns the merged layers into DSC resources
+```
+
+The layers are read in this order, and the last one wins for an entry of the same `Name`. Here, `WindowsServer2022.psd1` stops the print spooler everywhere, and `WEB01.psd1` keeps it running on `WEB01`:
+
+| Entry | WEB01 (`prod`) | WEB02 (`rec`) |
+| --- | --- | --- |
+| Telnet client, SMB1 | absent | absent |
+| Print spooler | **running** | disabled |
+| IIS and its console | present | present |
+| TLS 1.0 for the server side | off | off |
+| `APP_ENVIRONMENT` | `prod` | `rec` |
+| `C:\inetpub\intranet` | copied | copied |
+
+To use it:
+
+1. Copy the content of `doc/example/dsc/repository` to a Git repository of your own, and add the compiler script as `scripts/Compile-Configurations.ps1` (from [`powershell/DSCConfigurationRepo/scripts`](../../powershell/DSCConfigurationRepo/scripts/Compile-Configurations.ps1)).
+2. Set the repository on the Scheduler page. See [Configuration repository](configuration-repo.md#settings).
+3. Give each node its tags: `OS`, `Environnement`, `Hostgroup`, `Application`.
+4. Run the synchronisation and read its log: a node that fails to compile is only a warning.
+
+**Add a resource type.** Add a block to `Baseline.psm1`, for example for `baseline::Group`, then use `'baseline::Group' = @( @{ Name = '...' } )` in any layer. A resource that does not come with Windows also needs its module, on the server to compile and on the Modules page for the nodes.
+
+## 4. A password in a configuration
+
+Never commit a password in plain text. It is encrypted twice: in Git for the server, then in the MOF for the node.
+
+1. Once, on the server: `.\DSC-Admin-Console.exe init-secret-key`, then report the two values it prints in `config.json`.
+2. Encrypt the password with the public certificate:
+
+   ```powershell
+   Import-Module .\powershell\DSCPullServer\DSCPullServer.psd1
+   Convert-DSCPassword -Value (Read-Host 'Password') -PublicKeyPath .\dsc-secret-encryption.cer
+   ```
+3. In `definitions/application/intranet.psd1`, add `Username` and paste the result as `Password`.
+4. Connect the node with `PullNodeWithCertificate.ps1`.
+
+If the certificate of the node cannot encrypt, the compiler **removes** `Username` and `Password` and still publishes the MOF: the copy is then tried without an account. Look for `credentials will be ignored` in the log. The requirements are in [Credential encryption](configuration-repo.md#credential-encryption-per-node-certificate).
+
+## 5. The same version in `rec`, then in `prod`
+
+The `Environnement` tag can also place the nodes in their [rings](rollout.md#11-setting-up-three-rings-example):
+
+1. Create the groups `rec` and `prod`, with a rule on the tag `Environnement` for each.
+2. Make `prod` depend on `rec`.
+3. Turn on the deployment by group.
+
+A commit is then compiled for every node, and `prod` receives it once `rec` has validated it.
+
+## Good to know
+
+- **PowerShell 7 can write the properties of a resource in another order at each compilation** (seen with 7.1 and version 2.0.5 of the DSC module). The server then sees a new version for every node at each new commit, even for the nodes that the commit does not change, and the rings validate it again.
+- Keep the resources in a fixed order in your own module, as `Baseline.psm1` does with `Sort-Object`.
+- Test a change on your workstation before the push:
+
+  ```powershell
+  '{"nodes":[{"node_name":"WEB01","tags":{"OS":["WindowsServer2022"],"Hostgroup":["web"]}}]}' | Set-Content context.json
+  .\scripts\Compile-Configurations.ps1 -SourcePath . -OutputPath .\out -NodeContextPath .\context.json
+  ```

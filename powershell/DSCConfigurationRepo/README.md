@@ -2,6 +2,8 @@
 
 This directory is a starter repository layout. In production, put these files in a dedicated Git repository and point the pull server configuration at its clone URL and branch.
 
+> **For a fleet, start from [`doc/example/dsc/repository`](../../doc/example/dsc/repository)**, which uses the `definitions` layout. The manifest layout of this directory is not compiled node by node when the server synchronises several nodes, and its `Match` selectors then fail. See [DSC configuration examples](../../doc/dscpull/dsc-examples.md).
+
 ## Layout
 
 - The compiler also detects the historical `configs/definitions` + `configs/configurations` layout. It then loads the PSD1 files under `definitions/os`, `environnement`, `hostgroup`, `application` and `node`, and merges them in this order: OS, environment, hostgroups, application, component, node. Entries with the same `function::resource` key and the same `Name` are overridden by the next layer.
