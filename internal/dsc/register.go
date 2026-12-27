@@ -279,6 +279,10 @@ func (f *registerFlow) applyReregistrationPolicy() bool {
 	// agent_id (LCM state loss), the policy is applied to the existing ephemeral
 	// row (the merge target): see mergeTargetID below.
 	dec := ApplyReregistrationPolicy(f.database, f.driver, f.agentId, f.nodeName, f.thumbprint, f.ip, f.isNewNode, f.registrationType)
+	if dec.Action == ReregError {
+		http.Error(f.w, "Internal server error", http.StatusInternalServerError)
+		return false
+	}
 	if dec.Action == ReregReject {
 		logs.Warnf("[REREGISTRATION] Rejected re-registration of node agent_id=%s node_name=%s (mode=%s)", f.agentId, f.nodeName, dec.Mode)
 		http.Error(f.w, "Forbidden: re-registration of this node is rejected by policy", http.StatusForbidden)
@@ -308,6 +312,10 @@ func (f *registerFlow) applyReregistrationPolicy() bool {
 	}
 	if mergeTargetID != "" {
 		dec = ApplyReregistrationPolicy(f.database, f.driver, mergeTargetID, f.nodeName, f.thumbprint, f.ip, false, f.registrationType)
+		if dec.Action == ReregError {
+			http.Error(f.w, "Internal server error", http.StatusInternalServerError)
+			return false
+		}
 		if dec.Action == ReregReject {
 			logs.Warnf("[REREGISTRATION] Rejected registration of agent_id=%s under the name of node agent_id=%s node_name=%s (mode=%s)", f.agentId, mergeTargetID, f.nodeName, dec.Mode)
 			http.Error(f.w, "Forbidden: re-registration of this node is rejected by policy", http.StatusForbidden)

@@ -459,6 +459,12 @@ See "Upgrade by a DBA" in `doc/installation.md`.
 - A task that crashes is recorded as an error instead of stopping the server.
 - The trash is purged on SQLite, including the nodes deleted before this version.
 
+### Fixes made between rc6 and 2.0.0
+
+- **A re-registration is refused when its policy cannot be read.** A database error at that
+  moment let the registration continue. The server now answers `500` and changes nothing;
+  the node can register again.
+
 ## Upgrade notes
 
 The default of a setting differs between a **fresh 2.0.0 install** and an
