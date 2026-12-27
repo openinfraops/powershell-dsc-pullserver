@@ -91,7 +91,9 @@ changing them will need a new major version:
 `503` per the breaking changes above. `DELETE /api/v1/groups/{id}` may return `409`,
 `POST /api/v1/rollout/gates/{id}/force` may return `409` when a configuration is
 published at the same moment, and the `status` returned by `POST /api/v1/rollout/gates/{id}/unfreeze` is the real
-state of the gate, no longer always `open`.
+state of the gate, no longer always `open`. `DELETE /api/v1/configuration_models/{id}`
+now also returns `403` when a node uses the configuration under a name that differs
+only by case (previously it deleted the configuration on SQLite).
 
 ## Changes
 
@@ -464,6 +466,11 @@ See "Upgrade by a DBA" in `doc/installation.md`.
 - **A re-registration is refused when its policy cannot be read.** A database error at that
   moment let the registration continue. The server now answers `500` and changes nothing;
   the node can register again.
+- **A configuration in use can no longer be deleted under a differently-cased name.**
+  The delete check compared the node's configuration name case-sensitively on SQLite,
+  while the rest of the server ignores case, so a node linked to `DC01` did not protect
+  the stored `dc01` configuration. The check is now case-insensitive and answers `403`
+  whenever a node uses the configuration, whatever the case of its name.
 
 ## Upgrade notes
 
