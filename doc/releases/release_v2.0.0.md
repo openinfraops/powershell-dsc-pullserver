@@ -32,8 +32,6 @@ refuse to start against a database that is already newer than the binary.
   ([#56](https://github.com/openinfraops/powershell-dsc-pullserver/issues/56)).
 - The rollout monitor runs many queries per node ([#15](https://github.com/openinfraops/powershell-dsc-pullserver/issues/15)). On a large fleet, check that a
   pass stays well under a minute.
-- On SQLite, a configuration in use can be deleted when the name linked to the node differs
-  by case ([#58](https://github.com/openinfraops/powershell-dsc-pullserver/issues/58)).
 - `uninstall-windows.ps1 -KeepConfig` may stop halfway ([#60](https://github.com/openinfraops/powershell-dsc-pullserver/issues/60)). Copy `config.json` by hand
   before you uninstall.
 - The server does not start when SAML is enabled and the identity provider cannot be reached
