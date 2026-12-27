@@ -342,7 +342,7 @@ jobs:
         # Pinned to the commit of the v3 tag to prevent a supply-chain attack if
         # the action's floating major tag were ever repointed at a compromised
         # revision. See https://github.com/softprops/action-gh-release/releases/tag/v3.0.6
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3
         with:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}
