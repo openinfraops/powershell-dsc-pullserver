@@ -7,9 +7,9 @@ This document lists the REST endpoints exposed under `/api/v1/` by the DSC Pull 
 ## Authentication
 
 ### POST `/api/v1/login`
-- Authenticates a user, returns a JWT.
+- Authenticates a user and opens a console session. The session is in the cookie `jwt_token` (`HttpOnly`), not in the body. A script should use an API token instead.
 - Body: `{ "username": "...", "password": "..." }`
-- Response: `{ "token": "..." }`
+- Response: `{ "expires_at": int, "session_expires_at": int, "session_max_expires_at": int, "session_idle_minutes": int }`. Dates are Unix timestamps in seconds.
 - Returns `413` for a body over 8 KiB, `400` for a user name over 255 bytes.
 
 > **Brute-force protection:** this endpoint is rate-limited per client IP. After **5 failed attempts** on the same account, or **20** in all, within a **15-minute window**, further attempts from that IP return **HTTP 429** with `Retry-After: 900`. A successful login clears only the failures of the same account from that IP.
@@ -36,6 +36,166 @@ Authorization: Token <your-api-token>
 ```
 
 Both JWT and API tokens grant access to the API according to the user's permissions. Never share your tokens. Tokens should be sent with every request to endpoints that require authentication.
+
+---
+
+## Return codes
+
+### What each code means
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `200` | Done. The body holds the result | – |
+| `201` | Created | – |
+| `202` | Accepted: the work continues in the background | Check the result later |
+| `204` | Done, nothing to return | – |
+| `400` | The request is not valid: field missing, wrong format, unknown value | Correct the request |
+| `401` | You are not signed in: no token, or a token that is wrong, expired or revoked, or an inactive account | Sign in again or change the token |
+| `403` | You are signed in, but **you are not allowed** to do this | Use an account with the right role |
+| `404` | The object does not exist. Also the answer for an address, or a method, that the API does not have | Check the identifier, the address and the method |
+| `409` | You are allowed, but **not right now**: the current state prevents it, or the change needs a confirmation | Read the message, then solve the conflict or confirm |
+| `413` | The body is too large (sign-in only) | – |
+| `429` | Too many failed sign-ins | Wait for the time given in `Retry-After` |
+| `500` | The server failed. The detail is in its log, not in the answer | Read the log of the server |
+| `503` | The server cannot check the session because the database does not answer | Try again later |
+
+An error is a short text, except the `409` that ask for a confirmation: they return JSON.
+
+Every route that needs a sign-in can answer `401`, `500` and, with a console session, `503`.
+Every route reserved to the administrators answers `403` to the other users. The tables below do
+not repeat them.
+
+### `409`: conflict or confirmation
+
+| Route | Reason | How to continue |
+|---|---|---|
+| `PUT /users/{id}`, `DELETE /users/{id}`, `POST /users/{id}/active` | It would remove the last active administrator | Give the role to another account first |
+| `POST /agents/preenroll`, `PUT /agents/{id}/tags`, `PUT /agents/bulk/tags` | The tag would match the rules of several rings | Send `confirm_overlap: true` |
+| `PUT /groups/{id}`, `PUT /groups/rules/{ruleId}` | Nodes would move to another ring (`would_move` gives how many) | Send `confirm_change: true` |
+| `DELETE /groups/{id}` | Another ring depends on this one | Remove that dependency first |
+| `POST /rollout/gates/{id}/force` | A configuration was published at the same moment | Check the ring, then try again |
+| `POST /rollout/gates/{id}/approve` | The ring is not waiting for an approval, has no node, or a configuration was published at the same moment | Check the state of the ring |
+| `POST /rollout/gates/{id}/unapprove` | There is no approval to cancel, or a node already received the version | – |
+| `POST /agents/{id}/approve-reregistration` | The node presented another certificate since | Read the new certificate and approve again |
+| `PUT /dsc/settings` | The change would quarantine nodes, or concerns SAML accounts with a mutable identifier | Send the confirmation count given in the answer |
+| `POST /modules/upload` (`.nupkg`) | This module and version already exist | Delete it first, or upload another version |
+
+### Codes of each route
+
+The paths start with `/api/v1`. "OK" is the code of a success.
+
+| Route | OK | Errors |
+|---|---|---|
+| **Sign-in** | | |
+| `POST /login` | `200` | `400`, `401`, `413`, `429` |
+| `POST /logout` | `204` | – |
+| `POST /session/refresh` | `200` | – |
+| **Users and tokens** | | |
+| `GET /users`, `GET /user_roles` | `200` | – |
+| `GET /users/{id}` | `200` | `404` |
+| `POST /users` | `200` | `400` |
+| `PUT /users/{id}` | `200` | `400`, `409` |
+| `DELETE /users/{id}`, `POST /users/{id}/active` | `204` | `409` |
+| `POST /users/{id}/password` | `204` | `400` |
+| `GET /my` | `200` | `404` |
+| `GET /users/{id}/tokens` | `200` | `403` for the tokens of someone else |
+| `POST /users/{id}/tokens` | `200` | `400`, `403` |
+| `POST /users/{id}/tokens/{tokenid}/revoke`, `DELETE /users/{id}/tokens/{tokenid}` | `204` | `403` |
+| **Nodes** | | |
+| `GET /agents`, `GET /agents/export` | `200` | `400` for a filter that is not valid |
+| `GET /agents/{id}` | `200` | `404` |
+| `DELETE /agents/{id}`, `POST /agents/{id}/restore`, `POST /agents/{id}/purge` | `200` | `404` |
+| `POST /agents/preenroll` | `200` | `400`, `409` |
+| `POST /agents/{id}/recompile` | `202` | `404` |
+| `PUT /agents/{id}/maintenance`, `PUT /agents/{id}/persistent` | `200` | `400`, `404` |
+| `POST`, `DELETE /agents/{id}/rotate-certificate` | `200` | `400`, `404` |
+| `POST /agents/{id}/approve-reregistration` | `200` | `400`, `404`, `409` |
+| `POST /agents/{id}/reject-reregistration` | `200` | `404` |
+| `POST /agents/{id}/reregistration-window` | `200` | `400`, `404` |
+| `GET /agents/{id}/configs` | `200` | – |
+| `POST /agents/{id}/configs` | `201` | `400` |
+| `DELETE /agents/{id}/configs` | `204` | `400` |
+| `GET /agents/{id}/tags`, `GET /agents/tags/options` | `200` | – |
+| `PUT /agents/{id}/tags` | `204` | `400`, `409` |
+| `DELETE /agents/{id}/tags` | `204` | `400` |
+| `GET /agents/{id}/group`, `GET /agents/{id}/audit` | `200` | – |
+| `PUT /agents/{id}/group` | `204` | `400` |
+| `GET /agents/{id}/reports`, `GET /agents/{id}/reports/export` | `200` | – |
+| `GET /agents/{id}/reports/latest`, `GET /agents/{id}/reports/{jobid}` | `200` | `404` |
+| `POST /agents/bulk/recompile`, `/bulk/trash`, `/bulk/restore` | `200` | `400` |
+| `PUT /agents/bulk/tags` | `200` | `400`, `409` |
+| **Configurations** | | |
+| `GET /configuration_models` | `200` | – |
+| `GET /configuration_models/{id}`, `/{id}/download` | `200` | `400`, `404` |
+| `GET /configuration_models/{id}/detail` | `200` | `404` |
+| `GET /configuration_models/{id}/diff` | `200` | `400`, `404` |
+| `POST /configuration_models` | `201`, or `200` when the MOF is the same as the current one | `400` |
+| `PUT /configuration_models/{id}` | `200` | `400` |
+| `POST /configuration_models/{id}/revert` | `200` | `400`, `404` |
+| `DELETE /configuration_models?id=` | `200` | `400`, `403` when a node uses the configuration |
+| **Modules** | | |
+| `GET /modules`, `GET /modules/{name}` | `200` | – |
+| `POST /modules/upload` | `200` | `400`, `409` |
+| `DELETE /modules/delete?id=` | `200` | `400` |
+| **Rings** | | |
+| `GET /groups`, `/groups/overlaps`, `/groups/orphaned`, `/groups/orphaned/members` | `200` | – |
+| `GET /groups/{id}` | `200` | `400`, `404` |
+| `GET /groups/{id}/members`, `GET /groups/{id}/rules`, `POST /groups/{id}/sync` | `200` | `400` |
+| `POST /groups`, `POST /groups/{id}/rules` | `200` | `400` |
+| `PUT /groups/{id}`, `DELETE /groups/{id}` | `204` | `400`, `404`, `409` |
+| `PUT /groups/rules/{ruleId}` | `204` | `400`, `409` |
+| `DELETE /groups/rules/{ruleId}` | `204` | `400` |
+| **Rollout** | | |
+| `GET /rollout` | `200` | – |
+| `GET /rollout/gates/{id}/events`, `GET /rollout/groups/{id}/dependencies` | `200` | `400` |
+| `POST /rollout/gates/{id}/force`, `/approve`, `/unapprove` | `200` | `400`, `409` |
+| `POST /rollout/gates/{id}/freeze`, `/unfreeze` | `200` | `400` |
+| `PUT /rollout/groups/{id}/policy`, `PUT /rollout/pause` | `200` | `400` |
+| `POST /rollout/groups/{id}/dependencies` | `200` | `400` |
+| `DELETE /rollout/groups/{id}/dependencies/{depId}` | `204` | `400` |
+| **Settings and tasks** | | |
+| `GET /dsc/settings`, `GET /scheduler/config`, `GET /saml/config` | `200` | – |
+| `PUT /dsc/settings` | `200` | `400`, `409` |
+| `PUT /scheduler/config` | `204` | `400` |
+| `PUT /saml/config`, `POST /saml/upload_sp_keycert` | `204` | `400` |
+| `POST /dsc/settings/persistent-rule/apply`, `/non-persistent-rule/apply` | `200` | `400` |
+| `GET /saml/enabled` | `200`, without a sign-in | – |
+| `GET /saml/userinfo` | `200` | `401` without a SAML session |
+| `GET /scheduler/tasks`, `GET /scheduler/tasks/{task}/history` | `200` | – |
+| `POST /scheduler/…/run` | `200` | `400` when the setting that the task needs is missing |
+| **Monitoring and audit** | | |
+| `GET /audit`, `/audit/export`, `/audit/export/json` | `200` | `400` for a filter that is not valid |
+| `GET /audit/filters`, `GET /drift_events`, `GET /search`, `GET /about` | `200` | – |
+| `GET /notifications`, `/notifications/summary` | `200` | – |
+| `PUT /notifications/{id}` | `200` | `400`, `404` |
+| `GET /error_groups` | `200` | `400` for a filter that is not valid |
+| `GET /error_groups/{fingerprint}` | `200` | `404` |
+| `GET /error_groups/{fingerprint}/nodes` | `200` | – |
+| `PUT /error_groups/{fingerprint}`, `/archive` | `204` | `400`, `404` |
+| **Properties** | | |
+| `GET /properties` | `200` | – |
+| `GET /properties/{id}` | `200` | `404` |
+| `POST /properties` | `200` | `400` |
+| `PUT /properties/{id}`, `DELETE /properties/{id}` | `204` | `400` |
+
+### Answers that can surprise a client
+
+- **A list for an unknown object is empty, not a `404`.** For example, the reports, the tags or the
+  configurations of a node that does not exist.
+- **A deletion or an update of an unknown identifier can be a success.** `DELETE /users/{id}`,
+  `DELETE /groups/rules/{ruleId}`, `DELETE /properties/{id}`, the revocation of a token and
+  `PUT /configuration_models/{id}` do not check that the object exists.
+- **Some errors of the request are returned as a `500`:** a user with an e-mail that already
+  exists, a ring with a name that already exists, more than 10 active tokens for a user, and the
+  deletion of a module or a configuration that does not exist.
+- **An action on several nodes answers `200` even if some of them failed.** Read `failed` and
+  `errors` in the answer.
+- **`GET /modules/{name}` answers `200` for an unknown module**, with `"available": false`.
+- **`GET /my` needs a console session.** An API token gets a `401`.
+- **A wrong method answers `404`**, not `405`.
+
+`GET /health` and `GET /metrics` are described in
+[Monitoring endpoints](dscpull/configuration.md#monitoring-endpoints).
 
 ---
 
@@ -472,11 +632,13 @@ quarantine, dependencies, matching priority) see
 ### `GET` / `POST` `/api/v1/groups`
 - `GET`: list all groups, ordered by `position`.
 - `POST`: create a group. Body: `{ "name": string, "position": int|null }`. The
-  name must be unique; an empty/duplicate name is rejected with `400`.
+  name must be unique. An empty name is rejected with `400`; a name that already
+  exists answers `500`.
 
 ### `GET` / `PUT` / `DELETE` `/api/v1/groups/{id}`
 - `GET`: read a group and its policy.
-- `PUT`: update the group (`name`, `position`).
+- `PUT`: update the group (`name`, `position`). Answers `409` when nodes would move to
+  another ring, until `confirm_change` is `true`.
 - `DELETE`: delete the group with its rules, forced assignments, policy and gate
   history. Its nodes are placed again by the remaining rules. Refused with `409`
   while another ring depends on it.
@@ -592,7 +754,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ## Configuration Models
 
 ### POST `/api/v1/configuration_models`
-- Create a configuration model (admin only).
+- Create a configuration model (admin only). Multipart form, with the MOF in the field `mof_file`. `201` when a version is created, `200` when the MOF is the same as the current one.
 
 ### GET `/api/v1/configuration_models`
 - List all models. Each model object includes `mof_sha256` (2.0.0-rc3), the uppercase SHA-256 of the stored MOF, computed once at publication so the rollout gate and `GetDscAction` do not re-read and re-hash the blob on every evaluation/node poll.
@@ -621,7 +783,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Update a model (admin only).
 
 ### DELETE `/api/v1/configuration_models`
-- Delete one or more models (admin only).
+- Delete a model (admin only). Query param: `id=<id>`. `403` when a node uses the configuration.
 
 > **Creating or deleting configuration models is restricted to administrators** (the `admin` role). This prevents low-privileged users from poisoning or removing configuration MOFs that are served to DSC nodes. `PUT` (update) and the model **upload** path are also admin-only.
 
