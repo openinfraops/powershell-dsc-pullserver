@@ -29,7 +29,7 @@ async function loadScheduler() {
         { task_name: 'log_cleanup', display_name: 'Logs', enabled: true, running: false, last_status: 'success' }
     ]);
     return {
-        lists, posts, answer, tick: () => tick(),
+        win, lists, posts, answer, tick: () => tick(),
         button: (name) => win.$('.js-task-run[data-task="' + name + '"]'),
         status: () => win.$('#scheduler-config-status').text()
     };
@@ -76,4 +76,26 @@ test('the list is not asked again while an answer is pending', async () => {
     p.lists.pop().reject({ status: 0, statusText: 'timeout' });
     p.tick();
     assert.equal(p.lists.length, 1, 'the refresh goes on after a lost answer');
+});
+
+test('a refresh during a click does not replace the button', async () => {
+    const p = await loadScheduler();
+    p.answer(false, 'idle');
+    const button = p.button(SYNC)[0];
+
+    p.tick(); p.answer(false, 'idle');
+    assert.equal(p.button(SYNC)[0], button, 'nothing changed: nothing is drawn');
+
+    const mouse = (type) => button.dispatchEvent(new p.win.MouseEvent(type, { bubbles: true }));
+    mouse('mousedown');
+    p.tick(); p.answer(false, 'success', 'done meanwhile');
+    assert.equal(p.button(SYNC)[0], button, 'the button stays while the mouse is down');
+    mouse('mouseup'); mouse('click');
+    assert.equal(p.posts.length, 1, 'the click counts');
+
+    // A refused launch gives the button back.
+    p.posts[0].d.reject({ status: 500, responseText: 'refused' });
+    await new Promise((r) => setTimeout(r, 5));
+    p.answer(false, 'success', 'done meanwhile');
+    assert.equal(p.button(SYNC).prop('disabled'), false);
 });

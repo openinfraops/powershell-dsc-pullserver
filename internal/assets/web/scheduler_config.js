@@ -254,6 +254,44 @@ $(function() {
     let tasksRequest = 0;
     let tasksLoading = false;
 
+    // The table is drawn again every second. A click is lost when its button is replaced
+    // between the press and the release: draw only what changed, and never while the
+    // mouse button is down.
+    let drawnRows = null;
+    let waitingRows = null;
+    let mouseDown = false;
+
+    function drawTasks(html) {
+        if (mouseDown) {
+            waitingRows = html;
+            return;
+        }
+        waitingRows = null;
+        if (html !== drawnRows) {
+            drawnRows = html;
+            $tasksBody.html(html);
+        }
+    }
+
+    $tasksBody.on('mousedown', function() {
+        mouseDown = true;
+    });
+    $(document).on('mouseup dragend', releaseMouse);
+    $(window).on('blur', releaseMouse);
+
+    function releaseMouse() {
+        if (!mouseDown) {
+            return;
+        }
+        // The click comes right after the release: let it go first.
+        setTimeout(function() {
+            mouseDown = false;
+            if (waitingRows !== null) {
+                drawTasks(waitingRows);
+            }
+        }, 0);
+    }
+
     function isBusy(task, request) {
         return !!(task.running || launching[task.task_name] || launched[task.task_name] >= request);
     }
@@ -283,7 +321,7 @@ $(function() {
             })
             .done(function(tasks) {
                 if (!Array.isArray(tasks) || tasks.length === 0) {
-                    $tasksBody.html('<tr><td colspan="6" class="text-center text-muted">No tasks</td></tr>');
+                    drawTasks('<tr><td colspan="6" class="text-center text-muted">No tasks</td></tr>');
                     return;
                 }
                 showOutcomes(tasks, request);
@@ -306,10 +344,10 @@ $(function() {
                         '<td>' + actions + '</td>' +
                     '</tr>';
                 }).join('');
-                $tasksBody.html(rows);
+                drawTasks(rows);
             })
             .fail(function() {
-                $tasksBody.html('<tr><td colspan="6" class="text-center text-danger">Failed to load tasks.</td></tr>');
+                drawTasks('<tr><td colspan="6" class="text-center text-danger">Failed to load tasks.</td></tr>');
             });
     }
 
@@ -369,6 +407,8 @@ $(function() {
             return;
         }
         launching[taskName] = true;
+        drawnRows = null; // the button changes below: the next answer draws it again
+        waitingRows = null;
         $tasksBody.find('.js-task-run').filter(function() {
             return $(this).data('task') === taskName;
         }).prop('disabled', true);
