@@ -559,14 +559,31 @@ $(document).ready(function() {
         }
     });
 
+    // The purge runs in the background: show its outcome when it ends.
+    function waitForPurge() {
+        $.get('/api/v1/scheduler/tasks')
+            .done(function(tasks) {
+                const task = (tasks || []).find(function(t) { return t.task_name === 'agent_purge'; });
+                if (task && task.running) {
+                    setTimeout(waitForPurge, 1000);
+                    return;
+                }
+                const failed = task && task.last_status === 'error';
+                alert((failed ? 'Purge error: ' : '') + ((task && task.last_message) || 'Trash purged.'));
+                dataTable.ajax.reload(null, false);
+            })
+            .fail(function(xhr) {
+                alert('Purge error: ' + (xhr.responseText || xhr.status));
+            });
+    }
+
     $('#purge-trash-btn').click(function() {
         if (!confirm('Permanently purge all trashed nodes beyond the retention period?')) return;
         $.ajax({
             url: '/api/v1/scheduler/agent-purge/run',
             method: 'POST',
-            success: function(res) {
-                alert(res && typeof res.purged !== 'undefined' ? ('Purged ' + res.purged + ' node(s).') : 'Trash purged.');
-                dataTable.ajax.reload(null, false);
+            success: function() {
+                waitForPurge();
             },
             error: function(xhr) {
                 alert('Purge error: ' + (xhr.responseText || xhr.status));

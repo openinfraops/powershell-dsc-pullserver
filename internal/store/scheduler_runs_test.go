@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 )
@@ -49,6 +50,14 @@ func checkManualRun(t *testing.T, db *sql.DB, driver string) {
 	must(err)
 	if len(runs) != 2 || runs[0].TriggerSource != "manual" || runs[0].Message != "manual ok" || runs[1].Message != "automatic failed" || runs[1].Status != "error" {
 		t.Errorf("history = %+v", runs)
+	}
+
+	// An error longer than the column: the run ends all the same, with a short message.
+	must(BeginManualTaskRun(db, driver, "job", "Job", start.Add(4*time.Minute)))
+	must(CompleteManualTaskRun(db, driver, "job", "error", strings.Repeat("é", 508)+strings.Repeat("😀", 300), start.Add(5*time.Minute)))
+	want := strings.Repeat("é", 508) + "..."
+	if got := task(); got.LastStatus != "error" || got.LastMessage != want {
+		t.Errorf("status = %q, message of %d characters", got.LastStatus, len([]rune(got.LastMessage)))
 	}
 
 	// A task that never ran: the manual run creates it, without a date.

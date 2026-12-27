@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 type SchedulerTaskInfo struct {
@@ -19,6 +20,9 @@ type SchedulerTaskInfo struct {
 	// the config) so the Scheduler page can display the enabled state without
 	// exposing the (secret-bearing) scheduler configuration to non-admin users.
 	Enabled bool `json:"enabled"`
+	// Running reports whether a run is in progress on this server. Populated by the API
+	// handler too.
+	Running bool `json:"running"`
 }
 
 type SchedulerTaskRun struct {
@@ -153,10 +157,28 @@ func CompleteManualTaskRun(db *sql.DB, driver, taskName, status, message string,
 	return finishTaskRun(db, driver, taskName, true, status, message, finishedAt)
 }
 
+// maxTaskMessage is the size of the message columns on SQL Server, NVARCHAR(512), in
+// UTF-16 units. A longer message would make the update fail, and the run would stay
+// "running". The whole error is in the log.
+const maxTaskMessage = 512
+
+func shortTaskMessage(message string) string {
+	units := utf16.Encode([]rune(message))
+	if len(units) <= maxTaskMessage {
+		return message
+	}
+	units = units[:maxTaskMessage-3]
+	if utf16.IsSurrogate(rune(units[len(units)-1])) && units[len(units)-1] < 0xDC00 {
+		units = units[:len(units)-1] // do not cut a character in two
+	}
+	return string(utf16.Decode(units)) + "..."
+}
+
 // finishTaskRun closes the latest open run, manual or not: an automatic run and a
 // manual one can overlap, and each must close its own line of the history.
 func finishTaskRun(db *sql.DB, driver, taskName string, manual bool, status, message string, finishedAt time.Time) error {
 	finished := tsValue(driver, finishedAt)
+	message = shortTaskMessage(message)
 	source := `trigger_source <> ?`
 	if manual {
 		source = `trigger_source = ?`
