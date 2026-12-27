@@ -82,6 +82,41 @@ The sync flow:
 >
 > To match this, the **node compilation context is resolved lazily** on the scheduled worker: each node's properties/tags (`Node properties resolved`) are read **only when the repository has changed and a compilation is about to run**. When the repository is up to date (the common case), the periodic worker makes **no** per-node resolution pass.
 
+### When the synchronisation stays in error
+
+The server only moves its local copy **forward** on the branch. It never rewrites or
+overwrites it, so these cases need an action from an administrator. The error is in the
+history of the task, on the Scheduler page:
+
+| What happened | Error |
+|---|---|
+| The history of the branch was rewritten (forced push, amended commit, rebase) | `fast-forward branch "main": non-fast-forward update` |
+| The URL of the repository was changed | `repository origin does not match configured URL` |
+| The branch to synchronise was changed | `checkout branch "prod": reference not found` |
+| A file of the local copy was changed by hand | `fast-forward branch "main": worktree contains unstaged changes` |
+
+Until it is fixed, no new commit is imported and no node can be compiled again. The nodes
+keep the configuration that the server already has.
+
+**To fix it**, delete the local copy: the server clones the repository again.
+
+1. Check that the repository, the branch and its last commit are the right ones. After a
+   forced push, make sure that it was intended.
+2. Stop the service.
+3. Delete the directory set in `configuration_repo_directory`. A relative path starts from the
+   directory of the executable: by default, `data\configuration-repository` in the
+   installation directory. It only holds the copy of the repository: the database, the nodes
+   and the published configurations are not in it.
+4. Start the service. The synchronisation runs at start-up when it is enabled, with the new URL
+   or the new branch. Otherwise, run "Configuration repository sync" from the Scheduler page.
+
+The new commit is then compiled for **all** the nodes. A configuration that changed gets a new
+version and goes through the rings, like any commit. As usual, a MOF with encrypted credentials
+is a new version at each compilation.
+
+To avoid this, protect the branch against forced pushes in your Git server, and undo a commit
+with `git revert`, which adds a commit instead of removing one.
+
 ### Credential encryption (per-node certificate)
 
 When compiling a node's configuration, the server supplies the node's **certificate DER** (base64, from `agents.certificate_der` — captured at registration over mTLS) in the compilation context (`certificate_der`). The compiler writes it to a temporary `.cer`, and passes it to DSC as `CertificateFile` via `-ConfigurationData`, so DSC **encrypts every `[PSCredential]`/`[SecureString]` in the MOF** with the node's public certificate (CMS envelope). The node, holding the matching private key, decrypts it at apply time; `PSDscAllowPlainTextPassword` stays `$false` (no plaintext in the MOF).
