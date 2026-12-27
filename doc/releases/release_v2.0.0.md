@@ -36,6 +36,21 @@ refuse to start against a database that is already newer than the binary.
   before you uninstall.
 - The server does not start when SAML is enabled and the identity provider cannot be reached
   ([#61](https://github.com/openinfraops/powershell-dsc-pullserver/issues/61)).
+- A module can be deleted while a configuration still needs it ([#72](https://github.com/openinfraops/powershell-dsc-pullserver/issues/72)).
+  A node that does not have it yet can then no longer apply its configuration. Check the
+  configurations that use a module before you delete it.
+- An empty file, or any text in a file named `.mof`, is accepted as a configuration
+  ([#69](https://github.com/openinfraops/powershell-dsc-pullserver/issues/69)). Check the file before
+  you upload it. An empty MOF that comes from the Git compilation is refused.
+- `PUT /api/v1/configuration_models/{id}` keeps neither the previous version nor an audit
+  entry ([#67](https://github.com/openinfraops/powershell-dsc-pullserver/issues/67)). Upload the new
+  version with `POST` instead. The console does not use this route.
+- With PowerShell 7, an unrelated commit can publish a new version of configurations that
+  did not change ([#70](https://github.com/openinfraops/powershell-dsc-pullserver/issues/70)). Their
+  nodes download again and the rings start a new deployment.
+- A running synchronisation cannot be stopped from the console
+  ([#95](https://github.com/openinfraops/powershell-dsc-pullserver/issues/95)). It ends by itself after
+  5 minutes for the Git step, or 30 minutes for the compilation.
 
 ## Breaking changes
 
