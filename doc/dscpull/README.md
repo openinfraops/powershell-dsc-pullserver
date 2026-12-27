@@ -2,6 +2,8 @@
 
 This section details the operation, installation, and security of the DSC Pull Server.
 
+![Overview: console, scheduler, DSC endpoint and database, with what connects to them](../img/diagrams/overview.png)
+
 ## Table of Contents
 - [Configuration](configuration.md)
     - Edit the `config.json` file to set up the database, web access, SAML/JWT authentication, and certificate paths according to your environment. For the **exhaustive per-key reference** of every section (`database`, `dsc_pullserver`, `web_ui`, `saml`, `syslog`), see [Configuration reference](../Configuration.md).

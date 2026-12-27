@@ -4,6 +4,8 @@ This page explains how to register nodes (agents) with the DSC Pull Server.
 
 ## Registration Process
 
+![Decisions of the server when a node registers](../img/diagrams/registration.png)
+
 1. **Obtain the registration key:**
    - The registration key is defined in the `config.json` file under the `dsc_pullserver` section (option: `registrationKey`).
 

@@ -49,6 +49,8 @@ Web UI: the Scheduler page lives on **`/web/scheduler`** (any authenticated user
 
 ## Compiler contract
 
+![From a Git commit to the nodes: synchronisation, compilation, import, publication](../img/diagrams/configuration-flow.png)
+
 The sync flow:
 
 1. Clones/fetches the configured `configuration_repo_branch` into `configuration_repo_directory`.

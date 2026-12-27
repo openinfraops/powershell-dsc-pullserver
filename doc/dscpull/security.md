@@ -183,6 +183,8 @@ With `deny`, the default, a persistent node that registers with a **new** certif
 3. Check the thumbprint and the IP of the request on the node page, then approve it. The node is refused with its new certificate until then, and its configuration is compiled again afterwards.
 4. Set the mode back to `deny` when every node is done.
 
+![Renewal with the approval mode, between the administrator, the server and the node](../img/diagrams/certificate-renewal.png)
+
 `window` also works, without a check of the thumbprint: open a window for the node, then renew. While the window is open, anyone who holds the registration key can take the identity of that node, so keep it short. In this mode a node without an open window cannot register again at all, even with the same certificate.
 
 Try it on one test node first. If its configuration holds encrypted credentials, the new MOF is a new version for the gates: when the ring of the node is closed, the node waits for it.

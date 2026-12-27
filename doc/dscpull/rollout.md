@@ -9,17 +9,9 @@ This page explains how the server decides **which node receives a new configurat
 
 Without the rollout, every node receives a new configuration as soon as it is compiled. With the rollout, the server still compiles everything at once, but it **serves** each node's configuration only when that node's *ring* is allowed to receive it.
 
-```
-git sync / upload  →  all MOFs compiled and published
-                              │
-          node pulls (GetDscAction)
-                              │
-        ┌─────────────────────┴──────────────────────┐
-        │ is the node quarantined?  → nothing served  │
-        │ is its ring's gate open?  → serve the update│
-        │ gate closed / frozen?     → keep the current│
-        └─────────────────────────────────────────────┘
-```
+![Three rings: dev and rec are open, prod waits for the last node of rec](../img/diagrams/deployment-rings.png)
+
+The checks made at each request are in [§7](#7-how-the-decision-reaches-the-node).
 
 Two ideas are independent and should not be confused:
 
@@ -301,6 +293,8 @@ detail the "Approve promotion" button is shown only in `manual_wait`, and
 "Undo approval" only while the ring is open through an approval (not a force).
 
 ## 7. How the decision reaches the node
+
+![Checks made when a node asks for its configuration, in order](../img/diagrams/pull-decision.png)
 
 1. A background task, the **rollout monitor**, evaluates every gated ring and writes the decision to the database. It runs every `rollout_monitor_interval_mins` (default 1) and **only while `group_deployment_enabled` is on**.
 2. When a node pulls (`GetDscAction`), the server reads the node's cached ring and that ring's stored decision. It does not recompute anything per node, so the cost does not grow with the size of the ring.

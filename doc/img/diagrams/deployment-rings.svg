@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" width="1100" height="560" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Deployment rings: a new version moves one ring at a time">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker><marker id="s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0L0 5L10 10z" fill="#334155"/></marker></defs>
+<rect width="1100" height="560" fill="#ffffff"/>
+<text x="30" y="44" font-size="24" font-weight="700" fill="#0f172a" text-anchor="start">Deployment rings: a new version moves one ring at a time</text>
+<rect x="40" y="130" width="270" height="190" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="175" y="165" font-size="22" font-weight="700" fill="#0f172a" text-anchor="middle">dev</text>
+<circle cx="127.0" cy="205" r="17" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="127.0" y="211" font-size="14" font-weight="700" fill="#0b3d1e" text-anchor="middle">v2</text>
+<circle cx="175.0" cy="205" r="17" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="175.0" y="211" font-size="14" font-weight="700" fill="#0b3d1e" text-anchor="middle">v2</text>
+<circle cx="223.0" cy="205" r="17" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="223.0" y="211" font-size="14" font-weight="700" fill="#0b3d1e" text-anchor="middle">v2</text>
+<text x="175" y="255" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">3 of 3 validated</text>
+<rect x="85" y="272" width="180" height="36" rx="18" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="175.0" y="296.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">gate open</text>
+<rect x="415" y="130" width="270" height="190" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="550" y="165" font-size="22" font-weight="700" fill="#0f172a" text-anchor="middle">rec</text>
+<circle cx="502.0" cy="205" r="17" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="502.0" y="211" font-size="14" font-weight="700" fill="#0b3d1e" text-anchor="middle">v2</text>
+<circle cx="550.0" cy="205" r="17" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="550.0" y="211" font-size="14" font-weight="700" fill="#0b3d1e" text-anchor="middle">v2</text>
+<circle cx="598.0" cy="205" r="17" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+<text x="598.0" y="211" font-size="14" font-weight="700" fill="#53290a" text-anchor="middle">v1</text>
+<text x="550" y="255" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">2 of 3 validated</text>
+<rect x="460" y="272" width="180" height="36" rx="18" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="550.0" y="296.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">gate open</text>
+<rect x="790" y="130" width="270" height="190" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="925" y="165" font-size="22" font-weight="700" fill="#0f172a" text-anchor="middle">prod</text>
+<circle cx="853.0" cy="205" r="17" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+<text x="853.0" y="211" font-size="14" font-weight="700" fill="#53290a" text-anchor="middle">v1</text>
+<circle cx="901.0" cy="205" r="17" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+<text x="901.0" y="211" font-size="14" font-weight="700" fill="#53290a" text-anchor="middle">v1</text>
+<circle cx="949.0" cy="205" r="17" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+<text x="949.0" y="211" font-size="14" font-weight="700" fill="#53290a" text-anchor="middle">v1</text>
+<circle cx="997.0" cy="205" r="17" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+<text x="997.0" y="211" font-size="14" font-weight="700" fill="#53290a" text-anchor="middle">v1</text>
+<text x="925" y="255" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">waits: rec is at 67%</text>
+<rect x="835" y="272" width="180" height="36" rx="18" fill="#fee2e2" stroke="#b91c1c" stroke-width="2"/>
+<text x="925.0" y="296.0" font-size="16" font-weight="400" fill="#5f1212" text-anchor="middle">gate closed</text>
+<text x="40" y="95" font-size="17" font-weight="400" fill="#0f172a" text-anchor="start">Example: v2 was published, and each ring needs 100% of the ring before it.</text>
+<path d="M310 225 L415 225" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<path d="M685 225 L790 225" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)" stroke-dasharray="7 5"/>
+<rect x="40" y="360" width="1020" height="165" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="65" y="392" font-size="18" font-weight="700" fill="#0f172a" text-anchor="start">A ring opens when:</text>
+<text x="65" y="420" font-size="17" font-weight="400" fill="#0f172a" text-anchor="start">•  every ring before it is open and has enough validated nodes</text>
+<text x="65" y="446" font-size="17" font-weight="400" fill="#0f172a" text-anchor="start">•  its observation time is over, if there is one</text>
+<text x="65" y="472" font-size="17" font-weight="400" fill="#0f172a" text-anchor="start">•  an administrator approved the version, if the ring is in manual mode</text>
+<text x="65" y="498" font-size="17" font-weight="400" fill="#0f172a" text-anchor="start">•  nothing holds it: no freeze, no global pause, not too many failures</text>
+</svg>

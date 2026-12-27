@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="DSC Pull Server: overview">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker><marker id="s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0L0 5L10 10z" fill="#334155"/></marker></defs>
+<rect width="1100" height="640" fill="#ffffff"/>
+<text x="30" y="44" font-size="24" font-weight="700" fill="#0f172a" text-anchor="start">DSC Pull Server: overview</text>
+<rect x="385" y="80" width="330" height="530" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="550" y="112" font-size="20" font-weight="700" fill="#0f172a" text-anchor="middle">DSC Pull Server</text>
+<rect x="405" y="124" width="290" height="349" rx="12" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<rect x="425" y="137" width="250" height="85" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="550.0" y="174.5" font-size="18" font-weight="700" fill="#0f2a5c" text-anchor="middle">Web console and API</text>
+<text x="550.0" y="196.5" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">port 443</text>
+<rect x="425" y="255" width="250" height="85" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="550.0" y="292.5" font-size="18" font-weight="700" fill="#0f2a5c" text-anchor="middle">Scheduler</text>
+<text x="550.0" y="314.5" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">sync, compile, ring gates</text>
+<rect x="425" y="375" width="250" height="85" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="550.0" y="412.5" font-size="18" font-weight="700" fill="#0f2a5c" text-anchor="middle">DSC endpoint</text>
+<text x="550.0" y="434.5" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">port 8484</text>
+<rect x="425" y="515" width="250" height="75" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="550.0" y="547.5" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">Database</text>
+<text x="550.0" y="569.5" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">SQLite or SQL Server</text>
+<path d="M550 473 L550 515" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)" marker-start="url(#s)"/>
+<rect x="30" y="95" width="245" height="70" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="152.5" y="125.0" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">Administrators</text>
+<text x="152.5" y="147.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">browser</text>
+<path d="M275 130 L330 130 L330 165 L425 165" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="30" y="185" width="245" height="70" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="152.5" y="215.0" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">Terraform, Zabbix</text>
+<text x="152.5" y="237.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">API token</text>
+<path d="M275 220 L345 220 L345 195 L425 195" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="30" y="275" width="245" height="85" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="152.5" y="301.5" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">Git repository</text>
+<text x="152.5" y="323.5" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">configurations (.psd1)</text>
+<text x="152.5" y="345.5" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">and modules (.psm1)</text>
+<path d="M275 317 L425 317" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="330" y="309" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">sync</text>
+<rect x="830" y="95" width="240" height="85" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="950.0" y="132.5" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">Identity provider</text>
+<text x="950.0" y="154.5" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">SAML sign-in (optional)</text>
+<path d="M675 155 L830 155" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)" marker-start="url(#s)"/>
+<rect x="830" y="340" width="240" height="155" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="950.0" y="379.5" font-size="18" font-weight="700" fill="#0b3d1e" text-anchor="middle">Windows nodes (LCM)</text>
+<text x="950.0" y="401.5" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">register</text>
+<text x="950.0" y="423.5" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">pull configurations</text>
+<text x="950.0" y="445.5" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">and modules</text>
+<text x="950.0" y="467.5" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">send reports</text>
+<path d="M830 417 L675 417" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="772" y="407" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">mTLS</text>
+<text x="950" y="525" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">The nodes always</text>
+<text x="950" y="547" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">start the exchange.</text>
+</svg>

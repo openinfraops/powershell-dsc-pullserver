@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 708" width="1000" height="708" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="From a Git commit to the nodes">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker><marker id="s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0L0 5L10 10z" fill="#334155"/></marker></defs>
+<rect width="1000" height="708" fill="#ffffff"/>
+<text x="30" y="44" font-size="24" font-weight="700" fill="#0f172a" text-anchor="start">From a Git commit to the nodes</text>
+<rect x="60" y="80" width="440" height="60" rx="30" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="280.0" y="116.0" font-size="18" font-weight="700" fill="#0b3d1e" text-anchor="middle">A commit is pushed to the Git repository</text>
+<path d="M280 140 L280 186" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="60" y="186" width="440" height="72" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="280.0" y="217.0" font-size="18" font-weight="700" fill="#0f2a5c" text-anchor="middle">Synchronisation</text>
+<text x="280.0" y="239.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">every hour by default, or by hand</text>
+<path d="M280 258 L280 304" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="60" y="304" width="440" height="94" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="280.0" y="335.0" font-size="18" font-weight="700" fill="#0f2a5c" text-anchor="middle">Compilation with PowerShell</text>
+<text x="280.0" y="357.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">one MOF per node; its secrets are</text>
+<text x="280.0" y="379.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">encrypted with its own certificate</text>
+<path d="M280 398 L280 444" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="60" y="444" width="440" height="94" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="280.0" y="475.0" font-size="18" font-weight="700" fill="#0f2a5c" text-anchor="middle">Import into the database</text>
+<text x="280.0" y="497.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">a MOF that did not change</text>
+<text x="280.0" y="519.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">is not a new version</text>
+<path d="M280 538 L280 584" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="60" y="584" width="440" height="94" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="280.0" y="615.0" font-size="18" font-weight="700" fill="#0b3d1e" text-anchor="middle">New versions published</text>
+<text x="280.0" y="637.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">each ring receives them</text>
+<text x="280.0" y="659.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">when its gate opens</text>
+<path d="M500 222.0 L620 222.0" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)" stroke-dasharray="7 5"/>
+<rect x="620" y="189.0" width="350" height="66" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="795.0" y="217.0" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">No new commit</text>
+<text x="795.0" y="239.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">nothing is compiled</text>
+<path d="M500 351.0 L620 351.0" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)" stroke-dasharray="7 5"/>
+<rect x="620" y="307.0" width="350" height="88" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+<text x="795.0" y="335.0" font-size="18" font-weight="700" fill="#53290a" text-anchor="middle">Some nodes fail</text>
+<text x="795.0" y="357.0" font-size="16" font-weight="400" fill="#53290a" text-anchor="middle">they keep their version and are</text>
+<text x="795.0" y="379.0" font-size="16" font-weight="400" fill="#53290a" text-anchor="middle">not retried; the others are published</text>
+<path d="M500 491.0 L620 491.0" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)" stroke-dasharray="7 5"/>
+<rect x="620" y="447.0" width="350" height="88" rx="10" fill="#fee2e2" stroke="#b91c1c" stroke-width="2"/>
+<text x="795.0" y="475.0" font-size="18" font-weight="700" fill="#5f1212" text-anchor="middle">The script or the import fails</text>
+<text x="795.0" y="497.0" font-size="16" font-weight="400" fill="#5f1212" text-anchor="middle">the commit is tried again</text>
+<text x="795.0" y="519.0" font-size="16" font-weight="400" fill="#5f1212" text-anchor="middle">at the next synchronisation</text>
+<path d="M500 631.0 L620 631.0" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)" stroke-dasharray="7 5"/>
+<rect x="620" y="587.0" width="350" height="88" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="795.0" y="615.0" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">Without rings</text>
+<text x="795.0" y="637.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">every node takes its version</text>
+<text x="795.0" y="659.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">at its next request</text>
+</svg>
