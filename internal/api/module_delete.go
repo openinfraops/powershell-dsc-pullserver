@@ -26,7 +26,7 @@ func findConfigsUsingModule(db *sql.DB, modName, modVersion string) ([]string, e
 		var cfgName string
 		var mofBytes []byte
 		if err := rows.Scan(&cfgName, &mofBytes); err != nil {
-			continue
+			return nil, err
 		}
 		for _, m := range parseModulesFromMOFBytes(mofBytes) {
 			n, _ := m["name"].(string)
@@ -67,7 +67,7 @@ func ModuleDeleteHandler(db *sql.DB) http.HandlerFunc {
 			w.Write([]byte("DB error: unable to check configuration dependencies"))
 			return
 		} else if len(usedBy) > 0 {
-			http.Error(w, fmt.Sprintf("Cannot delete module %s v%s: still required by configuration(s): %s", modName, modVersion, strings.Join(usedBy, ", ")), http.StatusForbidden)
+			http.Error(w, fmt.Sprintf("Cannot delete module %s v%s: still required by configuration(s): %s", modName, modVersion, strings.Join(usedBy, ", ")), http.StatusConflict)
 			return
 		}
 		_, err = db.Exec(`DELETE FROM modules WHERE id = ?`, id)
