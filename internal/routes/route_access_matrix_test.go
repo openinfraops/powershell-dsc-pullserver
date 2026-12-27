@@ -20,6 +20,7 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/staticassets"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/web"
@@ -131,7 +132,9 @@ const testJWTSecret = "matrix-test-shared-secret-0123456789abcdef"
 // the seeded users/tokens mid-test. A file on disk persists regardless.
 func setupMatrixDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "matrix.db"))
+	// Opened as the server does: the tasks started by the matrix write in the background,
+	// so the other requests must wait for the lock instead of failing.
+	db, err := store.OpenDB(&config.DBConfig{Driver: "sqlite", Database: filepath.Join(t.TempDir(), "matrix.db")})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
@@ -156,6 +159,7 @@ func setupMatrix(t *testing.T) (*http.ServeMux, *sql.DB, *matrixTokens) {
 		WebUI:         config.HTTPConfig{SharedAccessSecret: testJWTSecret},
 	}
 	t.Cleanup(func() { config.Current = oldCfg })
+	t.Cleanup(func() { waitForTasks(t, db) }) // before the database closes
 	testutil.CreateAuthTables(t, db)
 
 	webFS, err := fs.Sub(assets.FS, "web")
@@ -199,6 +203,26 @@ func setupMatrix(t *testing.T) (*http.ServeMux, *sql.DB, *matrixTokens) {
 	}
 
 	return mux, db, tk
+}
+
+// waitForTasks waits for the end of the tasks started by the "run" routes.
+func waitForTasks(t *testing.T, db *sql.DB) {
+	t.Helper()
+	tasks, err := store.ListSchedulerTasks(db)
+	if err != nil {
+		t.Errorf("list the tasks: %v", err)
+		return
+	}
+	deadline := time.Now().Add(time.Minute)
+	for _, task := range tasks {
+		for service.TaskRunning(task.TaskName) {
+			if time.Now().After(deadline) {
+				t.Errorf("task %q is still running", task.TaskName)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 }
 
 // seedMatrixUser inserts a user with the given role and associates a fresh API
