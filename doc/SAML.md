@@ -88,7 +88,7 @@ SAML settings are defined in `config.json` under the `saml` section:
 
 - Ensure SP certificate and key files are present and valid.
 - The `entity_id` must match the IdP configuration.
-- The IdP metadata URL must be accessible by the server.
+- The IdP metadata URL must be accessible by the server, **also at each start**: when SAML is enabled and the metadata cannot be downloaded, the server does not start, and the nodes are not served either ([#61](https://github.com/openinfraops/powershell-dsc-pullserver/issues/61)). If the IdP is down for long, set `saml.enabled` to `false` in `config.json` and start again.
 - Check server logs for SAML errors or misconfigurations.
 - User/group mapping must match the IdP's SAML attribute names and values.
 
@@ -159,4 +159,4 @@ There are two causes:
 
 ---
 
-> For more details, see the SAML configuration in `config.json` and the handler code in `handlers/saml_*.go`.
+> For more details, see the SAML configuration in `config.json` and the code in `internal/auth/saml.go` and `internal/web/saml_login.go`.

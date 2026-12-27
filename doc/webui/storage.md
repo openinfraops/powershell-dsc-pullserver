@@ -40,7 +40,7 @@ See [Configuration repository (Git) & Scheduler](../dscpull/configuration-repo.m
 
 ## Migration
 
-- Schema upgrades are applied by the built-in migration runner. Back up the database, replace the executable, then run `go-dsc-pull migrate` (or start the server, which refuses to run on an out-of-date schema). Applied migrations are recorded in the `schema_migrations` table with a checksum; a modified or newer migration is refused. The oldest supported source version is v1.16.0.
+- Schema upgrades are applied by the built-in migration runner. Back up the database, replace the executable, then run `DSC-Admin-Console.exe migrate` (or start the server, which applies the pending migrations). Applied migrations are recorded in the `schema_migrations` table with a checksum; a modified or newer migration is refused. The oldest supported source version is v1.16.0.
 - The current schema version is tracked in the `dsc_infra_info` table (`db_version`).
 - Back up the database (and the configuration-repository checkout if used) before any upgrade.
 

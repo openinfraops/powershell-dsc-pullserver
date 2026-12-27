@@ -145,6 +145,17 @@ git tag v2.0.0 <merge-commit>        # the tag commit must be on main
 git push origin v2.0.0
 ```
 
+**Merge first, then tag, and check the commit of the tag.** The guard accepts any commit that is
+on `main`, including the previous release: `v2.0.0-rc6` was tagged before its pull request was
+merged, and shipped the code of rc5. This must print the merge commit:
+
+```sh
+git fetch --tags origin
+git log -1 --oneline v2.0.0
+```
+
+A published tag is not moved: publish the next candidate instead.
+
 `release.yml` then builds the binary + PowerShell module, runs SQL Server tests,
 and publishes the GitHub release (not a pre-release) with both artifacts and the
 release-note body. Verify the release page shows both archives and the correct

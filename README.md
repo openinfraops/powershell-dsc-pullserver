@@ -20,6 +20,17 @@ Detailed documentation is organized into two main sections:
 
 The full [documentation index](doc/README.md) lists every reference page, section index and release note.
 
+## How it works
+
+![The administrators and the Git repository feed the server, and the Windows nodes pull from it](doc/img/diagrams/overview.png)
+
+- [From a Git commit to the nodes](doc/dscpull/configuration-repo.md#compiler-contract)
+- [What a node receives when it asks](doc/dscpull/rollout.md#7-how-the-decision-reaches-the-node)
+- [Deployment rings](doc/dscpull/rollout.md#1-what-it-does)
+- [What happens when a node registers](doc/dscpull/registration.md#registration-process)
+- [DSC configuration examples](doc/dscpull/dsc-examples.md)
+- [Renew the certificate of a node](doc/dscpull/security.md#renew-the-certificate-of-a-persistent-node)
+
 ## Integrations
 
 The REST API under `/api/v1/` is consumed by third-party tools for automation and monitoring. See [Integrations](doc/Integrations.md) for the **API compatibility matrix**, the **API versioning & breaking-changes policy**, and the **minimal role a Terraform API token must hold**.

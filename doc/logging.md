@@ -16,7 +16,8 @@ everything.
 | `dsc-pull-server-error.log` | **Every error-level message** (SQL/DB errors, failed operations, refusals, exceptions …). Always written. |
 
 > The service account needs **write** access to the installation directory to
-> create/rotate these files (see [Installation](installation.md)).
+> create/rotate these files. A least-privilege account must not have it, so it
+> gets no log files for now ([#19](https://github.com/openinfraops/powershell-dsc-pullserver/issues/19), see [Installation](installation.md#windows-deployment-best-practices)).
 
 ## Level and format (OPT4/F25)
 

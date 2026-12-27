@@ -30,6 +30,8 @@ This page describes all configuration options available in `config.json` for the
 | user       | string  | Database username                           | `"sa"`                 |
 | password   | string  | Database password                           | `"Soleil123!"`         |
 | port       | int     | Database port                               | `1433`                 |
+| use_encryption | bool | SQL Server only: encrypt the connection. Absent = `true`. | `true` |
+| trust_server_certificate | bool | SQL Server only: accept its certificate without validation. Only for a self-signed certificate that you cannot add to the trust store. Absent = `false`. | `false` |
 
 ---
 
@@ -100,6 +102,14 @@ This page describes all configuration options available in `config.json` for the
 | enable_index_maintenance | bool | Enable the periodic index-optimization task. Opt-in (default off). SQLite: `PRAGMA optimize` + `REINDEX`. MSSQL: online `ALTER INDEX … REORGANIZE`. | `false` |
 | index_maintenance_interval_mins | int | Execution interval of the index-optimization task, in minutes. `0`/absent = default `1440` (1×/day). | `1440` |
 | index_maintenance_vacuum | bool | For SQLite only: additionally run `VACUUM` to reclaim free pages (needs an exclusive lock — can stall DSC traffic). Ignored for MSSQL. | `false` |
+| enable_ephemeral_node_cleanup | bool | Enable the periodic move to the trash of the non-persistent nodes that no longer contact the server. | `false` |
+| ephemeral_node_inactive_days | int | Days without contact before such a node goes to the trash. `0`/absent = default `30`. | `30` |
+| ephemeral_node_cleanup_interval_mins | int | Execution interval of that task, in minutes. `0`/absent = default `1440` (1×/day). | `1440` |
+| rollout_monitor_interval_mins | int | How often the gates of the rings are evaluated, in minutes. `0`/absent = default `1`. See [Progressive rollout](dscpull/rollout.md#8-settings). | `1` |
+| read_header_timeout_seconds | int | Time allowed to receive the headers of a request. `0`/absent = default `10`. Also accepted in `web_ui`, like the three below. | `10` |
+| read_timeout_seconds | int | Time allowed to receive a whole request. `0`/absent = default `120`. | `120` |
+| write_timeout_seconds | int | Time allowed to send a response. Raise it if large modules are cut off on slow links. `0`/absent = default `180`. | `180` |
+| idle_timeout_seconds | int | Time an idle connection stays open. `0`/absent = default `120`. | `120` |
 
 > **Client certificate validation (DSC endpoint).** When `enable_client_cert_validation` is `true`, the DSC endpoint **always** requires a client certificate. `bypass_ca_validation` only controls the CA/chain validation of that certificate: `true` accepts any certificate (self-signed node certs work, the node is identified by its enrolled thumbprint only — classic DSC model); `false` additionally validates the chain/signature against the **OS system trust store** (`RequireAndVerifyClientCert`) and still checks the enrolled thumbprint. A client certificate requires HTTPS; in pure HTTP mode (`enable_https: false`) no certificate is negotiated. **If `enable_client_cert_validation` is `true` while `enable_https` is `false`, the server refuses to start (fail-closed).**
 
@@ -127,10 +137,12 @@ The Git-backed **configuration repository** settings are **stored in the databas
 | port       | int     | Web UI port                                 | `443`                  |
 | shared_secret | string | JWT signing secret for the web/API. Takes precedence over `dsc_pullserver.shared_secret`. | `"{RECOMMANDED_SECRET_VALUE}"` |
 | trusted_proxies | []string | Exact IPs (or narrow CIDRs) of the reverse proxies / load balancers placed in front of the server. Do not list the outbound proxy of the users. The `X-Forwarded-For` / `X-Real-IP` headers are only honored for the login rate-limiter when the direct peer (`RemoteAddr`) belongs to this list; otherwise they are ignored (prevents brute-force bypass by spoofing a forward header). It is also used to emit HSTS (Strict-Transport-Security): if a trusted proxy forwards `X-Forwarded-Proto: https` (TLS terminated at the LB), the server assumes the client-facing scheme is HTTPS and sends HSTS. **If you deploy behind a load balancer that terminates TLS, add its IP/CIDR here**, otherwise HSTS will not be emitted (or set HSTS at the proxy instead). | `["10.0.0.0/8", "172.16.0.1"]` |
-| metrics_token | string | Bearer token protecting `GET /metrics` (Prometheus text). When empty, `/metrics` is **not exposed** (404). When set, the caller must present it via `Authorization: Bearer <token>` (else 401); the `?token=<token>` query form is not accepted because it leaks the credential into access and proxy logs. No node names or secrets are exposed. | `"a-strong-random-token"` |
+| metrics_token | string | Bearer token accepted by `GET /metrics` (Prometheus text), presented via `Authorization: Bearer <token>`. The API token of an active user (`Authorization: Token <token>`) is accepted too, even when this setting is empty. Without a valid token the answer is 401. The `?token=<token>` query form is not accepted because it leaks the credential into access and proxy logs. No node names or secrets are exposed. | `"a-strong-random-token"` |
 | ui_dir | string | Path to a directory that **overrides the embedded web UI assets** (templates and web). Files found there take precedence over the compiled-in assets, for customization. Empty/absent (default) => the embedded assets are used. The admin console displays a **"custom UI in use" banner** when this override is active. **Security:** treat the folder as code — the service account must have **read-only** access and only Administrators may modify it; a writable `ui_dir` is a code-injection path into every operator's browser. To revert to the embedded UI, empty the setting (or remove the folder). | `""` |
+| session_idle_minutes | int | Minutes without activity before a console session expires, from 5 to 1440. `0`/absent = default `60`. See [Authentication](webui/authentication.md#console-session-lifetime-and-renewal). | `60` |
+| session_max_hours | int | Longest duration of a console session, in hours, from 1 to 168. `0`/absent = default `12`. | `12` |
 
-> **Note:** `web_ui` shares the same configuration structure as `dsc_pullserver` (both use `HTTPConfig`), so it also accepts the certificate/validation/cleanup keys. In practice only `cert_file`, `key_file`, `enable_https`, `port`, `shared_secret`, `trusted_proxies`, `metrics_token` and `ui_dir` are meaningful for the web/API server.
+> **Note:** `web_ui` shares the same configuration structure as `dsc_pullserver` (both use `HTTPConfig`), so it also accepts the certificate/validation/cleanup keys. In practice only `cert_file`, `key_file`, `enable_https`, `port`, `shared_secret`, `trusted_proxies`, `metrics_token`, `ui_dir`, `session_idle_minutes`, `session_max_hours` and the four `*_timeout_seconds` are meaningful for the web/API server.
 
 ---
 
@@ -145,6 +157,7 @@ The Git-backed **configuration repository** settings are **stored in the databas
 | sp_cert_file    | string  | Path to SP certificate                  | `"sp.crt.pem"`         |
 | user_mapping    | object  | SAML attribute mapping (see below)      |                        |
 | group_mapping   | object  | SAML group mapping (see below)          |                        |
+| lax_mode        | bool    | Bind a legacy account automatically at its next sign-in. Risky, off by default: read [Authentication](webui/authentication.md#field-descriptions) first. | `false` |
 
 ### `user_mapping` (object)
 
@@ -200,7 +213,7 @@ The Git-backed **configuration repository** settings are **stored in the databas
     "enable_index_maintenance": false,
     "index_maintenance_interval_mins": 1440,
     "index_maintenance_vacuum": false,
-    "shared_secret": "{RECOMMANDED_SECRET_VALUE}",
+    "shared_secret": "{RECOMMANDED_SECRET_VALUE}"
   },
   "saml": {
     "enabled": true,

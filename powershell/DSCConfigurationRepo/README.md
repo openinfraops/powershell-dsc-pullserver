@@ -2,6 +2,8 @@
 
 This directory is a starter repository layout. In production, put these files in a dedicated Git repository and point the pull server configuration at its clone URL and branch.
 
+> **For a fleet, start from [`doc/example/dsc/repository`](../../doc/example/dsc/repository)**, which uses the `definitions` layout. The manifest layout of this directory is not compiled node by node when the server synchronises several nodes, and its `Match` selectors then fail. See [DSC configuration examples](../../doc/dscpull/dsc-examples.md).
+
 ## Layout
 
 - The compiler also detects the historical `configs/definitions` + `configs/configurations` layout. It then loads the PSD1 files under `definitions/os`, `environnement`, `hostgroup`, `application` and `node`, and merges them in this order: OS, environment, hostgroups, application, component, node. Entries with the same `function::resource` key and the same `Name` are overridden by the next layer.
@@ -34,7 +36,7 @@ Secrets must never be stored in plain text in a PSD1 committed to git. Use the `
 On the pull server, run:
 
 ```
-dsc-pullserver.exe init-secret-key
+.\DSC-Admin-Console.exe init-secret-key
 ```
 
 This creates a self-signed X.509 certificate `CN=dsc-secret-encryption`, installs it in `Cert:\LocalMachine\My` (with its private key) and exports the public certificate as a `.cer`. The terminal displays the thumbprint (SHA1) to report in `config.json`:

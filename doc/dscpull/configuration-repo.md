@@ -49,6 +49,8 @@ Web UI: the Scheduler page lives on **`/web/scheduler`** (any authenticated user
 
 ## Compiler contract
 
+![From a Git commit to the nodes: synchronisation, compilation, import, publication](../img/diagrams/configuration-flow.png)
+
 The sync flow:
 
 1. Clones/fetches the configured `configuration_repo_branch` into `configuration_repo_directory`.
@@ -69,6 +71,14 @@ The sync flow:
 > tried again at the next sync, and compiling a single node does not settle a commit
 > for the others. A node skipped by the compiler script itself (a warning, exit
 > code 0) is not retried.
+>
+> **With deployment rings**, two cases can bypass the validation of an upstream ring:
+>
+> - some nodes of an upstream ring fail to compile: the other rings still get the new
+>   version ([#56](https://github.com/openinfraops/powershell-dsc-pullserver/issues/56)). Check the warnings of the synchronisation before you approve a ring;
+> - a single node is compiled (certificate change, tag change, "Recompute configuration"):
+>   it is compiled from the latest pushed commit ([#53](https://github.com/openinfraops/powershell-dsc-pullserver/issues/53)). Push a commit only when it is
+>   ready for every ring, or synchronise right after the push.
 >
 > To match this, the **node compilation context is resolved lazily** on the scheduled worker: each node's properties/tags (`Node properties resolved`) are read **only when the repository has changed and a compilation is about to run**. When the repository is up to date (the common case), the periodic worker makes **no** per-node resolution pass.
 
@@ -103,4 +113,4 @@ The operator-side secret (`[Encrypted]` in the `.psd1`) is a separate, first lay
 - The service account needs **network access** to the Git repository and **write access** to `configuration_repo_directory` and the temporary output directory.
 - **Use only a trusted repository** — the configured compiler script is **executable code** run server-side.
 
-See [`powershell/DSCConfigurationRepo/README.md`](../../powershell/DSCConfigurationRepo/README.md) for a starter repository layout (manifest, modules, compiler script) and its priority rule.
+See [`powershell/DSCConfigurationRepo/README.md`](../../powershell/DSCConfigurationRepo/README.md) for the layouts that the compiler accepts, and [DSC configuration examples](dsc-examples.md#3-a-fleet-from-git) for a complete repository that gives one MOF per node.

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 920" width="1000" height="920" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Renew the certificate of a persistent node">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker><marker id="s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0L0 5L10 10z" fill="#334155"/></marker></defs>
+<rect width="1000" height="920" fill="#ffffff"/>
+<text x="30" y="44" font-size="24" font-weight="700" fill="#0f172a" text-anchor="start">Renew the certificate of a persistent node</text>
+<path d="M150 130V880" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 6"/>
+<rect x="40" y="75" width="220" height="55" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="150.0" y="108.5" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">Administrator</text>
+<path d="M500 130V880" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 6"/>
+<rect x="390" y="75" width="220" height="55" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="500.0" y="108.5" font-size="18" font-weight="700" fill="#0f2a5c" text-anchor="middle">Pull server</text>
+<path d="M850 130V880" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 6"/>
+<rect x="740" y="75" width="220" height="55" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="850.0" y="108.5" font-size="18" font-weight="700" fill="#0b3d1e" text-anchor="middle">Node</text>
+<text x="325.0" y="180" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">1. sets the policy to &quot;approval&quot;</text>
+<path d="M150 190 L500 190" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="725.0" y="208" width="250" height="64" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="850.0" y="235.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">2. gets a new certificate</text>
+<text x="850.0" y="257.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">(GPO, auto-enrolment)</text>
+<text x="675.0" y="303" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">3. registers again,</text>
+<text x="675.0" y="325" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">with the new certificate</text>
+<path d="M850 335 L500 335" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="350.0" y="352" width="300" height="64" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="500.0" y="379.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">keeps the request; the current</text>
+<text x="500.0" y="401.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">identity does not change</text>
+<text x="325.0" y="445" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">4. a request waits</text>
+<path d="M500 455 L150 455" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)" stroke-dasharray="7 5"/>
+<rect x="725.0" y="425" width="250" height="86" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+<text x="850.0" y="452.0" font-size="16" font-weight="400" fill="#53290a" text-anchor="middle">refused with its new</text>
+<text x="850.0" y="474.0" font-size="16" font-weight="400" fill="#53290a" text-anchor="middle">certificate until</text>
+<text x="850.0" y="496.0" font-size="16" font-weight="400" fill="#53290a" text-anchor="middle">the approval</text>
+<text x="325.0" y="518" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">5. checks the thumbprint</text>
+<text x="325.0" y="540" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">and the IP, then approves</text>
+<path d="M150 550 L500 550" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="350.0" y="570" width="300" height="86" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="500.0" y="597.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">compiles the configuration again,</text>
+<text x="500.0" y="619.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">secrets encrypted for</text>
+<text x="500.0" y="641.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">the new certificate</text>
+<text x="675.0" y="700" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">6. asks for its configuration</text>
+<path d="M850 710 L500 710" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="675.0" y="760" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">new MOF, once its ring is open</text>
+<path d="M500 770 L850 770" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)" stroke-dasharray="7 5"/>
+<text x="325.0" y="840" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">7. sets the policy back to &quot;deny&quot;</text>
+<path d="M150 850 L500 850" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+</svg>

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 870" width="1120" height="870" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="What happens when a node registers">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker><marker id="s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0L0 5L10 10z" fill="#334155"/></marker></defs>
+<rect width="1120" height="870" fill="#ffffff"/>
+<text x="30" y="44" font-size="24" font-weight="700" fill="#0f172a" text-anchor="start">What happens when a node registers</text>
+<rect x="370" y="75" width="340" height="62" rx="30" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="540.0" y="101.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">The node registers with</text>
+<text x="540.0" y="123.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">the registration key</text>
+<path d="M540 137 L540 175" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="370" y="175" width="340" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="540.0" y="216.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">Is the registration key right?</text>
+<path d="M540 245 L540 283" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="552" y="269" font-size="16" font-weight="700" fill="#334155" text-anchor="start">yes</text>
+<rect x="370" y="283" width="340" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="540.0" y="313.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">Are its AgentId and</text>
+<text x="540.0" y="335.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">its name valid?</text>
+<path d="M540 353 L540 391" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="552" y="377" font-size="16" font-weight="700" fill="#334155" text-anchor="start">yes</text>
+<rect x="370" y="391" width="340" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="540.0" y="432.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">Is its AgentId already known?</text>
+<path d="M540 461 L540 499" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="552" y="485" font-size="16" font-weight="700" fill="#334155" text-anchor="start">no</text>
+<rect x="370" y="499" width="340" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="540.0" y="529.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">Did an admin pre-enrol</text>
+<text x="540.0" y="551.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">this name?</text>
+<path d="M540 569 L540 607" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="552" y="593" font-size="16" font-weight="700" fill="#334155" text-anchor="start">no</text>
+<rect x="370" y="607" width="340" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="540.0" y="637.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">Does a live node already</text>
+<text x="540.0" y="659.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">have this name?</text>
+<path d="M370 210 L260 210" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="315" y="201" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">no</text>
+<rect x="30" y="175" width="230" height="70" rx="10" fill="#fee2e2" stroke="#b91c1c" stroke-width="2"/>
+<text x="145.0" y="216.0" font-size="18" font-weight="700" fill="#5f1212" text-anchor="middle">Refused (401)</text>
+<path d="M370 318 L260 318" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="315" y="309" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">no</text>
+<rect x="30" y="276" width="230" height="84" rx="10" fill="#fee2e2" stroke="#b91c1c" stroke-width="2"/>
+<text x="145.0" y="302.0" font-size="18" font-weight="700" fill="#5f1212" text-anchor="middle">Refused (400)</text>
+<text x="145.0" y="324.0" font-size="16" font-weight="400" fill="#5f1212" text-anchor="middle">or only audited,</text>
+<text x="145.0" y="346.0" font-size="16" font-weight="400" fill="#5f1212" text-anchor="middle">in lax mode</text>
+<path d="M370 534 L260 534" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="315" y="525" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">yes</text>
+<rect x="30" y="482" width="230" height="104" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="145.0" y="507.0" font-size="18" font-weight="700" fill="#0b3d1e" text-anchor="middle">Enrolled</text>
+<text x="145.0" y="529.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">takes the tags and the</text>
+<text x="145.0" y="551.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">configurations prepared</text>
+<text x="145.0" y="573.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">by the admin</text>
+<path d="M540 677 L540 730" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="552" y="712" font-size="16" font-weight="700" fill="#334155" text-anchor="start">no</text>
+<rect x="330" y="730" width="420" height="110" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="540.0" y="758.0" font-size="18" font-weight="700" fill="#0b3d1e" text-anchor="middle">New node enrolled</text>
+<text x="540.0" y="780.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">without a tag, it stays in quarantine</text>
+<text x="540.0" y="802.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">until an admin adds one</text>
+<text x="540.0" y="824.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">(when quarantine is enabled)</text>
+<path d="M710 426 L800 426" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="755" y="417" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">yes</text>
+<path d="M710 642 L800 642" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="755" y="633" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">yes</text>
+<rect x="800" y="175" width="295" height="560" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="947" y="207" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">The policy of the</text>
+<text x="947" y="230" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">existing node decides</text>
+<text x="820" y="262" font-size="17" font-weight="700" fill="#0f172a" text-anchor="start">deny, proof</text>
+<text x="820" y="284" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">same certificate: accepted</text>
+<text x="820" y="306" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">new certificate: refused</text>
+<text x="820" y="340" font-size="17" font-weight="700" fill="#0f172a" text-anchor="start">approval</text>
+<text x="820" y="362" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">same certificate: accepted</text>
+<text x="820" y="384" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">new certificate: waits</text>
+<text x="820" y="406" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">for an admin</text>
+<text x="820" y="440" font-size="17" font-weight="700" fill="#0f172a" text-anchor="start">window</text>
+<text x="820" y="462" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">accepted only while an</text>
+<text x="820" y="484" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">admin has opened a window</text>
+<text x="820" y="518" font-size="17" font-weight="700" fill="#0f172a" text-anchor="start">allow</text>
+<text x="820" y="540" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">always accepted</text>
+<path d="M820 560H1075" stroke="#2563eb" stroke-width="1.5"/>
+<text x="820" y="586" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">By default:</text>
+<text x="820" y="609" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">persistent node: deny</text>
+<text x="820" y="632" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">other node: approval</text>
+<text x="820" y="665" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">A known node that takes the</text>
+<text x="820" y="687" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">name of another live one</text>
+<text x="820" y="709" font-size="16" font-weight="400" fill="#0f172a" text-anchor="start">is refused.</text>
+</svg>

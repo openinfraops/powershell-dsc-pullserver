@@ -21,17 +21,17 @@ The provider's resource lifecycle maps to the following [`/api/v1`](APIv1.md) en
 | Lifecycle | Endpoint | Auth |
 | --- | --- | --- |
 | Create | `POST /api/v1/agents/preenroll` | **admin only** |
-| Create / Update | `POST /api/v1/agents/{id}/configs` | any authenticated user |
+| Create / Update | `POST /api/v1/agents/{id}/configs` | **admin only** |
 | Read | `GET /api/v1/agents` , `GET /api/v1/agents/{id}` | any authenticated user |
 | Read (detail) | `GET /api/v1/agents/{id}/configs` , `GET /api/v1/agents/{id}/tags` | any authenticated user |
 | Update (tags) | `PUT /api/v1/agents/{id}/tags` , `DELETE /api/v1/agents/{id}/tags` , `PUT /api/v1/agents/bulk/tags` | **admin only** |
 | Delete | `DELETE /api/v1/agents/{id}` | **admin only** |
 
-> [Roles & Access](webui/permissions.md) defines two roles: `admin` and `user`. The write operations on tags, the pre-enrollment of agents, and the node deletion are restricted to `admin`.
+> [Roles & Access](webui/permissions.md) defines two roles: `admin` and `user`. Every write operation of this table is restricted to `admin`.
 
 ### Minimal role for the Terraform API token
 
-Because tag synchronization, pre-enrollment and node deletion are **admin-only**, the API token used by Terraform must belong to a user with the **`admin`** role to drive the full resource lifecycle. A plain `user`-role token can read agents, configs and tags, but it **cannot** set tags, pre-enroll a node, or delete a node, so Terraform would fail with `401 Unauthorized`/`403 Forbidden` on those operations.
+Because pre-enrollment, configuration links, tag synchronization and node deletion are **admin-only**, the API token used by Terraform must belong to a user with the **`admin`** role to drive the full resource lifecycle. A plain `user`-role token can read agents, configs and tags, but it **cannot** link a configuration, set tags, pre-enroll a node, or delete a node, so Terraform would fail with `401 Unauthorized`/`403 Forbidden` on those operations.
 
 > **Recommendation.** Create a dedicated, non-interactive admin account for Terraform and use only its API token in the provider configuration (`base_url`/`token`). Do not reuse a personal admin's token, and rotate it via the [user tokens endpoints](APIv1.md#users) (`POST /api/v1/users/{id}/tokens`, `POST /api/v1/users/{id}/tokens/{tokenid}/revoke`). Because the server exposes only the `admin` and `user` roles, `admin` is both the **minimum** role that drives the full node lifecycle and the only option — there is no finer-grained read/write role for these specific operations.
 
@@ -119,7 +119,7 @@ The template declares two empty host macros that **must** be set on the host (or
 | `{$HOST_URL}` | Base URL of the DSC admin console, **without a trailing slash** (e.g. `https://dsc.example.com`) |
 | `{$TOKEN_API}` | API token carrying read access to the `/api/v1/*` and `/metrics` endpoints (`Authorization: Token <token>`) |
 
-> The `/metrics` endpoint requires the same user API token (it does not have its own token). Ensure the token belongs to a user with at least read access to the monitoring data. `GET /api/v1/scheduler/tasks` is **read-only and available to any authenticated user** (admin is not required), so the scheduled-task item and the `DSC Scheduler Task Discovery` rule work with a plain `user`-role token. The mutating scheduler endpoints (`POST .../run`, `GET`/`PUT /api/v1/scheduler/config`) remain admin-only.
+> The `/metrics` endpoint accepts the same user API token. It also accepts `web_ui.metrics_token` (`Authorization: Bearer <token>`), which this template does not use. Ensure the token belongs to a user with at least read access to the monitoring data. `GET /api/v1/scheduler/tasks` is **read-only and available to any authenticated user** (admin is not required), so the scheduled-task item and the `DSC Scheduler Task Discovery` rule work with a plain `user`-role token. The mutating scheduler endpoints (`POST .../run`, `GET`/`PUT /api/v1/scheduler/config`) remain admin-only.
 
 > **API-token migration (v1.16).** API tokens are now verified by a single indexed SHA-256 lookup; the legacy bcrypt verification path has been **retired**. On startup, any token created before v1.12 that still has no `token_sha256` digest (i.e. that was never verified since the migration introduced it) is **automatically revoked** and must be **re-created** via the profile page (`/web/profile`). A `{$TOKEN_API}` created after v1.12, or one that has been used since, is unaffected. After upgrading, confirm the Zabbix token still authenticates (`Authorization: Token <token>`); if it returns `401`, issue a new token and update the macro.
 
