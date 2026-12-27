@@ -57,6 +57,17 @@ func StatusCount(code int) uint64 {
 	return counters.get(code)
 }
 
+// StatusCounts returns a snapshot copy of all recorded HTTP status code counts.
+func StatusCounts() map[int]uint64 {
+	counters.mu.Lock()
+	defer counters.mu.Unlock()
+	out := make(map[int]uint64, len(counters.counts))
+	for code, n := range counters.counts {
+		out[code] = n
+	}
+	return out
+}
+
 // StatusCodeMiddleware records the HTTP status code of every request into the
 // global counters. It wraps the provided handler and passes through a
 // schema.StatusRecorder so downstream middleware that writes a status code is
