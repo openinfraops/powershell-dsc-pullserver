@@ -8,11 +8,68 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
-
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
+
+// compareModuleVersions compares two dotted version strings numerically per
+// segment (so 10.0.0 > 9.1.0), falling back to lexical order for non-numeric
+// segments.
+func compareModuleVersions(a, b string) int {
+	ap := strings.Split(a, ".")
+	bp := strings.Split(b, ".")
+	n := len(ap)
+	if len(bp) > n {
+		n = len(bp)
+	}
+	for i := 0; i < n; i++ {
+		if i >= len(ap) {
+			return -1
+		}
+		if i >= len(bp) {
+			return 1
+		}
+		ai, aerr := strconv.Atoi(ap[i])
+		bi, berr := strconv.Atoi(bp[i])
+		if aerr == nil && berr == nil {
+			if ai != bi {
+				if ai < bi {
+					return -1
+				}
+				return 1
+			}
+			continue
+		}
+		if ap[i] != bp[i] {
+			if ap[i] < bp[i] {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
+}
+
+func selectLatestModuleVersion(dbConn *sql.DB, name string) (string, bool) {
+	rows, err := dbConn.Query("SELECT version FROM modules WHERE name = ?", name)
+	if err != nil {
+		return "", false
+	}
+	defer rows.Close()
+	var best string
+	found := false
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			continue
+		}
+		if !found || compareModuleVersions(v, best) > 0 {
+			best = v
+			found = true
+		}
+	}
+	return best, found
+}
 
 func GetModuleVersionHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -27,27 +84,17 @@ func GetModuleVersionHandler(dbConn *sql.DB) http.HandlerFunc {
 		name = strings.Trim(name, " \"'{}[];:")
 		latest := r.URL.Query().Get("latest") == "1"
 
-		// If latest=1, return the most recent version
+		// If latest=1 (or no version given), return the highest version numerically
 		var version string
 		var found bool
-		query := ""
-		if store.IsMSSQL(config.Current.Database.Driver) {
-			query = "SELECT TOP 1 version FROM modules WHERE name = ? ORDER BY version DESC"
-		} else {
-			query = "SELECT version FROM modules WHERE name = ? ORDER BY version DESC LIMIT 1"
-		}
 		if latest {
-			row := dbConn.QueryRow(query, name)
-			err := row.Scan(&version)
-			found = (err == nil)
+			version, found = selectLatestModuleVersion(dbConn, name)
 		} else if v := r.URL.Query().Get("version"); v != "" {
 			row := dbConn.QueryRow("SELECT version FROM modules WHERE name = ? AND version = ?", name, v)
 			err := row.Scan(&version)
 			found = (err == nil)
 		} else {
-			row := dbConn.QueryRow(query, name)
-			err := row.Scan(&version)
-			found = (err == nil)
+			version, found = selectLatestModuleVersion(dbConn, name)
 		}
 		slog.Info(fmt.Sprintf("[GetModuleVersionHandler] name=%s latest=%v found=%v version=%s", name, latest, found, version))
 		resp := map[string]interface{}{
