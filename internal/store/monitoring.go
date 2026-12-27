@@ -39,16 +39,35 @@ func AgentsByState(db *sql.DB) (map[string]int, error) {
 // usable timestamp (no node, or only non-parseable sentinel values such as the
 // pre-enrollment placeholders).
 func StalestLastReportAge(db *sql.DB, now time.Time) (int64, error) {
-	var last interface{}
-	err := db.QueryRow(`SELECT MIN(last_communication) FROM agents WHERE deleted_at IS NULL AND last_communication IS NOT NULL`).Scan(&last)
+	rows, err := db.Query(`SELECT last_communication FROM agents WHERE deleted_at IS NULL AND last_communication IS NOT NULL`)
 	if err != nil {
 		return 0, err
 	}
-	ts, ok := parseDBTime(last)
-	if !ok {
+	defer rows.Close()
+
+	var oldest time.Time
+	found := false
+	for rows.Next() {
+		var last interface{}
+		if err := rows.Scan(&last); err != nil {
+			return 0, err
+		}
+		ts, ok := parseDBTime(last)
+		if !ok {
+			continue
+		}
+		if !found || ts.Before(oldest) {
+			oldest = ts
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if !found {
 		return 0, nil
 	}
-	age := now.Sub(ts)
+	age := now.Sub(oldest)
 	if age < 0 {
 		age = 0
 	}
