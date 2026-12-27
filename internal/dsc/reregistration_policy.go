@@ -2,6 +2,7 @@ package dsc
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -39,11 +40,14 @@ const (
 	ReregPending
 	// ReregReject: the registration is refused (HTTP 403).
 	ReregReject
+	// ReregError: the policy could not be evaluated. Nothing is accepted and the
+	// node retries (HTTP 500).
+	ReregError
 )
 
 // ReregDecision summarizes the verdict of the re-registration policy.
 type ReregDecision struct {
-	// Action is the verdict (allow / pending / reject).
+	// Action is the verdict (allow / pending / reject / error).
 	Action ReregAction
 	// Mode is the applied policy mode (deny/approval/proof/window/allow).
 	Mode string
@@ -109,11 +113,17 @@ func ApplyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 	var oldThumb, state, oldRegType string
 	var windowUntil sql.NullString
 	err := database.QueryRow(`
-		SELECT persistent, COALESCE(certificate_thumbprint, ''), COALESCE(state, ''), COALESCE(reregistration_window_until, ''), COALESCE(registration_type, '')
+		SELECT COALESCE(persistent, 0), COALESCE(certificate_thumbprint, ''), COALESCE(state, ''), COALESCE(reregistration_window_until, ''), COALESCE(registration_type, '')
 		FROM agents WHERE agent_id = ?`, agentId).Scan(&persistent, &oldThumb, &state, &windowUntil, &oldRegType)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Node not found (race between two requests): there is no identity to
+		// protect, the normal flow continues.
+		return dec
+	}
 	if err != nil {
-		// Node not found (race between two requests): let it pass, the upsert
-		// flow will create the row.
+		logs.Errorf("[REREGISTRATION] Error reading the state of agent_id=%s: %v", agentId, err)
+		dec.Action = ReregError
+		dec.Outcome = "error"
 		return dec
 	}
 	dec.OldThumb = oldThumb
