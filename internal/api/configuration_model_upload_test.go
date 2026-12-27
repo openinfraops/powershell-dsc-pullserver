@@ -6,7 +6,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"unicode/utf16"
 )
+
+// utf16LE encodes s in UTF-16 LE with a BOM, as Windows PowerShell can do.
+func utf16LE(s string) string {
+	out := []byte{0xFF, 0xFE}
+	for _, u := range utf16.Encode([]rune(s)) {
+		out = append(out, byte(u), byte(u>>8))
+	}
+	return string(out)
+}
 
 func newMOFUploadRequest(t *testing.T, filename string, content []byte) *http.Request {
 	t.Helper()
@@ -37,6 +47,8 @@ func TestReadConfigurationUpload_RejectsEmptyAndInvalidMOF(t *testing.T) {
 		{"empty", "", false, http.StatusBadRequest},
 		{"plain text", "hello world", false, http.StatusBadRequest},
 		{"valid mof", "instance of OMI_ConfigurationDocument\n{\n Version=\"2.0.0\";\n};\n", true, http.StatusOK},
+		{"valid mof in utf-16", utf16LE("instance of OMI_ConfigurationDocument\n{\n Version=\"2.0.0\";\n};\n"), true, http.StatusOK},
+		{"plain text in utf-16", utf16LE("hello world"), false, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
