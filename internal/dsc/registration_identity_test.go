@@ -304,3 +304,41 @@ func TestAgentList_ShowsThePendingRequest(t *testing.T) {
 		t.Fatalf("pending request not listed: %s", rec.Body.String())
 	}
 }
+
+// TestRegistration_UnreadablePolicyChangesNothing makes the state of the node
+// unreadable while the rest of the registration still works.
+func TestRegistration_UnreadablePolicyChangesNothing(t *testing.T) {
+	for _, mode := range []string{"deny", "approval", "proof", "window"} {
+		for name, id := range map[string]string{"same id": victimID, "same name": intruderID} {
+			t.Run(mode+"/"+name, func(t *testing.T) {
+				db, victim, intruder := identityLab(t)
+				setPersistent(t, db, 1, mode)
+				testutil.MustExec(t, db, `ALTER TABLE agents RENAME COLUMN reregistration_window_until TO unreadable`)
+				if code := intruder.register(id, "DC01"); code != http.StatusInternalServerError {
+					t.Errorf("registration = %d, want 500", code)
+				}
+				testutil.MustExec(t, db, `ALTER TABLE agents RENAME COLUMN unreadable TO reregistration_window_until`)
+				assertUntouched(t, victim, intruder)
+
+				// The node itself registers again once the database answers.
+				if mode != "window" {
+					if code := victim.register(victimID, "DC01"); code != http.StatusOK {
+						t.Errorf("registration of the node = %d, want 200", code)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestRegistration_UnsetPersistenceIsEphemeral covers a row without a value in
+// persistent, which SQLite allows.
+func TestRegistration_UnsetPersistenceIsEphemeral(t *testing.T) {
+	db, victim, intruder := identityLab(t)
+	testutil.MustExec(t, db, `UPDATE agents SET persistent = NULL WHERE agent_id = ?`, victimID)
+	testutil.MustExec(t, db, `UPDATE dsc_settings SET ephemeral_reregistration_mode = 'deny' WHERE id = 1`)
+	if code := intruder.register(victimID, "DC01"); code != http.StatusForbidden {
+		t.Errorf("registration = %d, want 403", code)
+	}
+	assertUntouched(t, victim, intruder)
+}

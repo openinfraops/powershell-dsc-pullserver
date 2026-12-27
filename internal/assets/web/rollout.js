@@ -574,7 +574,8 @@
         const state = gate && gate.state;
         const manualWait = state === 'manual_wait';
         const open = state === 'open';
-        const approved = open && !!gate.approved_version;
+        // An approval given by the server (nothing to deploy) has nothing to undo.
+        const approved = open && !!gate.approved_version && gate.approved_by !== 'system';
         return { approve: manualWait, unapprove: approved };
     }
 

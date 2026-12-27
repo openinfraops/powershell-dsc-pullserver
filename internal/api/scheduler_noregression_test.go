@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
@@ -66,6 +67,13 @@ func TestSchedulerTasksAPIHandler_EnabledMirrorsConfig(t *testing.T) {
 	}
 	t.Cleanup(func() { config.Current = prevCfg })
 
+	// The server registers the tasks at start-up.
+	for _, key := range []string{"report_cleanup", "release_check", "log_cleanup", "agent_purge", "configuration_version_cleanup", "ephemeral_node_cleanup", "index_maintenance"} {
+		if err := store.UpsertSchedulerTask(database, "sqlite", key, key, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/scheduler/tasks", nil)
 	rec := httptest.NewRecorder()
 	SchedulerTasksAPIHandler(database)(rec, req)
@@ -100,6 +108,36 @@ func TestSchedulerTasksAPIHandler_EnabledMirrorsConfig(t *testing.T) {
 		}
 		if value != expected {
 			t.Fatalf("task %q enabled = %v, want %v", taskName, value, expected)
+		}
+	}
+}
+
+// #50: the page reads the tasks every second. Reading must not write, or the date of
+// the next run would never come closer.
+func TestSchedulerTasksAPIHandler_DoesNotWrite(t *testing.T) {
+	database := setupSchedulerTasksDB(t)
+	prevCfg := config.Current
+	config.Current = &config.AppConfig{
+		Database:      config.DBConfig{Driver: "sqlite"},
+		DSCPullServer: config.HTTPConfig{EnableReportAutoCleanup: true, ReportCleanupIntervalMins: 60},
+	}
+	t.Cleanup(func() { config.Current = prevCfg })
+	next := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := store.UpsertSchedulerTask(database, "sqlite", "report_cleanup", "Report cleanup", &next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`CREATE TRIGGER no_insert BEFORE INSERT ON scheduler_tasks BEGIN SELECT RAISE(FAIL, 'write'); END`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		SchedulerTasksAPIHandler(database)(rec, httptest.NewRequest(http.MethodGet, "/api/v1/scheduler/tasks", nil))
+		var tasks []store.SchedulerTaskInfo
+		if err := json.Unmarshal(rec.Body.Bytes(), &tasks); err != nil {
+			t.Fatal(err)
+		}
+		if len(tasks) != 1 || tasks[0].NextRunAt == nil || !strings.HasPrefix(*tasks[0].NextRunAt, "2030-01-02") || !strings.Contains(*tasks[0].NextRunAt, "03:04:05") {
+			t.Fatalf("read %d: %+v, want the recorded date", i+1, tasks)
 		}
 	}
 }

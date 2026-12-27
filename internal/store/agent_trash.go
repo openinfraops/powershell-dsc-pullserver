@@ -11,7 +11,7 @@ import (
 // marked deleted_at/deleted_by. The configuration is no longer served and the
 // node disappears from the active lists.
 func SoftDeleteAgent(database *sql.DB, driver, agentId, deletedBy string) error {
-	_, err := database.Exec(`UPDATE agents SET deleted_at = ?, deleted_by = ? WHERE agent_id = ?`, time.Now().UTC(), deletedBy, agentId)
+	_, err := database.Exec(`UPDATE agents SET deleted_at = ?, deleted_by = ? WHERE agent_id = ?`, NowValue(driver), deletedBy, agentId)
 	return err
 }
 
@@ -38,7 +38,9 @@ func PurgeDeletedAgents(database *sql.DB, driver string, retentionDays int) (int
 		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE deleted_at IS NOT NULL AND deleted_at < DATEADD(day, -?, ?)`, retentionDays, time.Now().UTC())
 	} else {
 		modifier := fmt.Sprintf("-%d days", retentionDays)
-		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE deleted_at IS NOT NULL AND datetime(deleted_at) < datetime('now', ?)`, modifier)
+		// The dates written up to 2.0.0-rc5 end with a zone name that datetime() does
+		// not read. They are UTC, and their first 19 characters are enough.
+		ids, err = collectDeletedAgentIDs(database, `SELECT agent_id FROM agents WHERE deleted_at IS NOT NULL AND datetime(substr(deleted_at, 1, 19)) < datetime('now', ?)`, modifier)
 	}
 	if err != nil {
 		return 0, err
@@ -147,7 +149,7 @@ func TrashInactiveEphemeralNodes(database *sql.DB, driver string, inactiveDays i
 		return 0, nil
 	}
 
-	now := time.Now().UTC()
+	now := NowValue(driver)
 	var trashed int64
 	for _, id := range ids {
 		res, err := database.Exec(`UPDATE agents SET deleted_at = ?, deleted_by = ? WHERE agent_id = ? AND deleted_at IS NULL`, now, "cleanup", id)

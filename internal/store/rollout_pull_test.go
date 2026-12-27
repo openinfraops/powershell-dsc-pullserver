@@ -920,7 +920,7 @@ func TestRunRolloutMonitor_ContinuesAfterBlockedRing(t *testing.T) {
 	seedGroup(t, database, 1, "A")
 	seedGroup(t, database, 2, "B")
 	ck := seedConfig(t, database, "cfg", "mof-content")
-	rolloutSeedAgent(t, database, "a1", "SRV-A", "cfg", ck, "Success")
+	rolloutSeedAgent(t, database, "a1", "SRV-A", "cfg", "OLD", "Success")
 	assignAgent(t, database, "a1", 1)
 	_ = SaveRolloutPolicy(database, "sqlite", RolloutPolicy{GroupID: 1, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100})
 	// Ring 2 "B" is automatic with a fully validated member -> open.

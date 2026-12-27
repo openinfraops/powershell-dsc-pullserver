@@ -1538,8 +1538,7 @@ func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, group
 	// dependencies are satisfied and not frozen/paused, so an approval never
 	// overrides an unmet dependency, a manual freeze or the global pause (F10).
 	if manual {
-		return GateDecision{Blocked: true, State: GateStateManualWait, GroupName: groupName,
-			Reason: fmt.Sprintf("group %q requires manual promotion approval", groupName)}, nil
+		return withoutApproval(database, groupID, groupName), nil
 	}
 	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}, nil
 }
@@ -1719,6 +1718,58 @@ type ringApproval struct {
 	version string // current version of the ring
 	members string // current nodes, as stored in group_gate.approved_members
 	changed bool   // the stored approval must be moved to version and members
+	system  bool   // given by the server, because there is nothing to deploy
+}
+
+// approvedBySystem and reasonNothingToDeploy are stored with an approval given by the
+// server.
+const approvedBySystem = "system"
+const reasonNothingToDeploy = "nothing to deploy: every node already runs this version"
+
+// withoutApproval is the decision of a ready manual ring that no approval covers: it
+// waits for one, unless it has nothing to deploy.
+func withoutApproval(database *sql.DB, groupID int64, groupName string) GateDecision {
+	approval, done, err := nothingToDeploy(database, groupID)
+	if err != nil {
+		return gateErrorDecision(groupName, "nodes of the ring", err)
+	}
+	if done {
+		return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName, Reason: reasonNothingToDeploy, approval: approval}
+	}
+	return GateDecision{Blocked: true, State: GateStateManualWait, GroupName: groupName,
+		Reason: fmt.Sprintf("group %q requires manual promotion approval", groupName)}
+}
+
+// nothingToDeploy reports whether every node of a ring already runs the current version
+// of its configuration, successfully. An approval would then release nothing, so nobody
+// has to give it. A node in maintenance that is behind counts: it would get the version
+// at its return. A node that never registered, or without a configuration, does not.
+func nothingToDeploy(database *sql.DB, groupID int64) (ringApproval, bool, error) {
+	// The snapshot is taken first: a publication in between makes the nodes late.
+	version, nodes, err := ringSnapshot(database, groupID)
+	if err != nil {
+		return ringApproval{}, false, err
+	}
+	upToDate := 0
+	for agentID := range nodes {
+		var state, applied string
+		var hasError int
+		err := database.QueryRow(`SELECT COALESCE(state, ''), COALESCE(applied_config_checksum, ''), CASE WHEN COALESCE(has_error_last_report, 0) = 1 THEN 1 ELSE 0 END FROM agents WHERE agent_id = ?`,
+			agentID).Scan(&state, &applied, &hasError)
+		if err != nil {
+			return ringApproval{}, false, err
+		}
+		current := currentChecksumForConfig(database, agentConfigName(database, agentID))
+		if !agentEnrolled(state) || current == "" {
+			continue
+		}
+		if hasError == 1 || !strings.EqualFold(applied, current) || strings.EqualFold(state, "Failure") || strings.EqualFold(state, "pending_reregistration") {
+			return ringApproval{}, false, nil
+		}
+		upToDate++
+	}
+	a := ringApproval{holds: true, version: version, members: encodeApprovedMembers(nodes), changed: true, system: true}
+	return a, upToDate > 0, nil
 }
 
 // readApproval tells whether an approval covers the ring as it is now. It does for
@@ -2043,6 +2094,13 @@ func UndoApprovalGroupGate(database *sql.DB, driver string, groupID int64, actor
 	if !approval.holds {
 		return ErrGateNoActiveApproval
 	}
+	// Nothing can be recalled from nodes that already run the version, and the ring would
+	// open again at the next evaluation.
+	if _, done, err := nothingToDeploy(database, groupID); err != nil {
+		return err
+	} else if done {
+		return fmt.Errorf("%w: every node already runs this version, freeze the ring to hold it", ErrGateNoActiveApproval)
+	}
 	version := approval.version
 	count, err := servedMembersSinceApproval(database, driver, groupID, cur.ApprovedAt, version)
 	if err != nil {
@@ -2344,12 +2402,18 @@ func saveGateEvaluation(database *sql.DB, driver string, seen GroupGate, dec Gat
 	// evaluation error does not revoke it.
 	revoked := ""
 	if dec.State == GateStateClosed && seen.ApprovedVersion != "" {
-		revoked = seen.ApprovedVersion
+		if seen.ApprovedBy != approvedBySystem { // nobody has to approve that one again
+			revoked = seen.ApprovedVersion
+		}
 		set += `, approved_version = NULL, approved_by = NULL, approved_at = NULL, approved_reason = NULL, approved_members = NULL`
 	}
 	if dec.approval.changed {
 		set += `, approved_version = ?, approved_members = ?`
 		args = append(args, dec.approval.version, dec.approval.members)
+	}
+	if dec.approval.system {
+		set += `, approved_by = ?, approved_at = ?, approved_reason = ?`
+		args = append(args, approvedBySystem, NowValue(driver), reasonNothingToDeploy)
 	}
 	frozen := 0
 	if seen.FrozenManually {

@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"runtime/debug"
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
@@ -77,7 +79,7 @@ func runScheduledTaskLoop(ctx context.Context, dbConn *sql.DB, driver string, re
 			logs.Warnf("[SCHEDULER] Failed to record the start of task %q: %v", t.Key, err)
 		}
 
-		message, runErr := t.Run(dbConn, driver)
+		message, runErr := runTask(t, dbConn, driver)
 		if runErr != nil {
 			message = runErr.Error()
 		}
@@ -92,12 +94,15 @@ func runScheduledTaskLoop(ctx context.Context, dbConn *sql.DB, driver string, re
 		}
 	}
 
-	run()
 	if t.Interval <= 0 {
+		run()
 		return
 	}
+	// The interval counts from the start of the runs, as the recorded date of the next
+	// one does, so the clock starts before the first run and not after it.
 	ticker := time.NewTicker(t.Interval)
 	defer ticker.Stop()
+	run()
 	for {
 		select {
 		case <-ctx.Done():
@@ -106,4 +111,16 @@ func runScheduledTaskLoop(ctx context.Context, dbConn *sql.DB, driver string, re
 			run()
 		}
 	}
+}
+
+// runTask runs a task once. A panic is an error of the task: it must not stop the
+// server and the nodes that depend on it.
+func runTask(t ScheduledTask, dbConn *sql.DB, driver string) (message string, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			logs.Errorf("[SCHEDULER] Task %q panicked: %v\n%s", t.Key, p, debug.Stack())
+			message, err = "", fmt.Errorf("internal error: %v", p)
+		}
+	}()
+	return t.Run(dbConn, driver)
 }

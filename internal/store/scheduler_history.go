@@ -108,52 +108,68 @@ ON CONFLICT(task_name) DO UPDATE SET
 	return err
 }
 
+// triggerManual is the source of the runs asked for by an administrator.
+const triggerManual = "manual"
+
+// BeginSchedulerTaskRun records the start of a run and the date of the next one.
 func BeginSchedulerTaskRun(db *sql.DB, driver, taskName, displayName, triggerSource string, startedAt time.Time, nextRunAt *time.Time) error {
 	if err := UpsertSchedulerTask(db, driver, taskName, displayName, nextRunAt); err != nil {
 		return err
 	}
-	started := tsValue(driver, startedAt)
-	nextAny := tsValuePtr(driver, nextRunAt)
-	now := NowValue(driver)
-	if IsMSSQL(driver) {
-		if _, err := db.Exec(`UPDATE scheduler_tasks SET last_run_at = ?, next_run_at = ?, last_status = 'running', last_message = NULL, updated_at = ? WHERE task_name = ?`, started, nextAny, now, taskName); err != nil {
-			return err
-		}
-		_, err := db.Exec(`INSERT INTO scheduler_task_runs (task_name, started_at, status, trigger_source, created_at) VALUES (?, ?, 'running', ?, ?)`, taskName, started, triggerSource, now)
+	return insertRunningTask(db, driver, taskName, triggerSource, startedAt)
+}
+
+// BeginManualTaskRun records the start of a run asked for by an administrator. It does
+// not move the automatic schedule, so the date of the next run stays as it is.
+func BeginManualTaskRun(db *sql.DB, driver, taskName, displayName string, startedAt time.Time) error {
+	if _, err := db.Exec(`INSERT INTO scheduler_tasks (task_name, display_name, last_status, updated_at)
+		SELECT ?, ?, 'idle', ? WHERE NOT EXISTS (SELECT 1 FROM scheduler_tasks WHERE task_name = ?)`,
+		taskName, displayName, NowValue(driver), taskName); err != nil {
 		return err
 	}
-	if _, err := db.Exec(`UPDATE scheduler_tasks SET last_run_at = ?, next_run_at = ?, last_status = 'running', last_message = NULL, updated_at = ? WHERE task_name = ?`, started, nextAny, now, taskName); err != nil {
+	return insertRunningTask(db, driver, taskName, triggerManual, startedAt)
+}
+
+func insertRunningTask(db *sql.DB, driver, taskName, triggerSource string, startedAt time.Time) error {
+	started, now := tsValue(driver, startedAt), NowValue(driver)
+	if _, err := db.Exec(`UPDATE scheduler_tasks SET last_run_at = ?, last_status = 'running', last_message = NULL, updated_at = ? WHERE task_name = ?`, started, now, taskName); err != nil {
 		return err
 	}
 	_, err := db.Exec(`INSERT INTO scheduler_task_runs (task_name, started_at, status, trigger_source, created_at) VALUES (?, ?, 'running', ?, ?)`, taskName, started, triggerSource, now)
 	return err
 }
 
+// CompleteSchedulerTaskRun records the end of an automatic run.
 func CompleteSchedulerTaskRun(db *sql.DB, driver, taskName, status, message string, finishedAt time.Time, nextRunAt *time.Time) error {
+	if err := finishTaskRun(db, driver, taskName, false, status, message, finishedAt); err != nil {
+		return err
+	}
+	_, err := db.Exec(`UPDATE scheduler_tasks SET next_run_at = ? WHERE task_name = ?`, tsValuePtr(driver, nextRunAt), taskName)
+	return err
+}
+
+// CompleteManualTaskRun records the end of a run started by BeginManualTaskRun.
+func CompleteManualTaskRun(db *sql.DB, driver, taskName, status, message string, finishedAt time.Time) error {
+	return finishTaskRun(db, driver, taskName, true, status, message, finishedAt)
+}
+
+// finishTaskRun closes the latest open run, manual or not: an automatic run and a
+// manual one can overlap, and each must close its own line of the history.
+func finishTaskRun(db *sql.DB, driver, taskName string, manual bool, status, message string, finishedAt time.Time) error {
 	finished := tsValue(driver, finishedAt)
-	now := NowValue(driver)
-	nextAny := tsValuePtr(driver, nextRunAt)
+	source := `trigger_source <> ?`
+	if manual {
+		source = `trigger_source = ?`
+	}
+	latest := `SELECT id FROM scheduler_task_runs WHERE task_name = ? AND ` + source + ` AND status = 'running' ORDER BY started_at DESC, id DESC LIMIT 1`
 	if IsMSSQL(driver) {
-		if _, err := db.Exec(`
-WITH latest AS (
-	SELECT TOP (1) id FROM scheduler_task_runs WHERE task_name = ? AND status = 'running' ORDER BY started_at DESC
-)
-UPDATE scheduler_task_runs SET finished_at = ?, status = ?, message = ? WHERE id IN (SELECT id FROM latest)
-`, taskName, finished, status, message); err != nil {
-			return err
-		}
-		_, err := db.Exec(`UPDATE scheduler_tasks SET next_run_at = ?, last_status = ?, last_message = ?, updated_at = ? WHERE task_name = ?`, nextAny, status, message, now, taskName)
+		latest = `SELECT TOP (1) id FROM scheduler_task_runs WHERE task_name = ? AND ` + source + ` AND status = 'running' ORDER BY started_at DESC, id DESC`
+	}
+	if _, err := db.Exec(`UPDATE scheduler_task_runs SET finished_at = ?, status = ?, message = ? WHERE id IN (SELECT id FROM (`+latest+`) t)`,
+		finished, status, message, taskName, triggerManual); err != nil {
 		return err
 	}
-	if _, err := db.Exec(`
-UPDATE scheduler_task_runs
-SET finished_at = ?, status = ?, message = ?
-WHERE id = (
-	SELECT id FROM scheduler_task_runs WHERE task_name = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1
-)`, finished, status, message, taskName); err != nil {
-		return err
-	}
-	_, err := db.Exec(`UPDATE scheduler_tasks SET next_run_at = ?, last_status = ?, last_message = ?, updated_at = ? WHERE task_name = ?`, nextAny, status, message, now, taskName)
+	_, err := db.Exec(`UPDATE scheduler_tasks SET last_status = ?, last_message = ?, updated_at = ? WHERE task_name = ?`, status, message, NowValue(driver), taskName)
 	return err
 }
 
