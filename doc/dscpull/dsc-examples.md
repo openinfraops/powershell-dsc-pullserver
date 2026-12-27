@@ -9,8 +9,10 @@ Ready-to-use files are in [`doc/example/dsc/`](../example/dsc). Replace the name
 | Publish one configuration by hand | [`doc/example/dsc/simple/WebServer.ps1`](../example/dsc/simple/WebServer.ps1) |
 | Manage a fleet from Git | [`doc/example/dsc/repository/`](../example/dsc/repository) |
 | Install software with an external module (cChoco) | [`doc/example/dsc/packages/`](../example/dsc/packages) |
+| Install an MSI | [`doc/example/dsc/msi/`](../example/dsc/msi) |
+| Install a Windows update in an emergency | [`doc/example/dsc/windows-update/`](../example/dsc/windows-update) |
 
-> **What was tested.** `WebServer.ps1`, the repository and the cChoco example were compiled with PowerShell 7.1 on Linux, the last two with the compiler script of this project. The `File` resource was a stand-in there. Nothing was applied to a Windows node, and the two `lcm` scripts were not run: try them on a test node first.
+> **What was tested.** `WebServer.ps1` and the examples for the repository (layers, cChoco, MSI, Windows update) were compiled with PowerShell 7.1 on Linux, with the compiler script of this project for the repository. The `File` and `Package` resources were stand-ins there, and the logic of the Windows update was run with simulated commands. Nothing was applied to a Windows node, and the two `lcm` scripts were not run: try them on a test node first.
 
 ## 1. Connect a node
 
@@ -97,7 +99,55 @@ To use it:
 
 The same steps apply to any other module.
 
-## 5. A password in a configuration
+## 5. An MSI
+
+[`doc/example/dsc/msi/`](../example/dsc/msi) uses the `Package` resource, which comes with Windows: no module to install.
+
+1. Copy the MSI to a share. The node reads it with its **computer account**: give read access to `Domain Computers`, or to a group of computers.
+2. Find the product code. Install the MSI on a test machine, then:
+
+   ```powershell
+   Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* |
+       Where-Object PSChildName -like '{*}' | Select-Object DisplayName, DisplayVersion, PSChildName
+   ```
+3. Copy the two folders of the example over your repository, then set the name, the code and the path in `definitions/hostgroup/monitoring.psd1`.
+4. Give the tag `Hostgroup` = `monitoring` to the nodes concerned.
+
+**To update it**, change `Path` and `ProductId` together: the code changes with each version. With the old code, the node believes that the package is missing and installs again. **To remove it**, set `Ensure = 'Absent'` and keep the MSI on the share.
+
+## 6. A Windows update in an emergency
+
+For a critical fix that cannot wait for WSUS or your usual tool. [`doc/example/dsc/windows-update/`](../example/dsc/windows-update) installs one cumulative update (`.msu`) and asks for a reboot.
+
+1. Download the `.msu` from the [Microsoft Update Catalog](https://www.catalog.update.microsoft.com), copy it to the share (same access as for an MSI), and compute its hash with `Get-FileHash`. The node refuses a file that has another hash.
+2. Read the version that the update gives on its KB page, for example `20348.2402`: the build, then the revision.
+3. Copy `configurations/WindowsUpdates.psm1` to your repository, and add this to `definitions/os/WindowsServer2022.psd1`:
+
+   ```powershell
+   'updates::Cumulative' = @(
+       @{
+           Name     = 'KB0000000'
+           Build    = 20348
+           Revision = 2402
+           Path     = '\\fileserver\deploy\updates\windows10.0-kb0000000-x64.msu'
+           Sha256   = '<hash of the file>'
+       }
+   )
+   ```
+4. Push **this change alone**, then run the synchronisation by hand on the Scheduler page.
+5. On a node of `rec`, run `Update-DscConfiguration -Wait -Verbose`, reboot it, and check its version with `winver`. The other nodes take the update at their next request, within 30 minutes with the settings of section 1.
+6. `prod` receives it once `rec` has validated it. If it cannot wait, [force the ring](rollout.md#6-controls): this releases everything that the current version contains, which is why step 4 pushes nothing else.
+
+Before you use it:
+
+- **The fix is active only after the reboot.** With `RebootNodeIfNeeded = $false`, nothing reboots by itself: plan it, and follow the nodes marked "reboot pending" in the console. A node can count as validated in its ring before its reboot. A node that waits for more than an hour can also be shown in a reboot loop: here, it only waits.
+- **A reboot that was already pending comes first.** The update is installed after it.
+- The node compares the revision, not the KB number. A later cumulative update is therefore accepted, and you can leave the entry in place.
+- An update for another version of Windows is ignored. Add one entry in the `os` file of each version.
+- **Windows Server 2025** can need several `.msu` files (checkpoint updates). Install them with DISM, as [Microsoft explains](https://learn.microsoft.com/windows/deployment/update/catalog-checkpoint-cumulative-updates), not with this example.
+- This does not replace WSUS: it knows only the update you give it.
+
+## 7. A password in a configuration
 
 Never commit a password in plain text. It is encrypted twice: in Git for the server, then in the MOF for the node.
 
@@ -113,7 +163,7 @@ Never commit a password in plain text. It is encrypted twice: in Git for the ser
 
 If the certificate of the node cannot encrypt, the compiler **removes** `Username` and `Password` and still publishes the MOF: the copy is then tried without an account. Look for `credentials will be ignored` in the log. The requirements are in [Credential encryption](configuration-repo.md#credential-encryption-per-node-certificate).
 
-## 6. The same version in `rec`, then in `prod`
+## 8. The same version in `rec`, then in `prod`
 
 The `Environnement` tag can also place the nodes in their [rings](rollout.md#11-setting-up-three-rings-example):
 
@@ -125,6 +175,7 @@ A commit is then compiled for every node, and `prod` receives it once `rec` has 
 
 ## Good to know
 
+- **"Resource not found" with PowerShell 7.** Since version 7.2, its DSC module [comes without the resources](https://learn.microsoft.com/powershell/dsc/reference/resources/windows/packageresource?view=dsc-1.1) such as `Package`, `Service` or `Registry`. If the log of the synchronisation shows this error, set the PowerShell executable to `powershell.exe` on the Scheduler page.
 - **PowerShell 7 can write the properties of a resource in another order at each compilation** (seen with 7.1 and version 2.0.5 of the DSC module). The server then sees a new version for every node at each new commit, even for the nodes that the commit does not change, and the rings validate it again.
 - Keep the resources in a fixed order in your own module, as `Baseline.psm1` does with `Sort-Object`.
 - Test a change on your workstation before the push:
