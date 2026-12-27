@@ -66,6 +66,12 @@ refuse to start against a database that is already newer than the binary.
 5. **The `mysql` and `postgres` database drivers are no longer accepted.**
    Only `sqlite` and `mssql` are supported; an unsupported `database.driver` is
    refused at start-up with a clear error.
+6. **The `POST /api/v1/scheduler/.../run` routes start the task in the background.**
+   They answer `202` at once with `{"status": "started", "task": "..."}`, and `409` when
+   the same task is already running. They used to wait for the end of the task and to
+   return its result (`deleted`, `purged`, `trashed`, `pruned`, `updated`, `message` or
+   the latest release). A script that needs the result must read
+   `GET /api/v1/scheduler/tasks`: see "Run a task now" in `doc/APIv1.md`.
 
 ### Stability contract (2.x)
 
@@ -99,6 +105,7 @@ changing them will need a new major version:
   priority can overlap (a ring that is upstream of another matched ring is
   flagged `High`).
 
+- `GET /api/v1/scheduler/tasks` — each task gains `running`.
 - `GET /api/v1/rollout` — each ring's `progress` gains `awaiting_first_report` and
   `awaiting_first_report_names` (names for administrators only).
 
@@ -366,6 +373,14 @@ only by case (previously it deleted the configuration on SQLite).
   looked up, instead of sending the module without a check.
 - **Node page.** "Show raw data" and the full text of a truncated error work again; the
   Content-Security-Policy blocked their script.
+
+### Fixes made after rc7
+
+- **"Run" on the Scheduler page starts the task in the background.** The page no longer
+  waits for the end of a compilation. The button is disabled while the task runs, and
+  the same task cannot run twice at once: an automatic run waits for a manual one.
+- **A task that fails with a long error no longer stays "running" on SQL Server.** The
+  message is shortened to 512 characters in the console, and the full text is in the log.
 
 ### Logging (OPT4)
 

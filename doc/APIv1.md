@@ -283,13 +283,21 @@ mutating endpoint is **admin only**.
 
 ### GET `/api/v1/scheduler/tasks`
 - Readable by any authenticated user. Returns the list of registered scheduled tasks with their current configuration.
-- Each item carries the task key/name, the configured next run time and an `enabled` flag (derived from config).
+- Each item carries the task key/name, the configured next run time, an `enabled` flag (derived from config) and a `running` flag, `true` while the task runs on this server (2.0.0).
 
 ### GET `/api/v1/scheduler/tasks/{task}/history`
 - Readable by any authenticated user. Returns the run history of a scheduled task.
 
+### Run a task now
+The `POST /api/v1/scheduler/.../run` routes below start the task in the background and answer at once (2.0.0):
+
+- `202` with `{ "status": "started", "task": "<task name>" }`: the task has started.
+- `409`: the same task is already running, automatic runs included. Nothing is started.
+
+To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `false`, then `last_status` and `last_message`. The full error is in the server log.
+
 ### POST `/api/v1/scheduler/cleanup/run`
-- **Admin only.** Run the report-cleanup task now. Returns `{ "deleted": n }`.
+- **Admin only.** Run the report-cleanup task now.
 
 ### POST `/api/v1/scheduler/release-check/run`
 - **Admin only.** Run the release-check task now.
