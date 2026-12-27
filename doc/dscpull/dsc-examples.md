@@ -8,8 +8,9 @@ Ready-to-use files are in [`doc/example/dsc/`](../example/dsc). Replace the name
 | Connect a node that has its own certificate | [`doc/example/dsc/lcm/PullNodeWithCertificate.ps1`](../example/dsc/lcm/PullNodeWithCertificate.ps1) |
 | Publish one configuration by hand | [`doc/example/dsc/simple/WebServer.ps1`](../example/dsc/simple/WebServer.ps1) |
 | Manage a fleet from Git | [`doc/example/dsc/repository/`](../example/dsc/repository) |
+| Install software with an external module (cChoco) | [`doc/example/dsc/packages/`](../example/dsc/packages) |
 
-> **What was tested.** `WebServer.ps1` and the repository were compiled with PowerShell 7.1 on Linux, the repository with the compiler script of this project. The `File` resource was a stand-in there. Nothing was applied to a Windows node, and the two `lcm` scripts were not run: try them on a test node first.
+> **What was tested.** `WebServer.ps1`, the repository and the cChoco example were compiled with PowerShell 7.1 on Linux, the last two with the compiler script of this project. The `File` resource was a stand-in there. Nothing was applied to a Windows node, and the two `lcm` scripts were not run: try them on a test node first.
 
 ## 1. Connect a node
 
@@ -69,9 +70,34 @@ To use it:
 3. Give each node its tags: `OS`, `Environnement`, `Hostgroup`, `Application`.
 4. Run the synchronisation and read its log: a node that fails to compile is only a warning.
 
-**Add a resource type.** Add a block to `Baseline.psm1`, for example for `baseline::Group`, then use `'baseline::Group' = @( @{ Name = '...' } )` in any layer. A resource that does not come with Windows also needs its module, on the server to compile and on the Modules page for the nodes.
+**Add a resource type.** Add a block to `Baseline.psm1`, for example for `baseline::Group`, then use `'baseline::Group' = @( @{ Name = '...' } )` in any layer. For a resource that does not come with Windows, see [section 4](#4-software-with-an-external-module).
 
-## 4. A password in a configuration
+## 4. Software, with an external module
+
+[`doc/example/dsc/packages/`](../example/dsc/packages) adds Chocolatey packages to the repository of section 3, with the module [cChoco](https://www.powershellgallery.com/packages/cChoco). A module that does not come with Windows is needed in **two places**: on the pull server to compile, and on the Modules page for the nodes.
+
+1. On the pull server, install it for every user, in the PowerShell that compiles (`pwsh` by default):
+
+   ```powershell
+   Install-Module cChoco -RequiredVersion 2.6.0.0 -Scope AllUsers
+   ```
+2. Download the same version as a package, then upload `cChoco.2.6.0.nupkg` on the Modules page:
+
+   ```powershell
+   Invoke-WebRequest https://www.powershellgallery.com/api/v2/package/cChoco/2.6.0.0 -OutFile cChoco.2.6.0.nupkg
+   ```
+3. Copy the two folders of `doc/example/dsc/packages` over your repository, and set your own source in `definitions/hostgroup/tools.psd1`.
+4. Add the value `tools` to the tag `Hostgroup` of the nodes concerned. `web` and `tools` can be used together.
+
+> **Do step 1 before you push.** The compiler loads every `.psm1` for every node: without the module on the server, **no node compiles**, even those that install nothing.
+
+- The version is written in `Packages.psm1`. To change it, install and upload the new one first, then change the file.
+- Give a `Version` to a package that matters: without it, `prod` can install a newer one than `rec` validated.
+- Chocolatey itself is downloaded from chocolatey.org, unless you set `ChocoInstallScriptUrl` to a copy on your network.
+
+The same steps apply to any other module.
+
+## 5. A password in a configuration
 
 Never commit a password in plain text. It is encrypted twice: in Git for the server, then in the MOF for the node.
 
@@ -87,7 +113,7 @@ Never commit a password in plain text. It is encrypted twice: in Git for the ser
 
 If the certificate of the node cannot encrypt, the compiler **removes** `Username` and `Password` and still publishes the MOF: the copy is then tried without an account. Look for `credentials will be ignored` in the log. The requirements are in [Credential encryption](configuration-repo.md#credential-encryption-per-node-certificate).
 
-## 5. The same version in `rec`, then in `prod`
+## 6. The same version in `rec`, then in `prod`
 
 The `Environnement` tag can also place the nodes in their [rings](rollout.md#11-setting-up-three-rings-example):
 
