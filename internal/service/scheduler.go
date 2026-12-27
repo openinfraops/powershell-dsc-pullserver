@@ -66,9 +66,10 @@ func StartScheduledTasks(ctx context.Context, dbConn *sql.DB, driver string, rec
 // runScheduledTaskLoop runs a single task immediately, then at every interval,
 // recording each run's begin/complete. It stops when ctx is cancelled. Runs are
 // sequential, so a long-running task simply delays the next tick rather than
-// overlapping itself.
+// overlapping itself. A run also waits for the end of a manual one.
 func runScheduledTaskLoop(ctx context.Context, dbConn *sql.DB, driver string, recorder TaskRecorder, t ScheduledTask) {
 	run := func() {
+		defer waitTaskSlot(t.Key)()
 		startedAt := time.Now().UTC()
 		var nextRunAt *time.Time
 		if t.Interval > 0 {
