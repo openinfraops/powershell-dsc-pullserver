@@ -2,6 +2,8 @@ package store
 
 import (
 	"database/sql"
+	"errors"
+	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
@@ -76,7 +78,30 @@ func (s *NodeStore) ConfigurationBoundToNode(agentID, configName string) (bool, 
 // configuration to the current time (case-insensitive). It is best-effort: the
 // caller logs a failure and keeps serving the MOF.
 func (s *NodeStore) TouchConfigurationUsage(configName string) error {
-	_, err := s.db.Exec(`UPDATE configuration_model SET last_usage = ? WHERE LOWER(name) = LOWER(?)`, NowValue(s.driver), configName)
+	return MaybeTouchConfigurationUsage(s.db, s.driver, configName)
+}
+
+// configurationUsageRefresh is the minimum age of last_usage before another
+// write is needed. SQLite serialises writes, so refreshing on every node poll
+// creates contention for a date only cleanup in days needs.
+const configurationUsageRefresh = time.Hour
+
+// MaybeTouchConfigurationUsage refreshes last_usage only when it is missing or
+// older than configurationUsageRefresh. It reads before writing so SQLite does
+// not take the write lock when the timestamp is already fresh.
+func MaybeTouchConfigurationUsage(db *sql.DB, driver, configName string) error {
+	var raw interface{}
+	err := db.QueryRow(`SELECT last_usage FROM configuration_model WHERE LOWER(name) = LOWER(?)`, configName).Scan(&raw)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if ts, ok := parseDBTime(raw); ok && time.Since(ts) < configurationUsageRefresh {
+		return nil
+	}
+	_, err = db.Exec(`UPDATE configuration_model SET last_usage = ? WHERE LOWER(name) = LOWER(?)`, NowValue(driver), configName)
 	return err
 }
 
