@@ -1,6 +1,6 @@
 # Release v2.0.0
 
-Date: 2026-12-20
+Date: 2026-12-27
 
 **Major release.** go-dsc-pull 2.0.0 completes the security hardening started
 in the 1.12–1.16 series, finishes the progressive-rollout plan, cleans up the
