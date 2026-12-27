@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -208,5 +209,36 @@ func TestStartScheduledTasks_RecordsErrorAsMessage(t *testing.T) {
 	}
 	if complete.message != sql.ErrNoRows.Error() {
 		t.Fatalf("expected the error text as the message, got %q", complete.message)
+	}
+}
+
+// The interval counts from the start of a run, as the recorded date does.
+func TestIntervalCountsFromTheStart(t *testing.T) {
+	var mu sync.Mutex
+	var starts []time.Time
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	StartScheduledTasks(ctx, nil, "sqlite", &fakeTaskRecorder{}, []ScheduledTask{{
+		Key: "slow", Enabled: true, Interval: time.Second,
+		Run: func(*sql.DB, string) (string, error) {
+			mu.Lock()
+			starts = append(starts, time.Now())
+			mu.Unlock()
+			time.Sleep(800 * time.Millisecond)
+			return "", nil
+		},
+	}})
+	time.Sleep(1400 * time.Millisecond) // it was 800 ms + 1 s
+	mu.Lock()
+	defer mu.Unlock()
+	if len(starts) != 2 {
+		t.Fatalf("%d runs, want the second one 1 s after the first", len(starts))
+	}
+}
+
+func TestPanicIsAnErrorOfTheTask(t *testing.T) {
+	_, err := runTask(ScheduledTask{Key: "bad", Run: func(*sql.DB, string) (string, error) { panic("boom") }}, nil, "sqlite")
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("err = %v, want the panic", err)
 	}
 }

@@ -21,7 +21,6 @@ refuse to start against a database that is already newer than the binary.
 - A node in maintenance can still download its configuration ([#41](https://github.com/openinfraops/powershell-dsc-pullserver/issues/41)).
 - The console can show another gate state than the one nodes get ([#12](https://github.com/openinfraops/powershell-dsc-pullserver/issues/12), [#42](https://github.com/openinfraops/powershell-dsc-pullserver/issues/42)).
 - "Recompute configuration" compiles nothing when compile-on-registration is off ([#7](https://github.com/openinfraops/powershell-dsc-pullserver/issues/7)).
-- The trash is never purged on SQLite ([#8](https://github.com/openinfraops/powershell-dsc-pullserver/issues/8)).
 
 ## Breaking changes
 
@@ -447,6 +446,19 @@ See "Upgrade by a DBA" in `doc/installation.md`.
   role** (`409`), including when two administrators do it to each other at the same time.
   The role that an identity provider sends at a SAML login is still applied as is.
 
+### Fixes made between rc5 and rc6
+
+- **A manual ring no longer asks for an approval when there is nothing to deploy.** When
+  every node already runs the current version, the ring opens by itself. A new version
+  still needs an approval.
+- **The next run of a scheduled task is right.** Reading the scheduler page moved it to
+  "now + interval" every second, also for `/metrics`, and wrote to the database each time.
+  A manual run no longer moves it either.
+- An automatic and a manual run of the same task no longer swap their results in the
+  history. A manual Git sync that fails early no longer stays "running".
+- A task that crashes is recorded as an error instead of stopping the server.
+- The trash is purged on SQLite, including the nodes deleted before this version.
+
 ## Upgrade notes
 
 The default of a setting differs between a **fresh 2.0.0 install** and an
@@ -526,7 +538,8 @@ refuses a database whose recorded schema version is older than v1.16.0, with an
 explicit "upgrade to the most recent v1.16.x release first" message, and leaves it
 untouched.
 
-1. Back up the database (all three SQLite files if you use WAL).
+1. Back up the application folder (or take a snapshot of the machine) **and** the database:
+   see [Back up and roll back an update](../installation.md#back-up-and-roll-back-an-update).
 2. Run the migrations — automatic on start-up, or `go-dsc-pull migrate` for SQL
    Server.
 3. Review your `group_rules` (name-only rules are now inert `both` rules) and

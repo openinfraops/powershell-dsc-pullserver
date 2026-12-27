@@ -116,7 +116,7 @@ Set with `PUT /api/v1/rollout/groups/{id}/policy`.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `gate_enabled` | `true` | When `false` the ring runs open, like before the rollout. |
-| `promotion_mode` | `automatic` | `manual` keeps the gate in `manual_wait` until an administrator approves. |
+| `promotion_mode` | `automatic` | `manual` keeps the gate in `manual_wait` until an administrator approves, when there is something to deploy. |
 | `promotion_percent` | `100` | Minimum share of **validated** nodes in each upstream ring before this ring opens. |
 | `failure_tolerance_percent` | `10` | If more than this share of the ring's **own** nodes report failure, the ring auto-freezes. |
 | `observation_minutes` | `0` | Intended observation time before a ring is released. |
@@ -258,6 +258,14 @@ is approved, the stored approval no longer matches the current version and the
 gate returns to `manual_wait` (you must approve the new version too). This is by
 design: an approval never silently carries over to a newer version. The nodes it
 covers are recorded with it, so a node that joins or leaves is not a new version.
+
+**Nothing to deploy, nothing to approve (2.0.0-rc6).** When every node of a ready ring already runs the current version of its configuration, successfully, the ring opens without an administrator: an approval would release nothing. It is recorded as an approval by `system`, with the reason `nothing to deploy: every node already runs this version`. So a ring that was closed for a moment, or deployment by group turned off and on again, asks for nothing as long as no new version was published.
+
+- A node **in maintenance** that is behind counts: the ring waits, since the node would get the version at its return.
+- A node that fails, or that has not reported yet, counts as behind too.
+- A pre-enrolled node that never registered does not count, and at least one node must run the version.
+- A node that joins later is served, as in any approved ring; its next version needs an approval.
+- There is nothing to undo: freeze the ring to hold it.
 
 **When an approval is lost or kept (2.0.0-rc3):**
 
