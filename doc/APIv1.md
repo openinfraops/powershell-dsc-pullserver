@@ -560,8 +560,9 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ### GET `/api/v1/modules/{name}`
 - Readable by any authenticated user. Returns whether a module version is available.
 - Query params:
-	- `latest=1`: return the most recent version.
-	- `version=<v>`: return that specific version.
+	- `latest=1`: return the highest numeric version (also the default without a version parameter).
+	- `version=<v>`: return that specific version unless `latest=1` is set.
+- Latest lookups skip unparseable versions. If none are valid, the response is `{ "available": false, "version": "" }`.
 - Response: `{ "available": <bool>, "version": "..." }`.
 
 ### DELETE `/api/v1/modules/delete`

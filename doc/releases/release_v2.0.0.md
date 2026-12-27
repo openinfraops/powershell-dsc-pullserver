@@ -88,6 +88,10 @@ changing them will need a new major version:
 
 ## API changes
 
+- `GET /api/v1/modules/{name}` now compares version components numerically
+  by default and with `?latest=1`, so `10.0.0` wins over `9.1.0`. Latest
+  lookups skip unparseable versions. Exact version requests are unchanged (#65).
+
 **New fields (additive):**
 
 - `GET/PUT /api/v1/dsc/settings` — `log_level` (`"debug" | "info" | "warn" |
