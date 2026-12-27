@@ -152,4 +152,4 @@ The server **MUST** rotate the client certificate to the new certificate
   node's certificate is within the renewal window (DB settings
   `certificate_rotation_enabled`, `certificate_renewal_days`), or when the admin
   forces the rotation (`force_cert_rotation`). See
-  [`../dscpull/protocol-implementation.md`](../dscpull/protocol-implementation.md#certificaterotation-post--§312).
+  [`../dscpull/protocol-implementation.md`](../dscpull/protocol-implementation.md#certificaterotation-post--312).

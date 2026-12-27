@@ -20,7 +20,7 @@ In addition to the global "known thumbprint" check, the pull endpoints **bind th
 - `ConfigurationContent` additionally enforces that the requested configuration is **linked to that node** (an `agent_configurations` row for `agent_id` + `configuration_name`).
 
   > **Known limitation.** In the Microsoft protocol the node announces its configuration names when it registers, and the server follows them. An enrolled node that holds the registration key can therefore obtain a link to another configuration. Do not put plain-text secrets in a MOF; use encrypted credentials (see [Credential encryption](configuration-repo.md#credential-encryption-per-node-certificate)).
-- The binding only applies when `enable_client_cert_validation` is `true`. When it is `false` (the default), the deployment has explicitly opted out of mTLS identity: the binding check is skipped (no behavioral change), but the `ConfigurationContent` **configuration-to-node linkage** check is still enforced so that configuration MOFs cannot be pulled by name by an arbitrary caller.
+- The binding only applies when `enable_client_cert_validation` is `true`. The setting is `true` by default. When it is `false`, the deployment has explicitly opted out of mTLS identity: the binding check is skipped (no behavioral change), but the `ConfigurationContent` **configuration-to-node linkage** check is still enforced so that configuration MOFs cannot be pulled by name by an arbitrary caller.
 
 ---
 
@@ -59,7 +59,7 @@ There are **two** ways to renew a node certificate, both supported:
 
 1. **Server-initiated rotation (recommended, MS-DSCPM `CertificateRotation`)**. When the DB setting `certificate_rotation_enabled` is `true`, the server adds the `DSC-certificateRotation: True` response header to node-scoped pull responses (`GetDscAction`, `ConfigurationContent`, `SendReport`) when the node's certificate is inside the configured renewal window (`certificate_renewal_days` days before `certificate_notafter`, or already expired). The LCM then sends `POST /PSDSCPullServer.svc/Nodes(AgentId='…')/CertificateRotation` with its **new** `CertificateInformation` **wrapped in `RotationInformation`** (`RotationInformation.CertificateInformation`, the spec « RotateCertificate request » envelope); the server stores it and answers **HTTP 201**, clearing `force_cert_rotation`. `state`, `registered_at`, `last_communication` and `has_error_last_report` are preserved; `needs_recompile` is preserved when the certificate is unchanged, and set to `1` when the thumbprint is actually **replaced** (the MOF is encrypted with the node's certificate, so it must be recompiled with the new one).
 
-2. **Client-driven re-registration (classic)**. The node re-registers on the same endpoint (`PUT`/`POST /PSDSCPullServer.svc/{node}`) with the same registration key. The server refreshes the stored certificate fields; the new thumbprint becomes the one checked by the middleware. `state`, `last_communication`, `has_error_last_report` and `registered_at` are preserved; `needs_recompile` is preserved when the certificate is unchanged, and set to `1` when the thumbprint is actually **replaced**. This works on both SQLite and MSSQL.
+2. **Client-driven re-registration (classic)**. If the [re-registration policy](#re-registration-policy) accepts it, the node re-registers on the same endpoint (`PUT /PSDSCPullServer.svc/{node}`) with the same registration key. The server refreshes the stored certificate fields; the new thumbprint becomes the one checked by the middleware. `state`, `last_communication`, `has_error_last_report` and `registered_at` are preserved; `needs_recompile` is preserved when the certificate is unchanged, and set to `1` when the thumbprint is actually **replaced**. This works on both SQLite and MSSQL.
 
 **The MOF follows the certificate (2.0.0-rc5).** The credentials of a MOF are encrypted for the certificate of its node. Once the certificate was replaced **and** the node has presented the new one, the server compiles its configuration again in the background, even when `compile_configuration_on_node_registration` is off. The compilation is not retried when it fails: the node stays marked `needs_recompile` until a manual recompile or a new commit. Without a configuration repository, publish the MOF again by hand. A MOF with encrypted credentials is then a new version for the [gates](rollout.md).
 
@@ -100,15 +100,15 @@ The rotation endpoint authenticates with the node's **current (old) certificate*
 
 ## Re-registration Policy
 
-By default the server accepts a re-registration from an **already-registered** `agent_id` at the DSC registration endpoint (`PUT`/`POST /PSDSCPullServer.svc/{node}`) with the registration key, and simply refreshes the stored certificate thumbprint. This is how a node legitimately rolls its certificate — but it is also exactly how a leaked registration key lets an attacker **take over** an existing node's identity by presenting a different thumbprint (the enrolled thumbprint is the only identity anchor on the pull endpoints).
+An **already-registered** `agent_id` can register again at the DSC registration endpoint (`PUT /PSDSCPullServer.svc/{node}`) with the registration key and replace the stored certificate thumbprint. This is how a node legitimately rolls its certificate — but it is also exactly how a leaked registration key lets an attacker **take over** an existing node's identity by presenting a different thumbprint (the enrolled thumbprint is the only identity anchor on the pull endpoints).
 
-The re-registration policy (#87) lets an operator **pin** a node so that this silent overwrite no longer happens. A node is marked **persistent** (`agents.persistent = 1`) via the admin API `PUT /api/v1/agents/{id}/persistent` (admin-only). From then on, every re-registration attempt of that node is gated by the `dsc_settings.reregistration_mode` policy.
+The re-registration policy (#87) decides whether this is accepted. A new node is **persistent** (`agents.persistent = 1`) by default, and this can be changed with the admin API `PUT /api/v1/agents/{id}/persistent` (admin-only). Every re-registration attempt of a persistent node is gated by the `dsc_settings.reregistration_mode` policy, `deny` by default.
 
 An **ephemeral** (non-persistent) node is gated separately by `dsc_settings.ephemeral_reregistration_mode`, which defaults to `approval` on a new install: the new identity is recorded and takes effect once an admin approves it — see [Ephemeral (non-persistent) nodes](#ephemeral-non-persistent-nodes).
 
 **Default for new nodes.** The `dsc_settings.default_persistent` setting (default `1`/`true`) makes a **newly registered** node persistent by default, so the operator does not have to pin each node individually. It is applied at the `RegisterHandler` insert (and the `TEMP-*` → real-ID migration). It only affects **new** nodes — existing nodes keep their current `persistent` value (override per node on the node page or via `PUT /api/v1/agents/{id}/persistent`). Because this makes new nodes persistent, it **tightens** the fleet by default; it does **not** retroactively change already-enrolled nodes.
 
-> **Coupling with `reregistration_mode` (important).** With `default_persistent=true` and `reregistration_mode=deny` (the defaults), a newly registered **persistent** node's **second** registration with a **different** certificate thumbprint is **rejected** (`403`). This is the most secure posture, but it will block a node that legitimately rolls its certificate via re-registration (e.g. a classic Windows LCM rollover — see the "Windows LCM caveat" note in [Node Certificate Lifecycle & Renewal](#node-certificate-lifecycle--renewal)). To allow that while keeping identity protection, switch to `proof` (accept only when the thumbprint is unchanged, e.g. re-registration of the same certificate) or `window` / `approval` (approve the one-off change). Server-driven `CertificateRotation` is **not** affected — see [Node Certificate Lifecycle & Renewal](#node-certificate-lifecycle--renewal).
+> **Coupling with `reregistration_mode` (important).** With `default_persistent=true` and `reregistration_mode=deny` (the defaults), a newly registered **persistent** node's **second** registration with a **different** certificate thumbprint is **rejected** (`403`). This is the most secure posture, but it will block a node that legitimately rolls its certificate via re-registration (e.g. a classic Windows LCM rollover — see the "Windows LCM caveat" note in [Node Certificate Lifecycle & Renewal](#node-certificate-lifecycle--renewal)). To allow that while keeping identity protection, use `approval` or `window`: see [Renew the certificate of a persistent node](#renew-the-certificate-of-a-persistent-node). `proof` does not help here: like `deny`, it only accepts an unchanged thumbprint. Server-driven `CertificateRotation` is **not** affected — see [Node Certificate Lifecycle & Renewal](#node-certificate-lifecycle--renewal).
 
 ### Persistent name rule (regex)
 
@@ -132,7 +132,8 @@ The following are **never** gated (they pass through and behave as before):
 
 - a **new** enrollment (first registration of an unknown `agent_id`) under a name that no live node holds;
 - a **`TEMP-*` migration**: a new `agent_id` that registers under a pre-enrolled name. An **existing** `agent_id` is always gated, whatever name it presents;
-- a registration with an **empty / unknown node name** (no node identity can be matched).
+
+An **existing** `agent_id` that registers with an **empty node name** is always refused, whatever the mode.
 
 ### One live node per name
 
@@ -145,28 +146,25 @@ With the default `deny`, a reinstalled persistent server is refused until an adm
 
 ### Modes
 
-The modes below describe the behaviour at re-registration of a **persistent** node. The same modes are available for `ephemeral_reregistration_mode`, except that its default is `approval` and the **audit** rules differ (see [Audit](#audit)).
+The modes below describe the behaviour at re-registration of a **persistent** node. The same modes are available for `ephemeral_reregistration_mode`, except that its default is `approval`.
 
 | Mode | Default | Behaviour at re-registration of a persistent node |
 |---|---|---|
 | `deny` | ✅ | **Reject** with HTTP `403` — **unless** the re-registration keeps the **same certificate thumbprint** (same identity). That is not an identity change, so it is **accepted** (audited with `outcome=allowed_same_identity`). Any attempt with a **different** thumbprint is rejected (the takeover case). |
 | `approval` | | **Record** the identity presented and answer `200`. The node keeps its **current** identity, and the new one is served nothing, until an admin approves. The **same certificate** is accepted at once, as in `deny`. |
 | `proof` | | **Accept** only if the incoming certificate **thumbprint equals the stored one** (i.e. the node proves it still holds the same key). Any other thumbprint is rejected (`403`). |
-| `window` | | **Accept** only if the admin has opened a re-registration window for the node (`agents.reregistration_window_until`, set via the admin API) and it has **not yet elapsed**. Otherwise reject (`403`). |
+| `window` | | **Accept** only if the admin has opened a re-registration window for the node (`agents.reregistration_window_until`, set via the admin API) and it has **not yet elapsed**. Otherwise reject (`403`), **even with the same certificate**. |
 | `allow` | | **Accept** (audited). This is the most permissive mode; the server logs a `WARNING` at startup. |
 
-> An **unknown or empty** `reregistration_mode` is treated as `deny` (fail-closed), so a database created before #87 keeps the safest behaviour. The same fail-closed rule applies to `ephemeral_reregistration_mode`. When the state of the node cannot be read (database error), the registration is answered `500` and changes nothing.
+> An **unknown or empty** `reregistration_mode` is treated as `deny` (fail-closed), so a database created before #87 keeps the safest behaviour. For `ephemeral_reregistration_mode`, it is treated as `approval`. When the state of the node cannot be read (database error), the registration is answered `500` and changes nothing.
 
 > **Double registration with a report server.** A node whose LCM has both a `ConfigurationRepositoryWeb` and a `ReportServerWeb` pointing at the same pull server registers **twice** (`ConfigurationManager == reportserver`): once for the configuration repository and once for the report server. Both carry the same `agent_id` and the same certificate, so the second one is a **same-identity** re-registration, not an identity change. In `deny` mode this is what the `allowed_same_identity` branch accepts (same certificate thumbprint). Note: the two registrations are **not** distinguishable via `RegistrationMessageType` or the source IP (verified by a protocol trace — a real double registration carries the same `RegistrationMessageType` and the same IP), so the **only reliable identity signal is the certificate thumbprint**. `deny` therefore accepts **any** same-thumbprint re-registration (this also covers an LCM restart with an unchanged certificate); a re-registration presenting a **different** thumbprint is the takeover case and is rejected. See [Registration protocol & double registration](protocol-registration.md) for the protocol evidence.
 
 ### Ephemeral (non-persistent) nodes
 
-The `dsc_settings.ephemeral_reregistration_mode` setting gates re-registration of **non-persistent** nodes (`agents.persistent = 0`). Its default is **`approval`** on a new install: the identity presented by a re-registering ephemeral node is recorded and takes effect once an admin approves it. Operators who want to preserve the historical behaviour (free re-registration with **no** audit entry) can set it to `allow`; or lock ephemeral nodes down with `deny`, `proof` or `window`.
+The `dsc_settings.ephemeral_reregistration_mode` setting gates re-registration of **non-persistent** nodes (`agents.persistent = 0`). Its default is **`approval`** on a new install: the identity presented by a re-registering ephemeral node is recorded and takes effect once an admin approves it. Operators who want free re-registration can set it to `allow`, or lock ephemeral nodes down with `deny`, `proof` or `window`.
 
-- Re-registration of an ephemeral node in a `deny`/`proof`/`window` mode is **audited** (like a persistent node).
-- In `allow` mode, an ephemeral node's re-registration is **not** audited — it is the pre-existing, unobserved behaviour.
-
-> **Why not audit `allow` for ephemeral nodes?** Persistent nodes were audited in `allow` as part of the original #87 rollout; extending that to ephemeral nodes in `allow` mode would add audit noise (and a behavioural change) to fleets that rely on free ephemeral re-registration. If you switch the ephemeral policy away from `allow`, the node is audited normally.
+Every attempt is audited, in every mode, as for a persistent node.
 
 ### `approval` mode: nothing changes until approved
 
@@ -175,6 +173,19 @@ The identity presented (certificate, `agent_id`, requested configuration names, 
 Approval is an **admin-only** action: `POST /api/v1/agents/{id}/approve-reregistration`. It gives the node the new identity, marks it `needs_recompile` and triggers a recompile. The console sends the thumbprint it displayed, and the server answers `409` if another certificate was presented since. Check the thumbprint and the IP before approving: anyone who holds the registration key can make a request.
 
 A node that an earlier version left in state `pending_reregistration` (its certificate was replaced before approval) is served nothing, on every endpoint, until it is approved.
+
+### Renew the certificate of a persistent node
+
+With `deny`, the default, a persistent node that registers with a **new** certificate is refused. Before the certificates expire:
+
+1. Set `reregistration_mode` to `approval`.
+2. Renew the certificate on the node and run `Set-DscLocalConfigurationManager` again.
+3. Check the thumbprint and the IP of the request on the node page, then approve it. The node is refused with its new certificate until then, and its configuration is compiled again afterwards.
+4. Set the mode back to `deny` when every node is done.
+
+`window` also works, without a check of the thumbprint: open a window for the node, then renew. While the window is open, anyone who holds the registration key can take the identity of that node, so keep it short. In this mode a node without an open window cannot register again at all, even with the same certificate.
+
+Try it on one test node first. If its configuration holds encrypted credentials, the new MOF is a new version for the gates: when the ring of the node is closed, the node waits for it.
 
 ### Administration
 
@@ -193,8 +204,6 @@ These actions are also exposed as **admin-only buttons**: the first three on the
 ### Audit
 
 Every re-registration attempt subject to the policy is audited (action `agent.reregistration`, actor `node:<agent_id>`, target `agent`) with the old and new certificate thumbprint, the source IP, the mode and the outcome (`allowed` / `denied` / `pending` / `proof_ok` / `proof_failed` / `window_open` / `window_closed`). The admin actions above are audited with `agent.persistent`, `agent.approve_reregistration`, `agent.reject_reregistration` and `agent.reregistration_window` (actor = the admin's email).
-
-**Ephemeral nodes in `allow`** are the one exception: their re-registration is **not** audited (the historical behaviour). Once the ephemeral policy is set to anything other than `allow`, the node is audited like a persistent one.
 
 ---
 
@@ -266,7 +275,7 @@ The `/api/v1/login` endpoint is protected by an **in-memory rate limiter** (no e
 
 ## HTTP Security Headers
 
-The web/API server (`webHandler`) and the DSC server (`dscHandler`) both append the following headers on **every** response, via the `internal/middleware` package:
+The web/API server (`webHandler`) and the DSC server (`dscHandler`) both append the following headers on **every** response, via the `internal/platform/middleware` package:
 
 | Header | Value | Notes |
 |---|---|---|
@@ -332,11 +341,11 @@ In the registration-key model the **LCM mints its own identity certificate** —
 If a node is compromised (its certificate private key is stolen), the attacker can, **for that node only**:
 
 - present the node certificate to authenticate on the pull endpoints;
-- pull the configurations **linked to that node** (`agent_configurations`) — which may embed secrets;
+- pull the configurations **linked to that node** (`agent_configurations`), which may embed secrets. With the registration key too, it can link itself to another configuration (see [Per-node certificate binding](#per-node-certificate-binding));
 - trigger a certificate rotation (rotation requires proof of possession of the **current** key);
 - read any current/future secrets encrypted to the node's public key.
 
-The compromise is **contained to that node**: the per-node thumbprint binding prevents impersonating **another** node, and the configuration-to-node linkage prevents pulling an arbitrary MOF **by name**. Compromising one node does **not** expose other nodes' configurations or secrets.
+The compromise is **contained to that node**: the per-node thumbprint binding prevents impersonating **another** node, and the configuration-to-node linkage prevents pulling an arbitrary MOF **by name**. Without the registration key, compromising one node does **not** expose other nodes' configurations or secrets.
 
 ### Deployment-ring membership: the node name is not a security boundary (R3)
 
@@ -400,7 +409,7 @@ For **multi-instance / high-availability** deployments use the **MSSQL** driver 
 - Always use **HTTPS** in production (both the DSC endpoint and the web UI).
 - Enable `enable_client_cert_validation` and, when node certificates can be issued by a trusted authority, set `bypass_ca_validation: false`.
 - Treat the **registration key** (`registrationKey`) as a secret and rotate it carefully (re-registration is required on change).
-- Restrict admin access and review the logs (`logs/` directory) regularly.
+- Restrict admin access and review the [logs](../logging.md) regularly.
 - Rotate the SAML SP key/cert and the JWT `shared_secret` periodically.
 - Protect and rotate the **secret-encryption certificate** used for `[Encrypted]` configuration values (rotation invalidates existing values, which must be re-encrypted). Keep the private key in `Cert:\LocalMachine\My`.
 - Keep the database connection and schema up to date (see the [Database Schema](../DatabaseSchema.md) reference).
@@ -432,6 +441,6 @@ Convert-DSCPassword -Value 'Secret123' -PublicKeyPath '.\dsc-secret-encryption.c
 
 ### Monitoring endpoints
 
-The web/API server exposes `GET /health` (unauthenticated) and `GET /metrics` (Prometheus text). The `/health` endpoint is intentionally public so load balancers and health checks can probe the process; it exposes **no node names or secrets** (only `status`, `version`, DB reachability and worker liveness). `/metrics` is **not exposed unless** `web_ui.metrics_token` is set — with an empty token it returns `404`; with a token it requires `Authorization: Bearer <token>` (else `401`); the `?token=<token>` query form is not accepted because it leaks the credential into access and proxy logs. The metrics stream also never exposes node names or secrets. When exposing `/metrics` to a scraper over an untrusted network, always serve it over HTTPS and use a strong, random `metrics_token`.
+The web/API server exposes `GET /health` (unauthenticated) and `GET /metrics` (Prometheus text). The `/health` endpoint is intentionally public so load balancers and health checks can probe the process; it exposes **no node names or secrets** (only `status`, `version`, DB reachability and worker liveness). `/metrics` requires a token (else `401`): `web_ui.metrics_token` as `Authorization: Bearer <token>`, or the API token of an active user as `Authorization: Token <token>`. The second one works even when `metrics_token` is empty. The `?token=<token>` query form is not accepted because it leaks the credential into access and proxy logs. The metrics stream also never exposes node names or secrets. When exposing `/metrics` to a scraper over an untrusted network, always serve it over HTTPS and use a strong, random `metrics_token`.
 
 > **401/403 counters.** The `dsc_http_responses_total{code="401"}` / `403` gauges count authentication/authorization failures across both the web and DSC servers. A sudden spike on a previously clean endpoint is a useful brute-force / misconfiguration signal. Note that `/metrics` itself counts its own failed token attempts in the `401` gauge, which is intended.

@@ -23,11 +23,11 @@ This roadmap describes what go-dsc-pull has delivered so far and what is propose
 
 See the `doc/releases/release_v*.md` notes for the details of each version.
 
-## v2.0.0 (finalizing, release candidate pending)
+## v2.0.0
 
-The 2.0.0 release is being finalized; a release candidate is pending. Most of the
-security and rollout hardening, the database-access cleanup and the logging work
-is delivered (see the Delivered table). The following items are complete:
+Release candidates are published as GitHub pre-releases. The known issues are listed in the
+[release note](doc/releases/release_v2.0.0.md#known-issues); most of them are planned for
+[2.0.1](https://github.com/openinfraops/powershell-dsc-pullserver/milestone/2). The following items are complete:
 
 - [x] **Fail-closed serving paths** — quarantine/gate checks and registration
   validation are enforced fail-closed (a DB error on a serving path is a 5xx,
@@ -52,7 +52,7 @@ is delivered (see the Delivered table). The following items are complete:
   documented at the top of the release note, the MS-DSCPM PDF replaced by a link
   to the official page, and the roadmap / rollout / storage docs updated.
 
-The 2.0.0 work items are complete on this release branch:
+The 2.0.0 work items are complete:
 
 - [x] **T1 — Fix four false documentation statements** (the storage, security,
   registration and register-agent documents plus `ROADMAP.md`).
@@ -63,11 +63,8 @@ The 2.0.0 work items are complete on this release branch:
 - [x] **T7 — Release candidates and version progression** (`rc1` → `rc2` →
   `2.0.0`).
 - [x] **T8 — Stop returning raw error text to clients** (hardening).
-
-The only step still open before the release candidate is tagged is the
-acceptance run:
-
-- [ ] **Acceptance run** — full build/test on both SQLite and SQL Server, CI green.
+- [x] **Acceptance run** — real Windows nodes, SAML sign-in and the upgrade of a v1.16.0
+  database, checked on a real server; CI green.
 
 ## Delivered in v1.17.0
 

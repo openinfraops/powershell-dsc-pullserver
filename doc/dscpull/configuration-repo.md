@@ -70,6 +70,14 @@ The sync flow:
 > for the others. A node skipped by the compiler script itself (a warning, exit
 > code 0) is not retried.
 >
+> **With deployment rings**, two cases can bypass the validation of an upstream ring:
+>
+> - some nodes of an upstream ring fail to compile: the other rings still get the new
+>   version ([#56](https://github.com/openinfraops/powershell-dsc-pullserver/issues/56)). Check the warnings of the synchronisation before you approve a ring;
+> - a single node is compiled (certificate change, tag change, "Recompute configuration"):
+>   it is compiled from the latest pushed commit ([#53](https://github.com/openinfraops/powershell-dsc-pullserver/issues/53)). Push a commit only when it is
+>   ready for every ring, or synchronise right after the push.
+>
 > To match this, the **node compilation context is resolved lazily** on the scheduled worker: each node's properties/tags (`Node properties resolved`) are read **only when the repository has changed and a compilation is about to run**. When the repository is up to date (the common case), the periodic worker makes **no** per-node resolution pass.
 
 ### Credential encryption (per-node certificate)

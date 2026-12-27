@@ -165,7 +165,7 @@ and a body defined in §3.9.5.1.1.1. The server responds with the status codes o
 
 ## 8. Implementation notes (`go-dsc-pull`)
 
-- The server accepts `PUT` and `POST` on `/PSDSCPullServer.svc/{node}`.
+- The server only accepts `PUT` on `/PSDSCPullServer.svc/{node}`.
 - `Authorization: Shared <hmac>` is validated (HMAC-SHA256 of the body with the
   registration key) — §2.2.2.7.
 - The `AgentId` from the path is parsed and, when present, used for certificate

@@ -2,10 +2,8 @@
 
 This page explains how the server decides **which node receives a new configuration, and when**. It is the operator guide for deployment rings, gates, dependencies, quarantine, and the controls an administrator has over them. It describes the behaviour of the **2.0.0** release.
 
-> **Status of this page.** It describes the behaviour of the `v1.17.0` branch at
-> commit `f9f5f45` as read from the code, updated for the **2.0.0** release.
-> Items that were marked **Known limitation** in the initial draft and are now
-> resolved in 2.0.0 are called out below.
+> The known issues of this version are in the [release note](../releases/release_v2.0.0.md#known-issues).
+> Read them before you rely on the gates.
 
 ## 1. What it does
 
@@ -119,7 +117,7 @@ Set with `PUT /api/v1/rollout/groups/{id}/policy`.
 | `promotion_mode` | `automatic` | `manual` keeps the gate in `manual_wait` until an administrator approves, when there is something to deploy. |
 | `promotion_percent` | `100` | Minimum share of **validated** nodes in each upstream ring before this ring opens. |
 | `failure_tolerance_percent` | `10` | If more than this share of the ring's **own** nodes report failure, the ring auto-freezes. |
-| `observation_minutes` | `0` | Intended observation time before a ring is released. |
+| `observation_minutes` | `0` | Time the ring is observed before it is released. Only the API sets it, the console does not show it yet ([#43](https://github.com/openinfraops/powershell-dsc-pullserver/issues/43)). |
 | `empty_dependency` | `block` | `block`: an upstream ring with no active member closes this ring. `open`: ignore an empty upstream ring. |
 
 > **Console control (2.0.0).** `empty_dependency` is editable in the ring detail
@@ -135,7 +133,7 @@ Set with `PUT /api/v1/rollout/groups/{id}/policy`.
 
 ### What "validated" means
 
-A node counts as **validated** when the checksum of the configuration it reports as applied equals the **current checksum of its own configuration**, and its latest configuration report is a success. Importing an identical MOF, reverting a version that the node had not taken yet, or approving a re-registration does not end that validation. Nodes in the trash or in *maintenance* are excluded from the count (numerator and denominator), so a ring never waits for a node that is deliberately frozen or gone. A node that stops reporting is **not skipped**: it keeps the ring blocked and is listed by name in the gate's `missing_nodes`.
+A node counts as **validated** when the checksum of the configuration it reports as applied equals the **current checksum of its own configuration**, and its latest configuration report is a success. Importing an identical MOF, reverting a version that the node had not taken yet, or approving a re-registration does not end that validation. Nodes in the trash or in *maintenance* are excluded from the count (numerator and denominator), so a ring never waits for a node that is deliberately frozen or gone. A node that stops reporting is **not skipped**: it keeps the ring blocked and is named in the reason of the gate. The `missing_nodes` field of the API stays empty for now ([#43](https://github.com/openinfraops/powershell-dsc-pullserver/issues/43)).
 
 **Who counts as a member.** Only **enrolled** nodes count in the numerator and the denominator. A node is enrolled when it is **not** pre-enrolled: a pre-enrolled node (state `waiting_for_registration`, the `TEMP-*` identity, or the legacy `pending_enroll`) has never registered and therefore never reports, so it must not lower the promotion ratio or keep a downstream ring closed. Pre-enrolled members are surfaced separately in the ring list and detail as **"N pre-enrolled (not counted)"** (`progress.not_enrolled` / `not_enrolled_names`, the names admin only) and are never part of `missing_nodes` or of a blocking reason's `awaiting` list. A node in `pending_reregistration` **was** enrolled before and still counts (blocking is the safe side). Pre-enrolled nodes are also not pinned by a version-scoped deployment window: one that enrols during an open roll joins the **next** version, like any node added mid-roll. Serving rules are unchanged — a pre-enrolled node still receives nothing until it registers; this only changes the progression maths.
 
@@ -234,7 +232,7 @@ dev ──► rec ──► val ──► prod
 | **Force open** | one ring, **current version only** | `POST /api/v1/rollout/gates/{id}/force`, reason required | the ring is served now; the force expires when the ring moves to a newer version, or when a node that was not pre-enrolled joins or leaves the ring. Answers `409` if a configuration is published at the same moment | `rollout.gate.force` |
 | **Freeze / unfreeze** | one ring | `POST .../freeze`, `POST .../unfreeze` | the ring is held until explicitly unfrozen; the monitor never clears a manual freeze. Unfreezing re-evaluates the gate: the ring opens only if its conditions are met | `rollout.gate.manual_freeze`, `rollout.gate.unfreeze` |
 | **Global pause** | all rings and Orphaned | `PUT /api/v1/rollout/pause` with `{"paused": true}` | stops everything cleanly without opening any gate | `rollout.pause`, `rollout.resume` |
-| **Maintenance** | one node | `PUT /api/v1/agents/{id}/maintenance` with `{"maintenance": true, "reason": "..."}` | the node keeps what it has, is never given an update, and is excluded from gate counts | `agent.maintenance.enter`, `.exit` |
+| **Maintenance** | one node | `PUT /api/v1/agents/{id}/maintenance` with `{"maintenance": true, "reason": "..."}` | the node is told that nothing changed, so it keeps what it has, and it is excluded from gate counts. A direct request for its MOF is not refused yet ([#41](https://github.com/openinfraops/powershell-dsc-pullserver/issues/41)) | `agent.maintenance.enter`, `.exit` |
 | **Force assignment** | one node | `PUT /api/v1/agents/{id}/group` | puts the node in a chosen ring (reason required); `group_id: null` returns it to rule-based membership | `group.force.set`, `group.force.clear` |
 
 **Precedence at pull time:** force-open and manual freeze win over the global pause; the pause wins over the computed gate state.
@@ -326,7 +324,7 @@ Otherwise the node is treated as blocked until the monitor refreshes the decisio
 | `rollout_membership_refresh_batch` | database (`dsc_settings`) | `1000` | Nodes whose cached ring is refreshed per monitor tick. |
 | `registration_validation_mode` | database (`dsc_settings`) | `strict` on fresh install, `lax` on upgrade | Related: rejects malformed `AgentId` / empty `NodeName` at registration. |
 
-Per-ring policy (`gate_enabled`, `promotion_*`, `failure_tolerance_percent`, `empty_dependency`) is stored in `group_rollout_policy`.
+Per-ring policy (`gate_enabled`, `promotion_*`, `failure_tolerance_percent`, `observation_minutes`, `empty_dependency`) is stored in `group_rollout_policy`.
 
 ## 9. Where to look: UI and API
 
@@ -340,9 +338,9 @@ Per-ring policy (`gate_enabled`, `promotion_*`, `failure_tolerance_percent`, `em
 | --- | --- | --- |
 | `GET /api/v1/rollout` | master switch, per-ring state, policy, progress | any authenticated user |
 | `GET /api/v1/rollout/gates/{id}/events` | gate history | any authenticated user |
-| `GET/POST/DELETE /api/v1/rollout/groups/{id}/dependencies` | dependencies | read: any; write: admin |
+| `GET/POST /api/v1/rollout/groups/{id}/dependencies`, `DELETE .../dependencies/{depId}` | dependencies | read: any; write: admin |
 | `PUT /api/v1/rollout/groups/{id}/policy` | ring policy | admin |
-| `POST /api/v1/rollout/gates/{id}/force`, `/freeze`, `/unfreeze` | controls | admin |
+| `POST /api/v1/rollout/gates/{id}/force`, `/freeze`, `/unfreeze`, `/approve`, `/unapprove` | controls | admin |
 | `PUT /api/v1/rollout/pause` | global pause | admin |
 | `GET/POST /api/v1/groups`, `GET/PUT/DELETE /api/v1/groups/{id}` | groups | admin (reads too) |
 | `GET/POST /api/v1/groups/{id}/rules`, `PUT/DELETE /api/v1/groups/rules/{ruleId}` | membership rules | admin |
@@ -351,14 +349,11 @@ Per-ring policy (`gate_enabled`, `promotion_*`, `failure_tolerance_percent`, `em
 | `GET/PUT /api/v1/agents/{id}/group` | read / force a node's group | admin |
 | `GET /api/v1/groups/overlaps` | list rings whose matching priority overlaps | admin |
 
-> The `GET /api/v1/groups/overlaps` route is new in 2.0.0. The general `groups`
-> CRUD, `groups/{id}/members`, `groups/{id}/sync`, `groups/{id}/rules`,
-> `rollout/pause` and `groups/overlaps` endpoints are documented **here**; they
-> are not yet listed in [`APIv1.md`](../APIv1.md).
+The requests and responses are described in the [API v1 reference](../APIv1.md#progressive-rollout).
 
 ## 10. Audit, alerts, metrics
 
-- **Audit actions:** `group.create`, `group.update`, `group.delete`, `group.rule.create|update|delete`, `group.force.set|clear`, `group.move`, `group.node.moved`, `group.sync`, `rollout.policy.update`, `rollout.dependency.add|remove`, `rollout.gate.force`, `rollout.gate.manual_freeze`, `rollout.gate.auto_frozen`, `rollout.gate.blocked`, `rollout.gate.approve`, `rollout.gate.unapprove`, `rollout.pause`, `rollout.resume`, `agent.maintenance.enter|exit`.
+- **Audit actions:** `group.create`, `group.update`, `group.delete`, `group.rule.create|update|delete`, `group.force.set|clear`, `group.move`, `group.node.moved`, `group.sync`, `rollout.policy.update`, `rollout.dependency.add|remove`, `rollout.gate.force`, `rollout.gate.manual_freeze`, `rollout.gate.unfreeze`, `rollout.gate.auto_frozen`, `rollout.gate.blocked`, `rollout.gate.approve`, `rollout.gate.unapprove`, `rollout.pause`, `rollout.resume`, `agent.maintenance.enter|exit`.
 - **Alerts (notification tray):** one alert on the transition of a ring into *blocked* (`rollout.gate.blocked`, medium), an auto-freeze (`rollout.gate.auto_frozen`, high) and a force (`rollout.gate.force`, medium). They are raised on the transition, not on every pull or monitor tick.
 - **Gate history (2.0.0-rc4):** besides the actions of administrators, the history of a ring records `open`, `closed` and `auto_frozen`, with the reason and the actor `system`. A ring that waits for an approval, or whose evaluation failed, is recorded as `closed`. The global pause is only in the audit.
 - **Metrics (`/metrics`):** `dsc_rollout_enabled`, `dsc_rollout_gates` (by state), `dsc_rollout_nodes_total`, `dsc_rollout_nodes_validated`.
@@ -398,3 +393,6 @@ Check the result on `/web/rings/rollout`: `dev` is open, `prod` is closed with a
 
 1. Pre-enrolled and merged nodes keep their tags and skip quarantine (§3).
 2. A per-node enrollment key is not yet implemented; the registration key combined with a pre-enrolled name can inherit that ring (§3).
+3. The rings only follow the first configuration of a node, in alphabetical order. Link one configuration per node ([#37](https://github.com/openinfraops/powershell-dsc-pullserver/issues/37)).
+
+The bugs known in this version are in the [release note](../releases/release_v2.0.0.md#known-issues).

@@ -34,7 +34,7 @@ Secrets must never be stored in plain text in a PSD1 committed to git. Use the `
 On the pull server, run:
 
 ```
-dsc-pullserver.exe init-secret-key
+.\DSC-Admin-Console.exe init-secret-key
 ```
 
 This creates a self-signed X.509 certificate `CN=dsc-secret-encryption`, installs it in `Cert:\LocalMachine\My` (with its private key) and exports the public certificate as a `.cer`. The terminal displays the thumbprint (SHA1) to report in `config.json`:

@@ -136,7 +136,7 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - **Admin only.** Pre-enroll an agent before its first registration, giving it a temporary `TEMP-*` id and optionally applying initial tags (e.g. `environment`) that the first configuration compile needs.
 - Request body: `{ "node_name": "...", "tags": [ { "key": "...", "value": "..." } ] }`.
 - The tags supplied here are audited (actor, source IP, applied tags) with the `preenroll` action.
-- **Nodes cannot self-tag:** the DSC registration endpoint (`RegisterHandler`, `PUT`/`POST /PSDSCPullServer.svc/{node}`) never parses or stores tags. Only admins, pre-enrollment, and token/policy rules can set tags.
+- **Nodes cannot self-tag:** the DSC registration endpoint (`RegisterHandler`, `PUT /PSDSCPullServer.svc/{node}`) never parses or stores tags. Only admins, pre-enrollment, and token/policy rules can set tags.
 
 ### GET `/api/v1/agents/{id}`
 - Get agent details.
@@ -183,10 +183,10 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - List configs assigned to the agent.
 
 ### POST `/api/v1/agents/{id}/configs`
-- Add a config to the agent.
+- **Admin only.** Add a config to the agent.
 
 ### DELETE `/api/v1/agents/{id}/configs`
-- Remove a config from the agent.
+- **Admin only.** Remove a config from the agent.
 
 ### GET `/api/v1/agents/{id}/reports`
 - List agent's reports.
@@ -223,7 +223,7 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - Response: JSON array of `{ "id", "user_email", "action", "target", "details", "ip_address", "created_at" }`, capped at the last 100 entries.
 
 ### POST `/api/v1/agents/{id}/recompile`
-- **Admin only.** Mark a node for recompilation and trigger it in the background.
+- **Admin only.** Trigger the compilation of a node in the background. Compiles nothing when `compile_configuration_on_node_registration` is off, although it answers `202` ([#7](https://github.com/openinfraops/powershell-dsc-pullserver/issues/7)).
 
 ### POST `/api/v1/agents/{id}/restore`
 - **Admin only.** Restore a trashed node back to the active list.
@@ -233,7 +233,7 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 
 ### PUT `/api/v1/agents/{id}/maintenance`
 - **Admin only.** Enter or exit maintenance for a node.
-- Body: `{ "maintenance": boolean, "reason": string }`. `reason` is required when entering maintenance (else `400`). A node in maintenance keeps its applied configuration but is never served changes or recompiled.
+- Body: `{ "maintenance": boolean, "reason": string }`. `reason` is required when entering maintenance (else `400`). A node in maintenance is told that nothing changed and keeps its applied configuration.
 - Audited (`agent.maintenance.enter` / `agent.maintenance.exit`).
 
 ### GET `/api/v1/agents/export`
@@ -450,7 +450,7 @@ are readable by **any authenticated user**; every mutating endpoint is
 
 ### PUT `/api/v1/rollout/groups/{id}/policy`
 - **Admin only.** Updates a ring's gate policy.
-- Body: `{ "promotion_mode": "automatic"|"manual", "promotion_percent": number, "failure_tolerance_percent": number, "gate_enabled": boolean }`.
+- Body: `{ "promotion_mode": "automatic"|"manual", "promotion_percent": number, "failure_tolerance_percent": number, "observation_minutes": int, "empty_dependency": "block"|"open", "gate_enabled": boolean }`. A field that is absent keeps its value.
 
 ### POST `/api/v1/rollout/groups/{id}/dependencies`
 - **Admin only.** Adds an upstream dependency edge.
@@ -540,7 +540,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Export audit rows as CSV.
 
 ### GET `/api/v1/audit/export/json`
-- **Admin only.** Export audit rows as JSON (`{ "rows": [ ... ] }`).
+- **Admin only.** Export audit rows as a JSON array. `after_id=<id>` returns only the rows after that one, in ascending order.
 
 ---
 
@@ -552,7 +552,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ## Modules
 
 ### POST `/api/v1/modules/upload`
-- Upload a PowerShell module.
+- **Admin only.** Upload a PowerShell module.
 
 ### GET `/api/v1/modules`
 - List available modules.
@@ -565,7 +565,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Response: `{ "available": <bool>, "version": "..." }`.
 
 ### DELETE `/api/v1/modules/delete`
-- Delete a module.
+- **Admin only.** Delete a module.
 
 ---
 
@@ -575,16 +575,16 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - List all properties.
 
 ### POST `/api/v1/properties`
-- Create a property.
+- **Admin only.** Create a property.
 
 ### GET `/api/v1/properties/{id}`
 - Get property details.
 
 ### PUT `/api/v1/properties/{id}`
-- Update a property.
+- **Admin only.** Update a property.
 
 ### DELETE `/api/v1/properties/{id}`
-- Delete a property.
+- **Admin only.** Delete a property.
 
 ---
 
@@ -686,7 +686,7 @@ Groups DSC report errors by a normalized fingerprint so repeated occurrences of 
 ---
 
 ## Notes
-- All endpoints (except login) require a valid JWT in `Authorization: Bearer <token>`.
+- All endpoints (except login) require a valid JWT (`Authorization: Bearer <token>`) or an API token (`Authorization: Token <token>`).
 - Admin endpoints require admin role.
 - See [Integrations](Integrations.md) for the API compatibility matrix, the API versioning & breaking-changes policy, and the **minimal role an API token must hold** for the Terraform provider.
 - For more details, see the code in `internal/routes/web_routes.go` and related handlers.
