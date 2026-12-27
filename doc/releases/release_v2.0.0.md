@@ -32,8 +32,6 @@ refuse to start against a database that is already newer than the binary.
   ([#56](https://github.com/openinfraops/powershell-dsc-pullserver/issues/56)).
 - The rollout monitor runs many queries per node ([#15](https://github.com/openinfraops/powershell-dsc-pullserver/issues/15)). On a large fleet, check that a
   pass stays well under a minute.
-- On SQLite, a configuration in use can be deleted when the name linked to the node differs
-  by case ([#58](https://github.com/openinfraops/powershell-dsc-pullserver/issues/58)).
 - `uninstall-windows.ps1 -KeepConfig` may stop halfway ([#60](https://github.com/openinfraops/powershell-dsc-pullserver/issues/60)). Copy `config.json` by hand
   before you uninstall.
 - The server does not start when SAML is enabled and the identity provider cannot be reached
@@ -108,7 +106,9 @@ changing them will need a new major version:
 `503` per the breaking changes above. `DELETE /api/v1/groups/{id}` may return `409`,
 `POST /api/v1/rollout/gates/{id}/force` may return `409` when a configuration is
 published at the same moment, and the `status` returned by `POST /api/v1/rollout/gates/{id}/unfreeze` is the real
-state of the gate, no longer always `open`.
+state of the gate, no longer always `open`. `DELETE /api/v1/configuration_models/{id}`
+now also returns `403` when a node uses the configuration under a name that differs
+only by case (previously it deleted the configuration on SQLite).
 
 ## Changes
 
@@ -484,6 +484,13 @@ available in rc7.
 - **A re-registration is refused when its policy cannot be read.** A database error at that
   moment let the registration continue. The server now answers `500` and changes nothing;
   the node can register again.
+
+### Fixes made after rc7
+- **A configuration in use can no longer be deleted under a differently-cased name.**
+  The delete check compared the node's configuration name case-sensitively on SQLite,
+  while the rest of the server ignores case, so a node linked to `DC01` did not protect
+  the stored `dc01` configuration. The check is now case-insensitive and answers `403`
+  whenever a node uses the configuration, whatever the case of its name.
 
 ## Upgrade notes
 

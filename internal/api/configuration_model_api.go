@@ -373,7 +373,7 @@ func DeleteConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 		}
 		// Check whether a node uses this configuration via the name
 		var count int
-		err = dbConn.QueryRow("SELECT COUNT(*) FROM agent_configurations WHERE configuration_name = ?", configName).Scan(&count)
+		err = dbConn.QueryRow("SELECT COUNT(*) FROM agent_configurations WHERE LOWER(configuration_name) = LOWER(?)", configName).Scan(&count)
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			w.Write([]byte("Error checking node associations."))
