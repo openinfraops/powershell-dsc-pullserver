@@ -344,6 +344,8 @@ func TestMetricsHandler_Renders(t *testing.T) {
 		`dsc_db_pool_wait_duration_seconds_total `,
 		`dsc_http_responses_total{code="401"} `,
 		`dsc_http_responses_total{code="403"} `,
+		`dsc_http_responses_total{code="500"} `,
+		`dsc_http_responses_total{code="503"} `,
 		`dsc_update_available 1`,
 		`dsc_release_check_ok 1`,
 		`dsc_error_groups{status="open"} 2`,

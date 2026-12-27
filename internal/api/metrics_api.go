@@ -330,12 +330,29 @@ func writePoolMetrics(b *strings.Builder, dbConn *sql.DB) {
 	writeSample(b, "dsc_db_pool_wait_duration_seconds_total", "", st.WaitDuration.Seconds())
 }
 
-// writeHTTPMetrics emits the HTTP response counters (401/403 are the
-// security-relevant ones).
+// writeHTTPMetrics emits the HTTP response counters for every observed status
+// code, always including 401, 403, 500 and 503 so alert rules have stable series.
 func writeHTTPMetrics(b *strings.Builder) {
 	writeMetricHeader(b, "dsc_http_responses_total", "Total HTTP responses by status code.", "counter")
-	writeSample(b, "dsc_http_responses_total", `code="401"`, float64(monitor.StatusCount(http.StatusUnauthorized)))
-	writeSample(b, "dsc_http_responses_total", `code="403"`, float64(monitor.StatusCount(http.StatusForbidden)))
+	counts := monitor.StatusCounts()
+	for _, code := range []int{
+		http.StatusUnauthorized,
+		http.StatusForbidden,
+		http.StatusInternalServerError,
+		http.StatusServiceUnavailable,
+	} {
+		if _, ok := counts[code]; !ok {
+			counts[code] = 0
+		}
+	}
+	codes := make([]int, 0, len(counts))
+	for code := range counts {
+		codes = append(codes, code)
+	}
+	sort.Ints(codes)
+	for _, code := range codes {
+		writeSample(b, "dsc_http_responses_total", fmt.Sprintf(`code="%d"`, code), float64(counts[code]))
+	}
 }
 
 // writeAuthMetrics emits the auth_rejections_total counter, broken down by the
