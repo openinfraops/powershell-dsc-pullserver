@@ -107,14 +107,7 @@ func ApplyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 		return dec
 	}
 
-	// Read the node's pre-modification state: persistent flag, old thumbprint,
-	// current state, re-registration window bound.
-	var persistent bool
-	var oldThumb, state, oldRegType string
-	var windowUntil sql.NullString
-	err := database.QueryRow(`
-		SELECT COALESCE(persistent, 0), COALESCE(certificate_thumbprint, ''), COALESCE(state, ''), COALESCE(reregistration_window_until, ''), COALESCE(registration_type, '')
-		FROM agents WHERE agent_id = ?`, agentId).Scan(&persistent, &oldThumb, &state, &windowUntil, &oldRegType)
+	persistent, oldThumb, oldRegType, windowUntil, err := reregistrationState(database, agentId)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Node not found (race between two requests): there is no identity to
 		// protect, the normal flow continues.
@@ -226,6 +219,16 @@ func ApplyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 	logs.Infof("[REREG][DECISION] node_name=%s agent_id=%s mode=%s outcome=%s certificate_thumbprint %q -> %q registration_type %q -> %q ip=%s persistent=%v",
 		nodeName, agentId, mode, dec.Outcome, oldThumb, newThumb, oldRegType, regType, ip, persistent)
 	return dec
+}
+
+// reregistrationState reads what the policy needs to know about the node before
+// it is modified: persistent flag, old thumbprint, old registration type and
+// bound of the re-registration window.
+func reregistrationState(database *sql.DB, agentId string) (persistent bool, oldThumb, oldRegType string, windowUntil sql.NullString, err error) {
+	err = database.QueryRow(`
+		SELECT COALESCE(persistent, 0), COALESCE(certificate_thumbprint, ''), COALESCE(reregistration_window_until, ''), COALESCE(registration_type, '')
+		FROM agents WHERE agent_id = ?`, agentId).Scan(&persistent, &oldThumb, &windowUntil, &oldRegType)
+	return persistent, oldThumb, oldRegType, windowUntil, err
 }
 
 // reregWindowOpen determines whether a node's re-registration window is still
