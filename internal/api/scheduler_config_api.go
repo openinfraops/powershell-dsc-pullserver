@@ -759,6 +759,9 @@ func SchedulerTasksAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 
 		// The page reads this every second: it must not write. The tasks are registered
 		// at start-up, and each run records the date of the next one.
+		// A task that ends during the read may be listed with its old status "running": it
+		// counts as running until the next read, so its outcome is never missed.
+		running := service.RunningTasks()
 		tasks, err := store.ListSchedulerTasks(database)
 		if err != nil {
 			http.Error(w, "Failed to list tasks", http.StatusInternalServerError)
@@ -766,7 +769,7 @@ func SchedulerTasksAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 		}
 		for i := range tasks {
 			tasks[i].Enabled = schedulerEnabledFromConfig(database, tasks[i].TaskName)
-			tasks[i].Running = service.TaskRunning(tasks[i].TaskName)
+			tasks[i].Running = running[tasks[i].TaskName] || service.TaskRunning(tasks[i].TaskName)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(tasks)

@@ -42,6 +42,18 @@ func TaskRunning(key string) bool {
 	return slotOf(key).running.Load()
 }
 
+// RunningTasks returns the tasks that TaskRunning reports.
+func RunningTasks() map[string]bool {
+	running := map[string]bool{}
+	taskSlots.Range(func(key, slot any) bool {
+		if slot.(*taskSlot).running.Load() {
+			running[key.(string)] = true
+		}
+		return true
+	})
+	return running
+}
+
 // StartTaskNow runs a task once in the background and returns true, or returns false
 // when the task is already running. begin is called before it returns, and finish with
 // the outcome, before another run can start.

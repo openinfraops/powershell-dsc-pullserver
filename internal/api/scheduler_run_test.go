@@ -6,11 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
 )
@@ -98,5 +100,37 @@ func TestManualRunIsInTheBackground(t *testing.T) {
 	}
 	if task := waitForTask(t, db, schedulerTaskReportCleanup); task.LastStatus != "success" || task.LastMessage != "Deleted 0 old report(s)" {
 		t.Fatalf("cleanup: %+v", task)
+	}
+}
+
+// A task that ends while the list is read is never shown as ended with the status
+// "running": the console would announce a success for a task that failed.
+func TestTaskListNeverMissesTheOutcome(t *testing.T) {
+	db, err := store.OpenDB(&config.DBConfig{Driver: "sqlite", Database: filepath.Join(t.TempDir(), "tasks.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := store.Migrate(db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	old := config.Current
+	defer func() { config.Current = old }()
+	config.Current = &config.AppConfig{Database: config.DBConfig{Driver: "sqlite"}}
+
+	for i := 0; i < 200; i++ {
+		rec := httptest.NewRecorder()
+		startManualTask(rec, httptest.NewRequest(http.MethodPost, "/run", nil), db, schedulerTaskLogCleanup, func(string) (string, error) {
+			return "", errors.New("failed")
+		})
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("run %d: %d", i, rec.Code)
+		}
+		if task := waitForTask(t, db, schedulerTaskLogCleanup); task.LastStatus != "error" {
+			t.Fatalf("run %d ended with the status %q", i, task.LastStatus)
+		}
+		for service.TaskRunning(schedulerTaskLogCleanup) {
+			time.Sleep(time.Millisecond)
+		}
 	}
 }
