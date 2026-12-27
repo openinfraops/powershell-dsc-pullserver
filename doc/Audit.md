@@ -45,8 +45,8 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 > `agent.collision` entry is recorded instead of silently accepting the
 > overwrite. Both entries use the node itself as the actor (`node:<agent_id>`).
 >
-> **Re-registration policy (#87).** Every re-registration attempt of a
-> **persistent** node that is subject to the policy is recorded as an
+> **Re-registration policy (#87).** Every re-registration attempt of an
+> existing node, persistent or not, is recorded as an
 > `agent.reregistration` entry (actor `node:<agent_id>`) with the old and new
 > certificate thumbprint, the source IP, the mode and the outcome
 > (`allowed` / `denied` / `pending` / `proof_ok` / `proof_failed` /
@@ -63,7 +63,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Configuration (MOF) upload                         | `create`                               | `configuration_model`|
 | Configuration (MOF) deletion                       | `delete`                               | `configuration_model`|
 | Configuration revert to a version                  | `revert`                               | `configuration_model`|
-| Module upload (`.nupkg`)                           | `create`                               | `module`             |
+| Module upload (`.nupkg` or `.zip`)                 | `create`                               | `module`             |
 | Module deletion                                    | `delete`                               | `module`             |
 | User create / update / delete                      | `create` / `update` / `delete`         | `user`               |
 | User password change                               | `update`                               | `user`               |
@@ -72,11 +72,13 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Agent tag delete (single value or all)              | `tag.delete`                           | `agent`              |
 | Agent identity overwrite at registration            | `agent.overwrite`                      | `agent`              |
 | Agent node-name collision at registration           | `agent.collision`                      | `agent`              |
-| Agent re-registration attempt (persistent node, #87) | `agent.reregistration`                | `agent`              |
+| Agent re-registration attempt (#87)                 | `agent.reregistration`                 | `agent`              |
 | Agent set persistent flag (admin)                   | `agent.persistent`                     | `agent`              |
 | Agent apply persistent name rule (admin, #2)        | `agent.persistent_rule_apply`          | `agent`              |
 | Agent apply non-persistent name rule (admin, #2)    | `agent.non_persistent_rule_apply`      | `agent`              |
 | Agent approve re-registration (admin)               | `agent.approve_reregistration`         | `agent`              |
+| Agent reject re-registration (admin)                | `agent.reject_reregistration`          | `agent`              |
+| Agent replaced under the same name                  | `agent.identity_merge`                 | `agent`              |
 | Agent open re-registration window (admin)           | `agent.reregistration_window`          | `agent`              |
 | Agent trash / restore                              | `trash` / `restore`                    | `agent`              |
 | Bulk agent trash / restore                         | `trash` / `restore`                    | `agent`              |
@@ -98,6 +100,23 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Rollout ring blocked (system, v1.17)                | `rollout.gate.blocked`                 | `group`              |
 | Rollout gate promotion approved (admin, 2.0.0-rc3)  | `rollout.gate.approve`                 | `group`              |
 | Rollout gate promotion unapproved (admin, 2.0.0-rc3)| `rollout.gate.unapprove`               | `group`              |
+| Rollout gate unfrozen (admin)                       | `rollout.gate.unfreeze`                | `group`              |
+| Rollout policy or dependency changed (admin)        | `rollout.policy.update` / `rollout.dependency.add` / `rollout.dependency.remove` | `group` |
+| Global rollout pause (admin)                        | `rollout.pause` / `rollout.resume`     | `deployment`         |
+| Ring created, updated, deleted or synchronised (admin) | `group.create` / `group.update` / `group.delete` / `group.sync` | `group` |
+| Membership rule created, updated or deleted (admin) | `group.rule.create` / `group.rule.update` / `group.rule.delete` | `group` |
+| Node forced into a ring, or released (admin)        | `group.force.set` / `group.force.clear` | `agent`             |
+| Node moved to another ring by a tag or a rule       | `group.move`                           | `agent`              |
+| Node enters or leaves maintenance (admin)           | `agent.maintenance.enter` / `agent.maintenance.exit` | `agent` |
+| Configuration linked to a node, or unlinked (admin) | `agent.configuration.assign` / `agent.configuration.unassign` | `agent` |
+| Overlap between rings confirmed when tagging (admin) | `tag.overlap.confirm`                 | `agent`              |
+| Node purged by hand (admin)                         | `purge`                                | `agent`              |
+| Node not compiled because its name is not safe      | `compile.node_name_refused`            | `agent`              |
+| DSC settings changed (admin)                        | `settings.update`                      | `dsc_settings`       |
+| Quarantine turned on or off (admin)                 | `quarantine.enable` / `quarantine.disable` | `dsc_settings`   |
+| Console session renewal refused                     | `session.refresh`                      | `session`            |
+| SAML account migration                              | `saml.migration.captured` / `.promoted` / `.switched` / `.switch_failed` | `user` |
+| First SAML sign-in with a mutable NameID            | `saml.login.mutable_nameid`            | `user`               |
 
 ---
 

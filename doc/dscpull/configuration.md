@@ -144,13 +144,15 @@ Some DSC behaviour is **not** configured in `config.json` but in the **`dsc_sett
 | `certificate_rotation_enabled` | `0` (`false`) | Enables server-initiated certificate rotation (`DSC-certificateRotation: True` header). **Opt-in.** |
 | `certificate_renewal_days` | `30` | Renewal window in days before certificate expiration at which the server solicits rotation. |
 | `reregistration_mode` | `deny` | Re-registration policy for **persistent** nodes (`#87`): `deny`, `approval`, `proof`, `window`, `allow`. |
-| `ephemeral_reregistration_mode` | `approval` | Re-registration policy for **non-persistent (ephemeral)** nodes: `deny`, `approval`, `proof`, `window`, `allow`. Default `approval` on a new install holds the re-registration until an admin approves it; set `allow` to preserve the historical behaviour (free re-registration with no new audit entry). See [Re-registration policy](security.md#re-registration-policy). |
+| `ephemeral_reregistration_mode` | `approval` | Re-registration policy for **non-persistent (ephemeral)** nodes: `deny`, `approval`, `proof`, `window`, `allow`. Default `approval` on a new install holds the re-registration until an admin approves it; set `allow` for a free re-registration. See [Re-registration policy](security.md#re-registration-policy). |
 | `default_persistent` | `1` (`true`) | Whether a **newly registered** node is created **persistent** by default (sets `agents.persistent`), i.e. subject to the `reregistration_mode` policy. Existing nodes keep their current value. |
 | `persistent_name_regex` | `null` | Optional RE2 regex applied to `node_name` that marks matching nodes **persistent** (`#2`). Only tightens — never un-marks. Applied to new registrations and, on demand, to existing non-persistent nodes (`POST /api/v1/dsc/settings/persistent-rule/apply`). |
 
+The other settings of this table are described in [Progressive rollout](rollout.md#8-settings) (quarantine, rings, registration validation), [Drift detection](drift.md#configuration) and [SAML integration](../SAML.md) (`saml_allow_mutable_nameid`).
+
 In addition, a **per-node** override exists regardless of these settings: an admin can request an ASAP renewal for a specific node from the node page (or `POST` / `DELETE /api/v1/agents/{id}/rotate-certificate`), which sets `agents.force_cert_rotation`. See [Security](security.md).
 
-> **Persistent vs non-persistent nodes.** A node is marked **persistent** via the admin API `PUT /api/v1/agents/{id}/persistent` (sets `agents.persistent`), is created persistent by default when `default_persistent` is on, or matches the optional `persistent_name_regex` rule (#2). **Persistent** nodes are subject to the `reregistration_mode` policy; **non-persistent** (ephemeral) nodes are subject to the `ephemeral_reregistration_mode` policy (default `approval`). New enrollments, `TEMP-*` migrations and empty-name registrations bypass both policies. See [Re-registration policy](security.md#re-registration-policy).
+> **Persistent vs non-persistent nodes.** A node is marked **persistent** via the admin API `PUT /api/v1/agents/{id}/persistent` (sets `agents.persistent`), is created persistent by default when `default_persistent` is on, or matches the optional `persistent_name_regex` rule (#2). **Persistent** nodes are subject to the `reregistration_mode` policy; **non-persistent** (ephemeral) nodes are subject to the `ephemeral_reregistration_mode` policy (default `approval`). New enrollments and `TEMP-*` migrations bypass both policies; an existing node that presents an empty name is refused. See [Re-registration policy](security.md#re-registration-policy).
 
 ### Reading / setting the renewal window
 
@@ -188,7 +190,7 @@ See [Security](security.md) for the certificate-renewal "when", and [MS-DSCPM pr
 
 ## Additional Sections
 
-The `database`, `web_ui`, and `saml` blocks are described in [Configuration.md](../Configuration.md). The `web_ui` block shares the same structure as `dsc_pullserver` (both use `HTTPConfig`); in practice only `cert_file`, `key_file`, `enable_https`, `port`, `shared_secret`, `trusted_proxies` and `metrics_token` are meaningful for the web/API server.
+The `database`, `web_ui`, and `saml` blocks are described in [Configuration.md](../Configuration.md). The `web_ui` block shares the same structure as `dsc_pullserver` (both use `HTTPConfig`); in practice only `cert_file`, `key_file`, `enable_https`, `port`, `shared_secret`, `trusted_proxies`, `metrics_token`, `ui_dir`, the session limits and the HTTP timeouts are meaningful for the web/API server.
 
 ## Monitoring endpoints
 
@@ -214,10 +216,12 @@ Unauthenticated (for load balancers, Zabbix and container health checks). Return
 
 ### `GET /metrics`
 
-Prometheus text format, **protected** by `web_ui.metrics_token`:
+Prometheus text format, protected by a token in the `Authorization` header:
 
-- **Empty token (default):** the endpoint is **not exposed** — any request returns `404`.
-- **Token set:** the caller must present it via `Authorization: Bearer <token>`; a missing/wrong token returns `401`. The `?token=<token>` query form is **not** accepted — it would leak the credential into access and proxy logs.
+- `Bearer <token>` with the value of `web_ui.metrics_token`, when it is set;
+- `Token <token>` with the API token of any active user, even when `metrics_token` is empty.
+
+Without a valid token, the answer is `401`. The `?token=<token>` query form is not accepted: it would leak the credential into access and proxy logs.
 
 The endpoint reports the build version, database/network health, node counts by compliance state, the number of nodes pending a reboot and flagged in a reboot loop, the stalest node last-report age, the last/next run of each scheduler task, the `401`/`403` HTTP response counters, the web TLS certificate expiry and release-update state. **It exposes no node names or secrets** (only build version, compliance states, scheduler task keys and task statuses).
 
@@ -226,7 +230,7 @@ The endpoint reports the build version, database/network health, node counts by 
 curl -H "Authorization: Bearer <token>" https://dsc-console:443/metrics
 ```
 
-> **Production:** always set a strong, random `metrics_token` (generate one with [scripts/Generate-SecureKeys.ps1](../../scripts/Generate-SecureKeys.ps1)) and serve the web UI over HTTPS. Do **not** leave `metrics_token` empty on a publicly reachable server — the endpoint is only safe to publish when the surrounding network already restricts access.
+> **Production:** use a strong, random `metrics_token` (generate one with [scripts/Generate-SecureKeys.ps1](../../scripts/Generate-SecureKeys.ps1)) and serve the web UI over HTTPS.
 
 ## Related pages
 

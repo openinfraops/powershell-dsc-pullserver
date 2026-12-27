@@ -1,6 +1,6 @@
 # Database Schema Reference
 
-This page documents the database schema for the DSC Pull Server. The same data model is supported on both backends (SQLite and MSSQL); the canonical definitions are the embedded migration files in `internal/store/migrations/`. The migration runner (`db.Migrate`) is the single source of truth for the schema: it applies the ordered migration list (currently `0001_initial` + `0002_v2_0_0`), each with a SQLite and an MSSQL variant. Use this reference to understand the data model — for the authoritative DDL always refer to the migrations. The runner also maintains its own `schema_migrations` bookkeeping table (applied migration versions and their checksums); it is not part of the data model and is not described here.
+This page documents the database schema for the DSC Pull Server. The same data model is supported on both backends (SQLite and MSSQL); the canonical definitions are the embedded migration files in `internal/store/migrations/`. The migration runner (`db.Migrate`) is the single source of truth for the schema: it applies the ordered migration list (`0001` to `0005` in 2.0.0), each with a SQLite and an MSSQL variant. Use this reference to understand the data model — for the authoritative DDL always refer to the migrations. The runner also maintains its own `schema_migrations` bookkeeping table (applied migration versions and their checksums); it is not part of the data model and is not described here.
 
 ## Supported Databases & Migration Files
 
@@ -105,6 +105,13 @@ DSC nodes (agents). Also stores the node certificate used for client-cert authen
 | applied_config_name       | TEXT    | Name of the configuration the node last reported as applied (nullable). |
 | applied_config_checksum   | TEXT    | Checksum of the applied configuration (nullable). |
 | applied_at                | TIMESTAMP | When the node last applied a configuration (nullable). |
+| persistent                | INTEGER | `1` = persistent node, subject to `reregistration_mode`; `0` = ephemeral, subject to `ephemeral_reregistration_mode`. A new node follows `default_persistent`. |
+| reregistration_window_until | TIMESTAMP | End of the re-registration window opened by an admin, used by the `window` mode (nullable). |
+| reboot_pending            | INTEGER | `1` = the last report asked for a reboot. |
+| reboot_pending_since      | TIMESTAMP | First report of the current streak (nullable). |
+| reboot_requested_by       | TEXT    | Last resource that asked for a reboot (nullable). |
+| reboot_request_count      | INTEGER | Consecutive reports that asked for a reboot. |
+| reboot_loop               | INTEGER | `1` = the node is stuck in a reboot loop. |
 
 Indexes (MSSQL): `idx_agents_state` on `state`; `idx_agents_certificate_thumbprint` on `certificate_thumbprint` (serves the DSC client-cert middleware lookup `WHERE certificate_thumbprint = ?`, issue #73); `idx_agents_effective_group` on `effective_group_id` (v2.0.0); `idx_agents_node_name` on `node_name` (v2.0.0); `idx_agents_agent_id_nocase` (unique, case-insensitive) on `agent_id` (v2.0.0).
 
@@ -232,6 +239,7 @@ A distinct DSC report error, identified by a normalized fingerprint so repeated 
 | status_changed_at    | TIMESTAMP | When the status was last changed.         |
 | note                 | TEXT      | Admin note attached to the group.         |
 | last_alerted_at      | TIMESTAMP | Last time the group was alerted (repeat-delay dedup). |
+| archived             | INTEGER   | `1` = hidden from the default views (default 0). |
 
 ### `error_occurrences`
 Per-node counters for a group, updated in place. One row per (`fingerprint`, `node_id`) pair.

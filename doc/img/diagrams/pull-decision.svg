@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 941" width="1000" height="941" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="What a node receives when it asks for its configuration">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker><marker id="s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0L0 5L10 10z" fill="#334155"/></marker></defs>
+<rect width="1000" height="941" fill="#ffffff"/>
+<text x="30" y="44" font-size="24" font-weight="700" fill="#0f172a" text-anchor="start">What a node receives when it asks for its configuration</text>
+<rect x="60" y="75" width="440" height="62" rx="30" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="280.0" y="101.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">Every 30 minutes for example, the node asks:</text>
+<text x="280.0" y="123.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">is there something new?</text>
+<path d="M280 137 L280 175" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="60" y="175" width="440" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="280.0" y="205.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">Is the certificate the one of the node,</text>
+<text x="280.0" y="227.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">and is the node out of the trash?</text>
+<path d="M500 210 L640 210" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="570" y="201" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">no</text>
+<rect x="640" y="175" width="320" height="70" rx="10" fill="#fee2e2" stroke="#b91c1c" stroke-width="2"/>
+<text x="800.0" y="216.0" font-size="18" font-weight="700" fill="#5f1212" text-anchor="middle">Refused (403)</text>
+<path d="M280 245 L280 283" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="292" y="270" font-size="16" font-weight="700" fill="#334155" text-anchor="start">yes</text>
+<rect x="60" y="283" width="440" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="280.0" y="324.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">Is the node in maintenance?</text>
+<path d="M500 318 L640 318" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="570" y="309" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">yes</text>
+<rect x="640" y="283" width="320" height="70" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+<text x="800.0" y="313.0" font-size="18" font-weight="700" fill="#53290a" text-anchor="middle">Keeps what it has</text>
+<text x="800.0" y="335.0" font-size="16" font-weight="400" fill="#53290a" text-anchor="middle">the server answers &quot;OK&quot;</text>
+<path d="M280 353 L280 391" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="292" y="378" font-size="16" font-weight="700" fill="#334155" text-anchor="start">no</text>
+<rect x="60" y="391" width="440" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="280.0" y="432.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">Is the node quarantined (no tag)?</text>
+<path d="M500 426 L640 426" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="570" y="417" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">yes</text>
+<rect x="640" y="391" width="320" height="70" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+<text x="800.0" y="421.0" font-size="18" font-weight="700" fill="#53290a" text-anchor="middle">Receives nothing</text>
+<text x="800.0" y="443.0" font-size="16" font-weight="400" fill="#53290a" text-anchor="middle">until an admin adds a tag</text>
+<path d="M280 461 L280 499" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="292" y="486" font-size="16" font-weight="700" fill="#334155" text-anchor="start">no</text>
+<rect x="60" y="499" width="440" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="280.0" y="529.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">Rings enabled: is the gate</text>
+<text x="280.0" y="551.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">of its ring closed?</text>
+<path d="M500 534 L640 534" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="570" y="525" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">yes</text>
+<rect x="640" y="499" width="320" height="70" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+<text x="800.0" y="529.0" font-size="18" font-weight="700" fill="#53290a" text-anchor="middle">Keeps what it has</text>
+<text x="800.0" y="551.0" font-size="16" font-weight="400" fill="#53290a" text-anchor="middle">until its ring opens</text>
+<path d="M280 569 L280 607" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="292" y="594" font-size="16" font-weight="700" fill="#334155" text-anchor="start">no</text>
+<rect x="60" y="607" width="440" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+<text x="280.0" y="637.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">Does it already have the</text>
+<text x="280.0" y="659.0" font-size="16" font-weight="400" fill="#0f172a" text-anchor="middle">current version?</text>
+<path d="M500 642 L640 642" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="570" y="633" font-size="16" font-weight="700" fill="#334155" text-anchor="middle">yes</text>
+<rect x="640" y="607" width="320" height="70" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="800.0" y="648.0" font-size="18" font-weight="700" fill="#0b3d1e" text-anchor="middle">Nothing to do</text>
+<path d="M280 677 L280 715" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<text x="292" y="702" font-size="16" font-weight="700" fill="#334155" text-anchor="start">no</text>
+<rect x="60" y="715" width="440" height="92" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="280.0" y="745.0" font-size="18" font-weight="700" fill="#0f2a5c" text-anchor="middle">Downloads the MOF, then the modules</text>
+<text x="280.0" y="767.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">identity, quarantine and gate</text>
+<text x="280.0" y="789.0" font-size="16" font-weight="400" fill="#0f2a5c" text-anchor="middle">are checked again</text>
+<path d="M280 807 L280 841" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="60" y="841" width="440" height="62" rx="10" fill="#e0edff" stroke="#2563eb" stroke-width="2"/>
+<text x="280.0" y="878.0" font-size="18" font-weight="700" fill="#0f2a5c" text-anchor="middle">Applies it and sends a report</text>
+<path d="M500 872 L640 872" fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="640" y="831" width="320" height="82" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+<text x="800.0" y="867.0" font-size="18" font-weight="700" fill="#0b3d1e" text-anchor="middle">A success validates the node</text>
+<text x="800.0" y="889.0" font-size="16" font-weight="400" fill="#0b3d1e" text-anchor="middle">and helps to open the next ring</text>
+</svg>

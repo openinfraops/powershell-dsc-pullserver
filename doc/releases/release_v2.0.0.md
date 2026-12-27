@@ -21,6 +21,23 @@ refuse to start against a database that is already newer than the binary.
 - A node in maintenance can still download its configuration ([#41](https://github.com/openinfraops/powershell-dsc-pullserver/issues/41)).
 - The console can show another gate state than the one nodes get ([#12](https://github.com/openinfraops/powershell-dsc-pullserver/issues/12), [#42](https://github.com/openinfraops/powershell-dsc-pullserver/issues/42)).
 - "Recompute configuration" compiles nothing when compile-on-registration is off ([#7](https://github.com/openinfraops/powershell-dsc-pullserver/issues/7)).
+- Compiling a single node takes the latest pushed commit, even if no ring validated it yet
+  ([#53](https://github.com/openinfraops/powershell-dsc-pullserver/issues/53)). This also happens after a certificate change.
+- A node that downloads its configuration during an import can receive the new version
+  before its ring allows it ([#54](https://github.com/openinfraops/powershell-dsc-pullserver/issues/54)).
+- The automatic `system` approval of a manual ring can ignore a late node when the database
+  fails to read its checksum ([#55](https://github.com/openinfraops/powershell-dsc-pullserver/issues/55)).
+- When some nodes fail to compile, the others are still published. If the failure is in an
+  upstream ring, the next ring can get a version that the upstream ring never received
+  ([#56](https://github.com/openinfraops/powershell-dsc-pullserver/issues/56)).
+- The rollout monitor runs many queries per node ([#15](https://github.com/openinfraops/powershell-dsc-pullserver/issues/15)). On a large fleet, check that a
+  pass stays well under a minute.
+- On SQLite, a configuration in use can be deleted when the name linked to the node differs
+  by case ([#58](https://github.com/openinfraops/powershell-dsc-pullserver/issues/58)).
+- `uninstall-windows.ps1 -KeepConfig` may stop halfway ([#60](https://github.com/openinfraops/powershell-dsc-pullserver/issues/60)). Copy `config.json` by hand
+  before you uninstall.
+- The server does not start when SAML is enabled and the identity provider cannot be reached
+  ([#61](https://github.com/openinfraops/powershell-dsc-pullserver/issues/61)).
 
 ## Breaking changes
 
@@ -461,7 +478,10 @@ See "Upgrade by a DBA" in `doc/installation.md`.
 - A task that crashes is recorded as an error instead of stopping the server.
 - The trash is purged on SQLite, including the nodes deleted before this version.
 
-### Fixes made between rc6 and 2.0.0
+### Fixes made between rc6 and rc7
+
+The rc6 pre-release was built from the commit of rc5: the fixes listed above for rc6 are first
+available in rc7.
 
 - **A re-registration is refused when its policy cannot be read.** A database error at that
   moment let the registration continue. The server now answers `500` and changes nothing;
