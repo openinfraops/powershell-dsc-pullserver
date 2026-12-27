@@ -484,6 +484,8 @@ available in rc7.
 - **A re-registration is refused when its policy cannot be read.** A database error at that
   moment let the registration continue. The server now answers `500` and changes nothing;
   the node can register again.
+
+### Fixes made after rc7
 - **A configuration in use can no longer be deleted under a differently-cased name.**
   The delete check compared the node's configuration name case-sensitively on SQLite,
   while the rest of the server ignores case, so a node linked to `DC01` did not protect
