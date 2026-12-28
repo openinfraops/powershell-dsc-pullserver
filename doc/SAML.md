@@ -140,6 +140,10 @@ Two dates can stop SAML. `GET /api/v1/saml/config` gives both in `idp_metadata_s
 - **The end of the signing certificate** (`signing_certificates[].not_after`). It always exists: three years by default with Entra ID. A sign-in signed with a certificate that is out of date is refused, in every mode. The sessions that are open go on.
 - **The end of the metadata** (`valid_until`). It is optional, and many IdPs, such as Entra ID, do not give it. In the hybrid and online modes, SAML sign-in closes at that date and the open SAML sessions are no longer accepted, until the server gets new metadata. The server renews it before.
 
+Each certificate also has `days_remaining`, the number of full days left.
+
+The **encryption certificate** is the one of this server, `sp_cert_file`, in `sp_certificate`. It is only used when the IdP encrypts its answers. This server still decrypts them after the end of the certificate, but the IdP can refuse to use it: renew it before, give it to the IdP, then restart the server. The encryption certificate that an IdP can publish in its metadata is not used.
+
 A warning is logged every day from 30 days before the end of the last signing certificate and, in the offline mode, before the end of the file.
 
 With Entra ID, use the metadata URL of the application, which ends with `?appid=...`: it holds the certificate of the application.

@@ -573,7 +573,36 @@ func TestSamlMetadata_NextCheck(t *testing.T) {
 	}
 }
 
-// The API gives the signing certificates, not the encryption ones.
+func TestDescribeCertificate_DaysRemaining(t *testing.T) {
+	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+	for left, want := range map[time.Duration]int{
+		30 * 24 * time.Hour: 30, 25 * time.Hour: 1, 23 * time.Hour: 0, 0: 0, -time.Hour: -1, -25 * time.Hour: -2,
+	} {
+		if got := describeCertificate(&x509.Certificate{NotAfter: now.Add(left)}, now).DaysRemaining; got != want {
+			t.Errorf("%v before the end: %d, want %d", left, got, want)
+		}
+	}
+}
+
+// The certificate of this server is given even when SAML waits for the IdP.
+func TestCurrentSamlMetadataStatus_SPCertificate(t *testing.T) {
+	for name, idp := range map[string]idpFunc{"open": idpUp, "closed": idpDown} {
+		t.Run(name, func(t *testing.T) {
+			setIdP(t, idp)
+			cfg := startupConfig(t)
+			cfg.SAML.IdpMetadataMode = config.SAMLMetadataOnline
+			if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			s := CurrentSamlMetadataStatus(cfg.SAML)
+			if s.Active != (name == "open") || s.SPCertificate == nil || s.SPCertificate.Subject != "CN=sp" {
+				t.Errorf("status: %+v", s)
+			}
+		})
+	}
+}
+
+// The API gives the signing certificates of the IdP, not the encryption ones.
 func TestCurrentSamlMetadataStatus_SigningCertificates(t *testing.T) {
 	setIdP(t, idpDown)
 	pemBytes, err := os.ReadFile(startupConfig(t).SAML.SPCertFile)

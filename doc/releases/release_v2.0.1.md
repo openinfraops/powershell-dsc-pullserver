@@ -35,7 +35,8 @@ Fixes for 2.0.0.
   `idp_metadata_mode`, `idp_metadata_file` and `idp_metadata_max_age_days`. A `PUT` without one of
   them keeps its value.
 - *Additive:* `GET /api/v1/saml/config` gives the state of the metadata of the IdP in
-  `idp_metadata_status`, with its end date and those of the signing certificates.
+  `idp_metadata_status`, with its end date and those of the certificates: the signing
+  ones of the provider and the one of this server, with the number of days left.
 
 `GET /metrics` is outside `/api/v1`, but its output changes too: `dsc_http_responses_total` now
 has one line per HTTP code returned, instead of `401` and `403` only. A query that sums this

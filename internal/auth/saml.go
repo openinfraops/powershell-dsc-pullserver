@@ -103,6 +103,7 @@ func InitSamlMiddleware(ctx context.Context, appCfg *config.AppConfig) error {
 		if errors.As(err, &expired) {
 			metadata = expired.metadata
 		}
+		metadata.spCert = setup.cert.Leaf
 		// The background only waits when the load that failed was a real attempt.
 		installs := installSaml(nil, "", metadata)
 		samlBackground.Go(func() {
@@ -194,7 +195,7 @@ func followSamlMetadata(ctx context.Context, setup *samlSetup, installs uint64, 
 			slog.Warn("[SAML] No new metadata of the IdP", "sign_in_open", open, "error", err)
 			continue
 		}
-		if !installSamlIfUnchanged(build.Middleware, build.Issuer, metadata, installs) {
+		if !installSamlIfUnchanged(build.Middleware, build.Issuer, build.metadata, installs) {
 			return
 		}
 		if !open || current.source != metadata.source {
@@ -202,7 +203,7 @@ func followSamlMetadata(ctx context.Context, setup *samlSetup, installs uint64, 
 		}
 		installs++
 		open = true
-		current = metadata
+		current = build.metadata
 		current.installed(setup.mode)
 	}
 }
@@ -337,6 +338,7 @@ func (s *samlSetup) build(metadata samlMetadata) (*SamlBuild, error) {
 		// Force the EntityID to the value from the config
 		samlMiddleware.ServiceProvider.EntityID = s.cfg.SAML.EntityID
 	}
+	metadata.spCert = s.cert.Leaf
 	return &SamlBuild{Middleware: samlMiddleware, Issuer: metadata.entity.EntityID, setup: s, metadata: metadata}, nil
 }
 

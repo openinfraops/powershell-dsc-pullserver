@@ -78,7 +78,7 @@ func TestSAMLConfigGet_MetadataStatus(t *testing.T) {
 		return w.Body.String()
 	}
 	config.Current.SAML.Enabled = true
-	const want = `"idp_metadata_status":{"active":false,"mode":"hybrid","source":"","downloaded_at":null,"valid_until":null,"expires_at":null,"signing_certificates":[]}`
+	const want = `"idp_metadata_status":{"active":false,"mode":"hybrid","source":"","downloaded_at":null,"valid_until":null,"expires_at":null,"signing_certificates":[],"sp_certificate":null}`
 	if body := get(); !strings.Contains(body, want) || !strings.Contains(body, `"enabled":true`) {
 		t.Errorf("SAML enabled: %s", body)
 	}

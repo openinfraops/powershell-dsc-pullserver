@@ -838,7 +838,8 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 | `downloaded_at` | Date of the download, `null` for a file |
 | `valid_until` | End date given by the IdP (`validUntil`), `null` when it gives none |
 | `expires_at` | When SAML sign-in closes without new metadata: `valid_until`, or sooner for a copy limited by `idp_metadata_max_age_days`. `null` when there is no limit, and always in the offline mode |
-| `signing_certificates` | Certificates that the IdP signs with: `subject`, `thumbprint` (SHA-1), `not_before`, `not_after`. A sign-in signed with one that is out of date is refused |
+| `signing_certificates` | Certificates that the IdP signs with: `subject`, `thumbprint` (SHA-1), `not_before`, `not_after`, and `days_remaining`: the number of full days left, negative when it is out of date. A sign-in signed with one that is out of date is refused |
+| `sp_certificate` | Certificate of this server (`sp_cert_file`), with the same fields. The IdP encrypts its answers with it, when it encrypts them |
 
   The dates are in UTC (RFC 3339). See [SAML](SAML.md#end-dates).
 

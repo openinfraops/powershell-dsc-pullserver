@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -58,6 +59,8 @@ type samlMetadata struct {
 	validUntil, expires time.Time
 	// certs are the certificates that sign the answers of the IdP.
 	certs []*x509.Certificate
+	// spCert is the certificate of this server, in use with the metadata.
+	spCert *x509.Certificate
 }
 
 // samlExpiredError tells that there is metadata, but that it is out of date.
@@ -171,17 +174,28 @@ type SamlMetadataStatus struct {
 	// ExpiresAt is when SAML sign-in closes without new metadata.
 	ExpiresAt *time.Time `json:"expires_at"`
 	// SigningCertificates are the certificates that the IdP signs with.
-	SigningCertificates []SamlSigningCertificate `json:"signing_certificates"`
+	SigningCertificates []SamlCertificate `json:"signing_certificates"`
+	// SPCertificate is the certificate of this server: the IdP encrypts its answers with
+	// it, when it encrypts them.
+	SPCertificate *SamlCertificate `json:"sp_certificate"`
 }
 
-// SamlSigningCertificate is a signing certificate of the IdP. A sign-in is refused when
-// the certificate that signed it is out of date.
-type SamlSigningCertificate struct {
+// SamlCertificate describes a certificate. A sign-in is refused when the certificate of
+// the IdP that signed it is out of date.
+type SamlCertificate struct {
 	Subject string `json:"subject"`
 	// Thumbprint is the SHA-1 of the certificate, the one that Entra ID and Windows show.
 	Thumbprint string    `json:"thumbprint"`
 	NotBefore  time.Time `json:"not_before"`
 	NotAfter   time.Time `json:"not_after"`
+	// DaysRemaining is the number of full days before NotAfter, negative after it.
+	DaysRemaining int `json:"days_remaining"`
+}
+
+func describeCertificate(c *x509.Certificate, now time.Time) SamlCertificate {
+	return SamlCertificate{Subject: c.Subject.String(), Thumbprint: fmt.Sprintf("%X", sha1.Sum(c.Raw)),
+		NotBefore: c.NotBefore.UTC(), NotAfter: c.NotAfter.UTC(),
+		DaysRemaining: int(math.Floor(c.NotAfter.Sub(now).Hours() / 24))}
 }
 
 // CurrentSamlMetadataStatus returns the state of the live SAML runtime. cfg is the
@@ -198,13 +212,18 @@ func CurrentSamlMetadataStatus(cfg config.SAMLConfig) SamlMetadataStatus {
 	}
 	m := samlRuntimeState.metadata
 	mode, _ := cfg.MetadataMode()
-	certs := []SamlSigningCertificate{}
+	now := time.Now()
+	certs := []SamlCertificate{}
 	for _, c := range m.certs {
-		certs = append(certs, SamlSigningCertificate{Subject: c.Subject.String(), Thumbprint: fmt.Sprintf("%X", sha1.Sum(c.Raw)),
-			NotBefore: c.NotBefore.UTC(), NotAfter: c.NotAfter.UTC()})
+		certs = append(certs, describeCertificate(c, now))
+	}
+	var spCert *SamlCertificate
+	if m.spCert != nil {
+		c := describeCertificate(m.spCert, now)
+		spCert = &c
 	}
 	return SamlMetadataStatus{Active: samlRuntimeState.mw != nil, Mode: mode, Source: m.source,
-		DownloadedAt: date(m.at), ValidUntil: date(m.validUntil), ExpiresAt: date(m.expires), SigningCertificates: certs}
+		DownloadedAt: date(m.at), ValidUntil: date(m.validUntil), ExpiresAt: date(m.expires), SigningCertificates: certs, SPCertificate: spCert}
 }
 
 // samlMetadataCopy is the content of the local copy. The URL is recorded so that the
