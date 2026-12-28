@@ -33,6 +33,10 @@ $(function() {
         index_maintenance: '/api/v1/scheduler/index-maintenance/run'
     };
 
+    const taskStopEndpoints = {
+        configuration_repo_sync: '/api/v1/scheduler/configuration-repo/stop'
+    };
+
     function showStatus(text, color) {
         $status.text(text).css('color', color);
     }
@@ -186,6 +190,9 @@ $(function() {
         if (value === 'running') {
             return '<span class="badge badge-info">Running</span>';
         }
+        if (value === 'cancelled') {
+            return '<span class="badge badge-warning">Cancelled</span>';
+        }
         return '<span class="badge badge-secondary">' + (status || 'Idle') + '</span>';
     }
 
@@ -251,6 +258,7 @@ $(function() {
     // request for the list at the launch: that answer may be older than the run.
     const launching = {};
     const launched = {};
+    const stopSent = {}; // tasks whose stop was sent and not answered yet
     let tasksRequest = 0;
     let tasksLoading = false;
 
@@ -302,8 +310,10 @@ $(function() {
                 return;
             }
             delete launched[task.task_name];
-            const failed = (task.last_status || '').toLowerCase() === 'error';
-            showStatus((failed ? 'Task failed: ' : 'Task finished: ') + task.task_name, failed ? 'red' : 'green');
+            const status = (task.last_status || '').toLowerCase();
+            const failed = status === 'error';
+            const outcome = failed ? 'Task failed: ' : (status === 'cancelled' ? 'Task stopped: ' : 'Task finished: ');
+            showStatus(outcome + task.task_name, failed ? 'red' : 'green');
         });
     }
 
@@ -333,7 +343,8 @@ $(function() {
                     if (view.isAdmin) {
                         actions += ' ' +
                             '<button type="button" class="btn btn-sm btn-outline-secondary js-task-configure" data-task="' + safeAttr(task.task_name) + '">Configure</button> ' +
-                            '<button type="button" class="btn btn-sm btn-outline-success js-task-run" data-task="' + safeAttr(task.task_name) + '" ' + runBtnDisabled + '>' + (busy ? 'Running...' : 'Run') + '</button>';
+                            (taskStopEndpoints[task.task_name] && task.running && (task.can_stop || task.stopping) ? stopButton(task) :
+                            '<button type="button" class="btn btn-sm btn-outline-success js-task-run" data-task="' + safeAttr(task.task_name) + '" ' + runBtnDisabled + '>' + (busy ? 'Running...' : 'Run') + '</button>');
                     }
                     return '<tr>' +
                         '<td>' + safe(task.display_name || task.task_name) + '</td>' +
@@ -394,6 +405,40 @@ $(function() {
                 historyHasMore = false;
                 updateHistoryPaginationControls();
                 $historyBody.html('<tr><td colspan="5" class="text-center text-danger">Failed to load history.</td></tr>');
+            });
+    }
+
+    // In place of "Run" while the run can be stopped.
+    function stopButton(task) {
+        const disabled = task.stopping || stopSent[task.task_name];
+        return '<button type="button" class="btn btn-sm btn-outline-danger js-task-stop" data-task="' + safeAttr(task.task_name) + '" ' +
+            (disabled ? 'disabled' : '') + '>' + (disabled ? 'Stopping...' : 'Stop') + '</button>';
+    }
+
+    function stopTask(taskName) {
+        if (stopSent[taskName]) {
+            return;
+        }
+        stopSent[taskName] = true;
+        drawnRows = null; // the button changes below: the next answer draws it again
+        waitingRows = null;
+        $tasksBody.find('.js-task-stop').prop('disabled', true).text('Stopping...');
+        $.ajax({
+            url: taskStopEndpoints[taskName],
+            method: 'POST'
+        })
+            .always(function() {
+                delete stopSent[taskName];
+            })
+            .done(function() {
+                // The run can be an automatic one: its outcome is announced here too.
+                launched[taskName] = tasksRequest;
+                showStatus('Stopping task: ' + taskName, 'green');
+                loadTasks();
+            })
+            .fail(function(xhr) {
+                showStatus(xhr.responseText || ('Failed to stop task: ' + taskName), 'red');
+                loadTasks();
             });
     }
 
@@ -650,6 +695,10 @@ $(function() {
 
     $(document).on('click', '.js-task-run', function() {
         runTask($(this).data('task'));
+    });
+
+    $(document).on('click', '.js-task-stop', function() {
+        stopTask($(this).data('task'));
     });
 
     function init() {

@@ -182,6 +182,7 @@ func (c *webRouteCtx) registerSchedulerRoutes() {
 	mux.Handle("POST /api/v1/scheduler/cleanup/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunCleanupAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/scheduler/release-check/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunReleaseCheckAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/scheduler/configuration-repo/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunConfigurationRepoAPIHandler(c.dbConn))))
+	mux.Handle("POST /api/v1/scheduler/configuration-repo/stop", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerStopConfigurationRepoAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/scheduler/agent-purge/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunAgentPurgeAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/scheduler/configuration-version-cleanup/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunConfigurationVersionCleanupAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/scheduler/ephemeral-node-cleanup/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunEphemeralNodeCleanupAPIHandler(c.dbConn))))

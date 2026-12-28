@@ -351,6 +351,11 @@ jobs:
         if: runner.os == 'Windows'
         run: go test ./internal/config
 
+      # A stop must end the processes started by the compiler: job objects on Windows.
+      - name: Run the process tree test
+        if: runner.os == 'Windows'
+        run: go test ./internal/service -run TestProcessTree -v
+
       # Installs, updates and removes a real (never started) service.
       - name: Run install, update and uninstall tests
         if: runner.os == 'Windows'

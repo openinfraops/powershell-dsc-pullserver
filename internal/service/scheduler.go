@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"time"
@@ -68,41 +69,21 @@ func StartScheduledTasks(ctx context.Context, dbConn *sql.DB, driver string, rec
 // sequential, so a long-running task simply delays the next tick rather than
 // overlapping itself. A run also waits for the end of a manual one.
 func runScheduledTaskLoop(ctx context.Context, dbConn *sql.DB, driver string, recorder TaskRecorder, t ScheduledTask) {
-	run := func() {
-		defer waitTaskSlot(t.Key)()
-		startedAt := time.Now().UTC()
-		var nextRunAt *time.Time
-		if t.Interval > 0 {
-			n := startedAt.Add(t.Interval)
-			nextRunAt = &n
-		}
-		if err := recorder.BeginRun(t.Key, t.DisplayName, "automatic", startedAt, nextRunAt); err != nil {
-			logs.Warnf("[SCHEDULER] Failed to record the start of task %q: %v", t.Key, err)
-		}
-
-		message, runErr := runTask(t, dbConn, driver)
-		if runErr != nil {
-			message = runErr.Error()
-		}
-
-		next := startedAt.Add(t.Interval)
-		status := "success"
-		if runErr != nil {
-			status = "error"
-		}
-		if err := recorder.CompleteRun(t.Key, status, message, time.Now().UTC(), &next); err != nil {
-			logs.Warnf("[SCHEDULER] Failed to record the completion of task %q: %v", t.Key, err)
-		}
-	}
-
 	if t.Interval <= 0 {
-		run()
+		runScheduledTask(dbConn, driver, recorder, t)
 		return
 	}
 	// The interval counts from the start of the runs, as the recorded date of the next
 	// one does, so the clock starts before the first run and not after it.
 	ticker := time.NewTicker(t.Interval)
 	defer ticker.Stop()
+	run := func() {
+		if stopped := runScheduledTask(dbConn, driver, recorder, t); stopped {
+			// The ticks that came during the run are dropped: the task would start again
+			// just after the administrator stopped it.
+			ticker.Reset(t.Interval)
+		}
+	}
 	run()
 	for {
 		select {
@@ -112,6 +93,43 @@ func runScheduledTaskLoop(ctx context.Context, dbConn *sql.DB, driver string, re
 			run()
 		}
 	}
+}
+
+// runScheduledTask does one automatic run and records it. It returns true when an
+// administrator stopped it, or stopped the manual run that it waited for: it does not
+// start then, and the next one comes after a full interval.
+func runScheduledTask(dbConn *sql.DB, driver string, recorder TaskRecorder, t ScheduledTask) (stopped bool) {
+	release, stopped := waitTaskSlot(t.Key)
+	defer release()
+	if stopped {
+		next := time.Now().UTC().Add(t.Interval)
+		if err := recorder.UpsertTask(t.Key, t.DisplayName, &next); err != nil {
+			logs.Warnf("[SCHEDULER] Failed to record the next run of task %q: %v", t.Key, err)
+		}
+		return true
+	}
+	startedAt := time.Now().UTC()
+	var nextRunAt *time.Time
+	if t.Interval > 0 {
+		n := startedAt.Add(t.Interval)
+		nextRunAt = &n
+	}
+	if err := recorder.BeginRun(t.Key, t.DisplayName, "automatic", startedAt, nextRunAt); err != nil {
+		logs.Warnf("[SCHEDULER] Failed to record the start of task %q: %v", t.Key, err)
+	}
+
+	message, runErr := runTask(t, dbConn, driver)
+	stopped = errors.Is(runErr, ErrTaskStopped)
+	finishedAt := time.Now().UTC()
+	next := startedAt.Add(t.Interval)
+	if stopped {
+		next = finishedAt.Add(t.Interval)
+	}
+	status, message := TaskOutcome(message, runErr)
+	if err := recorder.CompleteRun(t.Key, status, message, finishedAt, &next); err != nil {
+		logs.Warnf("[SCHEDULER] Failed to record the completion of task %q: %v", t.Key, err)
+	}
+	return stopped
 }
 
 // runTask runs a task once. A panic is an error of the task: it must not stop the

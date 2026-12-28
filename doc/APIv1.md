@@ -83,6 +83,7 @@ not repeat them.
 | `PUT /configuration_models/{id}` | The `id` is an old version, or another configuration has the new name | Use the `id` of the current version, or another name |
 | `POST /agents/{id}/recompile` | No configuration repository is set | Set it on the Scheduler page |
 | `POST /scheduler/…/run` | The task is already running | Wait for its end: `GET /scheduler/tasks` |
+| `POST /scheduler/configuration-repo/stop` | No synchronisation runs, or it is starting or already importing | Look at `can_stop` in `GET /scheduler/tasks` |
 
 ### Codes of each route
 
@@ -167,6 +168,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `GET /saml/userinfo` | `200` | `401` without a SAML session |
 | `GET /scheduler/tasks`, `GET /scheduler/tasks/{task}/history` | `200` | – |
 | `POST /scheduler/…/run` | `202` | `400` when the setting that the task needs is missing, `409` when the task is already running |
+| `POST /scheduler/configuration-repo/stop` | `202` | `409` when there is nothing to stop |
 | **Monitoring and audit** | | |
 | `GET /audit`, `/audit/export`, `/audit/export/json` | `200` | `400` for a filter that is not valid |
 | `GET /audit/filters`, `GET /drift_events`, `GET /search`, `GET /about` | `200` | – |
@@ -448,7 +450,7 @@ mutating endpoint is **admin only**.
 
 ### GET `/api/v1/scheduler/tasks`
 - Readable by any authenticated user. Returns the list of registered scheduled tasks with their current configuration.
-- Each item carries the task key/name, the configured next run time, an `enabled` flag (derived from config) and a `running` flag, `true` while the task runs on this server (2.0.0).
+- Each item carries the task key/name, the configured next run time, an `enabled` flag (derived from config) and a `running` flag, `true` while the task runs on this server (2.0.0). `can_stop` is `true` when the run can be stopped now, and `stopping` once somebody asked for it (2.0.1).
 
 ### GET `/api/v1/scheduler/tasks/{task}/history`
 - Readable by any authenticated user. Returns the run history of a scheduled task.
@@ -469,6 +471,11 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 
 ### POST `/api/v1/scheduler/configuration-repo/run`
 - **Admin only.** Run the configuration-repository sync now.
+
+### POST `/api/v1/scheduler/configuration-repo/stop`
+- **Admin only.** Stop the synchronisation that is running, manual or automatic (2.0.1).
+- `202` with `{ "status": "stopping", "task": "configuration_repo_sync" }`: the run ends within seconds, with the status `cancelled`. A second call answers the same.
+- `409`: no synchronisation runs, or it is starting, or it is importing the configurations. The import is not interrupted.
 
 ### POST `/api/v1/scheduler/agent-purge/run`
 - **Admin only.** Run the agent-purge task now.

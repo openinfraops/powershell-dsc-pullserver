@@ -517,12 +517,16 @@ func startManualTask(w http.ResponseWriter, r *http.Request, database *sql.DB, t
 		logs.Infof("[SCHEDULER] Manual run of task %q started by %q", taskName, actor)
 	}
 	finish := func(message string, err error) {
-		status, details := "success", fmt.Sprintf("Manual run: %s, %s", taskName, message)
-		if err != nil {
-			status, message = "error", err.Error()
+		status, message := service.TaskOutcome(message, err)
+		details := fmt.Sprintf("Manual run: %s, %s", taskName, message)
+		switch status {
+		case "error":
 			details = fmt.Sprintf("Manual run failed: %s, error=%s", taskName, message)
 			logs.Errorf("[SCHEDULER] Manual run of task %q failed: %v", taskName, err)
-		} else {
+		case "cancelled":
+			details = fmt.Sprintf("Manual run stopped: %s", taskName)
+			logs.Infof("[SCHEDULER] Manual run of task %q stopped", taskName)
+		default:
 			logs.Infof("[SCHEDULER] Manual run of task %q finished: %s", taskName, message)
 		}
 		if err := store.InsertAudit(database, driver, actor, "run", "scheduler_task", details, ip); err != nil {
@@ -690,6 +694,7 @@ func SchedulerRunConfigurationRepoAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 				NodeContexts:                contexts,
 				ImportedCommit:              store.ImportedCommitMarker{DB: dbConn},
 			}
+			repo.StoppableAs(schedulerTaskConfigurationRepoSync)
 			changed, err := service.RunConfigurationRepoSync(repo, func(compiled []service.CompiledConfiguration) (int, error) {
 				return store.ImportCompiledConfigurationsAndAssign(dbConn, compiled, nodeAgentIDs)
 			})
@@ -705,6 +710,33 @@ func SchedulerRunConfigurationRepoAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			}
 			return fmt.Sprintf("Updated configurations: %d", changed), nil
 		})
+	}
+}
+
+// SchedulerStopConfigurationRepoAPIHandler stops the synchronization that is running,
+// manual or automatic, unless it is already importing. It answers before the end of the
+// run, which the task list then shows as cancelled.
+func SchedulerStopConfigurationRepoAPIHandler(dbConn *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		const task = schedulerTaskConfigurationRepoSync
+		switch service.StopTask(task) {
+		case service.StopImpossible:
+			message := "The synchronisation is not running"
+			if service.TaskRunning(task) {
+				message = "The synchronisation cannot be stopped now: it is starting, or it is importing the configurations"
+			}
+			http.Error(w, message, http.StatusConflict)
+			return
+		case service.StopPossible:
+			actor := schedulerActorEmail(r, dbConn)
+			logs.Infof("[SCHEDULER] Task %q stopped by %q", task, actor)
+			if err := store.InsertAudit(dbConn, config.Current.Database.Driver, actor, "stop", "scheduler_task", "Stopped: "+task, r.RemoteAddr); err != nil {
+				logs.Errorf("[SCHEDULER] Failed to audit the stop of task %q: %v", task, err)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "stopping", "task": task})
 	}
 }
 
@@ -739,6 +771,8 @@ func SchedulerTasksAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 		for i := range tasks {
 			tasks[i].Enabled = schedulerEnabledFromConfig(database, tasks[i].TaskName)
 			tasks[i].Running = running[tasks[i].TaskName] || service.TaskRunning(tasks[i].TaskName)
+			stop := service.TaskStopState(tasks[i].TaskName)
+			tasks[i].CanStop, tasks[i].Stopping = stop == service.StopPossible, stop == service.StopAsked
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(tasks)
