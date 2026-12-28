@@ -20,8 +20,9 @@ func parseModulesFromMOFBytes(mofBytes []byte) []map[string]interface{} {
 	}
 
 	modMap := map[string]map[string]interface{}{}
-	// A block is read into pending and only committed at its end: ModuleName and
-	// ModuleVersion may come in either order, which PowerShell 7 can produce.
+	// An instance is read into pending and only committed when the next one starts:
+	// ModuleName and ModuleVersion may come in either order, which PowerShell 7 can
+	// produce. A line "}" is not the end of an instance: a list ends with it too.
 	var pending struct {
 		name    string
 		version string
@@ -49,6 +50,9 @@ func parseModulesFromMOFBytes(mofBytes []byte) []map[string]interface{} {
 		line = strings.ReplaceAll(line, ";", "")
 
 		switch {
+		case strings.HasPrefix(line, "instance of "):
+			commit()
+
 		case strings.HasPrefix(line, "ModuleName = "):
 			pending.name = strings.Trim(line[len("ModuleName = "):], " \"'{}[];")
 
@@ -66,9 +70,6 @@ func parseModulesFromMOFBytes(mofBytes []byte) []map[string]interface{} {
 					pending.deps = append(pending.deps, dep)
 				}
 			}
-
-		case line == "}": // the semicolons are already gone
-			commit()
 		}
 	}
 	commit()
