@@ -42,6 +42,10 @@ metric without a filter on `code` now counts every response.
 page with the original manifests. When a version is wrong, upload the module again with 2.0.1, then
 delete the wrong version. Keep a copy of the archive first.
 
+**Check your frozen rings** (#38). A ring whose gate is disabled, and that somebody froze in the past,
+is still served by 2.0.0. It will really be frozen after the update: unfreeze it before if you do
+not want that. The page Deployment rings shows the frozen rings.
+
 Migration `0007_v2_0_1_mof_commit` adds the column `source_commit` to `configuration_model`.
 Migration `0006_v2_0_1` only records the version `2.0.1`. As with every migration,
 the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the database before
@@ -112,6 +116,9 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **The first download of a new node is recorded** (#40). The approval of a ring could be undone
   although a new node had received the version, and the failure of this node did not always count
   for the automatic freeze. The page of the node also showed "none" as the version served.
+- **A manual freeze and the global pause stop every ring** (#38). They had no effect on a ring whose
+  gate is disabled, although the freeze was accepted. Such a frozen ring now also holds the rings
+  that depend on it, and the orphaned nodes.
 - **A read error no longer approves a ring by itself** (#55). When the server could not read the
   configuration of a late node, it took the node for one without a configuration, found nothing to
   deploy, and opened a manual ring without an administrator. The ring now stays closed.
