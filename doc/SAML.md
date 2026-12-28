@@ -38,6 +38,7 @@ SAML settings are defined in `config.json` under the `saml` section:
 - **enabled**: Enable/disable SAML authentication.
 - **entity_id**: The SP Entity ID (must match IdP configuration).
 - **idp_metadata_url**: URL to the IdP metadata XML.
+- **idp_metadata_file** (optional, empty by default): path of a metadata file on the server. The URL is then not used: see [Server without access to the Internet](#server-without-access-to-the-internet).
 - **sp_key_file**: Path to the SP private key.
 - **sp_cert_file**: Path to the SP certificate.
 - **user_mapping**: Maps SAML attributes to user fields.
@@ -84,11 +85,50 @@ SAML settings are defined in `config.json` under the `saml` section:
 
 ---
 
+## Metadata of the IdP
+
+The metadata holds the signing certificate of the IdP, its sign-in address and its identifier. The server needs it to check a SAML sign-in. The server downloads it at each start and when the SAML configuration is saved. During a sign-in, only the browser of the user contacts the IdP. The nodes never use SAML.
+
+### When the IdP cannot be reached
+
+The last metadata downloaded is kept in `saml_idp_metadata.json`, next to `config.json`:
+
+| At startup | Result |
+|---|---|
+| The IdP answers | Its metadata is used, and the copy is replaced |
+| No answer, there is a copy | The copy is used, whatever its age, and the download is tried again every hour |
+| No answer, no copy | The server starts and serves the nodes. SAML sign-in is refused, the open SAML sessions are not accepted, and the download is tried again every minute |
+
+The copy is only used for the URL it was downloaded from. A warning in the log gives its date. SAML follows the IdP again without a restart once it answers.
+
+> **The copy never expires.** If the IdP withdraws a compromised certificate while the server cannot reach it, the server goes on trusting that certificate. In that case, disable SAML, or delete `saml_idp_metadata.json` and restart.
+
+The service account needs the right to write in the folder of `config.json` to keep the copy. Otherwise a warning is logged and SAML works without it.
+
+### Server without access to the Internet
+
+1. Download the metadata of the IdP from a computer that can reach it.
+2. Check that it comes from your IdP: this file decides who can sign in, administrators included. Only the administrators of the server must be able to change it.
+3. Copy it on the server, for example as `idp_metadata.xml` next to `config.json`, and set:
+
+   ```json
+   "idp_metadata_file": "idp_metadata.xml"
+   ```
+
+   The console has the same field on the SAML page. A relative path starts at the folder of `config.json`.
+
+The server then never contacts the IdP. The browsers of the users still have to reach it.
+
+**Replace the file when the IdP changes its certificate**, then save the SAML page or restart the server. Otherwise the SAML sign-ins fail. A missing or invalid file stops the startup, like a missing key.
+
+---
+
 ## Troubleshooting
 
 - Ensure SP certificate and key files are present and valid.
 - The `entity_id` must match the IdP configuration.
-- The IdP metadata URL must be accessible by the server, **also at each start**: when SAML is enabled and the metadata cannot be downloaded, the server does not start, and the nodes are not served either ([#61](https://github.com/openinfraops/powershell-dsc-pullserver/issues/61)). If the IdP is down for long, set `saml.enabled` to `false` in `config.json` and start again.
+- The IdP metadata URL must be accessible by the server, unless you give a [metadata file](#server-without-access-to-the-internet). For an outage, see [When the IdP cannot be reached](#when-the-idp-cannot-be-reached). Keep a local administrator account in any case.
+- An invalid configuration (key or certificate missing, metadata URL that is not HTTPS) still stops the startup.
 - Check server logs for SAML errors or misconfigurations.
 - User/group mapping must match the IdP's SAML attribute names and values.
 

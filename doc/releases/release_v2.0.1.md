@@ -13,6 +13,8 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
 - `GET /api/v1/modules/{name}` compares the numbers of the versions, by default and with
   `?latest=1`: `10.0.0` wins over `9.1.0`. A version that cannot be read is skipped. A request
   for an exact version is unchanged.
+- *Additive:* `GET` and `PUT /api/v1/saml/config` have an optional field `idp_metadata_file`. A
+  `PUT` without this field keeps its value.
 
 `GET /metrics` is outside `/api/v1`, but its output changes too: `dsc_http_responses_total` now
 has one line per HTTP code returned, instead of `401` and `403` only. A query that sums this
@@ -46,6 +48,16 @@ database before the upgrade**: you need that copy to go back to 2.0.0.
 - **The errors of the server appear in the metrics** (#80, #91, thanks to @Anshieee).
   `dsc_http_responses_total` gives every HTTP code returned. `401`, `403`, `500` and `503` are
   always present, even at 0, so that an alert can be written before the first error.
+- **The server starts when the SAML identity provider is unreachable** (#61). A restart during an
+  outage of the provider also stopped the distribution of the configurations. The nodes are now
+  always served. The last metadata downloaded is kept next to `config.json`, in
+  `saml_idp_metadata.json`, and SAML goes on working with it. This copy never expires. Without a
+  copy, SAML sign-in stays closed with a clear message until the provider answers. An invalid
+  SAML configuration still stops the startup.
+- **SAML works on a server without access to the Internet.** The new setting
+  `saml.idp_metadata_file`, empty by default, gives a metadata file to use instead of the URL.
+  Read [SAML](../SAML.md#server-without-access-to-the-internet) first: the file must be replaced
+  when the provider changes its certificate.
 - **The return codes of the API are documented** (#93), in `doc/APIv1.md`.
 
 ## Contributors
@@ -58,12 +70,17 @@ Thank you to the contributors of this version:
 ## Impacted files
 
 - `doc/APIv1.md`
+- `doc/Configuration.md`
 - `doc/DatabaseSchema.md`
 - `doc/README.md`
+- `doc/SAML.md`
 - `doc/releases/release_v2.0.1.md`
 - `doc/webui/configurations.md`
 - `doc/webui/storage.md`
+- `.gitignore`
 - `build/version.json`
+- `cmd/go-dsc-pull/main.go`
+- `frontend-tests/login.test.js`
 - `frontend-tests/scheduler.test.js`
 - `internal/api/configuration_model_api.go`
 - `internal/api/configuration_model_modules.go`
@@ -75,9 +92,21 @@ Thank you to the contributors of this version:
 - `internal/api/module_list.go`
 - `internal/api/module_list_test.go`
 - `internal/api/monitoring_test.go`
+- `internal/api/saml_config_api.go`
+- `internal/api/saml_config_api_test.go`
+- `internal/app/saml_migration.go`
+- `internal/assets/templates/saml_config.tmpl`
+- `internal/assets/web/login.js`
+- `internal/assets/web/saml_config.js`
 - `internal/assets/web/scheduler_config.js`
+- `internal/auth/saml.go`
+- `internal/auth/saml_metadata.go`
+- `internal/auth/saml_startup_test.go`
+- `internal/config/appconfig_types.go`
 - `internal/dsc/getdscaction_helpers.go`
 - `internal/platform/monitor/monitor.go`
+- `internal/routes/saml_single_use_test.go`
+- `internal/routes/web_routes.go`
 - `internal/store/configuration_usage_test.go`
 - `internal/store/migrate_out_test.go`
 - `internal/store/migrations/0006_v2_0_1.mssql.sql`

@@ -160,3 +160,25 @@ func TestSAMLSessionTooOldIsRefused(t *testing.T) {
 		t.Fatalf("one minute after the IdP answer: %d %s", w.Code, w.Body.String())
 	}
 }
+
+// Without a live middleware, SAML sign-in is refused, and the page says whether SAML is
+// disabled or its IdP is unreachable.
+func TestSAMLSignInWithoutMiddleware(t *testing.T) {
+	l := newSessionLab(t)
+	auth.InstallSamlMiddleware(nil, "")
+	for _, tc := range []struct {
+		enabled bool
+		want    string
+	}{
+		{true, "/web/login?error=saml_unavailable"},
+		{false, "/web/login?error=deny"},
+	} {
+		config.Current.SAML.Enabled = tc.enabled
+		for _, path := range []string{"/web/login/saml", "/saml/login"} {
+			w := l.do(http.MethodGet, path, "", nil)
+			if loc := w.Header().Get("Location"); w.Code != http.StatusFound || loc != tc.want {
+				t.Errorf("%s enabled=%v: %d %q, want %q", path, tc.enabled, w.Code, loc, tc.want)
+			}
+		}
+	}
+}

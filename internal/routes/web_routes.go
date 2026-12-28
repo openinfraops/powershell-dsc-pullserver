@@ -478,6 +478,16 @@ func redirectOldRingsPath(oldPrefix, newPrefix string) http.HandlerFunc {
 	}
 }
 
+// refuseSaml answers a SAML request when there is no live middleware: SAML is disabled,
+// or enabled while its IdP has not given its metadata yet.
+func refuseSaml(w http.ResponseWriter, r *http.Request) {
+	reason := "deny"
+	if config.Current != nil && config.Current.SAML.Enabled {
+		reason = "saml_unavailable"
+	}
+	http.Redirect(w, r, "/web/login?error="+reason, http.StatusFound)
+}
+
 // samlServeCurrent dispatches a SAML endpoint through the LIVE runtime
 // middleware (auth.CurrentSamlMiddleware). When SAML is disabled at runtime the
 // live middleware is nil, so the route fails closed (no SAML authentication
@@ -485,7 +495,7 @@ func redirectOldRingsPath(oldPrefix, newPrefix string) http.HandlerFunc {
 func samlServeCurrent(w http.ResponseWriter, r *http.Request) {
 	smw := auth.CurrentSamlMiddleware()
 	if smw == nil {
-		http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+		refuseSaml(w, r)
 		return
 	}
 	smw.ServeHTTP(w, r)
@@ -498,7 +508,7 @@ func samlRequireAccount(handler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		smw := auth.CurrentSamlMiddleware()
 		if smw == nil {
-			http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+			refuseSaml(w, r)
 			return
 		}
 		smw.RequireAccount(handler).ServeHTTP(w, r)
