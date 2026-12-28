@@ -201,10 +201,9 @@ Audit entries and the log file do **not** contain secrets:
 
 ## Review — gaps & follow-up issues
 
-The feature was reviewed against the points in [issue #95](https://github.com/openinfraops/powershell-dsc-pullserver/issues/95)
-(Document and review the audit trail). The gaps below were identified; each is
-tracked as a follow-up task under that issue. All of the gaps **#1–#9** have
-since been **resolved** on the `v1.11.0` branch.
+The audit trail was reviewed before 1.11.0, in the previous repository of the
+project. The gaps below were identified. All of the gaps **1 to 9** have since
+been **resolved** on the `v1.11.0` branch.
 
 ### 1. Failed logins are not audited — **resolved**
 Failed login attempts (unknown user, wrong password, password auth on a

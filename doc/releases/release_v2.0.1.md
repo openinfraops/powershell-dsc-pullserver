@@ -358,3 +358,4 @@ Thank you to the contributors of this version:
 - `internal/service/task_stop.go`
 - `internal/service/task_stop_test.go`
 - `internal/store/scheduler_history.go`
+- `doc/Audit.md`
