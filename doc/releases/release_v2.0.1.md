@@ -81,6 +81,9 @@ because nobody signs in with a service account. "Do not show again" is remembere
   was compiled from the latest pushed commit. It is now compiled from the last commit that the
   synchronisation imported. Without rings, nothing changes. When the periodic synchronisation is
   off, press "Run" on the Scheduler page to publish a commit.
+- **A download during an import no longer gets a version that the ring does not allow** (#54). The
+  server checked the ring, then read the MOF: a version published in between was served without
+  any check. The MOF is now read first, and the ring is checked again when a new version arrives.
 - **A node in maintenance never gets a new version** (#41). It was told that nothing changed, but it
   received the new MOF when it asked for it, for example when the maintenance started between its
   two requests. It now gets the version that it already runs. Its reports and its modules are
@@ -194,6 +197,7 @@ Thank you to the contributors of this version:
 - `internal/dsc/configuration_content.go`
 - `internal/dsc/getdscaction_helpers.go`
 - `internal/dsc/maintenance_content_test.go`
+- `internal/dsc/registration_rollout_test.go`
 - `internal/platform/monitor/monitor.go`
 - `internal/routes/saml_single_use_test.go`
 - `internal/routes/web_routes.go`
@@ -218,6 +222,7 @@ Thank you to the contributors of this version:
 - `internal/store/monitoring_test.go`
 - `internal/store/mssql_integration_test.go`
 - `internal/store/nodestore.go`
+- `internal/store/rc3_engine_scenarios_test.go`
 - `internal/store/rc3_review_test.go`
 - `internal/store/rollout.go`
 - `internal/store/upgrade_matrix_test.go`

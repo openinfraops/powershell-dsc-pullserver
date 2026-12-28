@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
@@ -86,9 +87,6 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 	if !ok {
 		return
 	}
-	if (!kept.InMaintenance || kept.Current) && !ringAllows(w, dbConn, agentId) {
-		return
-	}
 	// The requested configuration must be attached to this node: prevent
 	// downloading any MOF by name.
 	linked, err := s.ConfigurationBoundToNode(agentId, configName)
@@ -102,17 +100,13 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 		http.Error(w, "Configuration not found", http.StatusNotFound)
 		return
 	}
-	// Look up by name (without extension), updating last_usage best-effort.
-	slog.Info(fmt.Sprintf("[CONFIGURATIONCONTENT] Looking up MOF in database for configName='%s'", configName))
+	data, ok := mofToServe(w, s, agentId, configName, kept)
+	if !ok {
+		return
+	}
+	// After the MOF is chosen: on SQLite, this write waits for a running import.
 	if err := s.TouchConfigurationUsage(configName); err != nil {
 		slog.Error(fmt.Sprintf("[CONFIGURATIONCONTENT] Error updating last_usage: %v", err))
-	}
-	data := kept.Mof
-	if !kept.InMaintenance {
-		if data, err = s.GetConfigurationMof(configName); err != nil {
-			http.Error(w, "Configuration not found", http.StatusNotFound)
-			return
-		}
 	}
 	// Compute the SHA256 checksum
 	hash := sha256.Sum256(data)
@@ -135,9 +129,8 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 }
 
 // versionInMaintenance returns the version that a node in maintenance runs: it gets this
-// one, never a new one (#41). That version releases nothing, so the caller only checks
-// the ring when it is also the published one. It writes the refusal and returns ok=false
-// when the version is not known.
+// one, never a new one (#41). It writes the refusal and returns ok=false when the
+// version is not known.
 func versionInMaintenance(w http.ResponseWriter, s *store.NodeStore, agentId, configName string) (store.MaintenanceVersion, bool) {
 	kept, err := s.MaintenanceVersion(agentId, configName)
 	if err != nil {
@@ -151,6 +144,25 @@ func versionInMaintenance(w http.ResponseWriter, s *store.NodeStore, agentId, co
 		return kept, false
 	}
 	return kept, true
+}
+
+// mofToServe returns the MOF to send, once the ring of the node allows it. The version
+// kept by a node in maintenance releases nothing: the ring is not asked, unless it is
+// also the published one. It writes the refusal and returns ok=false otherwise.
+func mofToServe(w http.ResponseWriter, s *store.NodeStore, agentId, configName string, kept store.MaintenanceVersion) ([]byte, bool) {
+	if kept.InMaintenance {
+		return kept.Mof, !kept.Current || ringAllows(w, s.DB(), agentId)
+	}
+	slog.Info(fmt.Sprintf("[CONFIGURATIONCONTENT] Looking up MOF in database for configName='%s'", configName))
+	data, ok, err := s.ReleasedMof(configName, func() bool { return ringAllows(w, s.DB(), agentId) })
+	switch {
+	case errors.Is(err, store.ErrConfigurationChanging):
+		slog.Warn(fmt.Sprintf("[CONFIGURATIONCONTENT] No MOF sent to agentId=%q: %v", agentId, err))
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+	case err != nil:
+		http.Error(w, "Configuration not found", http.StatusNotFound)
+	}
+	return data, ok
 }
 
 // ringAllows checks the persisted gate of the node's ring. It writes the refusal and
