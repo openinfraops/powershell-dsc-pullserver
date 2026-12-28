@@ -247,3 +247,75 @@ func checkReleasedMof(t *testing.T, db *sql.DB, driver string) {
 		return true
 	})
 }
+
+func TestSQLite_UsedVersionIsNeverDeleted(t *testing.T) {
+	checkUsedVersionIsNeverDeleted(t, setupRolloutDB(t), "sqlite")
+}
+
+// checkUsedVersionIsNeverDeleted checks the deletion and the cleanup of the versions that
+// nodes use: by a link, by the name of the node, or because the node runs an old one.
+func checkUsedVersionIsNeverDeleted(t *testing.T, db *sql.DB, driver string) {
+	t.Helper()
+	insert := func(name, base, mof string) int64 {
+		t.Helper()
+		rc3Exec(t, db, `INSERT INTO configuration_model (name, original_name, uploaded_by, mof_file, mof_sha256) VALUES (?, ?, 'test', ?, ?)`,
+			name, base, []byte(mof), MofSHA256([]byte(mof)))
+		var id int64
+		if err := db.QueryRow(`SELECT id FROM configuration_model WHERE name = ?`, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	const old = "-2026010%d_000000.000"
+	used := map[string]int64{
+		"linked, renamed by 2.0.0": insert("web2", "web", "w"),
+		"name of the node":         insert("srv01", "srv", "s"),
+		"run by a late node":       insert("app"+fmt.Sprintf(old, 1), "app", "a1"),
+		"latest copy of a MOF":     insert("app"+fmt.Sprintf(old, 3), "app", "a2"),
+	}
+	unused := map[string]int64{
+		"older copy of a MOF":  0,
+		"old, nobody runs it":  insert("app"+fmt.Sprintf(old, 4), "app", "a4"),
+		"run by a trashed one": insert("app"+fmt.Sprintf(old, 5), "app", "a5"),
+	}
+	current := insert("app", "app", "a6")
+	// The older copy must have the smaller id: insert it, then its latest copy again.
+	unused["older copy of a MOF"] = used["latest copy of a MOF"]
+	used["latest copy of a MOF"] = insert("app"+fmt.Sprintf(old, 6), "app", "a2")
+
+	rolloutSeedAgent(t, db, "n1", "N1", "WEB2", "", "Success")
+	rolloutSeedAgent(t, db, "n2", "SRV01", "", "", "Success")
+	rolloutSeedAgent(t, db, "n3", "N3", "app", MofSHA256([]byte("a1")), "Success")
+	rolloutSeedAgent(t, db, "n4", "N4", "app", MofSHA256([]byte("a2")), "Success")
+	rolloutSeedAgent(t, db, "n5", "N5", "", MofSHA256([]byte("a5")), "Success")
+	rc3Exec(t, db, `UPDATE agents SET deleted_at = ? WHERE agent_id = 'n5'`, NowValue(driver))
+
+	for name, id := range used {
+		if err := DeleteConfigurationModel(db, id); !errors.Is(err, ErrConfigurationInUse) {
+			t.Errorf("%s: %v, want a refusal", name, err)
+		}
+	}
+	n, err := PruneOldConfigurationVersions(db, 1)
+	if err != nil || n != int64(len(unused)) {
+		t.Errorf("cleanup: %d deleted (%v), want %d", n, err, len(unused))
+	}
+	exists := func(id int64) bool {
+		return countOf(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM configuration_model WHERE id = %d`, id)) == 1
+	}
+	used["current version"] = current
+	for name, id := range used {
+		if !exists(id) {
+			t.Errorf("%s: deleted by the cleanup", name)
+		}
+	}
+	for name, id := range unused {
+		if exists(id) {
+			t.Errorf("%s: still there after the cleanup", name)
+		}
+	}
+	// Once the node runs the current version, the old one can go.
+	rc3Exec(t, db, `UPDATE agents SET applied_config_checksum = ? WHERE agent_id = 'n3'`, MofSHA256([]byte("a6")))
+	if err := DeleteConfigurationModel(db, used["run by a late node"]); err != nil {
+		t.Errorf("delete a version that nobody runs any more: %v", err)
+	}
+}

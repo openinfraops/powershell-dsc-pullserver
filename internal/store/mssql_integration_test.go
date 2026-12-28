@@ -1287,6 +1287,10 @@ func TestMSSQL_MaintenanceVersion(t *testing.T) {
 	checkMaintenanceVersion(t, mssqlRolloutTestDB(t), "mssql")
 }
 
+func TestMSSQL_UsedVersionIsNeverDeleted(t *testing.T) {
+	checkUsedVersionIsNeverDeleted(t, mssqlRolloutTestDB(t), "mssql")
+}
+
 func TestMSSQL_DeploymentStatuses(t *testing.T) {
 	checkDeploymentStatuses(t, mssqlRolloutTestDB(t), "mssql")
 }

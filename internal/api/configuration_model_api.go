@@ -430,21 +430,13 @@ func DeleteConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 			w.Write([]byte("Error retrieving the configuration name."))
 			return
 		}
-		// Check whether a node uses this configuration via the name
-		var count int
-		err = dbConn.QueryRow("SELECT COUNT(*) FROM agent_configurations WHERE LOWER(configuration_name) = LOWER(?)", configName).Scan(&count)
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error checking node associations."))
-			return
-		}
-		if count > 0 {
-			w.WriteHeader(http.StatusForbidden)
-			w.Write([]byte("This confguration is in use and cannot be deleted."))
-			return
-		}
 		err = store.DeleteConfigurationModel(dbConn, id)
+		if errors.Is(err, store.ErrConfigurationInUse) {
+			http.Error(w, "This configuration is in use and cannot be deleted.", http.StatusForbidden)
+			return
+		}
 		if err != nil {
+			logs.Errorf("[CONFIG][DELETE] configuration %d: %v", id, err)
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}

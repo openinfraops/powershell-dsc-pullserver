@@ -23,6 +23,8 @@ Fixes for 2.0.0.
   authenticated user. It answers `400` when the file is missing or is not a compiled
   configuration, `404` when the `id` does not exist, and `409` when the `id` is an old version or
   when another configuration has the new name.
+- `DELETE /api/v1/configuration_models` answers `403` for one more reason: a node still runs this
+  version, even an old one, or has its name and no link.
 - *Additive:* the `deployment` object of the nodes has `target_commit`, `served_commit` and
   `applied_commit`.
 - `POST /api/v1/agents/{id}/recompile` answers `409` when no configuration repository is set. It
@@ -167,6 +169,10 @@ because nobody signs in with a service account. "Do not show again" is remembere
   only your own scripts are concerned.
 - **Every version of a configuration can be deleted.** `DELETE` answered `500` when another
   version pointed to this one, for example after a synchronisation.
+- **A MOF that a node uses can no longer be deleted**, neither by hand nor by the cleanup of the old
+  versions. The cleanup, off by default, could take a configuration renamed through the API of
+  2.0.0 for an old version. A version that a node still runs is now kept beyond
+  `configuration_version_max_keep`.
 - **SAML works on a server without access to the Internet.** The new setting
   `saml.idp_metadata_file`, empty by default, gives a metadata file to use instead of the URL.
   Read [SAML](../SAML.md#server-without-access-to-the-internet) first: the file must be replaced
@@ -264,7 +270,11 @@ Thank you to the contributors of this version:
 - `internal/service/configuration_repo.go`
 - `internal/service/configuration_repo_commit_test.go`
 - `internal/service/configuration_repo_imported.go`
+- `internal/store/configuration_in_use.go`
 - `internal/store/configuration_model.go`
+- `internal/store/configuration_model_cleanup.go`
+- `internal/store/configuration_model_cleanup_test.go`
+- `internal/store/rollout_query_count_test.go`
 - `internal/store/configuration_model_sync.go`
 - `internal/store/last_logon_test.go`
 - `internal/store/db.go`

@@ -16,7 +16,7 @@ server goes on answering it.**
 | | While the node is in maintenance |
 |---|---|
 | "Is there something new?" (`GetDscAction`) | The answer is always "nothing changed" |
-| It asks for its MOF (`ConfigurationContent`) | It gets the version that it already runs, even when a newer one is published (2.0.1). `403` when that version is not known: the node never applied one, or it was purged from the history |
+| It asks for its MOF (`ConfigurationContent`) | It gets the version that it already runs, even when a newer one is published (2.0.1). `403` when that version is not known: the node never applied one, or it was deleted before 2.0.1 |
 | It asks for a module (`ModuleContent`) | The module is served: the version that the node keeps may need it again |
 | It sends a report (`SendReport`) | The report is recorded as usual, and an error is still shown on the Errors page |
 | Compilation | It goes on. The new version waits on the server, and is not served |

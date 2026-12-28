@@ -239,6 +239,8 @@ func archiveConfigurationTx(tx *sql.Tx, id int64, base string) (int64, error) {
 	return archivedID, err
 }
 
+// DeleteConfigurationModel deletes one version of a configuration. It returns
+// ErrConfigurationInUse, and deletes nothing, when a node uses it.
 func DeleteConfigurationModel(db *sql.DB, id int64) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -254,6 +256,11 @@ func DeleteConfigurationModel(db *sql.DB, id int64) error {
 	var name string
 	if err := tx.QueryRow(`SELECT name FROM configuration_model WHERE id = ?`, id).Scan(&name); err != nil && err != sql.ErrNoRows {
 		return err
+	}
+	if used, err := configurationInUseTx(tx, id); err != nil {
+		return err
+	} else if used {
+		return ErrConfigurationInUse
 	}
 	// Another version can point to this one: the foreign key would refuse the delete.
 	if _, err := tx.Exec(`UPDATE configuration_model SET previous_id = NULL WHERE previous_id = ?`, id); err != nil {

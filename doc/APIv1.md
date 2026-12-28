@@ -812,7 +812,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Before 2.0.1, the previous MOF was lost and the change was not audited.
 
 ### DELETE `/api/v1/configuration_models`
-- Delete a model (admin only). Query param: `id=<id>`. `403` when a node uses the configuration.
+- Delete a model (admin only). Query param: `id=<id>`. `403` when a node uses the configuration: it is linked to it, it has the same name and no link, or (2.0.1) it still runs this version, even an old one.
 
 > **Creating or deleting configuration models is restricted to administrators** (the `admin` role). This prevents low-privileged users from poisoning or removing configuration MOFs that are served to DSC nodes. `PUT` (update) and the model **upload** path are also admin-only.
 
