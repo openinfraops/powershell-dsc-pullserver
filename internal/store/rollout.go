@@ -532,7 +532,11 @@ func computeGroupProgressAggregated(database *sql.DB, groupID int64) (GroupProgr
 		}
 		cs, ok := current[configName]
 		if !ok {
-			cs = currentChecksumForConfig(database, configName)
+			// A read error is not "no configuration": the failures of the ring would not be
+			// counted, and a ring that froze by itself would open.
+			if cs, err = configurationChecksum(database, configName); err != nil {
+				return p, err
+			}
 			current[configName] = cs
 		}
 		if cs == "" {
@@ -1842,6 +1846,12 @@ func targetChecksum(database *sql.DB, agentID string) (string, error) {
 			return "", fmt.Errorf("name of node %s: %w", agentID, err)
 		}
 	}
+	return configurationChecksum(database, name)
+}
+
+// configurationChecksum returns the checksum of the MOF of a configuration, "" when it
+// does not exist. Unlike currentChecksumForConfig, it returns the read errors.
+func configurationChecksum(database *sql.DB, name string) (string, error) {
 	var checksum string
 	found, err := QueryOptional(database.QueryRow(`SELECT COALESCE(mof_sha256, '') FROM configuration_model WHERE LOWER(name) = LOWER(?)`, name), &checksum)
 	if err != nil {

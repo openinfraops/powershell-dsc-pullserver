@@ -233,3 +233,35 @@ func TestApprovalDuringThePause(t *testing.T) {
 	}
 	wantServed(t, db, "p1", true)
 }
+
+// A failed read must not hide the failures of a ring that froze by itself: it would open,
+// and the nodes that are still healthy would get the faulty version.
+func TestReadErrorKeepsAnAutoFrozenRingClosed(t *testing.T) {
+	db, hook, v1 := ringLab(t, "automatic")
+	mustExecStore(t, db, `UPDATE agents SET state = 'Failure', has_error_last_report = 1, served_config_checksum = ? WHERE agent_id = 'p1'`, v1)
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = 'OLD' WHERE agent_id = 'p2'`)
+	tick(t, db)
+	wantState(t, db, 2, GateStateFrozen)
+
+	for n, failed := 1, true; failed; n++ {
+		seen := 0
+		failed = false
+		hook.set(func(q string) error {
+			if strings.Contains(q, "mof_sha256") {
+				if seen++; seen == n {
+					failed = true
+					return errors.New("injected: i/o timeout")
+				}
+			}
+			return nil
+		})
+		_, _ = RunRolloutMonitor(db, "sqlite")
+		hook.set(nil)
+		if g, err := GetGroupGate(db, 2); err != nil || g.State == GateStateOpen {
+			t.Fatalf("read %d failed: ring %s (%v)", n, g.State, err)
+		}
+		wantServed(t, db, "p2", false)
+	}
+	tick(t, db)
+	wantState(t, db, 2, GateStateFrozen)
+}
