@@ -160,11 +160,11 @@ The template ships triggers for console health, nodes stuck in a reboot loop, ex
 - `WARNING - DSC DB pool saturated` — fires when `idle = 0` for 5m while connections are in use.
 - `WARNING - DSC server errors (HTTP 500)` — fires when the server answered `500` in the last 15m. The reason is in its log.
 - `HIGH - DSC server does not answer` — fires when `/health` gave nothing for 5m: the server is stopped or cannot be reached. The other triggers have no data then.
-- `WARNING - DSC metrics not received` — fires when `/health` answers but `/metrics` gave nothing for 15m: check the token. The triggers on the metrics, SAML included, are silent then.
-- `WARNING - DSC SAML sign-in closed` — fires when SAML is enabled but closed for 15m. The local accounts still work.
+- `WARNING - DSC metrics not received` — fires when `/health` has answered for about 8m but `/metrics` gave nothing for 15m: check the token. The triggers on the metrics, SAML included, are silent then.
+- `WARNING - DSC SAML sign-in closed` — fires when SAML is enabled but closed in the last three readings of `/metrics`, about 15m. The local accounts still work.
 - `WARNING - DSC SAML IdP certificate expiring` — fires from 30 days before the end, and `HIGH - DSC SAML IdP certificate expired or expiring in 7 days` from 7 days before.
 - `WARNING - DSC SAML encryption certificate expiring` and `HIGH - DSC SAML encryption certificate expired or expiring in 7 days` — the same for the certificate of this server. The server cannot tell whether the IdP uses it: if yours does not encrypt, leave `sp_key_file` and `sp_cert_file` empty.
-- `WARNING - DSC SAML SP certificate cannot be loaded` — fires when a certificate is configured but not usable for 15m: a file is missing or not valid. SAML sign-in is closed.
+- `WARNING - DSC SAML SP certificate cannot be loaded` — fires when a certificate is configured but not usable in the last three readings: a file is missing or not valid. SAML sign-in is closed.
 - `WARNING - DSC SAML IdP metadata not renewed` — fires when SAML is open with metadata older than 48h: the IdP does not answer, or the server refuses what it gives. The log has the reason.
 - `INFO - DSC SAML assertions cannot be encrypted (no SP certificate)` — SAML works without encryption, over HTTPS. Set the macro `{$SAML_ENCRYPTION_INFO}` to `0` on the host to stop it.
 - `HIGH - DSC server unavailable for requests (HTTP 503)` — fires when the server answered `503` in the last 15m. Check the database.

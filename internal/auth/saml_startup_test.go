@@ -102,7 +102,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 // follow starts the background work with short intervals. It ends with the test, or when
 // the returned function is called.
-func follow(t *testing.T, cfg *config.AppConfig, installs uint64, current samlMetadata) (stop func()) {
+func follow(t *testing.T, cfg *config.AppConfig, installs uint64, current samlMetadata, open bool) (stop func()) {
 	t.Helper()
 	setup, err := prepareSaml(cfg)
 	if err != nil {
@@ -112,7 +112,7 @@ func follow(t *testing.T, cfg *config.AppConfig, installs uint64, current samlMe
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		followSamlMetadata(ctx, setup, installs, current, 5*time.Millisecond, false)
+		followSamlMetadata(ctx, setup, installs, current, open, 5*time.Millisecond, false)
 	}()
 	stop = func() { cancel(); <-done }
 	t.Cleanup(stop)
@@ -120,7 +120,7 @@ func follow(t *testing.T, cfg *config.AppConfig, installs uint64, current samlMe
 }
 
 // followEnds runs the background work, which must stop by itself.
-func followEnds(t *testing.T, cfg *config.AppConfig, installs uint64, current samlMetadata) {
+func followEnds(t *testing.T, cfg *config.AppConfig, installs uint64, current samlMetadata, open bool) {
 	t.Helper()
 	setup, err := prepareSaml(cfg)
 	if err != nil {
@@ -128,7 +128,7 @@ func followEnds(t *testing.T, cfg *config.AppConfig, installs uint64, current sa
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	followSamlMetadata(ctx, setup, installs, current, time.Millisecond, false)
+	followSamlMetadata(ctx, setup, installs, current, open, time.Millisecond, false)
 	if ctx.Err() != nil {
 		t.Fatal("the background work goes on although the configuration changed")
 	}
@@ -344,7 +344,7 @@ func TestFollowSamlMetadata_InstallsOnceTheIdPAnswers(t *testing.T) {
 		}
 		return http.StatusOK, startupMetadata, nil
 	})
-	follow(t, startupConfig(t), samlInstalls(), samlMetadata{})
+	follow(t, startupConfig(t), samlInstalls(), samlMetadata{}, false)
 	waitFor(t, "SAML opens", SamlActive)
 	if calls.Load() != 3 || SamlIdPIssuer() != startupIdP {
 		t.Fatalf("calls=%d issuer=%q", calls.Load(), SamlIdPIssuer())
@@ -361,7 +361,7 @@ func TestFollowSamlMetadata_KeepsAChangeOfTheConfiguration(t *testing.T) {
 	})
 	cfg := startupConfig(t)
 
-	followEnds(t, cfg, samlInstalls(), samlMetadata{})
+	followEnds(t, cfg, samlInstalls(), samlMetadata{}, false)
 	if SamlActive() {
 		t.Fatal("SAML was disabled meanwhile: it must stay disabled")
 	}
@@ -370,7 +370,7 @@ func TestFollowSamlMetadata_KeepsAChangeOfTheConfiguration(t *testing.T) {
 	}
 
 	chosen, issuer = activeTestMiddleware(t), "https://other.example.test"
-	followEnds(t, cfg, samlInstalls(), samlMetadata{})
+	followEnds(t, cfg, samlInstalls(), samlMetadata{}, false)
 	if CurrentSamlMiddleware() != chosen || SamlIdPIssuer() != issuer {
 		t.Fatalf("issuer = %q, want the one of the new configuration", SamlIdPIssuer())
 	}
@@ -378,7 +378,7 @@ func TestFollowSamlMetadata_KeepsAChangeOfTheConfiguration(t *testing.T) {
 
 func TestFollowSamlMetadata_StopsWithTheServer(t *testing.T) {
 	setIdP(t, idpDown)
-	stop := follow(t, startupConfig(t), samlInstalls(), samlMetadata{})
+	stop := follow(t, startupConfig(t), samlInstalls(), samlMetadata{}, false)
 	time.Sleep(20 * time.Millisecond)
 	stopped := make(chan struct{})
 	go func() { stop(); close(stopped) }()
@@ -569,7 +569,7 @@ func TestFollowSamlMetadata_Expiry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			follow(t, cfg, installSaml(build.Middleware, build.Issuer, metadata), metadata)
+			follow(t, cfg, installSaml(build.Middleware, build.Issuer, metadata), metadata, true)
 			status := CurrentSamlMetadataStatus(cfg.SAML)
 			if !status.Active || status.Source != source || status.ExpiresAt == nil || !status.ValidUntil.Equal(*status.ExpiresAt) {
 				t.Fatalf("status before the end: %+v", status)
@@ -593,7 +593,7 @@ func TestFollowSamlMetadata_RenewsBeforeTheEnd(t *testing.T) {
 	setIdP(t, func() (int, string, error) { return http.StatusOK, renewed, nil })
 	cfg := startupConfig(t)
 	first := samlMetadata{entity: &saml.EntityDescriptor{EntityID: startupIdP}, source: SamlSourceURL, expires: time.Now().Add(2 * time.Second)}
-	follow(t, cfg, installSaml(activeTestMiddleware(t), startupIdP, first), first)
+	follow(t, cfg, installSaml(activeTestMiddleware(t), startupIdP, first), first, true)
 	waitFor(t, "the new end date", func() bool {
 		if !SamlActive() {
 			t.Fatal("SAML closed although the IdP answers")
@@ -608,7 +608,7 @@ func TestFollowSamlMetadata_ExpiryKeepsAChangeOfTheConfiguration(t *testing.T) {
 	past := samlMetadata{entity: &saml.EntityDescriptor{EntityID: startupIdP}, source: SamlSourceURL, expires: time.Now().Add(20 * time.Millisecond)}
 	installs := installSaml(activeTestMiddleware(t), startupIdP, past)
 	InstallSamlMiddleware(activeTestMiddleware(t), startupIdP)
-	followEnds(t, startupConfig(t), installs, past)
+	followEnds(t, startupConfig(t), installs, past, true)
 	if !SamlActive() {
 		t.Fatal("the configuration changed meanwhile: SAML must stay open")
 	}

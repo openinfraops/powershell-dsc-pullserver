@@ -224,7 +224,7 @@ func TestFollowSamlMetadata_KeepsTheGoodMetadata(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				followSamlMetadata(ctx, setup, installs, metadata, 50*time.Microsecond, true)
+				followSamlMetadata(ctx, setup, installs, metadata, true, 50*time.Microsecond, true)
 			}()
 			waitFor(t, "two attempts", func() bool { return calls.Load() >= 2 })
 			cancel()
@@ -300,5 +300,112 @@ func TestWaitSaml_NoWait(t *testing.T) {
 	cancel()
 	if waitSaml(ctx, 0, time.Minute, installs) {
 		t.Error("the server stops: want false")
+	}
+}
+
+// The server knows which IdP to expect even when the dates of the local copy refuse it, at
+// startup and after a missing SP file comes back.
+func TestRefusedCopy_StillNamesTheIdP(t *testing.T) {
+	other := newTestIdP("https://other.example.test/entity")
+	for name, at := range map[string]time.Time{
+		"too old":       time.Now().Add(-8 * 24 * time.Hour),
+		"in the future": time.Now().Add(48 * time.Hour),
+	} {
+		for _, spFileBack := range []bool{false, true} {
+			t.Run(name, func(t *testing.T) {
+				var calls atomic.Int32
+				setIdP(t, func() (int, string, error) { calls.Add(1); return http.StatusOK, other.metadata(), nil })
+				cfg := startupConfig(t)
+				cfg.SAML.IdpMetadataMaxAgeDays = 7
+				if err := writeSamlMetadataCopy(samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: at, Metadata: startupMetadata}); err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithCancel(context.Background())
+				installs := samlInstalls()
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					if spFileBack {
+						waitForSPKeyPair(ctx, cfg, installs, time.Millisecond)
+						return
+					}
+					setup, err := prepareSaml(cfg)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					_, closed, _ := setup.fromCopy()
+					followSamlMetadata(ctx, setup, installs, closed, false, time.Millisecond, true)
+				}()
+				waitFor(t, "two attempts", func() bool { return calls.Load() >= 2 })
+				cancel()
+				<-done
+				if SamlActive() {
+					t.Error("another IdP was accepted without an administrator")
+				}
+			})
+		}
+	}
+}
+
+// The clock was wrong at startup and the copy looked too old: it is used once the clock is
+// right, even when the IdP is down.
+func TestFollowSamlMetadata_TriesTheCopyAgain(t *testing.T) {
+	setIdP(t, idpDown)
+	cfg := startupConfig(t)
+	cfg.SAML.IdpMetadataMaxAgeDays = 7
+	c := samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: time.Now().Add(-8 * 24 * time.Hour), Metadata: startupMetadata}
+	if err := writeSamlMetadataCopy(c); err != nil {
+		t.Fatal(err)
+	}
+	setup, err := prepareSaml(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build, closed, err := setup.fromCopy()
+	if build != nil || err == nil || closed.entity == nil {
+		t.Fatalf("the copy must be refused, and name the IdP: %v", err)
+	}
+	follow(t, cfg, installSaml(nil, "", closed), closed, false)
+	time.Sleep(30 * time.Millisecond)
+	if SamlActive() {
+		t.Fatal("the copy is too old: SAML must stay closed")
+	}
+	c.FetchedAt = time.Now().Add(-time.Hour) // the same as a clock that goes back
+	if err := writeSamlMetadataCopy(c); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "SAML opens with the copy", SamlActive)
+}
+
+// The background work started with SAML open ends with the server.
+func TestInitSamlMiddleware_BackgroundEndsWithTheServer(t *testing.T) {
+	setIdP(t, idpUp)
+	cfg := startupConfig(t)
+	cfg.SAML.IdpMetadataMode = config.SAMLMetadataOnline
+	ctx, cancel := context.WithCancel(context.Background())
+	if err := InitSamlMiddleware(ctx, cfg); err != nil || !SamlActive() {
+		t.Fatalf("open=%v err=%v", SamlActive(), err)
+	}
+	cancel()
+	ended := make(chan struct{})
+	go func() { samlBackground.Wait(); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the background work goes on after the shutdown")
+	}
+}
+
+func TestLoadSamlMetadata_TooLarge(t *testing.T) {
+	large := startupMetadata + strings.Repeat(" ", maxSamlMetadataSize)
+	setIdP(t, func() (int, string, error) { return http.StatusOK, large, nil })
+	startupFile(t, "idp.xml", large)
+	for _, mode := range []string{config.SAMLMetadataOnline, config.SAMLMetadataOffline} {
+		cfg := startupConfig(t)
+		cfg.SAML.IdpMetadataMode, cfg.SAML.IdpMetadataFile = mode, "idp.xml"
+		if _, err := BuildSaml(cfg); err == nil || !strings.Contains(err.Error(), "larger than") {
+			t.Errorf("%s: %v, want a refusal of the size", mode, err)
+		}
 	}
 }

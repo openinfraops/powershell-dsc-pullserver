@@ -112,28 +112,18 @@ func InitSamlMiddleware(ctx context.Context, appCfg *config.AppConfig) error {
 		installSaml(nil, "", samlMetadata{})
 		return nil
 	}
-	var metadata samlMetadata
 	if setup.mode == config.SAMLMetadataHybrid {
-		metadata, err = loadSamlCopy(&setup.cfg)
-	} else {
-		metadata, err = loadSamlMetadata(ctx, &setup.cfg, setup.mode)
+		build, closed, err := setup.fromCopy()
+		if err != nil {
+			slog.Info("[SAML] No usable local copy of the IdP metadata: SAML sign-in opens once it is downloaded", "reason", err)
+		}
+		setup.start(ctx, build, closed, true)
+		return nil
 	}
+	metadata, err := loadSamlMetadata(ctx, &setup.cfg, setup.mode)
 	if err != nil {
-		if setup.mode == config.SAMLMetadataHybrid {
-			slog.Info("[SAML] No local copy of the IdP metadata: SAML sign-in opens once it is downloaded", "reason", err)
-		} else {
-			slog.Error("[SAML] The server starts without SAML sign-in and tries again in the background", "error", err, "interval", samlRetryInterval)
-		}
-		var expired *samlExpiredError
-		if errors.As(err, &expired) {
-			metadata = expired.metadata
-		}
-		metadata.spCert = setup.cert.Leaf
-		// The background only waits when the load that failed was a real attempt.
-		installs := installSaml(nil, "", metadata)
-		samlBackground.Go(func() {
-			followSamlMetadata(ctx, setup, installs, metadata, samlRetryInterval, setup.mode == config.SAMLMetadataHybrid)
-		})
+		slog.Error("[SAML] The server starts without SAML sign-in and tries again in the background", "error", err, "interval", samlRetryInterval)
+		setup.start(ctx, nil, setup.refused(err), false)
 		return nil
 	}
 	build, err := setup.build(metadata)
@@ -142,6 +132,45 @@ func InitSamlMiddleware(ctx context.Context, appCfg *config.AppConfig) error {
 	}
 	build.Install(ctx)
 	return nil
+}
+
+// start installs the build, or closes SAML sign-in without one, and follows the metadata
+// in the background until ctx ends.
+func (s *samlSetup) start(ctx context.Context, build *SamlBuild, closed samlMetadata, now bool) {
+	if build != nil {
+		build.Install(ctx)
+		return
+	}
+	installs := installSaml(nil, "", closed)
+	samlBackground.Go(func() {
+		followSamlMetadata(ctx, s, installs, closed, false, samlRetryInterval, now)
+	})
+}
+
+// fromCopy builds the middleware from the local copy. Without a usable copy it returns no
+// build but the reason, and what is known of the IdP: see refused.
+func (s *samlSetup) fromCopy() (*SamlBuild, samlMetadata, error) {
+	metadata, err := loadSamlCopy(&s.cfg)
+	var build *SamlBuild
+	if err == nil {
+		build, err = s.build(metadata)
+	}
+	if err != nil {
+		return nil, s.refused(err), err
+	}
+	return build, build.metadata, nil
+}
+
+// refused returns the metadata to keep when SAML sign-in stays closed after err. It holds
+// the metadata that was out of date, if any: the server still knows which IdP to expect.
+func (s *samlSetup) refused(err error) samlMetadata {
+	var metadata samlMetadata
+	var outdated *samlOutdatedError
+	if errors.As(err, &outdated) {
+		metadata = outdated.metadata
+	}
+	metadata.spCert = s.cert.Leaf
+	return metadata
 }
 
 // waitForSPKeyPair tries again until the key and the certificate of this server can be
@@ -164,18 +193,18 @@ func waitForSPKeyPair(ctx context.Context, appCfg *config.AppConfig, installs ui
 			continue
 		}
 		// As at startup: the hybrid mode opens with the local copy, without the IdP.
+		var build *SamlBuild
 		current := samlMetadata{spCert: setup.cert.Leaf}
+		if setup.mode == config.SAMLMetadataHybrid {
+			build, current, _ = setup.fromCopy()
+		}
 		var mw *samlsp.Middleware
 		var issuer string
-		if setup.mode == config.SAMLMetadataHybrid {
-			if metadata, err := loadSamlCopy(&setup.cfg); err == nil {
-				if build, err := setup.build(metadata); err == nil {
-					mw, issuer, current = build.Middleware, build.Issuer, build.metadata
-				}
-			}
+		if build != nil {
+			mw, issuer = build.Middleware, build.Issuer
 		}
 		if installSamlIfUnchanged(mw, issuer, current, installs) {
-			followSamlMetadata(ctx, setup, installs+1, current, retry, true)
+			followSamlMetadata(ctx, setup, installs+1, current, build != nil, retry, true)
 		}
 		return
 	}
@@ -198,7 +227,7 @@ func (b *SamlBuild) Install(ctx context.Context) {
 	}
 	b.metadata.keepCopy(b.setup.mode, installs)
 	samlBackground.Go(func() {
-		followSamlMetadata(ctx, b.setup, installs, b.metadata, samlRetryInterval, b.metadata.source == SamlSourceCopy)
+		followSamlMetadata(ctx, b.setup, installs, b.metadata, true, samlRetryInterval, b.metadata.source == SamlSourceCopy)
 	})
 }
 
@@ -212,9 +241,9 @@ func (b *SamlBuild) Install(ctx context.Context) {
 // New metadata is only used when it is complete and comes from the same IdP: otherwise the
 // current one stays. SAML sign-in closes when the metadata expires. With now, the first
 // load does not wait. It stops when ctx ends, or when something else was installed since
-// the given count: an administrator changed the configuration.
-func followSamlMetadata(ctx context.Context, setup *samlSetup, installs uint64, current samlMetadata, retry time.Duration, now bool) {
-	open := current.entity != nil && !current.expired()
+// the given count: an administrator changed the configuration. open tells whether current
+// is in use, or only the last known metadata.
+func followSamlMetadata(ctx context.Context, setup *samlSetup, installs uint64, current samlMetadata, open bool, retry time.Duration, now bool) {
 	failed := false
 	var warned time.Time
 	for {
@@ -253,7 +282,13 @@ func followSamlMetadata(ctx context.Context, setup *samlSetup, installs uint64, 
 				level = slog.LevelError
 			}
 			slog.Log(ctx, level, "[SAML] The metadata of the IdP was not renewed", "sign_in_open", open, "error", err)
-			continue
+			// The copy can be usable again: the clock was wrong when it was refused.
+			if open || setup.mode != config.SAMLMetadataHybrid {
+				continue
+			}
+			if build, _, _ = setup.fromCopy(); build == nil || current.otherIdP(build.metadata) {
+				continue
+			}
 		}
 		if !installSamlIfUnchanged(build.Middleware, build.Issuer, build.metadata, installs) {
 			return
@@ -276,7 +311,7 @@ func (s *samlSetup) renew(ctx context.Context, current samlMetadata) (*SamlBuild
 	if err != nil {
 		return nil, err
 	}
-	if current.entity != nil && current.entity.EntityID != metadata.entity.EntityID {
+	if current.otherIdP(metadata) {
 		return nil, fmt.Errorf("%w from %q to %q: save the SAML page to accept it", errSamlIdPChanged, current.entity.EntityID, metadata.entity.EntityID)
 	}
 	return s.build(metadata)

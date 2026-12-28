@@ -182,3 +182,20 @@ func TestSAMLSignInWithoutMiddleware(t *testing.T) {
 		}
 	}
 }
+
+// The routes read the live middleware at each request: SAML can open after the startup.
+func TestSAMLSignInOpensAfterTheStartup(t *testing.T) {
+	l := newSessionLab(t)
+	auth.InstallSamlMiddleware(nil, "")
+	config.Current.SAML.Enabled = true
+	if w := l.do(http.MethodGet, "/web/login/saml", "", nil); !strings.Contains(w.Header().Get("Location"), "saml_unavailable") {
+		t.Fatalf("SAML closed: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	answer := installSamlLab(t)
+	if w := l.do(http.MethodGet, "/web/login/saml", "", nil); !strings.HasPrefix(w.Header().Get("Location"), "https://idp.example.test/sso") {
+		t.Fatalf("SAML open: %d %q, want the IdP", w.Code, w.Header().Get("Location"))
+	}
+	if c, w := l.samlLogin(answer(time.Now())); c == nil {
+		t.Fatalf("sign-in: %d %s", w.Code, w.Body.String())
+	}
+}

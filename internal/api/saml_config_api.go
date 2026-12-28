@@ -53,7 +53,8 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			// metadata URL lets an on-path attacker substitute the IdP signing key
 			// and forge an admin assertion. Rejecting it here prevents persisting an
 			// insecure value; the same validation runs at startup.
-			if newSAML.IdpMetadataURL != "" {
+			// The offline mode never uses the URL, and the page hides it.
+			if mode, _ := newSAML.MetadataMode(); newSAML.IdpMetadataURL != "" && mode != config.SAMLMetadataOffline {
 				if err := auth.ValidateSAMLMetadataURL(newSAML.IdpMetadataURL); err != nil {
 					w.WriteHeader(http.StatusBadRequest)
 					json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})

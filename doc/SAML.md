@@ -116,7 +116,7 @@ New metadata, downloaded or read from a file, is only used when somebody can sig
 
 **The identifier of the IdP cannot change while the server runs.** The SAML accounts are bound to it. When a daily download gives another one, the server keeps the old metadata and logs an error. Save the SAML page to accept the new IdP: the accounts bound to the old one are then refused.
 
-After a restart, the server compares with the local copy. Without one, there is nothing to compare with: the online mode, the offline mode and the first start of the hybrid mode accept the identifier that they find.
+After a restart, the server compares with the local copy, even when this copy is too old to be used. Without one, there is nothing to compare with: the online mode, the offline mode and the first start of the hybrid mode accept the identifier that they find.
 
 ### Hybrid mode
 
@@ -124,7 +124,7 @@ The metadata is downloaded at startup, then every day. After a failure, the serv
 
 > **By default the copy has no limit of age.** If the IdP withdraws a compromised certificate while the server cannot reach it, the server goes on trusting that certificate. Set `idp_metadata_max_age_days` to limit this. **To stop it at once, disable SAML** on the SAML page. Another mode does not help while the IdP does not answer: the page refuses the change, and the old certificate stays accepted.
 
-The service account needs the right to write in the folder of `config.json` to keep the copy. Otherwise a warning is logged and SAML works without it. The same right lets the server replace `config.json` in one step when you save a page of the console (2.0.1).
+The service account needs the right to write in the folder of `config.json` to keep the copy: see [the permissions of the service account](installation.md#windows-deployment-best-practices). Otherwise a warning is logged and SAML works without it, but it stays closed after a restart while the IdP does not answer. The same right lets the server replace `config.json` in one step when you save a page of the console (2.0.1).
 
 ### Offline mode
 

@@ -53,7 +53,11 @@ is over, 2.0.0 still accepts the sign-ins, but 2.0.1 will not. Correct the provi
 a local administrator account.
 
 **The SAML sessions are refused for a moment at the first start of 2.0.1**, until the metadata of the
-provider is downloaded: there is no local copy yet. The users sign in again.
+provider is downloaded: there is no local copy yet. They work again as soon as it is.
+
+**Let the service account write in the folder of `config.json`** if you use SAML: the local copy is
+kept there. Without this right, SAML stays closed after a restart while the provider does not answer.
+See "Windows Deployment Best Practices" in `doc/installation.md`.
 
 **Check your frozen rings** (#38). A ring whose gate is disabled, and that somebody froze in the past,
 is still served by 2.0.0. It will really be frozen after the update: unfreeze it before if you do

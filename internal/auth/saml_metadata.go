@@ -64,14 +64,22 @@ type samlMetadata struct {
 	spCert *x509.Certificate
 }
 
-// samlExpiredError tells that there is metadata, but that it is out of date.
-type samlExpiredError struct{ metadata samlMetadata }
-
-func (e *samlExpiredError) Error() string {
-	return fmt.Sprintf("%v: it expired on %s (source: %s)", ErrSamlMetadataUnavailable, e.metadata.expires.Format(time.RFC3339), e.metadata.source)
+// samlOutdatedError tells that there is metadata, but that its dates refuse it.
+type samlOutdatedError struct {
+	metadata samlMetadata
+	reason   string
 }
 
-func (e *samlExpiredError) Unwrap() error { return ErrSamlMetadataUnavailable }
+func (e *samlOutdatedError) Error() string {
+	return fmt.Sprintf("%v: %s (source: %s)", ErrSamlMetadataUnavailable, e.reason, e.metadata.source)
+}
+
+func (e *samlOutdatedError) Unwrap() error { return ErrSamlMetadataUnavailable }
+
+// otherIdP tells whether next comes from another IdP than the one that is known.
+func (m samlMetadata) otherIdP(next samlMetadata) bool {
+	return m.entity != nil && next.entity != nil && m.entity.EntityID != next.entity.EntityID
+}
 
 func (m samlMetadata) expired() bool { return !m.expires.IsZero() && !time.Now().Before(m.expires) }
 
@@ -90,14 +98,14 @@ func (m samlMetadata) checked(maxAgeDays int) (samlMetadata, error) {
 	m.expires = m.validUntil
 	if m.source == SamlSourceCopy && maxAgeDays > 0 {
 		if time.Until(m.at) > time.Hour {
-			return samlMetadata{}, fmt.Errorf("%w: the local copy has a date in the future (%s), its age is not known", ErrSamlMetadataUnavailable, m.at.Format(time.RFC3339))
+			return samlMetadata{}, &samlOutdatedError{m, "its date is in the future (" + m.at.Format(time.RFC3339) + "), its age is not known"}
 		}
 		if limit := m.at.AddDate(0, 0, maxAgeDays); m.expires.IsZero() || limit.Before(m.expires) {
 			m.expires = limit
 		}
 	}
 	if m.expired() {
-		return samlMetadata{}, &samlExpiredError{m}
+		return samlMetadata{}, &samlOutdatedError{m, "it expired on " + m.expires.Format(time.RFC3339)}
 	}
 	return m, nil
 }

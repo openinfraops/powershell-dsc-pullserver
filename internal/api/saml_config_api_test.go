@@ -84,7 +84,8 @@ func writeIdPMetadata(t *testing.T, notAfter time.Time) string {
 	return path
 }
 
-// A PUT with SAML enabled opens the sign-in at once; a refused one changes nothing.
+// A PUT with SAML enabled opens the sign-in at once; a refused one changes nothing. An old
+// URL, not valid any more, does not matter in the offline mode.
 func TestSAMLConfigPut_Enabled(t *testing.T) {
 	db := setupMigratedAPI(t)
 	path := filepath.Join(t.TempDir(), "config.json")
@@ -94,7 +95,7 @@ func TestSAMLConfigPut_Enabled(t *testing.T) {
 	}
 	t.Cleanup(func() { auth.InstallSamlMiddleware(nil, "") })
 	put := func(file string) *httptest.ResponseRecorder {
-		body, _ := json.Marshal(map[string]interface{}{"enabled": true, "entity_id": "https://dsc.example.test", "idp_metadata_mode": "offline", "idp_metadata_file": file})
+		body, _ := json.Marshal(map[string]interface{}{"enabled": true, "entity_id": "https://dsc.example.test", "idp_metadata_mode": "offline", "idp_metadata_file": file, "idp_metadata_url": "http://old.example.test/metadata"})
 		w := httptest.NewRecorder()
 		SAMLConfigAPIHandler(db)(w, httptest.NewRequest(http.MethodPut, "/api/v1/saml/config", strings.NewReader(string(body))))
 		return w
@@ -122,7 +123,7 @@ func TestSAMLConfigPut_Enabled(t *testing.T) {
 
 func TestSAMLConfigPut_UnknownMode(t *testing.T) {
 	db := setupMigratedAPI(t)
-	for _, body := range []string{`{"enabled":false,"idp_metadata_mode":"other"}`, `{"enabled":false,"idp_metadata_max_age_days":-1}`} {
+	for _, body := range []string{`{"enabled":false,"idp_metadata_mode":"other"}`, `{"enabled":false,"idp_metadata_max_age_days":-1}`, `{"enabled":false,"idp_metadata_url":"http://idp.example.test/m"}`} {
 		w := httptest.NewRecorder()
 		SAMLConfigAPIHandler(db)(w, httptest.NewRequest(http.MethodPut, "/api/v1/saml/config", strings.NewReader(body)))
 		if w.Code != http.StatusBadRequest {

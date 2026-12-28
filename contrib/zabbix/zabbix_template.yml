@@ -489,7 +489,7 @@ zabbix_export:
               value: DSC
           triggers:
             - uuid: 3a748af611084cddba41a4ebc3eba33a
-              expression: 'nodata(/Template - DSC Console/dsc.metrics.db_pool_open,15m)=1 and nodata(/Template - DSC Console/dsc.console.health.status,5m)=0'
+              expression: 'nodata(/Template - DSC Console/dsc.metrics.db_pool_open,15m)=1 and count(/Template - DSC Console/dsc.console.health.status,10m)>=8'
               name: 'WARNING - DSC metrics not received'
               priority: WARNING
               tags:
@@ -682,7 +682,7 @@ zabbix_export:
               value: DSC
           triggers:
             - uuid: 7d274240ddc74cd79844f78f600583f4
-              expression: 'min(/Template - DSC Console/dsc.metrics.saml_enabled,15m)=1 and max(/Template - DSC Console/dsc.metrics.saml_signin_open,15m)=0'
+              expression: 'min(/Template - DSC Console/dsc.metrics.saml_enabled,15m)=1 and max(/Template - DSC Console/dsc.metrics.saml_signin_open,15m)=0 and count(/Template - DSC Console/dsc.metrics.saml_signin_open,15m)>=3'
               name: 'WARNING - DSC SAML sign-in closed'
               priority: AVERAGE
               tags:
@@ -753,7 +753,7 @@ zabbix_export:
               value: DSC
           triggers:
             - uuid: a351d6dc1afe48b98c9f19c474535385
-              expression: 'min(/Template - DSC Console/dsc.metrics.saml_enabled,15m)=1 and min(/Template - DSC Console/dsc.metrics.saml_sp_cert_configured,15m)=1 and max(/Template - DSC Console/dsc.metrics.saml_sp_cert_active,15m)=0'
+              expression: 'min(/Template - DSC Console/dsc.metrics.saml_enabled,15m)=1 and min(/Template - DSC Console/dsc.metrics.saml_sp_cert_configured,15m)=1 and max(/Template - DSC Console/dsc.metrics.saml_sp_cert_active,15m)=0 and count(/Template - DSC Console/dsc.metrics.saml_sp_cert_active,15m)>=3'
               name: 'WARNING - DSC SAML SP certificate cannot be loaded'
               priority: AVERAGE
               tags:
