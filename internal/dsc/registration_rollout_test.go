@@ -2,6 +2,7 @@ package dsc_test
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -123,5 +124,56 @@ func TestDownloadDuringAnImport(t *testing.T) {
 	}
 	if code := prod.download(victimID, "DC01"); code != http.StatusForbidden {
 		t.Errorf("after the import: %d, want 403", code)
+	}
+}
+
+// A new node has no checksum to give, so only its download tells what it received (#40).
+// The approval can then not be undone, and a failure without a checksum freezes the ring.
+func TestFirstDownloadIsRecorded(t *testing.T) {
+	db, node, _ := identityLab(t)
+	seedDependentRings(t, db)
+	testutil.MustExec(t, db, `UPDATE group_rollout_policy SET promotion_mode = 'manual' WHERE group_id = 1`)
+	testutil.MustExec(t, db, `INSERT INTO agent_group_assignments (agent_id, group_id) VALUES (?, 1)`, victimID)
+	testutil.MustExec(t, db, `UPDATE agents SET state = 'pending_apply', served_config_name = NULL, served_config_checksum = NULL, served_at = NULL, applied_config_checksum = NULL WHERE agent_id = ?`, victimID)
+	testutil.MustExec(t, db, `UPDATE dsc_settings SET group_deployment_enabled = 1 WHERE id = 1`)
+	t.Cleanup(func() { <-store.RequestRolloutRefresh(db, config.Current.Database.Driver) })
+	monitor := func() {
+		t.Helper()
+		if _, err := store.RunRolloutMonitor(db, "sqlite"); err != nil {
+			t.Fatalf("monitor: %v", err)
+		}
+	}
+	served := func() string {
+		t.Helper()
+		var checksum string
+		if err := db.QueryRow(`SELECT COALESCE(served_config_checksum, '') FROM agents WHERE agent_id = ?`, victimID).Scan(&checksum); err != nil {
+			t.Fatal(err)
+		}
+		return checksum
+	}
+
+	monitor()
+	if code := node.download(victimID, "DC01"); code != http.StatusForbidden || served() != "" {
+		t.Fatalf("before the approval: %d, served %q", code, served())
+	}
+	if err := store.ApproveGroupGate(db, "sqlite", 1, "admin", "go"); err != nil {
+		t.Fatal(err)
+	}
+	monitor()
+	if code := node.download(victimID, "DC01"); code != http.StatusOK {
+		t.Fatalf("download: %d", code)
+	}
+	if want := store.MofSHA256([]byte("mof dc01")); served() != want {
+		t.Fatalf("served %q, want %q", served(), want)
+	}
+	var refused *store.ApprovalServedError
+	if err := store.UndoApprovalGroupGate(db, "sqlite", 1, "admin", "no"); !errors.As(err, &refused) {
+		t.Errorf("undo after the download: %v, want a refusal", err)
+	}
+
+	testutil.MustExec(t, db, `UPDATE agents SET state = 'Failure', has_error_last_report = 1 WHERE agent_id = ?`, victimID)
+	monitor()
+	if g, err := store.GetGroupGate(db, 1); err != nil || g.State != store.GateStateFrozen {
+		t.Errorf("after the failure: ring %s (%v), want %s", g.State, err, store.GateStateFrozen)
 	}
 }

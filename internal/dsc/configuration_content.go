@@ -111,6 +111,7 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 	// Compute the SHA256 checksum
 	hash := sha256.Sum256(data)
 	checksum := hex.EncodeToString(hash[:])
+	recordServed(dbConn, agentId, configName, checksum)
 	// Audit the MOF download by the node (gap #3 of #95): record who pulled
 	// what configuration and when.
 	_ = store.InsertAudit(dbConn, config.Current.Database.Driver, NodeActor(agentId), "configuration.download", "configuration_model",
@@ -126,6 +127,18 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 	w.Header().Set("ProtocolVersion", "2.0")
 	w.WriteHeader(http.StatusOK)
 	w.Write(data)
+}
+
+// recordServed records the version sent to the node. GetDscAction only does it for a node
+// that gives the checksum of its configuration, and a new node has none (#40). Only the
+// configuration that the rings follow is recorded, when a node has several.
+func recordServed(dbConn *sql.DB, agentId, configName, checksum string) {
+	if !strings.EqualFold(store.AgentConfigName(dbConn, agentId), configName) {
+		return
+	}
+	if err := store.SetAgentServedConfig(dbConn, config.Current.Database.Driver, agentId, configName, strings.ToUpper(checksum)); err != nil {
+		slog.Error(fmt.Sprintf("[CONFIGURATIONCONTENT] Error recording the version served to agentId=%q: %v", agentId, err))
+	}
 }
 
 // versionInMaintenance returns the version that a node in maintenance runs: it gets this
