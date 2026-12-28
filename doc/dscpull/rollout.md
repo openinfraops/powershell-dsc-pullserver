@@ -1,8 +1,8 @@
 # Progressive rollout: groups, gates and quarantine
 
-This page explains how the server decides **which node receives a new configuration, and when**. It is the operator guide for deployment rings, gates, dependencies, quarantine, and the controls an administrator has over them. It describes the behaviour of the **2.0.0** release.
+This page explains how the server decides **which node receives a new configuration, and when**. It is the operator guide for deployment rings, gates, dependencies, quarantine, and the controls an administrator has over them. It describes the behaviour of the **2.0.1** release.
 
-> The known issues of this version are in the [release note](../releases/release_v2.0.0.md#known-issues).
+> The known issues of this version are in the [release note](../releases/release_v2.0.1.md#known-issues).
 > Read them before you rely on the gates.
 
 ## 1. What it does
@@ -407,4 +407,4 @@ Check the result on `/web/rings/rollout`: `dev` is open, `prod` is closed with a
 2. A per-node enrollment key is not yet implemented; the registration key combined with a pre-enrolled name can inherit that ring (§3).
 3. The rings only follow the first configuration of a node, in alphabetical order. Link one configuration per node ([#37](https://github.com/openinfraops/powershell-dsc-pullserver/issues/37)).
 
-The bugs known in this version are in the [release note](../releases/release_v2.0.0.md#known-issues).
+The bugs known in this version are in the [release note](../releases/release_v2.0.1.md#known-issues).

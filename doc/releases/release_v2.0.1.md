@@ -1,6 +1,6 @@
 # Release v2.0.1
 
-Date: 2026-12-28
+Date: 2026-12-29
 
 Fixes for 2.0.0.
 
@@ -77,6 +77,49 @@ GROUP BY agent_id HAVING COUNT(*) > 1;
 ```
 
 See "One configuration per node" in `doc/dscpull/rollout.md`.
+
+## Known issues
+
+**Deployment rings**
+
+- Only the first configuration of a node goes through the gates: see the section above ([#37](https://github.com/openinfraops/powershell-dsc-pullserver/issues/37)).
+- When some nodes fail to compile, the others are still published. If the failure is in an
+  upstream ring, the next ring can get a version that the upstream ring never received
+  ([#56](https://github.com/openinfraops/powershell-dsc-pullserver/issues/56)).
+- A node whose certificate changed while its ring is closed keeps a configuration encrypted for the
+  old one, until the ring opens ([#118](https://github.com/openinfraops/powershell-dsc-pullserver/issues/118)).
+  Approve or force the ring if the node no longer has its old key.
+- A new node can close the next rings before it could report
+  ([#39](https://github.com/openinfraops/powershell-dsc-pullserver/issues/39)).
+- An empty ring that is closed can block the orphaned nodes
+  ([#12](https://github.com/openinfraops/powershell-dsc-pullserver/issues/12)), and the console can show
+  another gate state than the one that the nodes get
+  ([#42](https://github.com/openinfraops/powershell-dsc-pullserver/issues/42)).
+- The field `missing_nodes` of a gate is always empty. The names of the late nodes are in the reason
+  ([#43](https://github.com/openinfraops/powershell-dsc-pullserver/issues/43)).
+- With PowerShell 7, an unrelated commit can publish a new version of configurations that did not
+  change ([#70](https://github.com/openinfraops/powershell-dsc-pullserver/issues/70)). Their nodes download again
+  and the rings start a new deployment.
+- The rollout monitor runs many queries per node
+  ([#15](https://github.com/openinfraops/powershell-dsc-pullserver/issues/15)). On a large fleet, check that a
+  pass stays well under a minute.
+
+**Operations**
+
+- A node removed from the Git repository keeps its last configuration, and still receives it
+  ([#64](https://github.com/openinfraops/powershell-dsc-pullserver/issues/64)).
+- `GET /api/v1/configuration_models` returns the content of every version
+  ([#84](https://github.com/openinfraops/powershell-dsc-pullserver/issues/84)). With a long history the answer is
+  very large. The console is not concerned: it does not ask for the content.
+- `GET /health` answers `200` even when the database cannot be reached
+  ([#79](https://github.com/openinfraops/powershell-dsc-pullserver/issues/79)). A load balancer has to read
+  `status` in the answer, as the Zabbix template does.
+- A running synchronisation cannot be stopped from the console
+  ([#95](https://github.com/openinfraops/powershell-dsc-pullserver/issues/95)). It ends by itself after 5 minutes for
+  the Git step, or 30 minutes for the compilation.
+- `uninstall-windows.ps1 -KeepConfig` may stop halfway
+  ([#60](https://github.com/openinfraops/powershell-dsc-pullserver/issues/60)). Copy `config.json` by hand before
+  you uninstall.
 
 ## Planned for 2.0.3: API tokens will expire
 
@@ -233,6 +276,7 @@ Thank you to the contributors of this version:
 - `.gitignore`
 - `README.md`
 - `SECURITY.md`
+- `CONTRIBUTING.md`
 - `.github/workflows/ci.yml`
 - `doc/installation.md`
 - `build/version.json`
