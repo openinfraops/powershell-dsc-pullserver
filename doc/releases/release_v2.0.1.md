@@ -89,7 +89,8 @@ because nobody signs in with a service account. "Do not show again" is remembere
   Zabbix trigger "DSC node reports stale" could no longer fire.
 - **The errors of the server appear in the metrics** (#80, #91, thanks to @Anshieee).
   `dsc_http_responses_total` gives every HTTP code returned. `401`, `403`, `500` and `503` are
-  always present, even at 0, so that an alert can be written before the first error.
+  always present, even at 0, so that an alert can be written before the first error. The Zabbix
+  template has a trigger for `500` and one for `503`: import it again to get them.
 - **The server starts when the SAML identity provider is unreachable** (#61). A restart during an
   outage of the provider also stopped the distribution of the configurations. The nodes are now
   always served. The last metadata downloaded is kept next to `config.json`, in
@@ -119,6 +120,10 @@ Thank you to the contributors of this version:
 
 ## Impacted files
 
+- `contrib/zabbix/zabbix_template.yml`
+- `doc/Integrations.md`
+- `doc/dscpull/configuration.md`
+- `doc/dscpull/security.md`
 - `internal/api/module_upload.go`
 - `internal/api/module_upload_test.go`
 - `internal/api/module_manifest.go`
