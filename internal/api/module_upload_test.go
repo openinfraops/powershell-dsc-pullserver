@@ -222,3 +222,38 @@ func TestModuleUploadPathSeparatorInName(t *testing.T) {
 		t.Fatalf("path-separator module name must not store a module (count=%d)", n)
 	}
 }
+
+func TestModuleUploadManifestVersion(t *testing.T) {
+	db := setupMigratedAPI(t)
+	_, token := seedUser(t, db, "admin@x.local", "admin")
+	for _, tc := range []struct{ file, manifest, body, name, version string }{
+		{"A.nupkg", "A.psd1", "@{ ModuleVersion='1.2.3'; RequiredModules=@(@{ModuleVersion='4.0'}) }", "A", "1.2.3"},
+		{"B.nupkg", "B.psd1", "@{ RequiredModules=@(\n@{ModuleVersion='4.0'}\n)\nModuleVersion='2.0' # release\n}", "B", "2.0"},
+		{"My_Mod_1.0.zip", "", "", "My_Mod", "1.0"},
+		{"Other_1.0.ZIP", "Real.PSD1", "\ufeff" + psd1("3.4.5.6"), "Real", "3.4.5.6"},
+		{"Bad_1.0.zip", "Bad.psd1", psd1("latest"), "", ""},
+		{"NoVersion.zip", "", "", "", ""},
+		{"Bad_2.a.zip", "", "", "", ""},
+		{"NoRoot.nupkg", "NoRoot.psd1", "@{ RequiredModules=@(@{ModuleVersion='2.0'}) }", "", ""},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			entries := map[string]string{"file.psm1": "# module"}
+			if tc.manifest != "" {
+				entries[tc.manifest] = tc.body
+			}
+			w := httptest.NewRecorder()
+			ModuleUploadHandler(db)(w, moduleUploadRequest(t, token, tc.file, makeModuleZip(t, entries)))
+			if tc.version == "" {
+				if w.Code != http.StatusBadRequest {
+					t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
+				}
+			} else if w.Code != http.StatusOK || moduleRowCount(t, db, tc.name, tc.version) != 1 {
+				t.Fatalf("expected %s %s, got %d: %s", tc.name, tc.version, w.Code, w.Body.String())
+			}
+		})
+	}
+	var rows int
+	if err := db.QueryRow("SELECT COUNT(*) FROM modules").Scan(&rows); err != nil || rows != 4 {
+		t.Fatalf("stored modules = %d, want 4: %v", rows, err)
+	}
+}

@@ -6,30 +6,6 @@ import (
 	"testing"
 )
 
-// FuzzExtractModuleInfo fuzzes the .psd1 module-version extractor used by the
-// module upload handler. The content is the uploaded module's manifest, so it is
-// attacker-controlled. Property: the module name is never empty (it falls back
-// to "Unknown"), and parsing must never panic on huge/garbage input.
-func FuzzExtractModuleInfo(f *testing.F) {
-	for _, s := range []string{
-		"@{\nModuleVersion = '1.2.3'\n}",
-		"ModuleVersion = \"4.5.6\"",
-		"ModuleVersion=7.8.9",
-		"",
-		"no version here",
-		strings.Repeat("a", 2000),
-		"\x00\xff",
-	} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, content string) {
-		name, _ := extractModuleInfo(content)
-		if name == "" {
-			t.Fatalf("extractModuleInfo(%q) returned an empty module name", content)
-		}
-	})
-}
-
 // FuzzExtractModuleInfoFromPsd1 fuzzes the name/version extraction that takes
 // the root .psd1 file name. Property: when a name is supplied, the extracted
 // module name equals the .psd1 basename with the suffix removed.
@@ -39,10 +15,17 @@ func FuzzExtractModuleInfoFromPsd1(f *testing.F) {
 	} {
 		f.Add(s, "@{\nModuleVersion='1.0'\n}")
 	}
+	f.Add("Nested.psd1", "@{ RequiredModules=@(@{ModuleVersion='2.0'}); ModuleVersion='1.0' }")
 	f.Fuzz(func(t *testing.T, psd1Name, psd1Content string) {
-		name, _ := extractModuleInfoFromPsd1(psd1Name, psd1Content)
+		name, version := extractModuleInfoFromPsd1(psd1Name, psd1Content)
+		if version != "" && !moduleVersionPattern.MatchString(version) {
+			t.Fatalf("invalid version %q", version)
+		}
 		if psd1Name != "" {
-			want := strings.TrimSuffix(filepath.Base(psd1Name), ".psd1")
+			want := filepath.Base(psd1Name)
+			if strings.EqualFold(filepath.Ext(want), ".psd1") {
+				want = strings.TrimSuffix(want, filepath.Ext(want))
+			}
 			if name != want {
 				t.Fatalf("extractModuleInfoFromPsd1(%q,%q) name=%q, want %q", psd1Name, psd1Content, name, want)
 			}
