@@ -2,6 +2,7 @@ package dsc
 
 import (
 	"database/sql"
+	"fmt"
 	"strings"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
@@ -26,6 +27,29 @@ func repositoryConfigured(s store.ConfigurationRepoSettings) bool {
 	return strings.TrimSpace(s.URL) != "" && strings.TrimSpace(s.Directory) != "" && strings.TrimSpace(s.CompilerScript) != ""
 }
 
+// nodeRepoConfig returns the settings to compile a single node. With the deployment
+// rings, the node gets the last imported commit: the latest one may not be validated by
+// the rings upstream (#53). Without rings there is nothing to bypass.
+func nodeRepoConfig(database *sql.DB, repoSettings store.ConfigurationRepoSettings) (service.ConfigurationRepoConfig, error) {
+	rings, err := store.RolloutSwitch(database)
+	if err != nil {
+		return service.ConfigurationRepoConfig{}, fmt.Errorf("read whether the deployment rings are enabled: %w", err)
+	}
+	return service.ConfigurationRepoConfig{
+		URL:                         repoSettings.URL,
+		Branch:                      repoSettings.Branch,
+		Directory:                   repoSettings.Directory,
+		CompilerScript:              repoSettings.CompilerScript,
+		PowerShellExecutable:        repoSettings.PowerShellExecutable,
+		RepositoryUsername:          repoSettings.RepositoryUsername,
+		RepositoryPassword:          repoSettings.RepositoryPassword,
+		SecretCertificateFile:       config.SecretCertFile(),
+		SecretCertificateThumbprint: config.SecretCertThumbprint(),
+		ImportedCommit:              store.ImportedCommitMarker{DB: database},
+		NodeFromImportedCommit:      rings,
+	}, nil
+}
+
 // compileNodeFrom compiles the configuration of one node from the repository.
 func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentId, nodeName string) error {
 	nodeTags, _ := store.GetLegacyCompilationTags(database, agentId)
@@ -46,17 +70,9 @@ func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSetti
 	if len(configNames) == 0 {
 		configNames = append(configNames, nodeName)
 	}
-	repoConfig := service.ConfigurationRepoConfig{
-		URL:                         repoSettings.URL,
-		Branch:                      repoSettings.Branch,
-		Directory:                   repoSettings.Directory,
-		CompilerScript:              repoSettings.CompilerScript,
-		PowerShellExecutable:        repoSettings.PowerShellExecutable,
-		RepositoryUsername:          repoSettings.RepositoryUsername,
-		RepositoryPassword:          repoSettings.RepositoryPassword,
-		SecretCertificateFile:       config.SecretCertFile(),
-		SecretCertificateThumbprint: config.SecretCertThumbprint(),
-		ImportedCommit:              store.ImportedCommitMarker{DB: database},
+	repoConfig, err := nodeRepoConfig(database, repoSettings)
+	if err != nil {
+		return err
 	}
 	// Node's CURRENT certificate (DER base64) used to encrypt the MOF
 	// credentials. Empty if unavailable/stale (the compiler will then inject

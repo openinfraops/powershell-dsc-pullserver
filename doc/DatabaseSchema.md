@@ -6,8 +6,8 @@ This page documents the database schema for the DSC Pull Server. The same data m
 
 | Backend | Migration files | Notes |
 |---------|-----------------|-------|
-| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql`, `0005_v2_0_0_approved_members.sqlite.sql`, `0006_v2_0_1.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
-| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql`, `0005_v2_0_0_approved_members.mssql.sql`, `0006_v2_0_1.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
+| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql`, `0005_v2_0_0_approved_members.sqlite.sql`, `0006_v2_0_1.sqlite.sql`, `0007_v2_0_1_mof_commit.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
+| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql`, `0005_v2_0_0_approved_members.mssql.sql`, `0006_v2_0_1.mssql.sql`, `0007_v2_0_1_mof_commit.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
 
 > Type mapping (SQLite → MSSQL): `TEXT`→`NVARCHAR`, `INTEGER`→`INT`, `BOOLEAN`→`BIT`, `TIMESTAMP`→`DATETIME`, `BLOB`→`VARBINARY(MAX)`, auto-increment `INTEGER PRIMARY KEY AUTOINCREMENT`→`INT IDENTITY(1,1) PRIMARY KEY`.
 
@@ -159,6 +159,7 @@ Versioned MOF configuration files.
 | uploaded_by    | TEXT      | User who uploaded (not null)                |
 | mof_file       | BLOB      | MOF content                                 |
 | mof_sha256     | TEXT      | **v2.0.0-rc3.** Uppercase SHA-256 of `mof_file`, computed once at publication (migration `0003`) so the rollout gate and `GetDscAction` compare against the stored hash instead of re-reading/re-hashing the blob. Nullable, no default, no index; backfilled in Go at startup (idempotent), a NULL/empty value is lazily repaired on first read. |
+| source_commit  | TEXT      | **v2.0.1.** Commit of the configuration repository that the MOF was compiled from. `NULL`: sent by hand, or not known |
 | last_usage     | TIMESTAMP | Last time a node used the MOF (nullable). Precise to one hour: it is written again only when it is more than one hour old. |
 
 Indexes (MSSQL): `idx_configuration_model_name` on `name`, `idx_configuration_model_original_name` on `original_name`.

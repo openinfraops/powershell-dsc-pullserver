@@ -3,7 +3,9 @@ package store
 import (
 	"database/sql"
 	"testing"
+	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
@@ -16,7 +18,7 @@ func TestImportCompiledConfigurationsVersionsChanges(t *testing.T) {
 	database.SetMaxOpenConns(1)
 
 	for _, statement := range []string{
-		`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, previous_id INTEGER, upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT NOT NULL, mof_file BLOB NOT NULL, mof_sha256 TEXT NULL, last_usage TIMESTAMP NULL)`,
+		`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, previous_id INTEGER, upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT NOT NULL, mof_file BLOB NOT NULL, mof_sha256 TEXT NULL, source_commit TEXT NULL, last_usage TIMESTAMP NULL)`,
 		`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, state TEXT NOT NULL, config_apply_state TEXT NOT NULL DEFAULT 'unknown', config_apply_checked_at TIMESTAMP NULL)`,
 		`CREATE TABLE agent_configurations (agent_id TEXT NOT NULL, configuration_name TEXT NOT NULL)`,
 		`INSERT INTO agents (agent_id, state) VALUES ('node-1', 'compliant')`,
@@ -100,7 +102,7 @@ func TestImportCompiledConfigurationsKeepsPreEnrolledInPreEnrollment(t *testing.
 	database.SetMaxOpenConns(1)
 
 	for _, statement := range []string{
-		`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, previous_id INTEGER, upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT NOT NULL, mof_file BLOB NOT NULL, mof_sha256 TEXT NULL, last_usage TIMESTAMP NULL)`,
+		`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, previous_id INTEGER, upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT NOT NULL, mof_file BLOB NOT NULL, mof_sha256 TEXT NULL, source_commit TEXT NULL, last_usage TIMESTAMP NULL)`,
 		`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, state TEXT NOT NULL, config_apply_state TEXT NOT NULL DEFAULT 'unknown', config_apply_checked_at TIMESTAMP NULL)`,
 		`CREATE TABLE agent_configurations (agent_id TEXT NOT NULL, configuration_name TEXT NOT NULL)`,
 		`INSERT INTO agents (agent_id, state) VALUES ('TEMP-pre', 'waiting_for_registration')`,
@@ -161,7 +163,7 @@ func TestImportCompiledConfigurationsKeepsLegacyPendingEnrollInPreEnrollment(t *
 	database.SetMaxOpenConns(1)
 
 	for _, statement := range []string{
-		`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, previous_id INTEGER, upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT NOT NULL, mof_file BLOB NOT NULL, mof_sha256 TEXT NULL, last_usage TIMESTAMP NULL)`,
+		`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, previous_id INTEGER, upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT NOT NULL, mof_file BLOB NOT NULL, mof_sha256 TEXT NULL, source_commit TEXT NULL, last_usage TIMESTAMP NULL)`,
 		`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, state TEXT NOT NULL, config_apply_state TEXT NOT NULL DEFAULT 'unknown', config_apply_checked_at TIMESTAMP NULL)`,
 		`CREATE TABLE agent_configurations (agent_id TEXT NOT NULL, configuration_name TEXT NOT NULL)`,
 		`INSERT INTO agents (agent_id, state) VALUES ('TEMP-legacy', 'pending_enroll')`,
@@ -189,5 +191,72 @@ func TestImportCompiledConfigurationsKeepsLegacyPendingEnrollInPreEnrollment(t *
 	}
 	if assoc != 1 {
 		t.Fatalf("legacy pre-enrolled agent should still be associated with the config, got %d", assoc)
+	}
+}
+
+// The source commit of each MOF is recorded (#117): it follows the MOF in the history,
+// and tells which commit a node runs.
+func TestSourceCommitOfEachVersion(t *testing.T) {
+	db := setupRolloutDB(t)
+	publish := func(mof, commit string) {
+		t.Helper()
+		if _, err := ImportCompiledConfigurations(db, []service.CompiledConfiguration{{Name: "Web", Data: []byte(mof), Commit: commit}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commitOf := func(mof string) string {
+		t.Helper()
+		var commit sql.NullString
+		if err := db.QueryRow(`SELECT source_commit FROM configuration_model WHERE mof_sha256 = ?`, MofSHA256([]byte(mof))).Scan(&commit); err != nil {
+			t.Fatalf("%s: %v", mof, err)
+		}
+		return commit.String
+	}
+	expect := func(step string, want map[string]string) {
+		t.Helper()
+		for mof, commit := range want {
+			if got := commitOf(mof); got != commit {
+				t.Errorf("%s: commit of %s = %q, want %q", step, mof, got, commit)
+			}
+		}
+	}
+
+	publish("v1", "")
+	expect("published before 2.0.1", map[string]string{"v1": ""})
+	publish("v1", "aaa")
+	expect("same MOF compiled again", map[string]string{"v1": "aaa"})
+	publish("v1", "bbb")
+	expect("same MOF in a later commit", map[string]string{"v1": "aaa"})
+	publish("v2", "ccc")
+	expect("new MOF", map[string]string{"v1": "aaa", "v2": "ccc"})
+
+	// The node was served v2 and still runs v1.
+	rolloutSeedAgent(t, db, "n", "node-n", "web", MofSHA256([]byte("v1")), "Success")
+	rc3Exec(t, db, `UPDATE agents SET served_config_checksum = ? WHERE agent_id = 'n'`, MofSHA256([]byte("v2")))
+	all, err := DeploymentStatuses(db, time.Now().UTC(), DefaultSilentAfter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := all["n"]; d.TargetCommit != "ccc" || d.ServedCommit != "ccc" || d.AppliedCommit != "aaa" {
+		t.Errorf("target %q, served %q, applied %q, want ccc, ccc, aaa", d.TargetCommit, d.ServedCommit, d.AppliedCommit)
+	}
+
+	// A MOF sent by hand has no commit, and the version it replaces keeps its own.
+	var id, old int64
+	if err := db.QueryRow(`SELECT id, previous_id FROM configuration_model WHERE name = 'web'`).Scan(&id, &old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpdateConfigurationModel(db, &schema.ConfigurationModel{ID: id, UploadedBy: "admin", MofFile: []byte("v3")}); err != nil {
+		t.Fatal(err)
+	}
+	expect("MOF sent by hand", map[string]string{"v1": "aaa", "v2": "ccc", "v3": ""})
+	if err := RevertConfigurationModel(db, "sqlite", "web", id, old); err != nil {
+		t.Fatal(err)
+	}
+	if all, err = DeploymentStatuses(db, time.Now().UTC(), DefaultSilentAfter); err != nil {
+		t.Fatal(err)
+	}
+	if d := all["n"]; d.TargetCommit != "aaa" {
+		t.Errorf("target commit after the revert = %q, want aaa", d.TargetCommit)
 	}
 }

@@ -37,15 +37,22 @@ type DeploymentInfo struct {
 	ConfigName       string `json:"config_name,omitempty"`
 	TargetChecksum   string `json:"target_checksum,omitempty"`
 	TargetDate       string `json:"target_date,omitempty"`
+	TargetCommit     string `json:"target_commit,omitempty"`
 	ServedChecksum   string `json:"served_checksum,omitempty"`
 	ServedAt         string `json:"served_at,omitempty"`
+	ServedCommit     string `json:"served_commit,omitempty"`
 	AppliedChecksum  string `json:"applied_checksum,omitempty"`
 	AppliedAt        string `json:"applied_at,omitempty"`
+	AppliedCommit    string `json:"applied_commit,omitempty"`
 	LastReportStatus string `json:"last_report_status,omitempty"`
 	LastReportAt     string `json:"last_report_at,omitempty"`
 }
 
-type deployTarget struct{ checksum, date string }
+type deployTarget struct{ checksum, date, commit string }
+
+// mofVersion identifies a version of a configuration: its name, in lower case, and the
+// checksum of its MOF, in upper case.
+type mofVersion struct{ config, checksum string }
 
 type deployGate struct{ state, reason string }
 
@@ -61,6 +68,7 @@ type deployNode struct {
 // deployFleet holds what is loaded once for the whole fleet.
 type deployFleet struct {
 	targets      map[string]deployTarget
+	commits      map[mofVersion]string // the versions without a known commit are left out
 	gates        map[int64]deployGate
 	drift        map[string]bool
 	reports      map[string]deployGate // state = status, reason = date
@@ -117,13 +125,17 @@ func (f *deployFleet) load(database *sql.DB) error {
 	tm := func(col string) string { return gateTimeExpr(currentDriver(), col) }
 
 	f.targets = map[string]deployTarget{}
-	err = eachRow(database, `SELECT LOWER(name), COALESCE(mof_sha256, ''), `+tm("upload_date")+` FROM configuration_model`, func(scan func(...interface{}) error) error {
-		var name string
+	f.commits = map[mofVersion]string{}
+	err = eachRow(database, `SELECT LOWER(name), LOWER(COALESCE(original_name, name)), COALESCE(mof_sha256, ''), COALESCE(source_commit, ''), `+tm("upload_date")+` FROM configuration_model ORDER BY id`, func(scan func(...interface{}) error) error {
+		var name, base string
 		var t deployTarget
-		if err := scan(&name, &t.checksum, &t.date); err != nil {
+		if err := scan(&name, &base, &t.checksum, &t.commit, &t.date); err != nil {
 			return err
 		}
 		f.targets[name] = t
+		if t.commit != "" && t.checksum != "" {
+			f.commits[mofVersion{base, strings.ToUpper(t.checksum)}] = t.commit
+		}
 		return nil
 	})
 	if err != nil {
@@ -188,7 +200,10 @@ func (f *deployFleet) info(n deployNode) DeploymentInfo {
 		d.ConfigName = n.name // same fallback as agentConfigName
 	}
 	t := f.targets[strings.ToLower(d.ConfigName)]
-	d.TargetChecksum, d.TargetDate = t.checksum, t.date
+	d.TargetChecksum, d.TargetDate, d.TargetCommit = t.checksum, t.date, t.commit
+	config := strings.ToLower(d.ConfigName)
+	d.ServedCommit = f.commits[mofVersion{config, strings.ToUpper(n.served)}]
+	d.AppliedCommit = f.commits[mofVersion{config, strings.ToUpper(n.applied)}]
 	if d.TargetChecksum == "" {
 		d.ConfigName = n.linked
 	}

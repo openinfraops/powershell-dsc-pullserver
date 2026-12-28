@@ -182,7 +182,7 @@ func UpdateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) (Config
 		if res.ArchivedID, err = archiveConfigurationTx(tx, cm.ID, res.Name); err != nil {
 			return none, err
 		}
-		if _, err := tx.Exec(`UPDATE configuration_model SET previous_id = ?, uploaded_by = ?, upload_date = ?, mof_file = ?, mof_sha256 = ?, last_usage = NULL WHERE id = ?`,
+		if _, err := tx.Exec(`UPDATE configuration_model SET previous_id = ?, uploaded_by = ?, upload_date = ?, mof_file = ?, mof_sha256 = ?, source_commit = NULL, last_usage = NULL WHERE id = ?`,
 			res.ArchivedID, cm.UploadedBy, NowValue(currentDBDriver()), cm.MofFile, MofSHA256(cm.MofFile), cm.ID); err != nil {
 			return none, err
 		}
@@ -230,8 +230,8 @@ func renameConfigurationHistoryTx(tx *sql.Tx, id int64, oldName, newName string)
 // version of the configuration base. It returns the id of the copy.
 func archiveConfigurationTx(tx *sql.Tx, id int64, base string) (int64, error) {
 	versionName := base + "-" + time.Now().UTC().Format("20060102_150405.000")
-	if _, err := tx.Exec(`INSERT INTO configuration_model (name, original_name, previous_id, upload_date, uploaded_by, mof_file, mof_sha256, last_usage)
-		SELECT ?, ?, previous_id, upload_date, uploaded_by, mof_file, mof_sha256, last_usage FROM configuration_model WHERE id = ?`, versionName, base, id); err != nil {
+	if _, err := tx.Exec(`INSERT INTO configuration_model (name, original_name, previous_id, upload_date, uploaded_by, mof_file, mof_sha256, source_commit, last_usage)
+		SELECT ?, ?, previous_id, upload_date, uploaded_by, mof_file, mof_sha256, source_commit, last_usage FROM configuration_model WHERE id = ?`, versionName, base, id); err != nil {
 		return 0, err
 	}
 	var archivedID int64

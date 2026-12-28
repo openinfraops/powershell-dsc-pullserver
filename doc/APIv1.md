@@ -289,6 +289,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 	- `target_checksum`, `target_date`: SHA-256 and publication date of the version the node must run.
 	- `served_checksum`, `served_at`: last version sent to the node.
 	- `applied_checksum`, `applied_at`: last version the node reported as applied.
+	- `target_commit`, `served_commit`, `applied_commit` (2.0.1): commit of the configuration repository that each of these versions was compiled from. Omitted for a MOF sent by hand, or when the commit is not known.
 	- `last_report_status`, `last_report_at`: result and date of the last report that carried a configuration result.
 - The `stats` response additionally includes `reboot_pending` (nodes currently pending a reboot), `reboot_loop` (nodes flagged in a reboot loop) and `pending_config` (nodes whose `config_apply_state` is `pending`) counters.
 
