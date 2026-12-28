@@ -3,6 +3,8 @@ package auth
 import (
 	"context"
 	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -341,6 +343,10 @@ func prepareSaml(appCfg *config.AppConfig) (*samlSetup, error) {
 	return &samlSetup{cfg: *appCfg, mode: mode, url: *parsedSpURL, cert: cert}, nil
 }
 
+// samlProcessKey signs the cookies of the SAML sign-in when the server has no SP key. It
+// changes at each start: only the sign-ins in progress are lost.
+var samlProcessKey = sync.OnceValues(func() (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, 2048) })
+
 // loadSPKeyPair loads the key and the certificate of this server. They are optional: with
 // neither setting, the IdP cannot encrypt its answers, and the certificate is nil.
 func loadSPKeyPair(cfg *config.SAMLConfig) (tls.Certificate, error) {
@@ -373,7 +379,7 @@ func (s *samlSetup) build(metadata samlMetadata) (*SamlBuild, error) {
 		Key:            s.cert.PrivateKey.(crypto.Signer),
 		Certificate:    s.cert.Leaf,
 		IDPMetadata:    metadata.entity,
-		CookieName:     samlSessionCookie,
+		CookieName:     "saml_session",
 		CookieSameSite: http.SameSiteNoneMode,
 	})
 	if err != nil {

@@ -268,7 +268,6 @@ Thank you to the contributors of this version:
 - `internal/assets/web/scheduler_config.js`
 - `internal/assets/web/token_notice.js`
 - `internal/auth/saml.go`
-- `internal/auth/saml_encryption.go`
 - `internal/auth/saml_metadata.go`
 - `internal/auth/saml_startup_test.go`
 - `internal/config/appconfig_types.go`

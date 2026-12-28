@@ -352,8 +352,6 @@ func TestMetricsHandler_Renders(t *testing.T) {
 		"\ndsc_saml_idp_certificate_active 0\n",
 		"\ndsc_saml_idp_certificate_days_remaining 0\n",
 		"\ndsc_saml_sp_certificate_active 0\n",
-		"\ndsc_saml_assertion_encryption_known 0\n",
-		"\ndsc_saml_assertions_encrypted 0\n",
 		"\ndsc_saml_sp_certificate_days_remaining 0\n",
 		`dsc_update_available 1`,
 		`dsc_release_check_ok 1`,

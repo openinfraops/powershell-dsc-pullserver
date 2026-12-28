@@ -131,8 +131,6 @@ This metric counts the responses of the console, the API and the DSC port since 
 | `dsc.metrics.saml_idp_cert_days` | `dsc_saml_idp_certificate_days_remaining` | Full days left of the one that ends last |
 | `dsc.metrics.saml_sp_cert_active` | `dsc_saml_sp_certificate_active` | `1` when a SAML certificate of this server is in use |
 | `dsc.metrics.saml_sp_cert_days` | `dsc_saml_sp_certificate_days_remaining` | Full days left of this certificate |
-| `dsc.metrics.saml_encryption_known` | `dsc_saml_assertion_encryption_known` | `1` when somebody signed in with SAML since the start of the server |
-| `dsc.metrics.saml_assertions_encrypted` | `dsc_saml_assertions_encrypted` | `1` when the IdP encrypted its last answer |
 
 These lines are always there. Without a certificate, for example when SAML is disabled, the days are `0` and the "active" line is `0` too: the triggers only fire when it is `1`. The days are negative after the end of the certificate.
 
@@ -162,8 +160,8 @@ The template ships triggers for console health, nodes stuck in a reboot loop, ex
 - `HIGH - DSC server does not answer` — fires when `/health` gave nothing for 5m: the server is stopped or cannot be reached. The other triggers have no data then.
 - `WARNING - DSC SAML sign-in closed` — fires when SAML is enabled but closed for 15m. The local accounts still work.
 - `WARNING - DSC SAML IdP certificate expiring` — fires from 30 days before the end, and `HIGH - DSC SAML IdP certificate expired or expiring in 7 days` from 7 days before.
-- `WARNING - DSC SAML encryption certificate expiring` and `HIGH - DSC SAML encryption certificate expired or expiring in 7 days` — the same for the certificate of this server, only when the IdP encrypted an answer in the last 7 days.
-- `INFO - DSC SAML assertions are not encrypted` — SAML works without encryption, over HTTPS. Fires when there is no SP certificate, or when the last answer of the IdP was not encrypted. Set the macro `{$SAML_ENCRYPTION_INFO}` to `0` on the host to stop it.
+- `WARNING - DSC SAML encryption certificate expiring` and `HIGH - DSC SAML encryption certificate expired or expiring in 7 days` — the same for the certificate of this server. The server cannot tell whether the IdP uses it: if yours does not encrypt, leave `sp_key_file` and `sp_cert_file` empty.
+- `INFO - DSC SAML assertions cannot be encrypted (no SP certificate)` — SAML works without encryption, over HTTPS. Set the macro `{$SAML_ENCRYPTION_INFO}` to `0` on the host to stop it.
 - `HIGH - DSC server unavailable for requests (HTTP 503)` — fires when the server answered `503` in the last 15m. Check the database.
 
 The two triggers on the HTTP errors resolve by themselves after 15m without a new error. A restart of the server, which puts the counters back to 0, does not fire them.

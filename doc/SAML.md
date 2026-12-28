@@ -144,7 +144,7 @@ Two dates can stop SAML. `GET /api/v1/saml/config` gives both in `idp_metadata_s
 
 Each certificate also has `days_remaining`, the number of full days left. `GET /metrics` gives the same numbers, and the [Zabbix template](Integrations.md#saml-sign-in-and-certificates-dsc_saml_) has alerts on them.
 
-The **encryption certificate** is the one of this server, `sp_cert_file`, in `sp_certificate`. It is optional, and only used when the IdP encrypts its answers. `assertions_encrypted` tells whether it did at the last sign-in. Without it, the answers are still signed by the IdP and sent over HTTPS. This server still decrypts them after the end of the certificate, but the IdP can refuse to use it: renew it before, give it to the IdP, then restart the server. The encryption certificate that an IdP can publish in its metadata is not used.
+The **encryption certificate** is the one of this server, `sp_cert_file`, in `sp_certificate`. It is optional, and only used when the IdP encrypts its answers. Without it, the answers are still signed by the IdP and sent over HTTPS. This server still decrypts them after the end of the certificate, but the IdP can refuse to use it: renew it before, give it to the IdP, then restart the server. The encryption certificate that an IdP can publish in its metadata is not used.
 
 A warning is logged every day from 30 days before the end of the last signing certificate and, in the offline mode, before the end of the file.
 

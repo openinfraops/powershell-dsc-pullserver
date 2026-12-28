@@ -498,7 +498,7 @@ func samlServeCurrent(w http.ResponseWriter, r *http.Request) {
 		refuseSaml(w, r)
 		return
 	}
-	auth.ServeSaml(smw, w, r)
+	smw.ServeHTTP(w, r)
 }
 
 // samlRequireAccount wraps a handler with the LIVE SAML middleware's
