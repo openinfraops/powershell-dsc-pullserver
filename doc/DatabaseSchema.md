@@ -1,13 +1,13 @@
 # Database Schema Reference
 
-This page documents the database schema for the DSC Pull Server. The same data model is supported on both backends (SQLite and MSSQL); the canonical definitions are the embedded migration files in `internal/store/migrations/`. The migration runner (`db.Migrate`) is the single source of truth for the schema: it applies the ordered migration list (`0001` to `0005` in 2.0.0), each with a SQLite and an MSSQL variant. Use this reference to understand the data model — for the authoritative DDL always refer to the migrations. The runner also maintains its own `schema_migrations` bookkeeping table (applied migration versions and their checksums); it is not part of the data model and is not described here.
+This page documents the database schema for the DSC Pull Server. The same data model is supported on both backends (SQLite and MSSQL); the canonical definitions are the embedded migration files in `internal/store/migrations/`. The migration runner (`db.Migrate`) is the single source of truth for the schema: it applies the ordered migration list (`0001` to `0006` in 2.0.1), each with a SQLite and an MSSQL variant. Use this reference to understand the data model — for the authoritative DDL always refer to the migrations. The runner also maintains its own `schema_migrations` bookkeeping table (applied migration versions and their checksums); it is not part of the data model and is not described here.
 
 ## Supported Databases & Migration Files
 
 | Backend | Migration files | Notes |
 |---------|-----------------|-------|
-| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql`, `0005_v2_0_0_approved_members.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
-| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql`, `0005_v2_0_0_approved_members.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
+| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql`, `0005_v2_0_0_approved_members.sqlite.sql`, `0006_v2_0_1.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
+| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql`, `0005_v2_0_0_approved_members.mssql.sql`, `0006_v2_0_1.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
 
 > Type mapping (SQLite → MSSQL): `TEXT`→`NVARCHAR`, `INTEGER`→`INT`, `BOOLEAN`→`BIT`, `TIMESTAMP`→`DATETIME`, `BLOB`→`VARBINARY(MAX)`, auto-increment `INTEGER PRIMARY KEY AUTOINCREMENT`→`INT IDENTITY(1,1) PRIMARY KEY`.
 
@@ -159,7 +159,7 @@ Versioned MOF configuration files.
 | uploaded_by    | TEXT      | User who uploaded (not null)                |
 | mof_file       | BLOB      | MOF content                                 |
 | mof_sha256     | TEXT      | **v2.0.0-rc3.** Uppercase SHA-256 of `mof_file`, computed once at publication (migration `0003`) so the rollout gate and `GetDscAction` compare against the stored hash instead of re-reading/re-hashing the blob. Nullable, no default, no index; backfilled in Go at startup (idempotent), a NULL/empty value is lazily repaired on first read. |
-| last_usage     | TIMESTAMP | Last time the MOF was applied (nullable)    |
+| last_usage     | TIMESTAMP | Last time a node used the MOF (nullable). Precise to one hour: it is written again only when it is more than one hour old. |
 
 Indexes (MSSQL): `idx_configuration_model_name` on `name`, `idx_configuration_model_original_name` on `original_name`.
 

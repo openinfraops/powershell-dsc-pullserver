@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"io/ioutil"
@@ -32,7 +33,8 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			json.NewEncoder(w).Encode(cfg.SAML)
 		case http.MethodPut:
 			// Only allow admin (add your own middleware/check here)
-			var newSAML config.SAMLConfig
+			// A client that does not know idp_metadata_file must not erase it.
+			newSAML := config.SAMLConfig{IdpMetadataFile: config.Current.SAML.IdpMetadataFile}
 			if err := json.NewDecoder(r.Body).Decode(&newSAML); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				json.NewEncoder(w).Encode(map[string]string{"error": "Invalid JSON"})
@@ -57,7 +59,7 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			// success for a change that did not take effect.
 			candidate := *config.Current
 			candidate.SAML = newSAML
-			newMw, newIssuer, err := auth.BuildSamlMiddleware(&candidate)
+			build, err := auth.BuildSaml(&candidate)
 			if err != nil {
 				w.WriteHeader(http.StatusInternalServerError)
 				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to build SAML middleware from the updated configuration: " + err.Error()})
@@ -97,7 +99,7 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			// change takes effect immediately (disabling SAML removes the live
 			// authentication path; rotating trust swaps the trust configuration),
 			// without a restart.
-			auth.InstallSamlMiddleware(newMw, newIssuer)
+			build.Install(context.Background()) // outlives the request
 
 			// Audit the SAML config modification (opens a temporary DB connection)
 			driverName := config.Current.Database.Driver

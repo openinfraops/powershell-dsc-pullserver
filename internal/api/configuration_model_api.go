@@ -88,6 +88,12 @@ func readConfigurationUpload(w http.ResponseWriter, r *http.Request) (string, []
 		w.WriteHeader(http.StatusInternalServerError)
 		return "", nil, false
 	}
+	decoded := decodeMOFText(mofBytes)
+	if strings.TrimSpace(decoded) == "" || !strings.Contains(strings.ToLower(decoded), "omi_configurationdocument") {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte("Invalid MOF file: expected compiled configuration with OMI_ConfigurationDocument"))
+		return "", nil, false
+	}
 	return name, mofBytes, true
 }
 

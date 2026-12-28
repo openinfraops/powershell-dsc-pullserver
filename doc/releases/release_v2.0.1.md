@@ -6,30 +6,143 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
 
 ## API changes
 
-Module uploads now use the root manifest's ModuleVersion, ignoring dependency
-versions and comments. A ZIP without a root manifest must use Name_1.2.zip
-(the last underscore separates the version). Missing or invalid versions
-return HTTP 400. Versions must have two to four numeric components.
+- Module uploads read the root manifest with a valid ModuleVersion. Resource files are allowed.
+  Multiple valid manifests or invalid versions return HTTP 400. Only ZIPs without root .psd1
+  files fall back to Name_1.2.zip. Versions require two to four numeric components.
+- `DELETE /api/v1/modules/delete` answers `409` when a current configuration still needs the
+  module.
+- `POST /api/v1/configuration_models` answers `400` when the file is empty or is not a compiled
+  configuration.
+- `GET /api/v1/modules/{name}` compares the numbers of the versions, by default and with
+  `?latest=1`: `10.0.0` wins over `9.1.0`. A version that cannot be read is skipped. A request
+  for an exact version is unchanged.
+- *Additive:* `GET` and `PUT /api/v1/saml/config` have an optional field `idp_metadata_file`. A
+  `PUT` without this field keeps its value.
 
-Existing rows are unchanged. Check the Modules page against the original
-manifests. For any wrong version, keep the original archive, delete the
-incorrect entry and upload the archive again.
+`GET /metrics` is outside `/api/v1`, but its output changes too: `dsc_http_responses_total` now
+has one line per HTTP code returned, instead of `401` and `403` only. A query that sums this
+metric without a filter on `code` now counts every response.
+
+## Upgrade
+
+Existing module versions are unchanged. Compare them with the original manifests. Keep a copy
+of the archive before deleting and uploading an incorrectly versioned module again.
+
+Migration `0006_v2_0_1` only records the version `2.0.1`: the schema does not change. As with
+every migration, the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the
+database before the upgrade**: you need that copy to go back to 2.0.0.
+
+## Planned for 2.0.3: API tokens will expire
+
+Nothing changes in 2.0.1. From 2.0.3, **every API token will have an expiry date**
+([#75](https://github.com/openinfraops/powershell-dsc-pullserver/issues/75)). A script or a
+monitoring tool that uses a token will stop working one day if nobody renews it.
+
+- The tokens that already exist will go on working after the update to 2.0.3. Their lifetime will
+  start on that day, not on the day they were created.
+- An expired token will be refused with a `401`, on `/metrics` too. The separate setting
+  `metrics_token` is not concerned.
+- To renew a token, create another one, change it where it is used, then revoke the old one.
+
+You can prepare now: list where your tokens are used (Zabbix, Terraform, PowerShell, scripts), and
+revoke those you no longer need on your profile page.
 
 ## Changes
 
+- Module uploads ignore dependency versions and comments (#71) and accept Windows PowerShell
+  archive separators. Native ZIP files are stored unchanged.
 - **A click on "Run" is no longer lost.** The Scheduler page draws its table again every
   second. A click was ignored when the button was replaced between the press and the release
   of the mouse. The table is now drawn only when something changed, and never during a click.
+- **A module still in use can no longer be deleted** (#72, #89, thanks to @Anshieee). The server
+  names the configurations that need it. The name and the version of a module are read from
+  the MOF whatever the order of its properties, which PowerShell 7 changes at each compilation.
+  A configuration that names a module without a version protects every version of it.
+- **An empty file or a text is no longer accepted as a MOF** (#69, #88, thanks to @Anshieee). It
+  was published as the new version of the configuration, and the nodes could not apply it.
+- **Fewer writes when the nodes contact the server** (#83, #92, thanks to @Anshieee). The date of
+  the last use of a configuration is written at most once per hour, instead of at each contact.
+- **The latest version of a module is right from 10.0.0** (#65, #73, thanks to @MohitXCode). The
+  versions were sorted as text, so `9.1.0` came before `10.0.0`. The page of a configuration
+  could then show a module as too old although the right version was on the server.
+- **A pre-enrolled node no longer hides the silent nodes** (#68, #87, thanks to @Anshieee). The
+  metric `dsc_last_report_age_seconds` fell to 0 as soon as one node was pre-enrolled, and the
+  Zabbix trigger "DSC node reports stale" could no longer fire.
+- **The errors of the server appear in the metrics** (#80, #91, thanks to @Anshieee).
+  `dsc_http_responses_total` gives every HTTP code returned. `401`, `403`, `500` and `503` are
+  always present, even at 0, so that an alert can be written before the first error.
+- **The server starts when the SAML identity provider is unreachable** (#61). A restart during an
+  outage of the provider also stopped the distribution of the configurations. The nodes are now
+  always served. The last metadata downloaded is kept next to `config.json`, in
+  `saml_idp_metadata.json`, and SAML goes on working with it. This copy never expires. Without a
+  copy, SAML sign-in stays closed with a clear message until the provider answers. An invalid
+  SAML configuration still stops the startup.
+- **SAML works on a server without access to the Internet.** The new setting
+  `saml.idp_metadata_file`, empty by default, gives a metadata file to use instead of the URL.
+  Read [SAML](../SAML.md#server-without-access-to-the-internet) first: the file must be replaced
+  when the provider changes its certificate.
+- **The return codes of the API are documented** (#93), in `doc/APIv1.md`.
 
-- Read the root ModuleVersion in uploaded ZIP and NuGet modules (#71).
+## Contributors
+
+Thank you to the contributors of this version:
+
+- [@Anshieee](https://github.com/Anshieee): #87, #88, #89, #91, #92
+- [@MohitXCode](https://github.com/MohitXCode): #73
 
 ## Impacted files
 
-- `doc/releases/release_v2.0.1.md`
-- `doc/README.md`
-- `internal/api/module_fuzz_test.go`
-- `internal/api/module_manifest.go`
-- `internal/api/module_manifest_test.go`
 - `internal/api/module_upload.go`
 - `internal/api/module_upload_test.go`
+- `internal/api/module_manifest.go`
+- `internal/api/module_manifest_test.go`
+- `internal/api/module_fuzz_test.go`
+- `doc/APIv1.md`
+- `doc/Configuration.md`
+- `doc/DatabaseSchema.md`
+- `doc/README.md`
+- `doc/SAML.md`
+- `doc/releases/release_v2.0.1.md`
+- `doc/webui/configurations.md`
+- `doc/webui/storage.md`
+- `.gitignore`
+- `build/version.json`
+- `cmd/go-dsc-pull/main.go`
+- `frontend-tests/login.test.js`
+- `frontend-tests/scheduler.test.js`
+- `internal/api/configuration_model_api.go`
+- `internal/api/configuration_model_modules.go`
+- `internal/api/configuration_model_modules_test.go`
+- `internal/api/configuration_model_upload_test.go`
+- `internal/api/metrics_api.go`
+- `internal/api/module_delete.go`
+- `internal/api/module_delete_test.go`
+- `internal/api/module_list.go`
+- `internal/api/module_list_test.go`
+- `internal/api/monitoring_test.go`
+- `internal/api/saml_config_api.go`
+- `internal/api/saml_config_api_test.go`
+- `internal/app/saml_migration.go`
+- `internal/assets/templates/saml_config.tmpl`
+- `internal/assets/web/login.js`
+- `internal/assets/web/saml_config.js`
 - `internal/assets/web/scheduler_config.js`
+- `internal/auth/saml.go`
+- `internal/auth/saml_metadata.go`
+- `internal/auth/saml_startup_test.go`
+- `internal/config/appconfig_types.go`
+- `internal/dsc/getdscaction_helpers.go`
+- `internal/platform/monitor/monitor.go`
+- `internal/routes/saml_single_use_test.go`
+- `internal/routes/web_routes.go`
+- `internal/store/configuration_usage_test.go`
+- `internal/store/migrate_out_test.go`
+- `internal/store/migrations/0006_v2_0_1.mssql.sql`
+- `internal/store/migrations/0006_v2_0_1.sqlite.sql`
+- `internal/store/migrations_runner.go`
+- `internal/store/migrations_runner_test.go`
+- `internal/store/monitoring.go`
+- `internal/store/monitoring_test.go`
+- `internal/store/mssql_integration_test.go`
+- `internal/store/nodestore.go`
+- `internal/store/upgrade_matrix_test.go`

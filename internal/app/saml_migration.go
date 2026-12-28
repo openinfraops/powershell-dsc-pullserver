@@ -129,12 +129,12 @@ func RunMigrateSamlAccount() int {
 	issuer := flagValue("issuer", "")
 	if issuer == "" {
 		if appCfg.SAML.Enabled {
-			_, derived, bErr := auth.BuildSamlMiddleware(appCfg)
+			build, bErr := auth.BuildSaml(appCfg)
 			if bErr != nil {
 				fmt.Printf("Error: could not resolve the IdP issuer from the SAML metadata (%v). Pass --issuer <idp-entity-id> explicitly.\n", bErr)
 				return 1
 			}
-			issuer = derived
+			issuer = build.Issuer
 		}
 	}
 	if issuer == "" {

@@ -306,14 +306,14 @@ func applyRunSecurity() {
 }
 
 // initRunSaml initializes the SAML Service Provider middleware if SAML is
-// enabled. A mis-configuration is fatal.
-func initRunSaml() http.Handler {
-	samlMiddleware, err := auth.InitSamlMiddleware(config.Current)
-	if err != nil {
+// enabled. A mis-configuration is fatal; an unreachable IdP is not, because the nodes
+// do not need it (see auth.InitSamlMiddleware).
+func initRunSaml(ctx context.Context) http.Handler {
+	if err := auth.InitSamlMiddleware(ctx, config.Current); err != nil {
 		logs.Errorf("[SAML] %v", err)
 		os.Exit(1)
 	}
-	return samlMiddleware
+	return auth.CurrentSamlMiddleware()
 }
 
 // openRunDatabase initializes the database, opens the shared pool, registers it
@@ -417,7 +417,11 @@ func startRunScheduledTasks(ctx context.Context, dbConn *sql.DB, repoSettings st
 // logRunSamlState emits the SAML activation state at boot.
 func logRunSamlState() {
 	if config.Current.SAML.Enabled {
-		logs.Infof("[SAML] SAML Authentication activated (EntityID: %s)", config.Current.SAML.EntityID)
+		if auth.SamlActive() {
+			logs.Infof("[SAML] SAML Authentication activated (EntityID: %s)", config.Current.SAML.EntityID)
+		} else {
+			logs.Warnf("[SAML] SAML Authentication is enabled but not available yet: waiting for the metadata of the IdP")
+		}
 		if config.Current.SAML.LaxMode {
 			logs.Warnf("[SAML][LAX] saml.lax_mode is ENABLED: legacy SAML accounts not yet bound to a stable identity will be auto-bound to the subject of the current assertion at login (audited). This re-opens the low-privilege email-reassignment vector for the switched accounts. Prefer the explicit, audited migrate-saml-account transition; disable lax_mode (default) unless you need the automatic switch.")
 		}
@@ -674,7 +678,7 @@ func runApp(ctx context.Context) error {
 	applyRunSecurity()
 
 	// SAML Service Provider initialization if enabled
-	samlMiddleware := initRunSaml()
+	samlMiddleware := initRunSaml(ctx)
 
 	// Automatic database initialization (CREATE IF NOT EXISTS)
 	dbConn, repoSettings := openRunDatabase(credKey, credKeyErr)

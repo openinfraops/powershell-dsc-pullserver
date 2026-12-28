@@ -136,7 +136,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | **Modules** | | |
 | `GET /modules`, `GET /modules/{name}` | `200` | – |
 | `POST /modules/upload` | `200` | `400`, `409` |
-| `DELETE /modules/delete?id=` | `200` | `400` |
+| `DELETE /modules/delete?id=` | `200` | `400`, `409` |
 | **Rings** | | |
 | `GET /groups`, `/groups/overlaps`, `/groups/orphaned`, `/groups/orphaned/members` | `200` | – |
 | `GET /groups/{id}` | `200` | `400`, `404` |
@@ -737,6 +737,9 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 
 ### DELETE `/api/v1/modules/delete`
 - **Admin only.** Delete a module.
+- Returns `409 Conflict` when a current configuration still needs this name and version: the
+  message lists the configurations. A configuration that names the module without a version
+  blocks every version of it. Old versions of a configuration do not block it.
 
 ---
 
@@ -763,6 +766,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 
 ### POST `/api/v1/configuration_models`
 - Create a configuration model (admin only). Multipart form, with the MOF in the field `mof_file`. `201` when a version is created, `200` when the MOF is the same as the current one.
+- Returns `400` when the file is empty or is not a compiled configuration (it must contain `OMI_ConfigurationDocument`). UTF-8 and UTF-16 are both accepted. Nothing is changed.
 
 ### GET `/api/v1/configuration_models`
 - List all models. Each model object includes `mof_sha256` (2.0.0-rc3), the uppercase SHA-256 of the stored MOF, computed once at publication so the rollout gate and `GetDscAction` do not re-read and re-hash the blob on every evaluation/node poll.
@@ -809,7 +813,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Get SAML config (admin).
 
 ### PUT `/api/v1/saml/config`
-- Update SAML config (admin).
+- Update SAML config (admin). `idp_metadata_file` (optional, 2.0.1) is the path of a metadata file on the server, read instead of `idp_metadata_url`. When the field is absent, its value is kept; an empty string removes it.
 
 ### POST `/api/v1/saml/upload_sp_keycert`
 - Upload SAML SP key/cert (admin).
