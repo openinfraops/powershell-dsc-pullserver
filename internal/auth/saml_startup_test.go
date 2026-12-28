@@ -47,6 +47,8 @@ func idpDown() (int, string, error) { return 0, "", errors.New("connection refus
 func setIdP(t *testing.T, f idpFunc) {
 	t.Helper()
 	resetSamlRuntime(t)
+	// The local copy of the metadata is kept next to config.json.
+	t.Setenv("DSC_CONFIG", filepath.Join(t.TempDir(), "config.json"))
 	prev := samlMetadataTransport
 	samlMetadataTransport = f
 	t.Cleanup(func() { samlMetadataTransport = prev })
@@ -163,6 +165,10 @@ func TestRetrySamlMiddleware_KeepsAChangeOfTheConfiguration(t *testing.T) {
 		t.Fatal("SAML was disabled meanwhile: it must stay disabled")
 	}
 
+	if _, _, err := readSamlMetadataCopy(cfg.SAML.IdpMetadataURL); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("metadata that is not installed must not be kept: %v", err)
+	}
+
 	chosen, issuer = activeTestMiddleware(t), "https://other.example.test"
 	retrySamlMiddleware(t.Context(), cfg, samlInstalls(), time.Millisecond)
 	if CurrentSamlMiddleware() != chosen || SamlIdPIssuer() != issuer {
@@ -183,5 +189,124 @@ func TestRetrySamlMiddleware_StopsWithTheServer(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the retries go on after the shutdown")
+	}
+}
+
+func idpUp() (int, string, error) { return http.StatusOK, startupMetadata, nil }
+
+// The metadata of the last start is used when the IdP is down, whatever its age.
+func TestInitSamlMiddleware_UsesTheLocalCopy(t *testing.T) {
+	setIdP(t, idpUp)
+	cfg := startupConfig(t)
+	if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+		t.Fatalf("first start: %v", err)
+	}
+	c := samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: time.Now().AddDate(-2, 0, 0), Metadata: startupMetadata}
+	if _, at, err := readSamlMetadataCopy(c.URL); err != nil || time.Since(at) > time.Minute {
+		t.Fatalf("the first start must keep a copy: %v, %v", at, err)
+	}
+	if err := writeSamlMetadataCopy(c); err != nil {
+		t.Fatal(err)
+	}
+
+	InstallSamlMiddleware(nil, "")
+	samlMetadataTransport = idpFunc(idpDown)
+	if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+		t.Fatalf("start with the IdP down: %v", err)
+	}
+	if !SamlActive() || SamlIdPIssuer() != startupIdP {
+		t.Fatalf("active=%v issuer=%q, want the local copy", SamlActive(), SamlIdPIssuer())
+	}
+	if _, at, err := readSamlMetadataCopy(c.URL); err != nil || !at.Equal(c.FetchedAt) {
+		t.Fatalf("the date of the copy changed without a download: %v, %v", at, err)
+	}
+
+	// The copy of one IdP is never used for another one.
+	other := *cfg
+	other.SAML.IdpMetadataURL = "https://other.example.test/metadata.xml"
+	InstallSamlMiddleware(nil, "")
+	if err := InitSamlMiddleware(t.Context(), &other); err != nil {
+		t.Fatal(err)
+	}
+	if SamlActive() {
+		t.Fatal("the copy comes from another IdP: SAML must stay closed")
+	}
+}
+
+func TestInitSamlMiddleware_DamagedLocalCopy(t *testing.T) {
+	setIdP(t, idpDown)
+	path, err := samlConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, samlMetadataCopyName), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := InitSamlMiddleware(t.Context(), startupConfig(t)); err != nil {
+		t.Fatalf("the server must start: %v", err)
+	}
+	if SamlActive() {
+		t.Fatal("SAML sign-in must stay closed")
+	}
+}
+
+// A retry ends with a real download, never with the copy it wants to replace.
+func TestRetrySamlMiddleware_IgnoresTheLocalCopy(t *testing.T) {
+	calls := 0
+	setIdP(t, func() (int, string, error) {
+		if calls++; calls < 2 {
+			return idpDown()
+		}
+		return idpUp()
+	})
+	cfg := startupConfig(t)
+	old := time.Now().AddDate(0, 0, -1)
+	if err := writeSamlMetadataCopy(samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: old, Metadata: startupMetadata}); err != nil {
+		t.Fatal(err)
+	}
+	retrySamlMiddleware(t.Context(), cfg, samlInstalls(), time.Millisecond)
+	if _, at, err := readSamlMetadataCopy(cfg.SAML.IdpMetadataURL); err != nil || calls != 2 || !at.After(old.Add(time.Hour)) {
+		t.Fatalf("calls=%d copy=%v err=%v, want a new copy", calls, at, err)
+	}
+}
+
+// With a metadata file, the server never contacts the IdP.
+func TestInitSamlMiddleware_MetadataFile(t *testing.T) {
+	setIdP(t, func() (int, string, error) {
+		t.Error("the IdP must not be contacted")
+		return idpDown()
+	})
+	dir, err := samlConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "idp.xml"), []byte(startupMetadata), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("top-secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, file, url string
+		ok              bool
+	}{
+		{"relative path, no url", "idp.xml", "", true},
+		{"absolute path", filepath.Join(dir, "idp.xml"), "", true},
+		{"the file wins over the url", "idp.xml", "https://idp.example.test/metadata.xml", true},
+		{"missing file", "missing.xml", "", false},
+		{"not metadata", "secret.txt", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			InstallSamlMiddleware(nil, "")
+			cfg := startupConfig(t)
+			cfg.SAML.IdpMetadataFile, cfg.SAML.IdpMetadataURL = tc.file, tc.url
+			err := InitSamlMiddleware(t.Context(), cfg)
+			if (err == nil) != tc.ok || SamlActive() != tc.ok {
+				t.Fatalf("err=%v active=%v, want ok=%v", err, SamlActive(), tc.ok)
+			}
+			if err != nil && strings.Contains(err.Error(), "top-secret") {
+				t.Fatal("the error quotes the content of the file")
+			}
+		})
 	}
 }

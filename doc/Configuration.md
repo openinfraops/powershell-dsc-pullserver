@@ -153,6 +153,7 @@ The Git-backed **configuration repository** settings are **stored in the databas
 | enabled         | bool    | Enable SAML authentication              | `true`                 |
 | entity_id       | string  | SAML Service Provider Entity ID         | `"https://dsc-dev.local"` |
 | idp_metadata_url| string  | IdP metadata URL                        | `"https://login.microsoftonline.com/.../FederationMetadata.xml"` |
+| idp_metadata_file | string | Path of a metadata file, used instead of the URL: the server never contacts the IdP. Empty by default. See [SAML](SAML.md#server-without-access-to-the-internet) | `"idp_metadata.xml"` |
 | sp_key_file     | string  | Path to SP private key                  | `"sp.key"`             |
 | sp_cert_file    | string  | Path to SP certificate                  | `"sp.crt.pem"`         |
 | user_mapping    | object  | SAML attribute mapping (see below)      |                        |

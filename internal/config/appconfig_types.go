@@ -351,13 +351,16 @@ func (c DBConfig) UseEncryptionEnabled() bool {
 }
 
 type SAMLConfig struct {
-	Enabled        bool                 `json:"enabled"`
-	EntityID       string               `json:"entity_id"`
-	IdpMetadataURL string               `json:"idp_metadata_url"`
-	SPKeyFile      string               `json:"sp_key_file"`
-	SPCertFile     string               `json:"sp_cert_file"`
-	UserMapping    SAMLAttributeMapping `json:"user_mapping"`
-	GroupMapping   SAMLGroupMapping     `json:"group_mapping"`
+	Enabled        bool   `json:"enabled"`
+	EntityID       string `json:"entity_id"`
+	IdpMetadataURL string `json:"idp_metadata_url"`
+	// IdpMetadataFile, when set, is read instead of IdpMetadataURL, and the server never
+	// contacts the IdP: for a server without access to the Internet. Empty by default.
+	IdpMetadataFile string               `json:"idp_metadata_file,omitempty"`
+	SPKeyFile       string               `json:"sp_key_file"`
+	SPCertFile      string               `json:"sp_cert_file"`
+	UserMapping     SAMLAttributeMapping `json:"user_mapping"`
+	GroupMapping    SAMLGroupMapping     `json:"group_mapping"`
 	// LaxMode, when true, permits the login handler to auto-bind an ELIGIBLE
 	// legacy SAML account (one not yet bound to a stable identity) to the stable
 	// subject seen on the current assertion, instead of failing closed. It only

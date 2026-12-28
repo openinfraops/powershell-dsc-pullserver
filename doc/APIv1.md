@@ -813,7 +813,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Get SAML config (admin).
 
 ### PUT `/api/v1/saml/config`
-- Update SAML config (admin).
+- Update SAML config (admin). `idp_metadata_file` (optional, 2.0.1) is the path of a metadata file on the server, read instead of `idp_metadata_url`. When the field is absent, its value is kept; an empty string removes it.
 
 ### POST `/api/v1/saml/upload_sp_keycert`
 - Upload SAML SP key/cert (admin).

@@ -46,6 +46,7 @@ $(function() {
             $form.find('[name="sp_cert_file"]').val(cfg.sp_cert_file || '');
             $form.find('[name="sp_key_file"]').val(cfg.sp_key_file || '');
             $form.find('[name="idp_metadata_url"]').val(cfg.idp_metadata_url || '');
+            $form.find('[name="idp_metadata_file"]').val(cfg.idp_metadata_file || '');
             claims = (cfg.user_mapping && typeof cfg.user_mapping === 'object') ? {...cfg.user_mapping} : {};
             // Group mapping
             const group = (cfg.group_mapping && typeof cfg.group_mapping === 'object') ? cfg.group_mapping : {};
@@ -92,6 +93,7 @@ $(function() {
             sp_cert_file: $form.find('[name="sp_cert_file"]').val(),
             sp_key_file: $form.find('[name="sp_key_file"]').val(),
             idp_metadata_url: $form.find('[name="idp_metadata_url"]').val(),
+            idp_metadata_file: $form.find('[name="idp_metadata_file"]').val().trim(),
             user_mapping: claims,
             group_mapping: group_mapping
         };
