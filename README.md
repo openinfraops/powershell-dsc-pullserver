@@ -97,6 +97,15 @@ Contributions to the code or documentation are welcome. Open an issue for bug re
 
 All participants are expected to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
+### Contributors
+
+Thank you to everyone who has contributed to the project:
+
+- [@Anshieee](https://github.com/Anshieee)
+- [@ayamzbalie](https://github.com/ayamzbalie)
+- [@kaz004](https://github.com/kaz004)
+- [@MohitXCode](https://github.com/MohitXCode)
+
 ## Security
 
 - [Security model & hardening](doc/dscpull/security.md) — authentication, client-certificate validation, certificate lifecycle, rate limiting, and the [threat model](doc/dscpull/security.md#threat-model).

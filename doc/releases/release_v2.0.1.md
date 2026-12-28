@@ -208,6 +208,7 @@ Thank you to the contributors of this version:
 - `doc/webui/nodes.md`
 - `doc/webui/storage.md`
 - `.gitignore`
+- `README.md`
 - `SECURITY.md`
 - `.github/workflows/ci.yml`
 - `doc/installation.md`
