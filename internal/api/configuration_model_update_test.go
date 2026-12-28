@@ -199,3 +199,94 @@ func TestUpdateConfiguration_Rename(t *testing.T) {
 		t.Errorf("%d versions under the new name, want 2", n)
 	}
 }
+
+// The versions point to each other: each of them can still be deleted.
+func TestUpdateConfiguration_VersionsCanBeDeleted(t *testing.T) {
+	db := setupMigratedAPI(t)
+	as := seedCaller(t, db, "admin@example.com", "admin")
+	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
+		t.Fatal(err)
+	}
+	for _, reverted := range []bool{false, true} {
+		id := seedConfiguration(t, db, "web", mofV1)
+		mof := mofV2
+		if w := putConfiguration(t, db, as, id, &mof, nil); w.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", w.Code, w.Body.String())
+		}
+		old := *mustGetConfiguration(t, db, id).PreviousID
+		if reverted {
+			// Now each version is the previous one of the other.
+			if err := store.RevertConfigurationModel(db, "sqlite", "web", id, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, del := range []int64{old, id} {
+			w := httptest.NewRecorder()
+			DeleteConfigurationModelHandler(db)(w, apiTokenReq(http.MethodDelete, "/api/v1/configuration_models?id="+itob(del), as.token, as.id, nil))
+			if w.Code != http.StatusOK {
+				t.Errorf("reverted=%v: delete %d: status %d", reverted, del, w.Code)
+			}
+		}
+		if n := countRows(t, db, `SELECT COUNT(*) FROM configuration_model`); n != 0 {
+			t.Errorf("reverted=%v: %d rows left", reverted, n)
+		}
+	}
+}
+
+// Before 2.0.1, PUT changed the name and not original_name, and emptied the name when
+// it was missing. These configurations can still be updated, and are repaired.
+func TestUpdateConfiguration_RepairsOldUpdates(t *testing.T) {
+	db := setupMigratedAPI(t)
+	as := seedCaller(t, db, "admin@example.com", "admin")
+	for _, tc := range []struct{ original, stored, want string }{
+		{"web", "web-front", "web-front"},
+		{"sql", "", "sql"},
+	} {
+		id := seedConfiguration(t, db, tc.original, mofV1)
+		if _, err := db.Exec(`UPDATE configuration_model SET name = ? WHERE id = ?`, tc.stored, id); err != nil {
+			t.Fatal(err)
+		}
+		mof := mofV2
+		if w := putConfiguration(t, db, as, id, &mof, nil); w.Code != http.StatusOK {
+			t.Fatalf("%q: status %d: %s", tc.stored, w.Code, w.Body.String())
+		}
+		cm := mustGetConfiguration(t, db, id)
+		if cm.Name != tc.want || cm.OriginalName == nil || *cm.OriginalName != tc.want {
+			t.Errorf("%q: %+v", tc.stored, cm)
+		}
+	}
+}
+
+// A new name alone does not put a failed node back in the queue.
+func TestUpdateConfiguration_RenameKeepsNodeState(t *testing.T) {
+	db := setupMigratedAPI(t)
+	as := seedCaller(t, db, "admin@example.com", "admin")
+	id := seedConfiguration(t, db, "web", mofV1)
+	for _, q := range []string{
+		`INSERT INTO agents (agent_id, node_name, state) VALUES ('a1', 'n1', 'error')`,
+		`INSERT INTO agent_configurations (agent_id, configuration_name) VALUES ('a1', 'front')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func() (s string) {
+		if err := db.QueryRow(`SELECT state FROM agents WHERE agent_id = 'a1'`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	same, changed := mofV1, mofV2
+	if w := putConfiguration(t, db, as, id, &same, map[string]string{"name": "front"}); w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	if s := state(); s != "error" {
+		t.Errorf("after the rename: state %q, want error", s)
+	}
+	if w := putConfiguration(t, db, as, id, &changed, nil); w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	if s := state(); s != "pending_apply" {
+		t.Errorf("after the new MOF: state %q, want pending_apply", s)
+	}
+}

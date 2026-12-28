@@ -363,7 +363,10 @@ func UpdateConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 		_ = store.InsertAuditBeforeAfter(dbConn, config.Current.Database.Driver, uploadedBy, "update", "configuration_model",
 			"Updated configuration: "+res.Name, before, strconv.FormatInt(id, 10),
 			auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
-		markConfigurationAgentsPendingApply(dbConn, res.Name)
+		// A new name alone gives nothing to apply: a node in failure stays in failure.
+		if res.ArchivedID > 0 {
+			markConfigurationAgentsPendingApply(dbConn, res.Name)
+		}
 		w.WriteHeader(http.StatusOK)
 	}
 }

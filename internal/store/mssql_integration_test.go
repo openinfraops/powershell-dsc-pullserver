@@ -1257,6 +1257,14 @@ func TestMSSQL_WritePathSetsMofSHA256(t *testing.T) {
 	if want := MofSHA256([]byte("v1")); got != want {
 		t.Fatalf("old version mof_sha256 = %q, want %q", got, want)
 	}
+	// The foreign key previous_id does not prevent the deletion of the old version.
+	var oldID int64
+	if err := db.QueryRow(`SELECT previous_id FROM configuration_model WHERE id = ?`, id).Scan(&oldID); err != nil {
+		t.Fatalf("read previous_id: %v", err)
+	}
+	if err := DeleteConfigurationModel(db, oldID); err != nil {
+		t.Fatalf("delete the old version: %v", err)
+	}
 }
 
 // mssqlRolloutTestDB returns a fresh SQL Server database with config.Current set

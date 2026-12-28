@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -155,11 +156,15 @@ func UpdateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) (Config
 	if err != nil {
 		return none, err
 	}
-	if originalName.String != "" && !strings.EqualFold(originalName.String, oldName) {
+	if isOldVersionName(oldName, originalName.String) {
 		return none, ErrConfigurationNotCurrent
 	}
 
 	res := ConfigurationUpdate{Name: strings.ToLower(strings.TrimSpace(cm.Name))}
+	if res.Name == "" && oldName == "" {
+		// Before 2.0.1, an update without a name emptied the name.
+		res.Name = originalName.String
+	}
 	renamed := res.Name != "" && !strings.EqualFold(res.Name, oldName)
 	if !renamed {
 		res.Name = oldName
@@ -195,11 +200,23 @@ func UpdateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) (Config
 	return res, nil
 }
 
+// oldVersionSuffix is the date that the publications add to the name of an old version:
+// "-20260102_150405.000", or "-20260102T150405Z" after an upload.
+var oldVersionSuffix = regexp.MustCompile(`^-[0-9]{8}[_T][0-9]{6}`)
+
+// isOldVersionName tells whether name is an old version of the configuration base. A
+// name that only differs from base is not one: before 2.0.1, an update changed the
+// name of the current version and left original_name as it was.
+func isOldVersionName(name, base string) bool {
+	return base != "" && len(name) > len(base) && strings.EqualFold(name[:len(base)], base) &&
+		oldVersionSuffix.MatchString(name[len(base):])
+}
+
 // renameConfigurationHistoryTx attaches the old versions of a configuration to its
 // new name. It refuses a name that another row already has.
 func renameConfigurationHistoryTx(tx *sql.Tx, id int64, oldName, newName string) error {
 	var taken int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM configuration_model WHERE (LOWER(name) = ? OR LOWER(original_name) = ?) AND id <> ?`, newName, newName, id).Scan(&taken); err != nil {
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM configuration_model WHERE LOWER(name) = ? AND id <> ?`, newName, id).Scan(&taken); err != nil {
 		return err
 	}
 	if taken > 0 {
@@ -236,6 +253,10 @@ func DeleteConfigurationModel(db *sql.DB, id int64) error {
 	}
 	var name string
 	if err := tx.QueryRow(`SELECT name FROM configuration_model WHERE id = ?`, id).Scan(&name); err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	// Another version can point to this one: the foreign key would refuse the delete.
+	if _, err := tx.Exec(`UPDATE configuration_model SET previous_id = NULL WHERE previous_id = ?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM configuration_model WHERE id = ?`, id); err != nil {

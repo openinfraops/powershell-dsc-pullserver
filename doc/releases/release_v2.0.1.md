@@ -77,7 +77,10 @@ revoke those you no longer need on your profile page.
 - **An update of a configuration through the API no longer loses the previous one** (#67). `PUT`
   replaced the MOF without a version or an audit entry, and recorded the author sent by the
   client. Without a `name`, it also emptied the name of the configuration, and the nodes no longer
-  found it. The console does not use this route: only your own scripts are concerned.
+  found it: send a new `PUT` to repair such a configuration. The console does not use this route:
+  only your own scripts are concerned.
+- **Every version of a configuration can be deleted.** `DELETE` answered `500` when another
+  version pointed to this one, for example after a synchronisation.
 - **SAML works on a server without access to the Internet.** The new setting
   `saml.idp_metadata_file`, empty by default, gives a metadata file to use instead of the URL.
   Read [SAML](../SAML.md#server-without-access-to-the-internet) first: the file must be replaced
