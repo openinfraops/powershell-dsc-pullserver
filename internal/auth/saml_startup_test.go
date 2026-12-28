@@ -310,3 +310,86 @@ func TestInitSamlMiddleware_MetadataFile(t *testing.T) {
 		})
 	}
 }
+
+func metadataValidTo(end time.Time) string {
+	return strings.Replace(startupMetadata, "entityID=", `validUntil="`+end.UTC().Format(time.RFC3339)+`" entityID=`, 1)
+}
+
+// The local copy is refused after the validity given by the IdP, or after the age chosen
+// by the administrator. Without either, it has no limit.
+func TestInitSamlMiddleware_ExpiredLocalCopy(t *testing.T) {
+	day := 24 * time.Hour
+	for _, tc := range []struct {
+		name     string
+		metadata string
+		age      time.Duration
+		maxDays  int
+		active   bool
+	}{
+		{"no limit", startupMetadata, 900 * day, 0, true},
+		{"still valid", metadataValidTo(time.Now().Add(day)), day, 0, true},
+		{"validity over", metadataValidTo(time.Now().Add(-day)), 2 * day, 0, false},
+		{"younger than the limit", startupMetadata, 6 * day, 7, true},
+		{"older than the limit", startupMetadata, 8 * day, 7, false},
+		{"the limit does not extend the validity", metadataValidTo(time.Now().Add(-day)), 2 * day, 7, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setIdP(t, idpDown)
+			cfg := startupConfig(t)
+			cfg.SAML.IdpMetadataMaxAgeDays = tc.maxDays
+			c := samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: time.Now().Add(-tc.age), Metadata: tc.metadata}
+			if err := writeSamlMetadataCopy(c); err != nil {
+				t.Fatal(err)
+			}
+			// The server starts in every case: the nodes do not use SAML.
+			if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			if SamlActive() != tc.active {
+				t.Fatalf("active = %v, want %v", SamlActive(), tc.active)
+			}
+		})
+	}
+}
+
+// A copy that expires while it is in use closes SAML, unless the configuration changed.
+func TestExpireSamlCopy(t *testing.T) {
+	setIdP(t, idpDown)
+	cfg := startupConfig(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	past := time.Now().Add(-time.Second)
+
+	chosen := activeTestMiddleware(t)
+	installs := installSaml(chosen, startupIdP)
+	installSaml(chosen, startupIdP)
+	expireSamlCopy(ctx, cfg, installs, past)
+	if !SamlActive() {
+		t.Fatal("the configuration changed meanwhile: SAML must stay open")
+	}
+
+	done := make(chan struct{})
+	installs = samlInstalls()
+	go func() { expireSamlCopy(ctx, cfg, installs, past); close(done) }()
+	for deadline := time.Now().Add(5 * time.Second); SamlActive() && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	if SamlActive() {
+		t.Fatal("the copy expired: SAML must be closed")
+	}
+	cancel()
+	<-done
+}
+
+// An administrator who saves the configuration must not get the old copy: it would look
+// like the trust was renewed.
+func TestBuildSaml_IgnoresTheLocalCopy(t *testing.T) {
+	setIdP(t, idpDown)
+	cfg := startupConfig(t)
+	if err := writeSamlMetadataCopy(samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: time.Now(), Metadata: startupMetadata}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BuildSaml(cfg); !errors.Is(err, ErrSamlMetadataUnavailable) {
+		t.Fatalf("err = %v, want ErrSamlMetadataUnavailable", err)
+	}
+}

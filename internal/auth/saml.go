@@ -110,6 +110,25 @@ func (b *SamlBuild) Install(ctx context.Context) {
 	if !b.metadata.copiedAt.IsZero() {
 		slog.Warn("[SAML] The IdP cannot be reached: using the local copy of its metadata", "error", b.metadata.fetchErr, "downloaded_at", b.metadata.copiedAt.Format(time.RFC3339))
 		go retrySamlMiddleware(ctx, &b.cfg, installs, samlRefreshInterval)
+		if !b.metadata.expires.IsZero() {
+			go expireSamlCopy(ctx, &b.cfg, installs, b.metadata.expires)
+		}
+	}
+}
+
+// expireSamlCopy closes SAML sign-in when the local copy in use expires, unless something
+// else was installed since the given count. The download is then tried more often.
+func expireSamlCopy(ctx context.Context, appCfg *config.AppConfig, installs uint64, expires time.Time) {
+	timer := time.NewTimer(time.Until(expires))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+	}
+	if installSamlIfUnchanged(nil, "", installs) {
+		slog.Error("[SAML] The local copy of the IdP metadata expired: SAML sign-in is closed until the IdP answers", "expired_at", expires.Format(time.RFC3339))
+		retrySamlMiddleware(ctx, appCfg, installs+1, samlRetryInterval)
 	}
 }
 
@@ -164,11 +183,12 @@ func installSamlIfUnchanged(mw *samlsp.Middleware, issuer string, installs uint6
 
 // BuildSaml builds (but does not install) the SAML middleware from the given
 // configuration. The middleware is nil when SAML is disabled. It returns an error when
-// the configuration is invalid, or when the IdP gives no metadata and there is no local
-// copy. The runtime config endpoint uses it to validate/rebuild the middleware BEFORE
-// persisting, so a failed rebuild fails closed without reporting success.
+// the configuration is invalid, or when the IdP gives no metadata. The local copy is not
+// used: an administrator who saves the configuration may do it to renew the trust. The
+// runtime config endpoint uses it to validate/rebuild the middleware BEFORE persisting,
+// so a failed rebuild fails closed without reporting success.
 func BuildSaml(appCfg *config.AppConfig) (*SamlBuild, error) {
-	return buildSaml(context.Background(), appCfg, true)
+	return buildSaml(context.Background(), appCfg, false)
 }
 
 // InstallSamlMiddleware atomically installs a middleware (possibly nil) and its

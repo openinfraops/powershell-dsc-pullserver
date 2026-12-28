@@ -35,6 +35,8 @@ type samlMetadata struct {
 	// copiedAt is set when the local copy replaces a download that failed with fetchErr.
 	copiedAt time.Time
 	fetchErr error
+	// expires is the end of the use of the local copy, zero when it has none.
+	expires time.Time
 }
 
 // samlMetadataCopy is the content of the local copy. The URL is recorded so that the
@@ -51,6 +53,7 @@ type samlMetadataCopy struct {
 func loadSamlMetadata(ctx context.Context, appCfg *config.AppConfig, useCopy bool) (samlMetadata, error) {
 	if file := appCfg.SAML.IdpMetadataFile; file != "" {
 		entity, err := readSamlMetadataFile(file)
+		warnExpiredMetadata(entity)
 		return samlMetadata{entity: entity}, err
 	}
 	// Fail-closed: the IdP metadata is the source of the trusted signing
@@ -66,19 +69,64 @@ func loadSamlMetadata(ctx context.Context, appCfg *config.AppConfig, useCopy boo
 	if err == nil {
 		var entity *saml.EntityDescriptor
 		if entity, err = samlsp.ParseMetadata(raw); err == nil {
+			warnExpiredMetadata(entity)
 			return samlMetadata{entity: entity, url: idpURL, raw: raw}, nil
 		}
 	}
 	if useCopy {
 		entity, at, copyErr := readSamlMetadataCopy(idpURL)
 		if copyErr == nil {
-			return samlMetadata{entity: entity, copiedAt: at, fetchErr: err}, nil
+			expires := copyExpiry(entity, at, appCfg.SAML.IdpMetadataMaxAgeDays)
+			if expires.IsZero() || time.Now().Before(expires) {
+				return samlMetadata{entity: entity, copiedAt: at, fetchErr: err, expires: expires}, nil
+			}
+			copyErr = fmt.Errorf("it expired on %s", expires.Format(time.RFC3339))
 		}
 		if !errors.Is(copyErr, os.ErrNotExist) {
 			slog.Warn("[SAML] The local copy of the IdP metadata cannot be used", "error", copyErr)
 		}
 	}
 	return samlMetadata{}, fmt.Errorf("%w: %v", ErrSamlMetadataUnavailable, err)
+}
+
+// metadataValidUntil returns the end of the validity given by the IdP in its metadata,
+// zero when there is none.
+func metadataValidUntil(entity *saml.EntityDescriptor) time.Time {
+	var end time.Time
+	keep := func(t *time.Time) {
+		if t != nil && !t.IsZero() && (end.IsZero() || t.Before(end)) {
+			end = *t
+		}
+	}
+	keep(&entity.ValidUntil)
+	for i := range entity.IDPSSODescriptors {
+		keep(entity.IDPSSODescriptors[i].ValidUntil)
+	}
+	return end
+}
+
+// copyExpiry returns when the local copy must no longer be used: at the end of the
+// validity given by the IdP, or of saml.idp_metadata_max_age_days, whichever is first.
+// It is zero when there is neither.
+func copyExpiry(entity *saml.EntityDescriptor, fetchedAt time.Time, maxAgeDays int) time.Time {
+	end := metadataValidUntil(entity)
+	if maxAgeDays > 0 {
+		if limit := fetchedAt.AddDate(0, 0, maxAgeDays); end.IsZero() || limit.Before(end) {
+			end = limit
+		}
+	}
+	return end
+}
+
+// warnExpiredMetadata reports metadata that is out of date although it comes from the IdP
+// or from the administrator. It is used, as in 2.0.0: refusing it would stop the server.
+func warnExpiredMetadata(entity *saml.EntityDescriptor) {
+	if entity == nil {
+		return
+	}
+	if end := metadataValidUntil(entity); !end.IsZero() && time.Now().After(end) {
+		slog.Warn("[SAML] The metadata of the IdP is out of date", "valid_until", end.Format(time.RFC3339))
+	}
 }
 
 // fetchSamlMetadata downloads the metadata document.

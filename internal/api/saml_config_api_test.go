@@ -20,6 +20,7 @@ func TestSAMLConfigPut_MetadataFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.Current.SAML.IdpMetadataFile = "idp.xml"
+	config.Current.SAML.IdpMetadataMaxAgeDays = 7
 
 	for _, tc := range []struct{ name, body, want string }{
 		{"absent: kept", `{"enabled":false}`, "idp.xml"},
@@ -34,6 +35,9 @@ func TestSAMLConfigPut_MetadataFile(t *testing.T) {
 			}
 			if got := config.Current.SAML.IdpMetadataFile; got != tc.want {
 				t.Errorf("idp_metadata_file = %q, want %q", got, tc.want)
+			}
+			if got := config.Current.SAML.IdpMetadataMaxAgeDays; got != 7 {
+				t.Errorf("idp_metadata_max_age_days = %d, want 7: the client did not send it", got)
 			}
 			saved, err := os.ReadFile(path)
 			if err != nil {

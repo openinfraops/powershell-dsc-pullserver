@@ -27,8 +27,11 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			json.NewEncoder(w).Encode(cfg.SAML)
 		case http.MethodPut:
 			// Only allow admin (add your own middleware/check here)
-			// A client that does not know idp_metadata_file must not erase it.
-			newSAML := config.SAMLConfig{IdpMetadataFile: config.Current.SAML.IdpMetadataFile}
+			// A client that does not know the fields added in 2.0.1 must not erase them.
+			newSAML := config.SAMLConfig{
+				IdpMetadataFile:       config.Current.SAML.IdpMetadataFile,
+				IdpMetadataMaxAgeDays: config.Current.SAML.IdpMetadataMaxAgeDays,
+			}
 			if err := json.NewDecoder(r.Body).Decode(&newSAML); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				json.NewEncoder(w).Encode(map[string]string{"error": "Invalid JSON"})

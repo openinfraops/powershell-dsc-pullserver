@@ -356,11 +356,14 @@ type SAMLConfig struct {
 	IdpMetadataURL string `json:"idp_metadata_url"`
 	// IdpMetadataFile, when set, is read instead of IdpMetadataURL, and the server never
 	// contacts the IdP: for a server without access to the Internet. Empty by default.
-	IdpMetadataFile string               `json:"idp_metadata_file,omitempty"`
-	SPKeyFile       string               `json:"sp_key_file"`
-	SPCertFile      string               `json:"sp_cert_file"`
-	UserMapping     SAMLAttributeMapping `json:"user_mapping"`
-	GroupMapping    SAMLGroupMapping     `json:"group_mapping"`
+	IdpMetadataFile string `json:"idp_metadata_file,omitempty"`
+	// IdpMetadataMaxAgeDays limits the use of the local copy of the metadata when the IdP
+	// cannot be reached. 0, the default, sets no limit.
+	IdpMetadataMaxAgeDays int                  `json:"idp_metadata_max_age_days,omitempty"`
+	SPKeyFile             string               `json:"sp_key_file"`
+	SPCertFile            string               `json:"sp_cert_file"`
+	UserMapping           SAMLAttributeMapping `json:"user_mapping"`
+	GroupMapping          SAMLGroupMapping     `json:"group_mapping"`
 	// LaxMode, when true, permits the login handler to auto-bind an ELIGIBLE
 	// legacy SAML account (one not yet bound to a stable identity) to the stable
 	// subject seen on the current assertion, instead of failing closed. It only
