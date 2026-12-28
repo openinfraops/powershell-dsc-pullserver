@@ -51,6 +51,8 @@ func hasEncryptedAssertion(response string) bool {
 	if err != nil {
 		return false
 	}
+	// #nosec G709 -- nothing is deserialized: only the names of the elements are read, from an
+	// answer that the SAML library already parsed and verified (see ServeSaml).
 	dec := xml.NewDecoder(strings.NewReader(string(raw)))
 	for depth := 0; ; {
 		token, err := dec.Token()
