@@ -246,21 +246,94 @@ $(function() {
         }).format(dt);
     }
 
+    // Tasks whose launch was sent and not answered yet, and tasks launched from this
+    // page whose outcome is still to be shown. launched holds the number of the last
+    // request for the list at the launch: that answer may be older than the run.
+    const launching = {};
+    const launched = {};
+    let tasksRequest = 0;
+    let tasksLoading = false;
+
+    // The table is drawn again every second. A click is lost when its button is replaced
+    // between the press and the release: draw only what changed, and never while the
+    // mouse button is down.
+    let drawnRows = null;
+    let waitingRows = null;
+    let mouseDown = false;
+
+    function drawTasks(html) {
+        if (mouseDown) {
+            waitingRows = html;
+            return;
+        }
+        waitingRows = null;
+        if (html !== drawnRows) {
+            drawnRows = html;
+            $tasksBody.html(html);
+        }
+    }
+
+    $tasksBody.on('mousedown', function() {
+        mouseDown = true;
+    });
+    $(document).on('mouseup dragend', releaseMouse);
+    $(window).on('blur', releaseMouse);
+
+    function releaseMouse() {
+        if (!mouseDown) {
+            return;
+        }
+        // The click comes right after the release: let it go first.
+        setTimeout(function() {
+            mouseDown = false;
+            if (waitingRows !== null) {
+                drawTasks(waitingRows);
+            }
+        }, 0);
+    }
+
+    function isBusy(task, request) {
+        return !!(task.running || launching[task.task_name] || launched[task.task_name] >= request);
+    }
+
+    function showOutcomes(tasks, request) {
+        tasks.forEach(function(task) {
+            if (launched[task.task_name] === undefined || isBusy(task, request)) {
+                return;
+            }
+            delete launched[task.task_name];
+            const failed = (task.last_status || '').toLowerCase() === 'error';
+            showStatus((failed ? 'Task failed: ' : 'Task finished: ') + task.task_name, failed ? 'red' : 'green');
+        });
+    }
+
     function loadTasks() {
-        $.get('/api/v1/scheduler/tasks')
+        // The page asks every second: do not add a request to one that is still waiting.
+        if (tasksLoading) {
+            return;
+        }
+        tasksLoading = true;
+        const request = ++tasksRequest;
+        // The timeout keeps a lost answer from stopping the refresh for good.
+        $.get({ url: '/api/v1/scheduler/tasks', timeout: 30000 })
+            .always(function() {
+                tasksLoading = false;
+            })
             .done(function(tasks) {
                 if (!Array.isArray(tasks) || tasks.length === 0) {
-                    $tasksBody.html('<tr><td colspan="6" class="text-center text-muted">No tasks</td></tr>');
+                    drawTasks('<tr><td colspan="6" class="text-center text-muted">No tasks</td></tr>');
                     return;
                 }
+                showOutcomes(tasks, request);
                 const rows = tasks.map(function(task) {
-                    const runBtnDisabled = taskRunEndpoints[task.task_name] ? '' : 'disabled';
+                    const busy = isBusy(task, request);
+                    const runBtnDisabled = taskRunEndpoints[task.task_name] && !busy ? '' : 'disabled';
                     const note = task.last_message ? '<div class="small text-muted">' + safe(task.last_message) + '</div>' : '';
                     let actions = '<button type="button" class="btn btn-sm btn-outline-primary js-task-history" data-task="' + safeAttr(task.task_name) + '">History</button>';
                     if (view.isAdmin) {
                         actions += ' ' +
                             '<button type="button" class="btn btn-sm btn-outline-secondary js-task-configure" data-task="' + safeAttr(task.task_name) + '">Configure</button> ' +
-                            '<button type="button" class="btn btn-sm btn-outline-success js-task-run" data-task="' + safeAttr(task.task_name) + '" ' + runBtnDisabled + '>Run</button>';
+                            '<button type="button" class="btn btn-sm btn-outline-success js-task-run" data-task="' + safeAttr(task.task_name) + '" ' + runBtnDisabled + '>' + (busy ? 'Running...' : 'Run') + '</button>';
                     }
                     return '<tr>' +
                         '<td>' + safe(task.display_name || task.task_name) + '</td>' +
@@ -271,10 +344,10 @@ $(function() {
                         '<td>' + actions + '</td>' +
                     '</tr>';
                 }).join('');
-                $tasksBody.html(rows);
+                drawTasks(rows);
             })
             .fail(function() {
-                $tasksBody.html('<tr><td colspan="6" class="text-center text-danger">Failed to load tasks.</td></tr>');
+                drawTasks('<tr><td colspan="6" class="text-center text-danger">Failed to load tasks.</td></tr>');
             });
     }
 
@@ -330,12 +403,25 @@ $(function() {
             showStatus('No run endpoint for task: ' + taskName, 'red');
             return;
         }
+        if (launching[taskName]) {
+            return;
+        }
+        launching[taskName] = true;
+        drawnRows = null; // the button changes below: the next answer draws it again
+        waitingRows = null;
+        $tasksBody.find('.js-task-run').filter(function() {
+            return $(this).data('task') === taskName;
+        }).prop('disabled', true);
         $.ajax({
             url: endpoint,
             method: 'POST'
         })
+            .always(function() {
+                delete launching[taskName];
+            })
             .done(function() {
-                showStatus('Task launched: ' + taskName, 'green');
+                launched[taskName] = tasksRequest;
+                showStatus('Task started: ' + taskName, 'green');
                 loadTasks();
             })
             .fail(function(xhr) {

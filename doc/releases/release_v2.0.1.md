@@ -17,6 +17,10 @@ incorrect entry and upload the archive again.
 
 ## Changes
 
+- **A click on "Run" is no longer lost.** The Scheduler page draws its table again every
+  second. A click was ignored when the button was replaced between the press and the release
+  of the mouse. The table is now drawn only when something changed, and never during a click.
+
 - Read the root ModuleVersion in uploaded ZIP and NuGet modules (#71).
 
 ## Impacted files
@@ -28,3 +32,4 @@ incorrect entry and upload the archive again.
 - `internal/api/module_manifest_test.go`
 - `internal/api/module_upload.go`
 - `internal/api/module_upload_test.go`
+- `internal/assets/web/scheduler_config.js`

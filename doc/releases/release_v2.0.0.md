@@ -1,6 +1,6 @@
 # Release v2.0.0
 
-Date: 2026-12-20
+Date: 2026-12-27
 
 **Major release.** go-dsc-pull 2.0.0 completes the security hardening started
 in the 1.12–1.16 series, finishes the progressive-rollout plan, cleans up the
@@ -36,6 +36,21 @@ refuse to start against a database that is already newer than the binary.
   before you uninstall.
 - The server does not start when SAML is enabled and the identity provider cannot be reached
   ([#61](https://github.com/openinfraops/powershell-dsc-pullserver/issues/61)).
+- A module can be deleted while a configuration still needs it ([#72](https://github.com/openinfraops/powershell-dsc-pullserver/issues/72)).
+  A node that does not have it yet can then no longer apply its configuration. Check the
+  configurations that use a module before you delete it.
+- An empty file, or any text in a file named `.mof`, is accepted as a configuration
+  ([#69](https://github.com/openinfraops/powershell-dsc-pullserver/issues/69)). Check the file before
+  you upload it. An empty MOF that comes from the Git compilation is refused.
+- `PUT /api/v1/configuration_models/{id}` keeps neither the previous version nor an audit
+  entry ([#67](https://github.com/openinfraops/powershell-dsc-pullserver/issues/67)). Upload the new
+  version with `POST` instead. The console does not use this route.
+- With PowerShell 7, an unrelated commit can publish a new version of configurations that
+  did not change ([#70](https://github.com/openinfraops/powershell-dsc-pullserver/issues/70)). Their
+  nodes download again and the rings start a new deployment.
+- A running synchronisation cannot be stopped from the console
+  ([#95](https://github.com/openinfraops/powershell-dsc-pullserver/issues/95)). It ends by itself after
+  5 minutes for the Git step, or 30 minutes for the compilation.
 
 ## Breaking changes
 
@@ -66,6 +81,12 @@ refuse to start against a database that is already newer than the binary.
 5. **The `mysql` and `postgres` database drivers are no longer accepted.**
    Only `sqlite` and `mssql` are supported; an unsupported `database.driver` is
    refused at start-up with a clear error.
+6. **The `POST /api/v1/scheduler/.../run` routes start the task in the background.**
+   They answer `202` at once with `{"status": "started", "task": "..."}`, and `409` when
+   the same task is already running. They used to wait for the end of the task and to
+   return its result (`deleted`, `purged`, `trashed`, `pruned`, `updated`, `message` or
+   the latest release). A script that needs the result must read
+   `GET /api/v1/scheduler/tasks`: see "Run a task now" in `doc/APIv1.md`.
 
 ### Stability contract (2.x)
 
@@ -103,6 +124,7 @@ changing them will need a new major version:
   priority can overlap (a ring that is upstream of another matched ring is
   flagged `High`).
 
+- `GET /api/v1/scheduler/tasks` — each task gains `running`.
 - `GET /api/v1/rollout` — each ring's `progress` gains `awaiting_first_report` and
   `awaiting_first_report_names` (names for administrators only).
 
@@ -370,6 +392,14 @@ only by case (previously it deleted the configuration on SQLite).
   looked up, instead of sending the module without a check.
 - **Node page.** "Show raw data" and the full text of a truncated error work again; the
   Content-Security-Policy blocked their script.
+
+### Fixes made after rc7
+
+- **"Run" on the Scheduler page starts the task in the background.** The page no longer
+  waits for the end of a compilation. The button is disabled while the task runs, and
+  the same task cannot run twice at once: an automatic run waits for a manual one.
+- **A task that fails with a long error no longer stays "running" on SQL Server.** The
+  message is shortened to 512 characters in the console, and the full text is in the log.
 
 ### Logging (OPT4)
 
