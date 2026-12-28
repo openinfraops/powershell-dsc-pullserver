@@ -81,6 +81,10 @@ because nobody signs in with a service account. "Do not show again" is remembere
   was compiled from the latest pushed commit. It is now compiled from the last commit that the
   synchronisation imported. Without rings, nothing changes. When the periodic synchronisation is
   off, press "Run" on the Scheduler page to publish a commit.
+- **A node in maintenance never gets a new version** (#41). It was told that nothing changed, but it
+  received the new MOF when it asked for it, for example when the maintenance started between its
+  two requests. It now gets the version that it already runs. Its reports and its modules are
+  handled as before.
 - **The page of a node shows the commit that it runs** (#117), next to Target, Served and Applied. A
   MOF sent by hand has no commit. For the MOFs that already exist, the commit appears when the
   synchronisation compiles them again.
@@ -152,6 +156,7 @@ Thank you to the contributors of this version:
 - `build/version.json`
 - `cmd/go-dsc-pull/main.go`
 - `doc/dscpull/configuration-repo.md`
+- `doc/dscpull/rollout.md`
 - `frontend-tests/deployment.test.js`
 - `frontend-tests/login.test.js`
 - `frontend-tests/scheduler.test.js`
@@ -185,7 +190,9 @@ Thank you to the contributors of this version:
 - `internal/config/appconfig_types.go`
 - `internal/dsc/agent_config_compile.go`
 - `internal/dsc/agent_config_compile_test.go`
+- `internal/dsc/configuration_content.go`
 - `internal/dsc/getdscaction_helpers.go`
+- `internal/dsc/maintenance_content_test.go`
 - `internal/platform/monitor/monitor.go`
 - `internal/routes/saml_single_use_test.go`
 - `internal/routes/web_routes.go`

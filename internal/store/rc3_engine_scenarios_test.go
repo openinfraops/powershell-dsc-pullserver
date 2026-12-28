@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
 // Scenarios shared by SQLite (below) and SQL Server (TestMSSQL_* in
@@ -148,6 +150,42 @@ func checkRefreshConfigApplyStateTx(t *testing.T, db *sql.DB, driver string) {
 		}
 		if got := readApplyState(t, db, "a1"); got != step.want {
 			t.Fatalf("%s: %q, want %q", step.config, got, step.want)
+		}
+	}
+}
+
+func TestSQLite_MaintenanceVersion(t *testing.T) {
+	checkMaintenanceVersion(t, setupRolloutDB(t), "sqlite")
+}
+
+// checkMaintenanceVersion checks that a node in maintenance keeps the version that it
+// runs (#41).
+func checkMaintenanceVersion(t *testing.T, db *sql.DB, driver string) {
+	t.Helper()
+	for _, mof := range []string{"v1", "v2"} {
+		if _, err := ImportCompiledConfigurations(db, []service.CompiledConfiguration{{Name: "cfg", Data: []byte(mof)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rolloutSeedAgent(t, db, "n", "N", "cfg", "", "Success")
+	s := NewNodeStore(db, driver)
+	for _, tc := range []struct {
+		maintenance bool
+		applied     string
+		want        MaintenanceVersion
+	}{
+		{false, "v1", MaintenanceVersion{}},
+		{true, "v1", MaintenanceVersion{InMaintenance: true, Mof: []byte("v1")}},
+		{true, "v2", MaintenanceVersion{InMaintenance: true, Mof: []byte("v2"), Current: true}},
+		{true, "v3", MaintenanceVersion{InMaintenance: true}},
+	} {
+		rc3Exec(t, db, `UPDATE agents SET maintenance = ?, applied_config_checksum = ? WHERE agent_id = 'n'`, tc.maintenance, MofSHA256([]byte(tc.applied)))
+		got, err := s.MaintenanceVersion("n", "CFG")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.InMaintenance != tc.want.InMaintenance || got.Current != tc.want.Current || string(got.Mof) != string(tc.want.Mof) {
+			t.Errorf("maintenance=%v, applied=%s: %+v (%s)", tc.maintenance, tc.applied, got, got.Mof)
 		}
 	}
 }
