@@ -728,6 +728,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - `400` when the version is missing or invalid, when several manifests at the root have a version, or when a path in the archive is absolute, contains `..` or `:`, or is present twice. Nothing is stored.
 - `400` too when the archive has more than 1000 entries, a file of more than 20 MiB, or more than 64 MiB once decompressed.
 - `409` when this module and version already exist.
+- `500` when the database refuses the module. Nothing is stored nor audited, and the reason is in the log of the server.
 
 ### GET `/api/v1/modules`
 - List available modules.
