@@ -180,6 +180,9 @@ type SamlMetadataStatus struct {
 	// SPCertificate is the certificate of this server: the IdP encrypts its answers with
 	// it, when it encrypts them.
 	SPCertificate SamlSPCertificate `json:"sp_certificate"`
+	// AssertionsEncrypted tells whether the IdP encrypted its last answer, nil when nobody
+	// signed in since the start of the server.
+	AssertionsEncrypted *bool `json:"assertions_encrypted"`
 }
 
 // SamlCertificate describes a certificate. A sign-in is refused when the certificate of
@@ -244,7 +247,8 @@ func CurrentSamlMetadataStatus(cfg config.SAMLConfig) SamlMetadataStatus {
 		spCert = SamlSPCertificate{Active: true, SamlCertificate: describeCertificate(m.spCert, now)}
 	}
 	return SamlMetadataStatus{Enabled: cfg.Enabled, Active: samlRuntimeState.mw != nil, Mode: mode, Source: m.source,
-		DownloadedAt: date(m.at), ValidUntil: date(m.validUntil), ExpiresAt: date(m.expires), SigningCertificates: certs, SPCertificate: spCert}
+		DownloadedAt: date(m.at), ValidUntil: date(m.validUntil), ExpiresAt: date(m.expires), SigningCertificates: certs, SPCertificate: spCert,
+		AssertionsEncrypted: samlEncryption.Load()}
 }
 
 // samlMetadataCopy is the content of the local copy. The URL is recorded so that the

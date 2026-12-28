@@ -408,6 +408,8 @@ func writeSAMLMetrics(b *strings.Builder) {
 		{"dsc_saml_signin_open", "Whether SAML sign-in is open (1=yes). 0 with SAML enabled: no valid IdP metadata.", flag(status.Active)},
 		{"dsc_saml_idp_certificate_active", "Whether a signing certificate of the IdP is in use (1=yes).", flag(idpActive)},
 		{"dsc_saml_idp_certificate_days_remaining", "Full days left of the signing certificate of the IdP that ends last, negative after its end, 0 without one.", float64(idpDays)},
+		{"dsc_saml_assertion_encryption_known", "Whether somebody signed in with SAML since the start of the server (1=yes): the next line has a meaning then.", flag(status.AssertionsEncrypted != nil)},
+		{"dsc_saml_assertions_encrypted", "Whether the IdP encrypted its last SAML answer (1=yes).", flag(status.AssertionsEncrypted != nil && *status.AssertionsEncrypted)},
 		{"dsc_saml_sp_certificate_active", "Whether a SAML certificate of this server is in use (1=yes).", flag(status.SPCertificate.Active)},
 		{"dsc_saml_sp_certificate_days_remaining", "Full days left of the SAML certificate of this server, negative after its end, 0 without one.", float64(status.SPCertificate.DaysRemaining)},
 	} {

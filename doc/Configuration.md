@@ -156,7 +156,7 @@ The Git-backed **configuration repository** settings are **stored in the databas
 | idp_metadata_mode | string | `hybrid`: local copy, renewed in the background. `online`: no local copy. `offline`: only `idp_metadata_file`. When it is absent: `offline` if `idp_metadata_file` is set, `hybrid` otherwise. See [SAML](SAML.md#metadata-of-the-idp) | `"hybrid"` |
 | idp_metadata_file | string | Path of the metadata file of the offline mode. Empty by default. See [SAML](SAML.md#offline-mode) | `"idp_metadata.xml"` |
 | idp_metadata_max_age_days | int | Number of days during which the local copy of the hybrid mode can replace an IdP that does not answer. `0`, the default: no limit. See [SAML](SAML.md#hybrid-mode) | `30` |
-| sp_key_file     | string  | Path to SP private key                  | `"sp.key"`             |
+| sp_key_file     | string  | Path to SP private key. Optional since 2.0.1, with `sp_cert_file` | `"sp.key"`             |
 | sp_cert_file    | string  | Path to SP certificate                  | `"sp.crt.pem"`         |
 | user_mapping    | object  | SAML attribute mapping (see below)      |                        |
 | group_mapping   | object  | SAML group mapping (see below)          |                        |

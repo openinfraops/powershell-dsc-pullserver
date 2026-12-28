@@ -41,7 +41,7 @@ SAML settings are defined in `config.json` under the `saml` section:
 - **idp_metadata_mode** (optional, 2.0.1): `hybrid`, `online` or `offline`. See [Metadata of the IdP](#metadata-of-the-idp).
 - **idp_metadata_file** (optional): path of the metadata file on the server, for the offline mode.
 - **idp_metadata_max_age_days** (optional, `0` by default: no limit): number of days during which the local copy of the metadata can be used, in the hybrid mode.
-- **sp_key_file**: Path to the SP private key.
+- **sp_key_file**: Path to the SP private key. Optional since 2.0.1, with `sp_cert_file`: without both, the IdP cannot encrypt its answers.
 - **sp_cert_file**: Path to the SP certificate.
 - **user_mapping**: Maps SAML attributes to user fields.
   - `subject` (**recommended**): the SAML attribute value used as the immutable federated identity. Set it to a stable claim (e.g. Azure `objectidentifier`) when the IdP issues a **transient** or **entity** NameID — an opaque value re-issued on every login that cannot be used as an identity. Without it, SAML login for such an IdP fails closed.
@@ -104,7 +104,7 @@ The metadata holds the signing certificates of the IdP, its sign-in address and 
 
 Without this setting, the mode is `offline` when `idp_metadata_file` is set, and `hybrid` otherwise.
 
-In every mode the server starts and serves the nodes, even without metadata, or without the SP key and certificate. SAML sign-in is then closed, the open SAML sessions are not accepted, and the server tries again every minute: no restart is needed. Only an invalid setting stops the startup, such as a metadata URL without HTTPS or an unknown mode.
+In every mode the server starts and serves the nodes, even without metadata, or when the SP key or certificate cannot be loaded. SAML sign-in is then closed, the open SAML sessions are not accepted, and the server tries again every minute: no restart is needed. Only an invalid setting stops the startup, such as a metadata URL without HTTPS or an unknown mode.
 
 The SP files are only read at startup and when the SAML page is saved. A file that is deleted while the server runs is noticed at the next restart.
 
@@ -144,7 +144,7 @@ Two dates can stop SAML. `GET /api/v1/saml/config` gives both in `idp_metadata_s
 
 Each certificate also has `days_remaining`, the number of full days left. `GET /metrics` gives the same numbers, and the [Zabbix template](Integrations.md#saml-sign-in-and-certificates-dsc_saml_) has alerts on them.
 
-The **encryption certificate** is the one of this server, `sp_cert_file`, in `sp_certificate`. It is only used when the IdP encrypts its answers. This server still decrypts them after the end of the certificate, but the IdP can refuse to use it: renew it before, give it to the IdP, then restart the server. The encryption certificate that an IdP can publish in its metadata is not used.
+The **encryption certificate** is the one of this server, `sp_cert_file`, in `sp_certificate`. It is optional, and only used when the IdP encrypts its answers. `assertions_encrypted` tells whether it did at the last sign-in. Without it, the answers are still signed by the IdP and sent over HTTPS. This server still decrypts them after the end of the certificate, but the IdP can refuse to use it: renew it before, give it to the IdP, then restart the server. The encryption certificate that an IdP can publish in its metadata is not used.
 
 A warning is logged every day from 30 days before the end of the last signing certificate and, in the offline mode, before the end of the file.
 
@@ -157,7 +157,7 @@ With Entra ID, use the metadata URL of the application, which ends with `?appid=
 - Ensure SP certificate and key files are present and valid.
 - The `entity_id` must match the IdP configuration.
 - The IdP metadata URL must be accessible by the server, except in the [offline mode](#offline-mode). For an outage, see [Metadata of the IdP](#metadata-of-the-idp). Keep a local administrator account in any case.
-- An invalid setting (metadata URL that is not HTTPS, unknown mode) still stops the startup. A missing key or certificate does not (2.0.1): SAML sign-in is closed, and the log gives the reason.
+- An invalid setting (metadata URL that is not HTTPS, unknown mode) still stops the startup. A key or certificate that cannot be loaded does not (2.0.1): SAML sign-in is closed, and the log gives the reason.
 - Check server logs for SAML errors or misconfigurations.
 - User/group mapping must match the IdP's SAML attribute names and values.
 

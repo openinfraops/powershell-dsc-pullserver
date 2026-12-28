@@ -165,7 +165,9 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **The server starts when the SAML identity provider is unreachable** (#61). A restart during an
   outage of the provider also stopped the distribution of the configurations. The nodes are now
   always served. Without metadata, SAML sign-in stays closed with a clear message. The same goes
-  when the SP key or certificate is missing. An invalid setting still stops the startup.
+  when the SP key or certificate cannot be loaded. An invalid setting still stops the startup.
+- **The SP key and certificate are optional.** Without `sp_key_file` and `sp_cert_file`, SAML works and
+  the provider cannot encrypt its answers.
 - **Three modes for the metadata of the SAML provider** (`saml.idp_metadata_mode`):
   - `hybrid`, the default: the server starts at once with a local copy, `saml_idp_metadata.json`
     next to `config.json`, and downloads the metadata in the background. The copy has no limit of
@@ -266,6 +268,7 @@ Thank you to the contributors of this version:
 - `internal/assets/web/scheduler_config.js`
 - `internal/assets/web/token_notice.js`
 - `internal/auth/saml.go`
+- `internal/auth/saml_encryption.go`
 - `internal/auth/saml_metadata.go`
 - `internal/auth/saml_startup_test.go`
 - `internal/config/appconfig_types.go`

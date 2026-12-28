@@ -743,14 +743,6 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
-          triggers:
-            - uuid: 316b2754dde8480e9f78770923a4396e
-              expression: 'min(/Template - DSC Console/dsc.metrics.saml_enabled,15m)=1 and max(/Template - DSC Console/dsc.metrics.saml_sp_cert_active,15m)=0'
-              name: 'HIGH - DSC SAML SP certificate missing'
-              priority: HIGH
-              tags:
-                - tag: Application
-                  value: DSC
         - uuid: 6e2ad88c918b42eea7f66a215923e723
           name: 'DSC - SAML SP certificate days remaining'
           type: DEPENDENT
@@ -768,10 +760,57 @@ zabbix_export:
             - tag: Application
               value: DSC
           triggers:
-            - uuid: d17d6510e60a42ef9e2c8277e702442a
-              expression: 'last(/Template - DSC Console/dsc.metrics.saml_sp_cert_active)=1 and last(/Template - DSC Console/dsc.metrics.saml_sp_cert_days)<30'
-              name: 'WARNING - DSC SAML SP certificate expired or expiring'
+            - uuid: cd2ffbc6daea445fad1a138d2c11c76d
+              expression: 'last(/Template - DSC Console/dsc.metrics.saml_sp_cert_active)=1 and max(/Template - DSC Console/dsc.metrics.saml_assertions_encrypted,7d)=1 and last(/Template - DSC Console/dsc.metrics.saml_sp_cert_days)<30 and last(/Template - DSC Console/dsc.metrics.saml_sp_cert_days)>=7'
+              name: 'WARNING - DSC SAML encryption certificate expiring'
               priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+            - uuid: 207a61b439cf4d5d9e441c50b6c1a391
+              expression: 'last(/Template - DSC Console/dsc.metrics.saml_sp_cert_active)=1 and max(/Template - DSC Console/dsc.metrics.saml_assertions_encrypted,7d)=1 and last(/Template - DSC Console/dsc.metrics.saml_sp_cert_days)<7'
+              name: 'HIGH - DSC SAML encryption certificate expired or expiring in 7 days'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 14a8f5eb26714db898db961cc5508769
+          name: 'DSC - SAML encryption state known'
+          type: DEPENDENT
+          key: dsc.metrics.saml_encryption_known
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_saml_assertion_encryption_known'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: cfd2bf7810d24c46bba635a6af95975a
+          name: 'DSC - SAML assertions encrypted'
+          type: DEPENDENT
+          key: dsc.metrics.saml_assertions_encrypted
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_saml_assertions_encrypted'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 22fc9b615dba4a95a4a6986df3417e91
+              expression: '{$SAML_ENCRYPTION_INFO}=1 and last(/Template - DSC Console/dsc.metrics.saml_enabled)=1 and (last(/Template - DSC Console/dsc.metrics.saml_sp_cert_active)=0 or (last(/Template - DSC Console/dsc.metrics.saml_encryption_known)=1 and last(/Template - DSC Console/dsc.metrics.saml_assertions_encrypted)=0))'
+              name: 'INFO - DSC SAML assertions are not encrypted'
+              priority: INFO
               tags:
                 - tag: Application
                   value: DSC
@@ -862,3 +901,6 @@ zabbix_export:
         - macro: '{$TOKEN_API}'
           value: ''
           description: 'API Token to monitor data from DSC'
+        - macro: '{$SAML_ENCRYPTION_INFO}'
+          value: '1'
+          description: 'Set to 0 to stop the information that the SAML assertions are not encrypted'

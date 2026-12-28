@@ -12,6 +12,8 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -236,10 +238,10 @@ func TestInitSamlMiddleware_IdPDown(t *testing.T) {
 // An invalid configuration stops the startup, even when the IdP is down.
 func TestInitSamlMiddleware_InvalidConfiguration(t *testing.T) {
 	for name, change := range map[string]func(c *config.SAMLConfig){
-		"metadata over http":  func(c *config.SAMLConfig) { c.IdpMetadataURL = "http://idp.example.test/metadata.xml" },
-		"no metadata url":     func(c *config.SAMLConfig) { c.IdpMetadataURL = "" },
-		"unknown mode":        func(c *config.SAMLConfig) { c.IdpMetadataMode = "other" },
-		"invalid entity id":   func(c *config.SAMLConfig) { c.EntityID = "https://[::1" },
+		"metadata over http": func(c *config.SAMLConfig) { c.IdpMetadataURL = "http://idp.example.test/metadata.xml" },
+		"no metadata url":    func(c *config.SAMLConfig) { c.IdpMetadataURL = "" },
+		"unknown mode":       func(c *config.SAMLConfig) { c.IdpMetadataMode = "other" },
+		"invalid entity id":  func(c *config.SAMLConfig) { c.EntityID = "https://[::1" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			setIdP(t, idpDown)
@@ -258,7 +260,8 @@ func TestInitSamlMiddleware_NoSPKeyPair(t *testing.T) {
 	for name, change := range map[string]func(c *config.SAMLConfig){
 		"missing key":         func(c *config.SAMLConfig) { c.SPKeyFile += ".missing" },
 		"missing certificate": func(c *config.SAMLConfig) { c.SPCertFile += ".missing" },
-		"empty key setting":   func(c *config.SAMLConfig) { c.SPKeyFile = "" },
+		"only the key":        func(c *config.SAMLConfig) { c.SPCertFile = "" },
+		"only the cert":       func(c *config.SAMLConfig) { c.SPKeyFile = "" },
 		"not a certificate":   func(c *config.SAMLConfig) { c.SPCertFile = c.SPKeyFile },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -275,6 +278,78 @@ func TestInitSamlMiddleware_NoSPKeyPair(t *testing.T) {
 				t.Error("save: want a refusal")
 			}
 		})
+	}
+}
+
+// Without any SP setting, SAML works: the IdP just cannot encrypt its answers.
+func TestInitSamlMiddleware_SPCertificateIsOptional(t *testing.T) {
+	setIdP(t, idpUp)
+	cfg := startupConfig(t)
+	cfg.SAML.SPKeyFile, cfg.SAML.SPCertFile = "", ""
+	cfg.SAML.IdpMetadataMode = config.SAMLMetadataOnline
+	if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s := CurrentSamlMetadataStatus(cfg.SAML); !s.Active || s.SPCertificate.Active {
+		t.Fatalf("status: %+v", s)
+	}
+	mw := CurrentSamlMiddleware()
+	rec := httptest.NewRecorder()
+	mw.HandleStartAuthFlow(rec, httptest.NewRequest(http.MethodGet, "https://dsc.example.test/web/login/saml", nil))
+	if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), "https://idp.example.test/sso?") {
+		t.Errorf("start of a sign-in: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	for _, d := range mw.ServiceProvider.Metadata().SPSSODescriptors {
+		if len(d.KeyDescriptors) != 0 {
+			t.Errorf("the metadata gives a certificate that does not exist: %+v", d.KeyDescriptors)
+		}
+	}
+}
+
+func TestHasEncryptedAssertion(t *testing.T) {
+	doc := func(assertion string) string {
+		return base64.StdEncoding.EncodeToString([]byte(`<p:Response xmlns:p="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion"><a:Issuer>i</a:Issuer>` + assertion + `</p:Response>`))
+	}
+	for response, want := range map[string]bool{
+		doc(`<a:EncryptedAssertion/>`):                            true,
+		doc(`<a:Assertion/>`):                                     false,
+		doc(`<a:Assertion><a:EncryptedAssertion/></a:Assertion>`): false,
+		doc(`<EncryptedAssertion/>`):                              false,
+		"not base64":                                              false,
+		"":                                                        false,
+	} {
+		if got := hasEncryptedAssertion(response); got != want {
+			t.Errorf("%q: %v, want %v", response, got, want)
+		}
+	}
+}
+
+// Anybody can post an answer: one that opens no session changes nothing.
+func TestServeSaml_IgnoresARefusedAnswer(t *testing.T) {
+	setIdP(t, idpUp)
+	samlEncryption.Store(nil)
+	t.Cleanup(func() { samlEncryption.Store(nil) })
+	build, err := BuildSaml(startupConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"SAMLResponse": {base64.StdEncoding.EncodeToString([]byte(`<p:Response xmlns:p="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion"><a:EncryptedAssertion/></p:Response>`))}}
+	r := httptest.NewRequest(http.MethodPost, build.Middleware.ServiceProvider.AcsURL.String(), strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	ServeSaml(build.Middleware, w, r)
+	if w.Code < 400 || samlEncryption.Load() != nil {
+		t.Errorf("status %d, encrypted=%v", w.Code, samlEncryption.Load())
+	}
+}
+
+func TestOpensSamlSession(t *testing.T) {
+	for cookie, want := range map[string]bool{
+		"saml_session=abc; Path=/": true, "saml_session=; Max-Age=0": false, "saml_abc=x": false,
+	} {
+		if got := opensSamlSession(http.Header{"Set-Cookie": {cookie}}); got != want {
+			t.Errorf("%s: %v", cookie, got)
+		}
 	}
 }
 

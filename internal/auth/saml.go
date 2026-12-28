@@ -319,24 +319,7 @@ func prepareSaml(appCfg *config.AppConfig) (*samlSetup, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Dynamically resolve the key/cert file paths if necessary
-	spKeyPath := appCfg.SAML.SPKeyFile
-	spCertPath := appCfg.SAML.SPCertFile
-	if !filepath.IsAbs(spKeyPath) || !filepath.IsAbs(spCertPath) {
-		exePath, err := utils.ExePath()
-		if err != nil {
-			return nil, fmt.Errorf("Error locating executable: %v", err)
-		}
-		baseDir := filepath.Dir(exePath)
-		if !filepath.IsAbs(spKeyPath) {
-			spKeyPath = filepath.Join(baseDir, spKeyPath)
-		}
-		if !filepath.IsAbs(spCertPath) {
-			spCertPath = filepath.Join(baseDir, spCertPath)
-		}
-	}
-	// Load the private key and the certificate
-	cert, err := tls.LoadX509KeyPair(spCertPath, spKeyPath)
+	cert, err := loadSPKeyPair(&appCfg.SAML)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errSamlSPKeyPair, err)
 	}
@@ -358,6 +341,31 @@ func prepareSaml(appCfg *config.AppConfig) (*samlSetup, error) {
 	return &samlSetup{cfg: *appCfg, mode: mode, url: *parsedSpURL, cert: cert}, nil
 }
 
+// loadSPKeyPair loads the key and the certificate of this server. They are optional: with
+// neither setting, the IdP cannot encrypt its answers, and the certificate is nil.
+func loadSPKeyPair(cfg *config.SAMLConfig) (tls.Certificate, error) {
+	spKeyPath, spCertPath := cfg.SPKeyFile, cfg.SPCertFile
+	if spKeyPath == "" && spCertPath == "" {
+		key, err := samlProcessKey()
+		return tls.Certificate{PrivateKey: key}, err
+	}
+	if spKeyPath == "" || spCertPath == "" {
+		return tls.Certificate{}, errors.New("sp_key_file and sp_cert_file go together: set both, or none")
+	}
+	// Relative paths start next to the executable.
+	exePath, err := utils.ExePath()
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	if !filepath.IsAbs(spKeyPath) {
+		spKeyPath = filepath.Join(filepath.Dir(exePath), spKeyPath)
+	}
+	if !filepath.IsAbs(spCertPath) {
+		spCertPath = filepath.Join(filepath.Dir(exePath), spCertPath)
+	}
+	return tls.LoadX509KeyPair(spCertPath, spKeyPath)
+}
+
 // build constructs the middleware that trusts the given metadata.
 func (s *samlSetup) build(metadata samlMetadata) (*SamlBuild, error) {
 	samlMiddleware, err := samlsp.New(samlsp.Options{
@@ -365,7 +373,7 @@ func (s *samlSetup) build(metadata samlMetadata) (*SamlBuild, error) {
 		Key:            s.cert.PrivateKey.(crypto.Signer),
 		Certificate:    s.cert.Leaf,
 		IDPMetadata:    metadata.entity,
-		CookieName:     "saml_session",
+		CookieName:     samlSessionCookie,
 		CookieSameSite: http.SameSiteNoneMode,
 	})
 	if err != nil {
