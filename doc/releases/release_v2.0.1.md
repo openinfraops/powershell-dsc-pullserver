@@ -47,6 +47,20 @@ Migration `0006_v2_0_1` only records the version `2.0.1`. As with every migratio
 the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the database before
 the upgrade**: you need that copy to go back to 2.0.0.
 
+## Known limit: one configuration per node with the rings
+
+The deployment rings follow only one configuration per node: the first one in alphabetical order
+([#37](https://github.com/openinfraops/powershell-dsc-pullserver/issues/37)). A new version of another
+one is not validated ring after ring. A server that links one configuration to each node is not
+concerned. This query on the database gives the nodes concerned:
+
+```sql
+SELECT agent_id, COUNT(*) FROM agent_configurations
+GROUP BY agent_id HAVING COUNT(*) > 1;
+```
+
+See "One configuration per node" in `doc/dscpull/rollout.md`.
+
 ## Planned for 2.0.3: API tokens will expire
 
 Nothing changes in 2.0.1. From 2.0.3, **every API token will have an expiry date**
