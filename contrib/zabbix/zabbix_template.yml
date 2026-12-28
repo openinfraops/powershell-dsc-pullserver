@@ -584,6 +584,55 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
+        # --- Errors of the server (needs 2.0.1). rate() accepts the counter going back to 0 at a restart. ---
+        - uuid: 9bff283de1d448108e01111c98d97075
+          name: 'DSC - HTTP 500 responses'
+          type: DEPENDENT
+          key: dsc.metrics.http_responses_500
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_http_responses_total{code="500"}'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 91bb07c16cf1499891766448cb9cac63
+              expression: 'rate(/Template - DSC Console/dsc.metrics.http_responses_500,15m)>0'
+              name: 'WARNING - DSC server errors (HTTP 500)'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 2886c2e5a5e648bd822d68c0d36f777f
+          name: 'DSC - HTTP 503 responses'
+          type: DEPENDENT
+          key: dsc.metrics.http_responses_503
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_http_responses_total{code="503"}'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 54a09e3bc78249fcaae53d382cf066b7
+              expression: 'rate(/Template - DSC Console/dsc.metrics.http_responses_503,15m)>0'
+              name: 'HIGH - DSC server unavailable for requests (HTTP 503)'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
       discovery_rules:
         - uuid: b3c603ee88fb44478805227243d2852b
           name: 'DSC Agent Discovery'

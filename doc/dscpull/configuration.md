@@ -223,7 +223,23 @@ Prometheus text format, protected by a token in the `Authorization` header:
 
 Without a valid token, the answer is `401`. The `?token=<token>` query form is not accepted: it would leak the credential into access and proxy logs.
 
-The endpoint reports the build version, database/network health, node counts by compliance state, the number of nodes pending a reboot and flagged in a reboot loop, the stalest node last-report age, the last/next run of each scheduler task, the `401`/`403` HTTP response counters, the web TLS certificate expiry and release-update state. **It exposes no node names or secrets** (only build version, compliance states, scheduler task keys and task statuses).
+The endpoint reports the build version, database/network health, node counts by compliance state, the number of nodes pending a reboot and flagged in a reboot loop, the stalest node last-report age, the last/next run of each scheduler task, the HTTP responses by status code, the web TLS certificate expiry and release-update state. **It exposes no node names or secrets** (only build version, compliance states, scheduler task keys and task statuses).
+
+`dsc_http_responses_total` has one line per HTTP code returned by the console, the API and the DSC port since the start of the server:
+
+```text
+dsc_http_responses_total{code="200"} 15230
+dsc_http_responses_total{code="401"} 3
+dsc_http_responses_total{code="403"} 0
+dsc_http_responses_total{code="500"} 2
+dsc_http_responses_total{code="503"} 0
+```
+
+- `401`, `403`, `500` and `503` are always present, even at 0. Another code appears after its first response.
+- `500` means that the server failed, for example on a report that it could not store. `503` means that it could not read its database.
+- Filter on `code` in your queries: without a filter, the sum counts every response. Before 2.0.1, only `401` and `403` were present.
+
+For example, a Prometheus alert on the errors of the server: `sum(increase(dsc_http_responses_total{code=~"500|503"}[15m])) > 0`.
 
 ```bash
 # Scrape with a dedicated token (set web_ui.metrics_token in config.json)

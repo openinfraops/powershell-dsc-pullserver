@@ -110,6 +110,17 @@ The `/metrics` endpoint also exposes process-level database connection-pool gaug
 
 These gauges are emitted whether or not the database is reachable, so they are a reliable signal for pool saturation (idle = 0, in-use = max) and for connection starvation (a growing wait count).
 
+### HTTP responses (`dsc_http_responses_total`)
+
+This metric counts the responses of the console, the API and the DSC port since the start of the server, with one line per HTTP code. The template follows two of them:
+
+| Item (Zabbix key) | Prometheus metric | Description |
+| --- | --- | --- |
+| `dsc.metrics.http_responses_500` | `dsc_http_responses_total{code="500"}` | The server failed, for example a report that could not be stored |
+| `dsc.metrics.http_responses_503` | `dsc_http_responses_total{code="503"}` | The server could not read its database, so a node or a user got no answer |
+
+> These two items need a server **2.0.1** or later. An older server does not give these lines, and Zabbix shows the items as "Not supported". A template that is already imported has to be imported again to get them.
+
 ### Host macros
 
 The template declares two empty host macros that **must** be set on the host (or host group) where the template is linked:
@@ -125,11 +136,15 @@ The template declares two empty host macros that **must** be set on the host (or
 
 ### Triggers
 
-The template ships triggers for console health, nodes stuck in a reboot loop, expired/expiring node certificates, web TLS certificate expiry, stale node reports, and database connection-pool health:
+The template ships triggers for console health, nodes stuck in a reboot loop, expired/expiring node certificates, web TLS certificate expiry, stale node reports, errors of the server, and database connection-pool health:
 
 - `HIGH - DSC DB pool exhausted` — fires when `in_use >= max_open` (pool saturated).
 - `WARNING - DSC DB pool connection wait` — fires when the wait counter changes within 5m.
 - `WARNING - DSC DB pool saturated` — fires when `idle = 0` for 5m while connections are in use.
+- `WARNING - DSC server errors (HTTP 500)` — fires when the server answered `500` in the last 15m. The reason is in its log.
+- `HIGH - DSC server unavailable for requests (HTTP 503)` — fires when the server answered `503` in the last 15m. Check the database.
+
+The last two resolve by themselves after 15m without a new error. A restart of the server, which puts the counters back to 0, does not fire them.
 
 It also ships a per-task trigger prototype, created by `DSC Scheduler Task Discovery`, that fires `HIGH - DSC scheduler task {#TASK_DISPLAY} failed` whenever a task's last status is `error`.
 
