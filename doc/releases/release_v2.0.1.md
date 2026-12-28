@@ -73,6 +73,11 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **A click on "Run" is no longer lost.** The Scheduler page draws its table again every
   second. A click was ignored when the button was replaced between the press and the release
   of the mouse. The table is now drawn only when something changed, and never during a click.
+- **With deployment rings, a node compiled alone no longer gets a commit that no ring validated**
+  (#53). After a change of its certificate or of its tags, or with "Recompute configuration", a node
+  was compiled from the latest pushed commit. It is now compiled from the last commit that the
+  synchronisation imported. Without rings, nothing changes. When the periodic synchronisation is
+  off, press "Run" on the Scheduler page to publish a commit.
 - **A module still in use can no longer be deleted** (#72, #89, thanks to @Anshieee). The server
   names the configurations that need it. The name and the version of a module are read from
   the MOF whatever the order of its properties, which PowerShell 7 changes at each compilation.
@@ -135,6 +140,7 @@ Thank you to the contributors of this version:
 - `.gitignore`
 - `build/version.json`
 - `cmd/go-dsc-pull/main.go`
+- `doc/dscpull/configuration-repo.md`
 - `frontend-tests/login.test.js`
 - `frontend-tests/scheduler.test.js`
 - `frontend-tests/token_notice.test.js`
@@ -164,11 +170,16 @@ Thank you to the contributors of this version:
 - `internal/auth/saml_metadata.go`
 - `internal/auth/saml_startup_test.go`
 - `internal/config/appconfig_types.go`
+- `internal/dsc/agent_config_compile.go`
+- `internal/dsc/agent_config_compile_test.go`
 - `internal/dsc/getdscaction_helpers.go`
 - `internal/platform/monitor/monitor.go`
 - `internal/routes/saml_single_use_test.go`
 - `internal/routes/web_routes.go`
 - `internal/schema/user.go`
+- `internal/service/configuration_repo.go`
+- `internal/service/configuration_repo_commit_test.go`
+- `internal/service/configuration_repo_imported.go`
 - `internal/store/configuration_model.go`
 - `internal/store/configuration_usage_test.go`
 - `internal/store/migrate_out_test.go`
@@ -182,4 +193,5 @@ Thank you to the contributors of this version:
 - `internal/store/mssql_integration_test.go`
 - `internal/store/nodestore.go`
 - `internal/store/rc3_review_test.go`
+- `internal/store/rollout.go`
 - `internal/store/upgrade_matrix_test.go`

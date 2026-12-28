@@ -56,6 +56,11 @@ type ConfigurationRepoConfig struct {
 	// ImportedCommit records which commit was fully imported. When nil, a commit
 	// counts as done as soon as it has been fetched.
 	ImportedCommit ImportedCommitStore
+	// NodeFromImportedCommit compiles a single node from ImportedCommit instead of the
+	// latest commit of the branch. It is set when the deployment rings are enabled: a
+	// commit must not reach a node before the rings upstream. A complete
+	// synchronisation ignores it.
+	NodeFromImportedCommit bool
 }
 
 // ImportedCommitStore persists the last commit whose configurations were all
@@ -432,6 +437,11 @@ func syncAndCompile(config ConfigurationRepoConfig, names []string, nodeName str
 	if err := initImportedCommit(config.ImportedCommit, repoDir); err != nil {
 		return nil, "", err
 	}
+	singleNode := nodeName != "" || len(tags) > 0
+	if singleNode && config.NodeFromImportedCommit {
+		compiled, err := compileImportedCommit(config, names, nodeName, tags, certDER, repoDir)
+		return compiled, "", err
+	}
 	logs.Infof("[CONFIGURATION REPO] Git sync started; branch=%q directory=%q", config.Branch, repoDir)
 	gitContext, cancelGit := context.WithTimeout(context.Background(), configurationGitSyncTimeout)
 	defer cancelGit()
@@ -441,7 +451,7 @@ func syncAndCompile(config ConfigurationRepoConfig, names []string, nodeName str
 	}
 	logs.Infof("[CONFIGURATION REPO] Git sync completed")
 	commit := ""
-	if nodeName == "" && len(tags) == 0 {
+	if !singleNode {
 		due := gitChanged
 		if config.ImportedCommit != nil {
 			head, headErr := checkoutCommit(repoDir)

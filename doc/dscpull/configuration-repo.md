@@ -72,15 +72,38 @@ The sync flow:
 > for the others. A node skipped by the compiler script itself (a warning, exit
 > code 0) is not retried.
 >
-> **With deployment rings**, two cases can bypass the validation of an upstream ring:
->
-> - some nodes of an upstream ring fail to compile: the other rings still get the new
->   version ([#56](https://github.com/openinfraops/powershell-dsc-pullserver/issues/56)). Check the warnings of the synchronisation before you approve a ring;
-> - a single node is compiled (certificate change, tag change, "Recompute configuration"):
->   it is compiled from the latest pushed commit ([#53](https://github.com/openinfraops/powershell-dsc-pullserver/issues/53)). Push a commit only when it is
->   ready for every ring, or synchronise right after the push.
+> **With deployment rings**, one case can bypass the validation of an upstream ring: when
+> some of its nodes fail to compile, the other rings still get the new version
+> ([#56](https://github.com/openinfraops/powershell-dsc-pullserver/issues/56)). Check the
+> warnings of the synchronisation before you approve a ring.
 >
 > To match this, the **node compilation context is resolved lazily** on the scheduled worker: each node's properties/tags (`Node properties resolved`) are read **only when the repository has changed and a compilation is about to run**. When the repository is up to date (the common case), the periodic worker makes **no** per-node resolution pass.
+
+### Which commit a single node gets
+
+A node is also compiled alone: when its certificate changes, when its tags change, when it
+enrols, or with "Recompute configuration".
+
+| Deployment rings | Commit used |
+|---|---|
+| Enabled | The last commit that the synchronisation imported (2.0.1). A commit pushed since then waits for the next synchronisation, so that it goes through the rings |
+| Disabled | The latest commit of the branch |
+
+With the rings enabled:
+
+- To publish a new commit, let the synchronisation run, or press **Run** on the Scheduler page.
+  This is the only way when the periodic synchronisation is off.
+- A node whose configuration only exists in a newer commit is compiled by the next
+  synchronisation, not at once.
+- The Git server is not contacted when the local copy holds the commit. When the local copy is
+  already on a newer commit, after an import that failed, the imported one is written to a
+  temporary directory, without a `.git` directory: a compiler script must not need it.
+- When the compilation is not possible, the node stays marked for recompilation and the reason
+  is in the log. This happens before the first import, or when the history of the branch was
+  rewritten and the local copy deleted. Run the synchronisation.
+
+> **A ring that is closed stays closed.** A MOF encrypted again for a new certificate is a new
+> version. The node only gets it once its ring opens.
 
 ### When the synchronisation stays in error
 
@@ -95,8 +118,8 @@ history of the task, on the Scheduler page:
 | The branch to synchronise was changed | `checkout branch "prod": reference not found` |
 | A file of the local copy was changed by hand | `fast-forward branch "main": worktree contains unstaged changes` |
 
-Until it is fixed, no new commit is imported and no node can be compiled again. The nodes
-keep the configuration that the server already has.
+Until it is fixed, no new commit is imported. Without deployment rings, no node can be compiled
+again either. The nodes keep the configuration that the server already has.
 
 **To fix it**, delete the local copy: the server clones the repository again.
 

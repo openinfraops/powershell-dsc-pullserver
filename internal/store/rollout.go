@@ -608,6 +608,10 @@ func gateErrorDecision(groupName, context string, err error) GateDecision {
 		Reason: fmt.Sprintf("gate evaluation error (%s): %v", context, err)}
 }
 
+// RolloutSwitch reads the global "deploy by group" master switch. Unlike
+// RolloutEnabled, it returns the error, for a caller that must not take it for "off".
+func RolloutSwitch(database *sql.DB) (bool, error) { return rolloutEnabled(database) }
+
 // RolloutEnabled reports whether the global "deploy by group" master switch is
 // on. Exported wrapper for the handlers. On a real evaluation error it returns
 // false (the callers must not treat a failure to read the switch as "off").

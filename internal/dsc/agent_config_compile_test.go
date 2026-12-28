@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
 )
 
@@ -80,5 +81,26 @@ func TestTriggerNodeRecompilesAsyncBatch(t *testing.T) {
 	}
 	if got := needsRecompile(t, db, "agent-2"); got != 0 {
 		t.Fatalf("needs_recompile for agent-2 = %d, want 0", got)
+	}
+}
+
+// With the deployment rings, a node compiled alone must not get a commit that the rings
+// upstream did not validate (#53).
+func TestNodeRepoConfigFollowsTheRings(t *testing.T) {
+	db := testutil.SetupMigratedDB(t)
+	for _, rings := range []bool{false, true} {
+		testutil.MustExec(t, db, `UPDATE dsc_settings SET group_deployment_enabled = ? WHERE id = 1`, rings)
+		cfg, err := nodeRepoConfig(db, store.ConfigurationRepoSettings{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.NodeFromImportedCommit != rings || cfg.ImportedCommit == nil {
+			t.Errorf("rings=%v: NodeFromImportedCommit=%v", rings, cfg.NodeFromImportedCommit)
+		}
+	}
+	// When the switch cannot be read, the node is not compiled.
+	db.Close()
+	if _, err := nodeRepoConfig(db, store.ConfigurationRepoSettings{}); err == nil {
+		t.Error("the error is not returned")
 	}
 }
