@@ -75,30 +75,50 @@ func (f *moduleUploadFlow) readUpload() bool {
 	return true
 }
 
-// storeZip keeps native DSC archives byte-for-byte after metadata validation.
-func (f *moduleUploadFlow) storeZip(name, version string) {
-	slog.Debug(fmt.Sprintf("[DEBUG] Zip size: %d", len(f.nupkgBytes)))
-	slog.Debug(fmt.Sprintf("[DEBUG] name: %s, version: %s", name, version))
-	slog.Debug("[DEBUG] Checksum...")
-	sha := sha256.Sum256(f.nupkgBytes)
+// storeModule stores the archive of a module and answers the request. The success
+// message and the audit entry are only written once the module is stored.
+func (f *moduleUploadFlow) storeModule(name, version string, archive []byte, isZip bool) {
+	sha := sha256.Sum256(archive)
 	checksum := strings.ToUpper(fmt.Sprintf("%x", sha[:]))
-	slog.Debug("[DEBUG] DB insert...")
-	_, err := f.db.Exec(`INSERT INTO modules (name, version, checksum, zip_blob) VALUES (?, ?, ?, ?)`, name, version, checksum, f.nupkgBytes)
-	// Audit log for zip upload
-	if err == nil {
-		user := currentUserEmail(f.r, f.db)
-		// Try to load driver name for audit
-		driverName := config.Current.Database.Driver
-		if driverName != "" {
-			// Insert audit log (uses the same InsertAudit path as the .nupkg case,
-			// so the entry matches the real `audit` table schema).
-			_ = store.InsertAudit(f.db, driverName, user, "create", "module", fmt.Sprintf("Added module: %s v%s (zip)", name, version), "")
-		}
-		f.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintf(f.w, "Module %s v%s uploaded and processed as zip.\n", name, version)
+	slog.Debug("[MODULE] Storing", "name", name, "version", version, "size", len(archive))
+	if _, err := f.db.Exec(`INSERT INTO modules (name, version, checksum, zip_blob) VALUES (?, ?, ?, ?)`, name, version, checksum, archive); err != nil {
+		f.storageError(name, version, err)
 		return
 	}
+	format, message := "nupkg", "uploaded and processed."
+	if isZip {
+		format, message = "zip", "uploaded and processed as zip."
+	}
+	if driverName := config.Current.Database.Driver; driverName != "" {
+		_ = store.InsertAudit(f.db, driverName, currentUserEmail(f.r, f.db), "create", "module", fmt.Sprintf("Added module: %s v%s (%s)", name, version, format), "")
+	}
+	f.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	fmt.Fprintf(f.w, "Module %s v%s %s\n", name, version, message)
+}
+
+// storageError logs the reason and answers that the module was not stored.
+func (f *moduleUploadFlow) storageError(name, version string, err error) {
+	slog.Error("[MODULE] Could not store the module", "name", name, "version", version, "error", err)
 	http.Error(f.w, "Could not store module", http.StatusInternalServerError)
+}
+
+// repackModule builds the archive that the nodes download from the files of a .nupkg.
+func repackModule(moduleFiles map[string][]byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zipWriter := zip.NewWriter(&buf)
+	for path, data := range moduleFiles {
+		fileW, err := zipWriter.Create(path)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := fileW.Write(data); err != nil {
+			return nil, err
+		}
+	}
+	if err := zipWriter.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // readModuleFiles opens the zip archive, iterates its entries (skipping
@@ -211,42 +231,22 @@ func (f *moduleUploadFlow) processUpload() {
 	// Check whether the module already exists
 	var count int
 	err := f.db.QueryRow(`SELECT COUNT(*) FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&count)
-	if err == nil && count > 0 {
+	if err != nil {
+		f.storageError(name, version, err)
+		return
+	}
+	if count > 0 {
 		http.Error(f.w, "This module and version already exist.", http.StatusConflict)
 		return
 	}
-	if isZip {
-		f.storeZip(name, version)
-		return
+	archive := f.nupkgBytes // a .zip is stored unchanged
+	if !isZip {
+		if archive, err = repackModule(moduleFiles); err != nil {
+			f.storageError(name, version, err)
+			return
+		}
 	}
-	slog.Debug("[DEBUG] Rezip DSC format...")
-	var buf bytes.Buffer
-	zipWriter := zip.NewWriter(&buf)
-	//dscRoot := version
-	for path, data := range moduleFiles {
-		// Put all files in the root folder NomModule_Version/Version/
-		//newPath :=  dscRoot + "/" + path
-		fileW, _ := zipWriter.Create(path)
-		fileW.Write(data)
-	}
-	zipWriter.Close()
-	zipBytes := buf.Bytes()
-	// (Removed the temporary zip backup)
-	slog.Debug(fmt.Sprintf("[DEBUG] Number of extracted files: %d, zipBytes size: %d", len(moduleFiles), len(zipBytes)))
-	slog.Debug("[DEBUG] Checksum...")
-	sha := sha256.Sum256(zipBytes)
-	checksum := strings.ToUpper(fmt.Sprintf("%x", sha[:]))
-	slog.Debug("[DEBUG] DB insert...")
-	_, err = f.db.Exec(`INSERT INTO modules (name, version, checksum, zip_blob) VALUES (?, ?, ?, ?)`, name, version, checksum, zipBytes)
-	f.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	fmt.Fprintf(f.w, "Module %s v%s uploaded and processed.\n", name, version)
-	// Audit log for nupkg upload
-	user := currentUserEmail(f.r, f.db)
-	// Try to load driver name for audit
-	driverName := config.Current.Database.Driver
-	if driverName != "" {
-		_ = store.InsertAudit(f.db, driverName, user, "create", "module", fmt.Sprintf("Added module: %s v%s (nupkg)", name, version), "")
-	}
+	f.storeModule(name, version, archive, isZip)
 }
 
 // ModuleUploadHandler handles the upload of a DSC module (nupkg or native zip),

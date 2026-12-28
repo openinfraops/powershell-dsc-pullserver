@@ -61,6 +61,9 @@ revoke those you no longer need on your profile page.
   could take the version of a dependency, or keep a comment in it, and the nodes then received a
   `404`. A manifest in UTF-16 is accepted. So are the archives made by Windows PowerShell 5.1, with
   `\` in their paths, and by `tar`, with `./`.
+- **An upload that fails is no longer announced as a success** (#59). When the database refused a
+  module, the server answered `200` and wrote an audit entry. It now answers `500`, and logs the
+  reason.
 - **A click on "Run" is no longer lost.** The Scheduler page draws its table again every
   second. A click was ignored when the button was replaced between the press and the release
   of the mouse. The table is now drawn only when something changed, and never during a click.

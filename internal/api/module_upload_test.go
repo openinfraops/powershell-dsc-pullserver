@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -357,5 +358,38 @@ func TestModuleUploadDotSlashEntries(t *testing.T) {
 				t.Fatalf("stored %d modules, want %d", n, stored)
 			}
 		})
+	}
+}
+
+// When the database refuses the module, the server must not say that it is stored.
+func TestModuleUploadStorageError(t *testing.T) {
+	for _, tc := range []struct{ name, statement string }{
+		{"insertion", `CREATE TRIGGER refuse BEFORE INSERT ON modules BEGIN SELECT RAISE(ABORT, 'disk full'); END`},
+		{"duplicate check", `DROP TABLE modules`},
+	} {
+		for _, file := range []string{"Fail_1.0.nupkg", "Fail_1.0.zip"} {
+			t.Run(tc.name+" "+file, func(t *testing.T) {
+				db := setupMigratedAPI(t)
+				_, token := seedUser(t, db, "admin@x.local", "admin")
+				if _, err := db.Exec(tc.statement); err != nil {
+					t.Fatal(err)
+				}
+				w := httptest.NewRecorder()
+				ModuleUploadHandler(db)(w, moduleUploadRequest(t, token, file, makeModuleZip(t, map[string]string{"Fail.psd1": psd1("1.0")})))
+				if w.Code != http.StatusInternalServerError {
+					t.Errorf("status %d, want 500", w.Code)
+				}
+				if body := w.Body.String(); strings.Contains(body, "processed") || strings.Contains(body, "disk full") {
+					t.Errorf("body: %q", body)
+				}
+				var audits int
+				if err := db.QueryRow(`SELECT COUNT(*) FROM audit WHERE target = 'module'`).Scan(&audits); err != nil {
+					t.Fatal(err)
+				}
+				if audits != 0 {
+					t.Errorf("%d audit entries for a module that is not stored", audits)
+				}
+			})
+		}
 	}
 }
