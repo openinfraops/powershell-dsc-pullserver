@@ -92,12 +92,7 @@ func UpdateLastLogon(db *sql.DB, userId interface{}, ip string) error {
 // TouchLastLogon updates last_logon_date without creating an audit entry.
 // Useful for token-based auth where this path may be called frequently.
 func TouchLastLogon(db *sql.DB, userId interface{}) error {
-	appCfg, err := config.LoadAppConfig("config.json")
-	if err != nil {
-		slog.Error(fmt.Sprintf("[ERROR] Could not load app config: %v", err))
-		return err
-	}
-	_, err = db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", NowValue(appCfg.Database.Driver), userId)
+	_, err := db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", NowValue(currentDriver()), userId)
 	return err
 }
 

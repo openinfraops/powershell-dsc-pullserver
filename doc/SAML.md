@@ -103,7 +103,7 @@ The copy is only used for the URL it was downloaded from. A warning in the log g
 
 > **The copy never expires.** If the IdP withdraws a compromised certificate while the server cannot reach it, the server goes on trusting that certificate. In that case, disable SAML, or delete `saml_idp_metadata.json` and restart.
 
-The service account needs the right to write in the folder of `config.json` to keep the copy. Otherwise a warning is logged and SAML works without it.
+The service account needs the right to write in the folder of `config.json` to keep the copy. Otherwise a warning is logged and SAML works without it. The same right lets the server replace `config.json` in one step when you save a page of the console (2.0.1).
 
 ### Server without access to the Internet
 
