@@ -6,9 +6,11 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
 
 ## API changes
 
-- Module uploads read the root manifest with a valid ModuleVersion. Resource files are allowed.
-  Multiple valid manifests or invalid versions return HTTP 400. Only ZIPs without root .psd1
-  files fall back to Name_1.2.zip. Versions require two to four numeric components.
+- `POST /api/v1/modules/upload` reads the version in the manifest at the root of the archive, for a
+  `.zip` too, and answers `400` when it is not made of two to four numbers. A `.zip` without a
+  `.psd1` at the root takes its version from its file name, such as `Name_1.2.zip`.
+- A `.zip` is now checked like a `.nupkg`: unsafe paths are refused, and it can have up to 1000
+  entries, 20 MiB per file and 64 MiB once decompressed. A larger one was accepted before.
 - `DELETE /api/v1/modules/delete` answers `409` when a current configuration still needs the
   module.
 - `POST /api/v1/configuration_models` answers `400` when the file is empty or is not a compiled
@@ -30,8 +32,9 @@ metric without a filter on `code` now counts every response.
 
 ## Upgrade
 
-Existing module versions are unchanged. Compare them with the original manifests. Keep a copy
-of the archive before deleting and uploading an incorrectly versioned module again.
+**Check the versions of the modules already stored** (#71): they do not change. Compare the Modules
+page with the original manifests. When a version is wrong, upload the module again with 2.0.1, then
+delete the wrong version. Keep a copy of the archive first.
 
 Migration `0006_v2_0_1` only records the version `2.0.1`: the schema does not change. As with
 every migration, the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the
@@ -54,8 +57,10 @@ revoke those you no longer need on your profile page.
 
 ## Changes
 
-- Module uploads ignore dependency versions and comments (#71) and accept Windows PowerShell
-  archive separators. Native ZIP files are stored unchanged.
+- **The version of an uploaded module is the right one** (#71, #96, thanks to @kaz004). The server
+  could take the version of a dependency, or keep a comment in it, and the nodes then received a
+  `404`. A manifest in UTF-16 is accepted. So are the archives made by Windows PowerShell 5.1, with
+  `\` in their paths, and by `tar`, with `./`.
 - **A click on "Run" is no longer lost.** The Scheduler page draws its table again every
   second. A click was ignored when the button was replaced between the press and the release
   of the mouse. The table is now drawn only when something changed, and never during a click.
@@ -100,6 +105,7 @@ revoke those you no longer need on your profile page.
 Thank you to the contributors of this version:
 
 - [@Anshieee](https://github.com/Anshieee): #87, #88, #89, #91, #92
+- [@kaz004](https://github.com/kaz004): #96
 - [@MohitXCode](https://github.com/MohitXCode): #73
 
 ## Impacted files

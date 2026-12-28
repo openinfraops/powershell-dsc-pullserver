@@ -78,7 +78,7 @@ not repeat them.
 | `POST /rollout/gates/{id}/unapprove` | There is no approval to cancel, or a node already received the version | – |
 | `POST /agents/{id}/approve-reregistration` | The node presented another certificate since | Read the new certificate and approve again |
 | `PUT /dsc/settings` | The change would quarantine nodes, or concerns SAML accounts with a mutable identifier | Send the confirmation count given in the answer |
-| `POST /modules/upload` (`.nupkg`) | This module and version already exist | Delete it first, or upload another version |
+| `POST /modules/upload` | This module and version already exist | Delete it first, or upload another version |
 
 ### Codes of each route
 
@@ -722,7 +722,12 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ## Modules
 
 ### POST `/api/v1/modules/upload`
-- **Admin only.** Upload a PowerShell module.
+- **Admin only.** Upload a PowerShell module. Multipart form, with a `.nupkg` or a `.zip` in the field `nupkg`. A `.zip` is stored unchanged.
+- The name and the version come from the manifest (`.psd1`) at the root of the archive. The version must be written as a text of two to four numbers, such as `1.2.3`: PowerShell is never executed. Other `.psd1` files at the root, such as translated messages, are ignored.
+- A `.zip` without a `.psd1` at the root takes them from its file name, cut at the last `_`: `My_Mod_1.0.zip` gives `My_Mod` in version `1.0`.
+- `400` when the version is missing or invalid, when several manifests at the root have a version, or when a path in the archive is absolute, contains `..` or `:`, or is present twice. Nothing is stored.
+- `400` too when the archive has more than 1000 entries, a file of more than 20 MiB, or more than 64 MiB once decompressed.
+- `409` when this module and version already exist.
 
 ### GET `/api/v1/modules`
 - List available modules.

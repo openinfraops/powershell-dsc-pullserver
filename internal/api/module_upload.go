@@ -124,7 +124,11 @@ func (f *moduleUploadFlow) readModuleFiles() (map[string][]byte, string, string,
 	var totalDecompressed int64
 	for _, file := range zipReader.File {
 		// Windows PowerShell 5.1 uses backslashes in Compress-Archive entries.
-		name := strings.ReplaceAll(file.Name, "\\", "/")
+		// "tar -a -c -f module.zip ." starts each name with "./", and adds "./" itself.
+		name := strings.TrimPrefix(strings.ReplaceAll(file.Name, "\\", "/"), "./")
+		if name == "" && file.Name != "" {
+			continue
+		}
 		// Reject dangerous entry names (directory traversal).
 		if unsafeZipEntryName(name) {
 			http.Error(f.w, "Archive contains an unsafe entry name", http.StatusBadRequest)
