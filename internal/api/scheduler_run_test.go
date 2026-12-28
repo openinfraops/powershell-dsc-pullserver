@@ -134,3 +134,51 @@ func TestTaskListNeverMissesTheOutcome(t *testing.T) {
 		}
 	}
 }
+
+// "Stop" ends the synchronisation, says who asked in the audit log, and is refused when
+// there is nothing to stop.
+func TestStopSynchronisation(t *testing.T) {
+	db := testutil.SetupMigratedDB(t)
+	old := config.Current
+	defer func() { config.Current = old }()
+	config.Current = &config.AppConfig{Database: config.DBConfig{Driver: "sqlite"}}
+	const task = schedulerTaskConfigurationRepoSync
+	stop := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		SchedulerStopConfigurationRepoAPIHandler(db)(rec, httptest.NewRequest(http.MethodPost, "/stop", nil))
+		return rec
+	}
+	if rec := stop(); rec.Code != http.StatusConflict {
+		t.Fatalf("nothing runs: %d, want 409", rec.Code)
+	}
+
+	ready, gate := make(chan struct{}), make(chan struct{})
+	startManualTask(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/run", nil), db, task, func(string) (string, error) {
+		_, finish := service.StoppableRun(task)
+		close(ready)
+		<-gate
+		return "", finish()
+	})
+	<-ready
+	if got := listedTask(t, db, task); !got.CanStop || got.Stopping {
+		t.Fatalf("before the stop: %+v", got)
+	}
+	for i := 0; i < 2; i++ { // the second click changes nothing
+		if rec := stop(); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"status":"stopping"`) {
+			t.Fatalf("stop %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	if got := listedTask(t, db, task); got.CanStop || !got.Stopping {
+		t.Fatalf("after the stop: %+v", got)
+	}
+	close(gate)
+	if got := waitForTask(t, db, task); got.LastStatus != "cancelled" || got.LastMessage != "Stopped by an administrator" {
+		t.Fatalf("outcome: %+v", got)
+	}
+	if n := countRows(t, db, `SELECT COUNT(*) FROM audit WHERE action = 'stop' AND target = 'scheduler_task'`); n != 1 {
+		t.Errorf("%d audit lines for the stop, want 1", n)
+	}
+	if n := countRows(t, db, `SELECT COUNT(*) FROM scheduler_task_runs WHERE status = 'cancelled'`); n != 1 {
+		t.Errorf("%d cancelled runs in the history, want 1", n)
+	}
+}

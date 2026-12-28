@@ -240,7 +240,7 @@ type RecompileTarget struct {
 // TriggerNodeRecompilesAsync recompiles several nodes in a single background
 // goroutine, sequentially, so a bulk tag operation that releases N nodes does not
 // spawn N goroutines (F1). Compilation is already serialized by
-// configurationRepoSyncMu. The pool is injected by the caller (OPT6/F24).
+// configurationRepoSlot. The pool is injected by the caller (OPT6/F24).
 func TriggerNodeRecompilesAsync(dbConn *sql.DB, targets []RecompileTarget) {
 	recompileAllAsync(dbConn, targets, compileNodeConfig)
 }

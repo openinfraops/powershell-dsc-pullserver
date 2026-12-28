@@ -13,6 +13,7 @@ This page describes how the DSC Pull Server syncs a **Git-backed configuration r
 | `GET` | `/api/v1/scheduler/config` | Read the scheduler + configuration-repo settings (admin) |
 | `PUT` | `/api/v1/scheduler/config` | Save the scheduler + configuration-repo settings (admin) |
 | `POST` | `/api/v1/scheduler/configuration-repo/run` | Start a manual sync + compile in the background (admin). Answers `202`, or `409` when a sync is already running |
+| `POST` | `/api/v1/scheduler/configuration-repo/stop` | Stop the sync that is running (admin, 2.0.1). Answers `202`, or `409` when there is nothing to stop |
 | `GET` | `/api/v1/scheduler/tasks` | List scheduled background tasks (read-only, any authenticated user) |
 | `GET` | `/api/v1/scheduler/tasks/{task}/history` | Task execution history (read-only, any authenticated user) |
 | `POST` | `/api/v1/scheduler/index-maintenance/run` | Trigger a manual index optimization (admin). SQLite: `PRAGMA optimize` + `REINDEX` (and `VACUUM` if `index_maintenance_vacuum` is set); MSSQL: online `REORGANIZE`. |
@@ -116,6 +117,19 @@ characters of its SHA-256 and, since 2.0.1, the commit that it was compiled from
 - A MOF sent by hand has no commit.
 - The commit of the MOFs published before 2.0.1 is not known. It is filled in when the
   synchronisation compiles them again and gives the same MOF.
+
+### Stop a synchronisation
+
+While a synchronisation runs, manual or automatic, **Stop** replaces **Run** on the Scheduler page for
+an administrator (2.0.1).
+
+- The Git step and the compilation are interrupted, with the processes that the compiler started.
+- The import into the database is not: it is one transaction and must end. The button is not shown then.
+- Nothing is published. The run is shown as "Cancelled", and the audit log says who stopped it.
+- **The commit is compiled again by the next synchronisation.** The next automatic one starts after a
+  full interval. To keep a wrong commit from being published, correct it in the repository, or turn
+  the periodic synchronisation off.
+- A node that is compiled alone is not concerned.
 
 ### When the synchronisation stays in error
 

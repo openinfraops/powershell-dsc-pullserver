@@ -2,6 +2,7 @@ package app
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -524,6 +525,7 @@ func configurationRepoSyncTask(repoSettings store.ConfigurationRepoSettings) ser
 		Interval:    interval,
 		Run: func(dbConn *sql.DB, driver string) (string, error) {
 			runConfig := repoCfg
+			runConfig.StoppableAs(taskConfigurationRepoSync)
 			runConfig.ImportedCommit = store.ImportedCommitMarker{DB: dbConn}
 			// Compilation context resolution is lazy: the repository is
 			// synchronized first, and node properties are only resolved if the
@@ -543,6 +545,9 @@ func configurationRepoSyncTask(repoSettings store.ConfigurationRepoSettings) ser
 				return store.ImportCompiledConfigurationsAndAssign(dbConn, compiled, nodeAgentIDs)
 			}
 			changed, err := service.RunConfigurationRepoSync(runConfig, process)
+			if errors.Is(err, service.ErrTaskStopped) {
+				return "", err
+			}
 			if err != nil {
 				logs.Errorf("[CONFIGURATION REPO] %v", err)
 				return "", err

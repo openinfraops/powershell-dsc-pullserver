@@ -45,7 +45,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 > `agent.collision` entry is recorded instead of silently accepting the
 > overwrite. Both entries use the node itself as the actor (`node:<agent_id>`).
 >
-> **Re-registration policy (#87).** Every re-registration attempt of an
+> **Re-registration policy.** Every re-registration attempt of an
 > existing node, persistent or not, is recorded as an
 > `agent.reregistration` entry (actor `node:<agent_id>`) with the old and new
 > certificate thumbprint, the source IP, the mode and the outcome
@@ -72,10 +72,10 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Agent tag delete (single value or all)              | `tag.delete`                           | `agent`              |
 | Agent identity overwrite at registration            | `agent.overwrite`                      | `agent`              |
 | Agent node-name collision at registration           | `agent.collision`                      | `agent`              |
-| Agent re-registration attempt (#87)                 | `agent.reregistration`                 | `agent`              |
+| Agent re-registration attempt                       | `agent.reregistration`                 | `agent`              |
 | Agent set persistent flag (admin)                   | `agent.persistent`                     | `agent`              |
-| Agent apply persistent name rule (admin, #2)        | `agent.persistent_rule_apply`          | `agent`              |
-| Agent apply non-persistent name rule (admin, #2)    | `agent.non_persistent_rule_apply`      | `agent`              |
+| Agent apply persistent name rule (admin)            | `agent.persistent_rule_apply`          | `agent`              |
+| Agent apply non-persistent name rule (admin)        | `agent.non_persistent_rule_apply`      | `agent`              |
 | Agent approve re-registration (admin)               | `agent.approve_reregistration`         | `agent`              |
 | Agent reject re-registration (admin)                | `agent.reject_reregistration`          | `agent`              |
 | Agent replaced under the same name                  | `agent.identity_merge`                 | `agent`              |
@@ -92,7 +92,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Configuration (MOF) download by node               | `configuration.download`               | `configuration_model`|
 | Module download by node                            | `module.download`                      | `module`             |
 | Forced certificate rotation (admin)                | `agent.cert_rotation`                  | `agent`              |
-| Node-initiated certificate rotation (node, #4)      | `agent.certificate_rotation`           | `agent`              |
+| Node-initiated certificate rotation (node)          | `agent.certificate_rotation`           | `agent`              |
 | Registration field validation (lax mode only, v1.17) | `agent.register_validation`          | `agent`              |
 | Rollout gate forced (admin, v1.17)                  | `rollout.gate.force`                   | `group`              |
 | Rollout gate frozen manually (admin, v1.17)         | `rollout.gate.manual_freeze`           | `group`              |
@@ -201,10 +201,9 @@ Audit entries and the log file do **not** contain secrets:
 
 ## Review — gaps & follow-up issues
 
-The feature was reviewed against the points in [issue #95](https://github.com/openinfraops/powershell-dsc-pullserver/issues/95)
-(Document and review the audit trail). The gaps below were identified; each is
-tracked as a follow-up task under that issue. All of the gaps **#1–#9** have
-since been **resolved** on the `v1.11.0` branch.
+The audit trail was reviewed before 1.11.0, in the previous repository of the
+project. The gaps below were identified. All of the gaps **1 to 9** have since
+been **resolved** on the `v1.11.0` branch.
 
 ### 1. Failed logins are not audited — **resolved**
 Failed login attempts (unknown user, wrong password, password auth on a

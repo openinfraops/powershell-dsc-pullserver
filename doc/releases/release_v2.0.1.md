@@ -29,6 +29,9 @@ Fixes for 2.0.0.
   `applied_commit`.
 - `POST /api/v1/agents/{id}/recompile` answers `409` when no configuration repository is set. It
   answered `202` and compiled nothing. The bulk route counts these nodes as failed.
+- *Additive:* `POST /api/v1/scheduler/configuration-repo/stop` stops the synchronisation that is
+  running, and `GET /api/v1/scheduler/tasks` gives `can_stop` and `stopping` for each task. A run
+  that was stopped has the status `cancelled`.
 - *Additive:* `GET /api/v1/users` gives the number of active API tokens of each user, in
   `active_api_tokens`.
 - *Additive:* `GET` and `PUT /api/v1/saml/config` have an optional field `idp_metadata_file`. A
@@ -103,9 +106,6 @@ See "One configuration per node" in `doc/dscpull/rollout.md`.
 - `GET /health` answers `200` even when the database cannot be reached
   ([#79](https://github.com/openinfraops/powershell-dsc-pullserver/issues/79)). A load balancer has to read
   `status` in the answer, as the Zabbix template does.
-- A running synchronisation cannot be stopped from the console
-  ([#95](https://github.com/openinfraops/powershell-dsc-pullserver/issues/95)). It ends by itself after 5 minutes for
-  the Git step, or 30 minutes for the compilation.
 - `uninstall-windows.ps1 -KeepConfig` may stop halfway
   ([#60](https://github.com/openinfraops/powershell-dsc-pullserver/issues/60)). Copy `config.json` by hand before
   you uninstall.
@@ -141,6 +141,10 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **A click on "Run" is no longer lost.** The Scheduler page draws its table again every
   second. A click was ignored when the button was replaced between the press and the release
   of the mouse. The table is now drawn only when something changed, and never during a click.
+- **A running synchronisation can be stopped** (#95). On the Scheduler page, "Stop" replaces "Run" for
+  an administrator while the server reads the Git repository or compiles. Nothing is published, and
+  the next synchronisation compiles the commit again. A compilation that lasts too long is now
+  ended with all the processes that it started.
 - **With deployment rings, a node compiled alone no longer gets a commit that no ring validated**
   (#53). After a change of its certificate or of its tags, or with "Recompute configuration", a node
   was compiled from the latest pushed commit. It is now compiled from the last commit that the
@@ -343,3 +347,15 @@ Thank you to the contributors of this version:
 - `internal/store/rollout.go`
 - `internal/store/rollout_rc6_test.go`
 - `internal/store/upgrade_matrix_test.go`
+- `internal/api/scheduler_run_test.go`
+- `internal/app/main_tasks.go`
+- `internal/routes/testdata/route_access.csv`
+- `internal/service/process_tree_other.go`
+- `internal/service/process_tree_windows.go`
+- `internal/service/scheduler.go`
+- `internal/service/task_slot.go`
+- `internal/service/task_slot_test.go`
+- `internal/service/task_stop.go`
+- `internal/service/task_stop_test.go`
+- `internal/store/scheduler_history.go`
+- `doc/Audit.md`

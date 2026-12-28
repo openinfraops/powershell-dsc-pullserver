@@ -37,7 +37,8 @@ func TestStartTaskNowRefusesASecondRun(t *testing.T) {
 	if m := <-done; m != "ok" {
 		t.Fatalf("message = %q", m)
 	}
-	waitTaskSlot(task.Key)()
+	release, _ := waitTaskSlot(task.Key)
+	release()
 	if TaskRunning(task.Key) || !start() {
 		t.Fatal("the task must be free after its end")
 	}
@@ -52,7 +53,8 @@ func TestStartTaskNowSurvivesAPanic(t *testing.T) {
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err = %v", err)
 	}
-	waitTaskSlot(task.Key)()
+	release, _ := waitTaskSlot(task.Key)
+	release()
 	if TaskRunning(task.Key) {
 		t.Fatal("the task must be free after a panic")
 	}
@@ -85,7 +87,8 @@ func TestStartTaskNowSurvivesAPanicAroundTheTask(t *testing.T) {
 	run := func(*sql.DB, string) (string, error) { return "", nil }
 
 	StartTaskNow(ScheduledTask{Key: "slot-finish", Run: run}, nil, "sqlite", func() {}, func(string, error) { panic("finish") })
-	waitTaskSlot("slot-finish")()
+	release, _ := waitTaskSlot("slot-finish")
+	release()
 
 	func() {
 		defer func() { _ = recover() }()
@@ -94,4 +97,10 @@ func TestStartTaskNowSurvivesAPanicAroundTheTask(t *testing.T) {
 	if TaskRunning("slot-begin") {
 		t.Fatal("the slot is still taken after a failed start")
 	}
+}
+
+// freeSlot waits for the end of the run of a task.
+func freeSlot(key string) {
+	release, _ := waitTaskSlot(key)
+	release()
 }

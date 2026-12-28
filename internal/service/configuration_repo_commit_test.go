@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"encoding/binary"
+	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
@@ -34,7 +36,9 @@ type repoLab struct {
 	cfg       ConfigurationRepoConfig
 	marker    *memoryCommit
 	published map[string]string
-	commits   map[string]string // commit given with each MOF
+	commits   map[string]string                   // commit given with each MOF
+	holdFlag  string                              // while this file exists, the compiler never ends
+	onGit     atomic.Pointer[func(*http.Request)] // called at each request of Git
 }
 
 func newRepoLab(t *testing.T) *repoLab {
@@ -51,7 +55,7 @@ func newRepoLab(t *testing.T) *repoLab {
 		t.Skipf("git-http-backend is not available: %v", err)
 	}
 	root := t.TempDir()
-	l := &repoLab{t: t, src: filepath.Join(root, "cfg"), failFlag: filepath.Join(root, "FAIL"), marker: &memoryCommit{}, published: map[string]string{}, commits: map[string]string{}}
+	l := &repoLab{t: t, src: filepath.Join(root, "cfg"), failFlag: filepath.Join(root, "FAIL"), holdFlag: filepath.Join(root, "HOLD"), marker: &memoryCommit{}, published: map[string]string{}, commits: map[string]string{}}
 	if err := os.MkdirAll(l.src, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +68,7 @@ func newRepoLab(t *testing.T) *repoLab {
 	compiler := filepath.Join(root, "compiler")
 	l.write(compiler, `#!/bin/sh
 [ -f "`+l.failFlag+`" ] && exit 1
+[ -f "`+l.holdFlag+`" ] && { sleep 60 & echo $! > "`+l.holdFlag+`.child"; wait; }
 while [ $# -gt 0 ]; do
   case "$1" in -SourcePath) S=$2;; -OutputPath) O=$2;; -NodeContextPath) C=$2;; esac
   shift
@@ -71,7 +76,13 @@ done
 for n in $(grep -o '"node_name":"[^"]*' "$C" | cut -d'"' -f4); do cp "$S/version" "$O/$n.mof"; done
 `, 0o755)
 
-	srv := httptest.NewTLSServer(&cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}})
+	gitServer := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hook := l.onGit.Load(); hook != nil {
+			(*hook)(r)
+		}
+		gitServer.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	previous := client.Protocols["https"]
 	client.InstallProtocol("https", githttp.NewClient(srv.Client()))

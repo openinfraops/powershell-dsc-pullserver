@@ -165,6 +165,7 @@ POST,/api/v1/saml/upload_sp_keycert,admin
 POST,/api/v1/scheduler/agent-purge/run,admin
 POST,/api/v1/scheduler/cleanup/run,admin
 POST,/api/v1/scheduler/configuration-repo/run,admin
+POST,/api/v1/scheduler/configuration-repo/stop,admin
 POST,/api/v1/scheduler/configuration-version-cleanup/run,admin
 POST,/api/v1/scheduler/ephemeral-node-cleanup/run,admin
 POST,/api/v1/scheduler/index-maintenance/run,admin

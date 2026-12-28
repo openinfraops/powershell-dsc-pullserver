@@ -13,6 +13,7 @@ import (
 type taskSlot struct {
 	mu      sync.Mutex
 	running atomic.Bool
+	stop    taskStop
 }
 
 var taskSlots sync.Map // task key to *taskSlot
@@ -22,18 +23,27 @@ func slotOf(key string) *taskSlot {
 	return slot.(*taskSlot)
 }
 
+// taken marks the slot as used by a new run. The caller holds slot.mu.
+func (s *taskSlot) taken() {
+	s.stop.reset()
+	s.running.Store(true)
+}
+
 func (s *taskSlot) release() {
 	s.running.Store(false)
+	s.stop.reset()
 	s.mu.Unlock()
 }
 
 // waitTaskSlot waits for the end of the current run of the task, takes its place and
-// returns the function that frees it.
-func waitTaskSlot(key string) func() {
+// returns the function that frees it. stopped is true when an administrator stopped the
+// run that it waited for.
+func waitTaskSlot(key string) (release func(), stopped bool) {
 	slot := slotOf(key)
+	before := slot.stop.count.Load()
 	slot.mu.Lock()
-	slot.running.Store(true)
-	return slot.release
+	slot.taken()
+	return slot.release, slot.stop.count.Load() != before
 }
 
 // TaskRunning reports whether a run of the task is in progress on this server. Unlike
@@ -62,7 +72,7 @@ func StartTaskNow(t ScheduledTask, dbConn *sql.DB, driver string, begin func(), 
 	if !slot.mu.TryLock() {
 		return false
 	}
-	slot.running.Store(true)
+	slot.taken()
 	started := false
 	defer func() {
 		if !started { // begin panicked

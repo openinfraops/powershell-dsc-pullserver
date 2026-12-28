@@ -23,6 +23,10 @@ type SchedulerTaskInfo struct {
 	// Running reports whether a run is in progress on this server. Populated by the API
 	// handler too.
 	Running bool `json:"running"`
+	// CanStop reports whether the run in progress can be stopped now, and Stopping whether
+	// somebody already did. Populated by the API handler too.
+	CanStop  bool `json:"can_stop"`
+	Stopping bool `json:"stopping"`
 }
 
 type SchedulerTaskRun struct {
