@@ -325,3 +325,37 @@ func TestModuleUploadBackslashEntries(t *testing.T) {
 		})
 	}
 }
+
+// "tar -a -c -f module.zip ." starts the entry names with "./".
+func TestModuleUploadDotSlashEntries(t *testing.T) {
+	db := setupMigratedAPI(t)
+	_, token := seedUser(t, db, "admin@x.local", "admin")
+	for _, tc := range []struct {
+		file, name string
+		entries    map[string]string
+		want       int
+	}{
+		// The version of the manifest wins: the manifest is seen as being at the root.
+		{"Tar_9.9.zip", "Tar", map[string]string{"./": "", "./Tar.psd1": psd1("1.0"), "./DSCResources/a.psm1": "x"}, http.StatusOK},
+		{"TarPkg.nupkg", "TarPkg", map[string]string{"./TarPkg.psd1": psd1("1.0")}, http.StatusOK},
+		{"TarWin_9.9.zip", "TarWin", map[string]string{`.\TarWin.psd1`: psd1("1.0")}, http.StatusOK},
+		{"Up.nupkg", "Up", map[string]string{"Up.psd1": psd1("1.0"), "./../evil.psm1": "x"}, http.StatusBadRequest},
+		{"Abs.nupkg", "Abs", map[string]string{"Abs.psd1": psd1("1.0"), ".//evil.psm1": "x"}, http.StatusBadRequest},
+		{"Twice.nupkg", "Twice", map[string]string{"Twice.psd1": psd1("1.0"), "a.psm1": "x", "./a.psm1": "y"}, http.StatusBadRequest},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			ModuleUploadHandler(db)(w, moduleUploadRequest(t, token, tc.file, makeModuleZip(t, tc.entries)))
+			if w.Code != tc.want {
+				t.Fatalf("got %d, want %d: %s", w.Code, tc.want, w.Body.String())
+			}
+			stored := 0
+			if tc.want == http.StatusOK {
+				stored = 1
+			}
+			if n := moduleRowCount(t, db, tc.name, "1.0"); n != stored {
+				t.Fatalf("stored %d modules, want %d", n, stored)
+			}
+		})
+	}
+}
