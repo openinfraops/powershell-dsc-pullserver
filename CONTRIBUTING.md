@@ -11,7 +11,7 @@ All participants are expected to follow our [Code of Conduct](CODE_OF_CONDUCT.md
 
 ## Submitting changes
 
-- Open a pull request from a feature branch off `main`.
+- Open a pull request from a feature branch. Start from the branch of the next version when there is one (for example `v2.0.1`), and target it; otherwise from `main`.
 - Keep changes focused and consistent with the surrounding code style and naming.
 - Update the relevant documentation (`doc/`) when behaviour or configuration changes; if you add a new page, reference it from the [documentation index](doc/README.md).
 - When the change is user-facing, update the **latest** [release note](doc/README.md#release-notes) (the newest `doc/releases/release_v*.md`), not a historical one. Follow the [release-notes template](doc/release-notes-template.md), and always include the mandatory **`API changes`** section (write "No API changes" if the change does not touch the REST API).
