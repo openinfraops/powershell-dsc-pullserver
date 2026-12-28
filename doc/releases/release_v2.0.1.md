@@ -46,6 +46,10 @@ database before the upgrade**: you need that copy to go back to 2.0.0.
 - **The errors of the server appear in the metrics** (#80, #91, thanks to @Anshieee).
   `dsc_http_responses_total` gives every HTTP code returned. `401`, `403`, `500` and `503` are
   always present, even at 0, so that an alert can be written before the first error.
+- **The server starts when the SAML identity provider is unreachable** (#61). A restart during an
+  outage of the provider also stopped the distribution of the configurations. The nodes are now
+  served, SAML sign-in stays closed with a clear message, and it works again without a restart
+  once the provider answers. An invalid SAML configuration still stops the startup.
 - **The return codes of the API are documented** (#93), in `doc/APIv1.md`.
 
 ## Contributors
@@ -60,10 +64,13 @@ Thank you to the contributors of this version:
 - `doc/APIv1.md`
 - `doc/DatabaseSchema.md`
 - `doc/README.md`
+- `doc/SAML.md`
 - `doc/releases/release_v2.0.1.md`
 - `doc/webui/configurations.md`
 - `doc/webui/storage.md`
 - `build/version.json`
+- `cmd/go-dsc-pull/main.go`
+- `frontend-tests/login.test.js`
 - `frontend-tests/scheduler.test.js`
 - `internal/api/configuration_model_api.go`
 - `internal/api/configuration_model_modules.go`
@@ -75,9 +82,14 @@ Thank you to the contributors of this version:
 - `internal/api/module_list.go`
 - `internal/api/module_list_test.go`
 - `internal/api/monitoring_test.go`
+- `internal/assets/web/login.js`
 - `internal/assets/web/scheduler_config.js`
+- `internal/auth/saml.go`
+- `internal/auth/saml_startup_test.go`
 - `internal/dsc/getdscaction_helpers.go`
 - `internal/platform/monitor/monitor.go`
+- `internal/routes/saml_single_use_test.go`
+- `internal/routes/web_routes.go`
 - `internal/store/configuration_usage_test.go`
 - `internal/store/migrate_out_test.go`
 - `internal/store/migrations/0006_v2_0_1.mssql.sql`

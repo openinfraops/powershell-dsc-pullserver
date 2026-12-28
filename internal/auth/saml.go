@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto"
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -19,13 +21,29 @@ import (
 )
 
 // samlRuntimeState holds the live SAML middleware that the web routes dispatch
-// through. It is atomically replaceable so that disabling SAML or rotating IdP
-// trust takes effect immediately (revoking the live authentication path) without
-// requiring a restart, and so a failed rebuild cannot leave a half-updated state.
+// through, and the entity ID of its IdP. It is atomically replaceable so that
+// disabling SAML or rotating IdP trust takes effect immediately (revoking the live
+// authentication path) without requiring a restart, and so a failed rebuild cannot
+// leave a half-updated state.
 var samlRuntimeState struct {
-	mu sync.RWMutex
-	mw *samlsp.Middleware
+	mu     sync.RWMutex
+	mw     *samlsp.Middleware
+	issuer string
+	// installs counts the calls to InstallSamlMiddleware: a background retry gives up
+	// when an administrator changed the configuration since it started.
+	installs uint64
 }
+
+// ErrSamlMetadataUnavailable is returned when the configuration is valid but the IdP
+// gave no usable metadata: it is down, unreachable, or answers something else.
+var ErrSamlMetadataUnavailable = errors.New("IdP metadata not available")
+
+// samlRetryInterval is the time between two attempts to download the metadata of an
+// IdP that was unreachable at startup.
+const samlRetryInterval = time.Minute
+
+// samlMetadataTransport replaces the default HTTP transport in the tests.
+var samlMetadataTransport http.RoundTripper
 
 // SetSamlMiddleware atomically installs the live SAML middleware. Passing nil
 // removes the live SAML authentication path (used when SAML is disabled).
@@ -48,18 +66,75 @@ func CurrentSamlMiddleware() *samlsp.Middleware {
 // SamlActive reports whether SAML is currently enabled with a live middleware.
 func SamlActive() bool { return CurrentSamlMiddleware() != nil }
 
-// InitSamlMiddleware initializes the SAML middleware from the configuration and
-// installs it as the live runtime middleware. Returns the middleware (or nil
-// when SAML is disabled). On a build failure it fails closed and leaves the
-// previous runtime state in place.
-func InitSamlMiddleware(appCfg *config.AppConfig) (*samlsp.Middleware, error) {
-	mw, issuer, err := buildSamlMiddleware(appCfg)
-	if err != nil {
-		return nil, err
+// InitSamlMiddleware installs the SAML middleware of the configuration at startup.
+//
+// An invalid configuration is an error. An IdP that gives no metadata is not: the
+// nodes do not use SAML and must be served. SAML sign-in then stays closed, and the
+// download is tried again in the background until it succeeds, ctx ends, or an
+// administrator changes the SAML configuration.
+func InitSamlMiddleware(ctx context.Context, appCfg *config.AppConfig) error {
+	mw, issuer, err := buildSamlMiddleware(ctx, appCfg)
+	if errors.Is(err, ErrSamlMetadataUnavailable) {
+		slog.Error("[SAML] The server starts without SAML sign-in and tries again in the background", "error", err, "interval", samlRetryInterval)
+		InstallSamlMiddleware(nil, "")
+		// A copy: the configuration can change while the retries run.
+		cfg := *appCfg
+		go retrySamlMiddleware(ctx, &cfg, samlInstalls(), samlRetryInterval)
+		return nil
 	}
-	SetSamlMiddleware(mw)
-	SetSamlIdPIssuer(issuer)
-	return mw, nil
+	if err != nil {
+		return err
+	}
+	InstallSamlMiddleware(mw, issuer)
+	return nil
+}
+
+// retrySamlMiddleware builds the middleware again until it succeeds. It installs it
+// only if nothing else was installed since the given count.
+func retrySamlMiddleware(ctx context.Context, appCfg *config.AppConfig, installs uint64, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if samlInstalls() != installs {
+			return
+		}
+		mw, issuer, err := buildSamlMiddleware(ctx, appCfg)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			slog.Warn("[SAML] SAML sign-in is still unavailable", "error", err)
+			continue
+		}
+		if installSamlIfUnchanged(mw, issuer, installs) {
+			slog.Info("[SAML] The IdP answered: SAML sign-in is available", "issuer", issuer)
+		}
+		return
+	}
+}
+
+func samlInstalls() uint64 {
+	samlRuntimeState.mu.RLock()
+	defer samlRuntimeState.mu.RUnlock()
+	return samlRuntimeState.installs
+}
+
+// installSamlIfUnchanged is InstallSamlMiddleware, unless another middleware was
+// installed since the given count. It reports whether it installed this one.
+func installSamlIfUnchanged(mw *samlsp.Middleware, issuer string, installs uint64) bool {
+	samlRuntimeState.mu.Lock()
+	defer samlRuntimeState.mu.Unlock()
+	if samlRuntimeState.installs != installs {
+		return false
+	}
+	samlRuntimeState.mw, samlRuntimeState.issuer = mw, issuer
+	samlRuntimeState.installs++
+	return true
 }
 
 // BuildSamlMiddleware builds (but does not install) the SAML middleware from the
@@ -69,20 +144,24 @@ func InitSamlMiddleware(appCfg *config.AppConfig) (*samlsp.Middleware, error) {
 // middleware BEFORE persisting, so a failed rebuild fails closed without
 // reporting success.
 func BuildSamlMiddleware(appCfg *config.AppConfig) (*samlsp.Middleware, string, error) {
-	return buildSamlMiddleware(appCfg)
+	return buildSamlMiddleware(context.Background(), appCfg)
 }
 
 // InstallSamlMiddleware atomically installs a middleware (possibly nil) and its
-// IdP issuer as the live SAML runtime. It is called by the runtime config
-// endpoint only after BuildSamlMiddleware succeeded.
+// IdP issuer as the live SAML runtime. It is called at startup, and by the runtime
+// config endpoint only after BuildSamlMiddleware succeeded.
 func InstallSamlMiddleware(mw *samlsp.Middleware, issuer string) {
-	SetSamlMiddleware(mw)
-	SetSamlIdPIssuer(issuer)
+	samlRuntimeState.mu.Lock()
+	defer samlRuntimeState.mu.Unlock()
+	samlRuntimeState.mw, samlRuntimeState.issuer = mw, issuer
+	samlRuntimeState.installs++
 }
 
 // buildSamlMiddleware constructs a SAML middleware from the configuration. It
-// returns (nil, "", nil) when SAML is disabled.
-func buildSamlMiddleware(appCfg *config.AppConfig) (*samlsp.Middleware, string, error) {
+// returns (nil, "", nil) when SAML is disabled. Everything that does not need the IdP
+// is checked before the download, so that an invalid configuration is reported as such
+// even when the IdP is down.
+func buildSamlMiddleware(ctx context.Context, appCfg *config.AppConfig) (*samlsp.Middleware, string, error) {
 	if appCfg == nil || !appCfg.SAML.Enabled {
 		return nil, "", nil
 	}
@@ -122,13 +201,13 @@ func buildSamlMiddleware(appCfg *config.AppConfig) (*samlsp.Middleware, string, 
 	if err != nil {
 		return nil, "", fmt.Errorf("Error parsing IdP Metadata URL: %v", err)
 	}
-	idpMetadata, err := samlsp.FetchMetadata(context.Background(), newMetadataHTTPClient(parsedIdpURL), *parsedIdpURL)
-	if err != nil {
-		return nil, "", fmt.Errorf("Error fetching IdP metadata: %v", err)
-	}
 	parsedSpURL, err := url.Parse(spURL)
 	if err != nil {
 		return nil, "", fmt.Errorf("Error parsing SP URL: %v", err)
+	}
+	idpMetadata, err := samlsp.FetchMetadata(ctx, newMetadataHTTPClient(parsedIdpURL), *parsedIdpURL)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %v", ErrSamlMetadataUnavailable, err)
 	}
 	samlOptions := samlsp.Options{
 		URL:            *parsedSpURL,
@@ -170,18 +249,21 @@ func ValidateSAMLMetadataURL(idpURL string) error {
 	return nil
 }
 
-// samlIdPIssuer is the validated IdP entity ID recorded by InitSamlMiddleware.
-// SAMLLoginHandler combines it with the assertion Subject/NameID to resolve the
-// immutable federated identity of a SAML principal.
-var samlIdPIssuer string
+// SetSamlIdPIssuer records the IdP entity ID (issuer). It is called by the tests.
+func SetSamlIdPIssuer(issuer string) {
+	samlRuntimeState.mu.Lock()
+	defer samlRuntimeState.mu.Unlock()
+	samlRuntimeState.issuer = issuer
+}
 
-// SetSamlIdPIssuer records the IdP entity ID (issuer). It is called by
-// InitSamlMiddleware at startup and by tests.
-func SetSamlIdPIssuer(issuer string) { samlIdPIssuer = issuer }
-
-// SamlIdPIssuer returns the recorded IdP entity ID, or "" if SAML is not
-// configured / not yet initialized.
-func SamlIdPIssuer() string { return samlIdPIssuer }
+// SamlIdPIssuer returns the validated IdP entity ID, or "" if SAML is not
+// configured / not yet initialized. SAMLLoginHandler combines it with the assertion
+// Subject/NameID to resolve the immutable federated identity of a SAML principal.
+func SamlIdPIssuer() string {
+	samlRuntimeState.mu.RLock()
+	defer samlRuntimeState.mu.RUnlock()
+	return samlRuntimeState.issuer
+}
 
 // SamlIssuedSessionRevoked reports whether a JWT session that was issued through
 // SAML is no longer valid because SAML was disabled at runtime or its IdP trust
@@ -273,7 +355,8 @@ func IsMutableSAMLNameIDFormat(format string) bool {
 // trust decision at an attacker-controlled host.
 func newMetadataHTTPClient(idpOrigin *url.URL) *http.Client {
 	return &http.Client{
-		Timeout: 15 * time.Second,
+		Timeout:   15 * time.Second,
+		Transport: samlMetadataTransport, // nil: the default one
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if !strings.EqualFold(req.URL.Scheme, "https") {
 				return fmt.Errorf("refusing to follow a redirect to a non-HTTPS URL %q: SAML IdP metadata must be fetched over HTTPS", req.URL.String())

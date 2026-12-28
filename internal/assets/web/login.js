@@ -43,6 +43,8 @@ $(function() {
             msg = 'Access denied: your account is not part of any group authorized to access the console. Please contact an administrator.';
         } else if (error === 'blocked') {
             msg = 'Your account is disabled. Please contact an administrator to reactivate it.';
+        } else if (error === 'saml_unavailable') {
+            msg = 'SAML sign-in is not available: the server cannot reach the identity provider. Try again in a few minutes, or sign in with a local account.';
         } else {
             msg = 'An error occurred during login. Please try again or contact an administrator.';
         }
