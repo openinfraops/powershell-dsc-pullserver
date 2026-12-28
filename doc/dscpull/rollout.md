@@ -105,7 +105,7 @@ Set with `PUT /api/v1/rollout/groups/{id}/policy`.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `gate_enabled` | `true` | When `false` the ring runs open, like before the rollout. |
+| `gate_enabled` | `true` | When `false` the ring runs open, like before the rollout. A manual freeze and the global pause still stop it (2.0.1). |
 | `promotion_mode` | `automatic` | `manual` keeps the gate in `manual_wait` until an administrator approves, when there is something to deploy. |
 | `promotion_percent` | `100` | Minimum share of **validated** nodes in each upstream ring before this ring opens. |
 | `failure_tolerance_percent` | `10` | If more than this share of the ring's **own** nodes report failure, the ring auto-freezes. |
@@ -243,7 +243,7 @@ dev ──► rec ──► val ──► prod
 | **Maintenance** | one node | `PUT /api/v1/agents/{id}/maintenance` with `{"maintenance": true, "reason": "..."}` | the node is told that nothing changed, so it keeps what it has, and it is excluded from gate counts. When it asks for its MOF, it gets the version that it runs, never a new one (2.0.1); see [Maintenance of a node](../webui/nodes.md#maintenance-of-a-node) | `agent.maintenance.enter`, `.exit` |
 | **Force assignment** | one node | `PUT /api/v1/agents/{id}/group` | puts the node in a chosen ring (reason required); `group_id: null` returns it to rule-based membership | `group.force.set`, `group.force.clear` |
 
-**Precedence at pull time:** force-open and manual freeze win over the global pause; the pause wins over the computed gate state.
+**Precedence at pull time:** force-open and manual freeze win over the global pause; the pause wins over the computed gate state. On a ring whose gate is disabled there is nothing to force: the global pause stops it in every case.
 
 ### Manual promotion approval (2.0.0-rc3)
 
@@ -287,6 +287,7 @@ covers are recorded with it, so a node that joins or leaves is not a new version
 | No approved node is left in the ring (2.0.0-rc5) | **lost** |
 | The ring is frozen, then unfrozen | kept |
 | The global pause is turned on, then off | kept |
+| An approval is given during the global pause | accepted: nothing is released until the pause ends |
 
 **Preconditions and precedence (2.0.0-rc3):**
 

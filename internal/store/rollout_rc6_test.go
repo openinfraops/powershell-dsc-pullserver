@@ -147,3 +147,89 @@ func TestNodeWithoutConfigurationNeedsNoApproval(t *testing.T) {
 		t.Errorf("approved by %q", g.ApprovedBy)
 	}
 }
+
+// A manual freeze and the global pause stop a ring whose gate is disabled too (#38).
+func TestFreezeAndPauseApplyWithoutGate(t *testing.T) {
+	db, _, _ := ringLab(t, "automatic")
+	mustExecStore(t, db, `UPDATE group_rollout_policy SET gate_enabled = 0 WHERE group_id = 2`)
+	publish(t, db, "v2") // not validated by rec: a ring without a gate does not wait for it
+	tick(t, db)
+	wantServed(t, db, "p1", true)
+
+	if err := FreezeGroupGate(db, "sqlite", 2, "admin", "incident"); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, db, "p1", false)
+	tick(t, db)
+	wantServed(t, db, "p1", false)
+	if dec, _ := evaluateGroupGate(db, 2, "prod"); !dec.Blocked || !dec.ManualFreeze {
+		t.Errorf("evaluation of the frozen ring: %+v", dec)
+	}
+	if err := UnfreezeGroupGate(db, "sqlite", 2, "admin", "solved"); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, db, "p1", true)
+
+	if err := SetGroupDeploymentPaused(db, "sqlite", true); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, db, "p1", false)
+	if err := SetGroupDeploymentPaused(db, "sqlite", false); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, db, "p1", true)
+}
+
+// A frozen ring holds the rings that depend on it, and the orphans, without a gate too.
+func TestFreezeWithoutGateHoldsTheNextRings(t *testing.T) {
+	db, _, _ := ringLab(t, "automatic")
+	mustExecStore(t, db, `UPDATE group_rollout_policy SET gate_enabled = 0 WHERE group_id = 1`)
+	expect := func(step string, served bool) {
+		t.Helper()
+		tick(t, db)
+		wantServed(t, db, "p1", served)
+		for name, gate := range map[string]func(*sql.DB) (GateDecision, error){"pull": pullOrphanGate, "evaluation": evaluateOrphanGate} {
+			if dec, err := gate(db); err != nil || dec.Blocked == served {
+				t.Errorf("%s: orphans, %s: %+v (%v)", step, name, dec, err)
+			}
+		}
+	}
+	expect("before", true)
+	if err := FreezeGroupGate(db, "sqlite", 1, "admin", "incident"); err != nil {
+		t.Fatal(err)
+	}
+	expect("frozen", false)
+	if err := UnfreezeGroupGate(db, "sqlite", 1, "admin", "solved"); err != nil {
+		t.Fatal(err)
+	}
+	expect("unfrozen", true)
+}
+
+// The freeze cannot be read: the ring stays closed.
+func TestFreezeReadErrorWithoutGate(t *testing.T) {
+	db, hook, _ := ringLab(t, "automatic")
+	mustExecStore(t, db, `UPDATE group_rollout_policy SET gate_enabled = 0 WHERE group_id = 2`)
+	tick(t, db)
+	hook.failOn("FROM group_gate", 0)
+	wantServed(t, db, "p1", false)
+	hook.set(nil)
+	wantServed(t, db, "p1", true)
+}
+
+// An approval given during the global pause is kept, and only releases at its end.
+func TestApprovalDuringThePause(t *testing.T) {
+	db, _, _ := ringLab(t, "manual")
+	tick(t, db)
+	if err := SetGroupDeploymentPaused(db, "sqlite", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApproveGroupGate(db, "sqlite", 2, "admin", "go"); err != nil {
+		t.Fatalf("approval during the pause: %v", err)
+	}
+	tick(t, db)
+	wantServed(t, db, "p1", false)
+	if err := SetGroupDeploymentPaused(db, "sqlite", false); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, db, "p1", true)
+}
