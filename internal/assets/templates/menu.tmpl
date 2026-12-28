@@ -67,7 +67,40 @@
         </div>
     </div>
 </div>
+<div class="modal fade" id="tokenNoticeModal" tabindex="-1" role="dialog" aria-labelledby="tokenNoticeTitle" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="tokenNoticeTitle">API tokens will have a lifetime</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <p>From version 2.0.3, every API token will have an expiry date. The current tokens will keep working after the update, for a limited time.</p>
+                <div id="tokenNoticeOwn">
+                    <p class="mb-1">You have <span id="tokenNoticeCount"></span>:</p>
+                    <ul id="tokenNoticeLabels" class="text-break"></ul>
+                </div>
+                <div id="tokenNoticeAccounts">
+                    <p class="mb-1">Other accounts with active tokens (<a href="/web/users">Users</a>):</p>
+                    <ul id="tokenNoticeEmails" class="text-break" style="max-height:200px;overflow-y:auto;"></ul>
+                </div>
+                <p>Check where they are used, and revoke those that are no longer needed.</p>
+                <div class="custom-control custom-checkbox">
+                    <input type="checkbox" class="custom-control-input" id="tokenNoticeNever">
+                    <label class="custom-control-label" for="tokenNoticeNever">Do not show again</label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Remind me later</button>
+                <a href="/web/profile" class="btn btn-primary" id="tokenNoticeManage">Manage my tokens</a>
+            </div>
+        </div>
+    </div>
+</div>
 <script src="{{asset "/web/user_session.js"}}"></script>
+<script src="{{asset "/web/token_notice.js"}}"></script>
 <script src="{{asset "/web/global_search.js"}}"></script>
 <script src="{{asset "/web/notifications.js"}}"></script>
 <aside class="main-sidebar sidebar-dark-primary elevation-4 sidebar-modern">

@@ -23,6 +23,8 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
   authenticated user. It answers `400` when the file is missing or is not a compiled
   configuration, `404` when the `id` does not exist, and `409` when the `id` is an old version or
   when another configuration has the new name.
+- *Additive:* `GET /api/v1/users` gives the number of active API tokens of each user, in
+  `active_api_tokens`.
 - *Additive:* `GET` and `PUT /api/v1/saml/config` have an optional field `idp_metadata_file`. A
   `PUT` without this field keeps its value.
 
@@ -54,6 +56,10 @@ monitoring tool that uses a token will stop working one day if nobody renews it.
 
 You can prepare now: list where your tokens are used (Zabbix, Terraform, PowerShell, scripts), and
 revoke those you no longer need on your profile page.
+
+After the sign-in, the console opens a window (#76) for each user who has an active token, with the
+labels of these tokens. The administrators also see the other accounts that have active tokens,
+because nobody signs in with a service account. "Do not show again" is remembered in the browser.
 
 ## Changes
 
@@ -128,6 +134,7 @@ Thank you to the contributors of this version:
 - `cmd/go-dsc-pull/main.go`
 - `frontend-tests/login.test.js`
 - `frontend-tests/scheduler.test.js`
+- `frontend-tests/token_notice.test.js`
 - `internal/api/configuration_model_api.go`
 - `internal/api/configuration_model_modules.go`
 - `internal/api/configuration_model_modules_test.go`
@@ -142,10 +149,14 @@ Thank you to the contributors of this version:
 - `internal/api/saml_config_api.go`
 - `internal/api/saml_config_api_test.go`
 - `internal/app/saml_migration.go`
+- `internal/api/user_admin_test.go`
+- `internal/api/user_api.go`
+- `internal/assets/templates/menu.tmpl`
 - `internal/assets/templates/saml_config.tmpl`
 - `internal/assets/web/login.js`
 - `internal/assets/web/saml_config.js`
 - `internal/assets/web/scheduler_config.js`
+- `internal/assets/web/token_notice.js`
 - `internal/auth/saml.go`
 - `internal/auth/saml_metadata.go`
 - `internal/auth/saml_startup_test.go`
@@ -154,6 +165,7 @@ Thank you to the contributors of this version:
 - `internal/platform/monitor/monitor.go`
 - `internal/routes/saml_single_use_test.go`
 - `internal/routes/web_routes.go`
+- `internal/schema/user.go`
 - `internal/store/configuration_model.go`
 - `internal/store/configuration_usage_test.go`
 - `internal/store/migrate_out_test.go`
