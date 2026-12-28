@@ -20,7 +20,29 @@ func parseModulesFromMOFBytes(mofBytes []byte) []map[string]interface{} {
 	}
 
 	modMap := map[string]map[string]interface{}{}
-	currentModuleName := ""
+	// A block is read into pending and only committed at its end: ModuleName and
+	// ModuleVersion may come in either order, which PowerShell 7 can produce.
+	var pending struct {
+		name    string
+		version string
+		deps    []string
+	}
+	commit := func() {
+		if pending.name != "" {
+			entry, ok := modMap[pending.name]
+			if !ok {
+				entry = map[string]interface{}{"name": pending.name}
+				modMap[pending.name] = entry
+			}
+			if pending.version != "" {
+				entry["version"] = pending.version
+			}
+			if len(pending.deps) > 0 {
+				entry["dependencies"] = pending.deps
+			}
+		}
+		pending.name, pending.version, pending.deps = "", "", nil
+	}
 
 	for _, line := range strings.Split(mofStr, "\n") {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
@@ -28,40 +50,28 @@ func parseModulesFromMOFBytes(mofBytes []byte) []map[string]interface{} {
 
 		switch {
 		case strings.HasPrefix(line, "ModuleName = "):
-			name := strings.Trim(line[len("ModuleName = "):], " \"'{}[];")
-			currentModuleName = name
-			if name != "" {
-				if _, ok := modMap[name]; !ok {
-					modMap[name] = map[string]interface{}{"name": name}
-				}
-			}
+			pending.name = strings.Trim(line[len("ModuleName = "):], " \"'{}[];")
 
 		case strings.HasPrefix(line, "ModuleVersion = "):
-			version := strings.Trim(line[len("ModuleVersion = "):], " \"'{}[];")
-			if currentModuleName != "" && version != "" {
-				modMap[currentModuleName]["version"] = version
-			}
+			pending.version = strings.Trim(line[len("ModuleVersion = "):], " \"'{}[];")
 
 		case strings.HasPrefix(line, "RequiredModules = "):
 			depsRaw := strings.Trim(line[len("RequiredModules = "):], " {}\"'[];")
-			if currentModuleName == "" || depsRaw == "" {
+			if depsRaw == "" {
 				continue
 			}
-			depList := []string{}
 			for _, dep := range strings.Split(depsRaw, ",") {
 				dep = strings.Trim(dep, " \"'{}[];")
 				if dep != "" {
-					depList = append(depList, dep)
+					pending.deps = append(pending.deps, dep)
 				}
 			}
-			if len(depList) > 0 {
-				modMap[currentModuleName]["dependencies"] = depList
-			}
 
-		case line == "};":
-			currentModuleName = ""
+		case line == "}": // the semicolons are already gone
+			commit()
 		}
 	}
+	commit()
 
 	names := make([]string, 0, len(modMap))
 	for name := range modMap {
