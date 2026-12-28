@@ -1,6 +1,6 @@
 # Database Schema Reference
 
-This page documents the database schema for the DSC Pull Server. The same data model is supported on both backends (SQLite and MSSQL); the canonical definitions are the embedded migration files in `internal/store/migrations/`. The migration runner (`db.Migrate`) is the single source of truth for the schema: it applies the ordered migration list (`0001` to `0006` in 2.0.1), each with a SQLite and an MSSQL variant. Use this reference to understand the data model — for the authoritative DDL always refer to the migrations. The runner also maintains its own `schema_migrations` bookkeeping table (applied migration versions and their checksums); it is not part of the data model and is not described here.
+This page documents the database schema for the DSC Pull Server. The same data model is supported on both backends (SQLite and MSSQL); the canonical definitions are the embedded migration files in `internal/store/migrations/`. The migration runner (`db.Migrate`) is the single source of truth for the schema: it applies the ordered migration list (`0001` to `0007` in 2.0.1), each with a SQLite and an MSSQL variant. Use this reference to understand the data model — for the authoritative DDL always refer to the migrations. The runner also maintains its own `schema_migrations` bookkeeping table (applied migration versions and their checksums); it is not part of the data model and is not described here.
 
 ## Supported Databases & Migration Files
 

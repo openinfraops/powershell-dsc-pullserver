@@ -39,6 +39,7 @@ SAML settings are defined in `config.json` under the `saml` section:
 - **entity_id**: The SP Entity ID (must match IdP configuration).
 - **idp_metadata_url**: URL to the IdP metadata XML.
 - **idp_metadata_file** (optional, empty by default): path of a metadata file on the server. The URL is then not used: see [Server without access to the Internet](#server-without-access-to-the-internet).
+- **idp_metadata_max_age_days** (optional, `0` by default: no limit): number of days during which the local copy of the metadata can be used. See [When the IdP cannot be reached](#when-the-idp-cannot-be-reached).
 - **sp_key_file**: Path to the SP private key.
 - **sp_cert_file**: Path to the SP certificate.
 - **user_mapping**: Maps SAML attributes to user fields.
@@ -96,12 +97,16 @@ The last metadata downloaded is kept in `saml_idp_metadata.json`, next to `confi
 | At startup | Result |
 |---|---|
 | The IdP answers | Its metadata is used, and the copy is replaced |
-| No answer, there is a copy | The copy is used, whatever its age, and the download is tried again every hour |
-| No answer, no copy | The server starts and serves the nodes. SAML sign-in is refused, the open SAML sessions are not accepted, and the download is tried again every minute |
+| No answer, there is a copy | The copy is used until it expires, and the download is tried again every hour |
+| No answer, no copy or an expired one | The server starts and serves the nodes. SAML sign-in is refused, the open SAML sessions are not accepted, and the download is tried again every minute |
 
 The copy is only used for the URL it was downloaded from. A warning in the log gives its date. SAML follows the IdP again without a restart once it answers.
 
-> **The copy never expires.** If the IdP withdraws a compromised certificate while the server cannot reach it, the server goes on trusting that certificate. In that case, disable SAML, or delete `saml_idp_metadata.json` and restart.
+The copy expires at the date that the IdP gives in its metadata (`validUntil`), or after `idp_metadata_max_age_days`, whichever comes first. SAML sign-in is then closed, even while the server runs, until the IdP answers.
+
+> **Without either, the copy never expires.** Many IdPs give no date. If the IdP withdraws a compromised certificate while the server cannot reach it, the server goes on trusting that certificate. Set `idp_metadata_max_age_days` to limit this. To stop it at once, disable SAML, or delete `saml_idp_metadata.json` and restart.
+
+When you save the SAML page, the copy is never used: if the IdP does not answer, the change is refused and the current configuration stays.
 
 The service account needs the right to write in the folder of `config.json` to keep the copy. Otherwise a warning is logged and SAML works without it. The same right lets the server replace `config.json` in one step when you save a page of the console (2.0.1).
 

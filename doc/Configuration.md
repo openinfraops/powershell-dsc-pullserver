@@ -154,6 +154,7 @@ The Git-backed **configuration repository** settings are **stored in the databas
 | entity_id       | string  | SAML Service Provider Entity ID         | `"https://dsc-dev.local"` |
 | idp_metadata_url| string  | IdP metadata URL                        | `"https://login.microsoftonline.com/.../FederationMetadata.xml"` |
 | idp_metadata_file | string | Path of a metadata file, used instead of the URL: the server never contacts the IdP. Empty by default. See [SAML](SAML.md#server-without-access-to-the-internet) | `"idp_metadata.xml"` |
+| idp_metadata_max_age_days | int | Number of days during which the local copy of the metadata can replace an IdP that does not answer. `0`, the default: no limit. See [SAML](SAML.md#when-the-idp-cannot-be-reached) | `30` |
 | sp_key_file     | string  | Path to SP private key                  | `"sp.key"`             |
 | sp_cert_file    | string  | Path to SP certificate                  | `"sp.crt.pem"`         |
 | user_mapping    | object  | SAML attribute mapping (see below)      |                        |

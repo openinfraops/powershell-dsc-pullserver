@@ -1,8 +1,8 @@
 # Release v2.0.1
 
-Date: not released yet
+Date: 2026-12-28
 
-Fixes for 2.0.0. This note is completed as the changes are merged in the branch `v2.0.1`.
+Fixes for 2.0.0.
 
 ## API changes
 
@@ -30,7 +30,7 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
 - *Additive:* `GET /api/v1/users` gives the number of active API tokens of each user, in
   `active_api_tokens`.
 - *Additive:* `GET` and `PUT /api/v1/saml/config` have an optional field `idp_metadata_file`. A
-  `PUT` without this field keeps its value.
+  `PUT` without this field keeps its value. The same goes for `idp_metadata_max_age_days`.
 
 `GET /metrics` is outside `/api/v1`, but its output changes too: `dsc_http_responses_total` now
 has one line per HTTP code returned, instead of `401` and `403` only. A query that sums this
@@ -122,6 +122,9 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **A read error no longer approves a ring by itself** (#55). When the server could not read the
   configuration of a late node, it took the node for one without a configuration, found nothing to
   deploy, and opened a manual ring without an administrator. The ring now stays closed.
+- **A read error no longer opens a ring that froze by itself.** When the server could not read the
+  version of a configuration, it did not count the nodes that failed on it. The ring could open
+  until the next evaluation, and give the faulty version to its other nodes.
 - **The page of a node shows the commit that it runs** (#117), next to Target, Served and Applied. A
   MOF sent by hand has no commit. For the MOFs that already exist, the commit appears when the
   synchronisation compiles them again.
@@ -133,7 +136,8 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **A module still in use can no longer be deleted** (#72, #89, thanks to @Anshieee). The server
   names the configurations that need it. The name and the version of a module are read from
   the MOF whatever the order of its properties, which PowerShell 7 changes at each compilation.
-  A configuration that names a module without a version protects every version of it.
+  A configuration that names a module without a version protects every version of it, and a
+  configuration renamed through the API of 2.0.0 protects its modules too.
 - **An empty file or a text is no longer accepted as a MOF** (#69, #88, thanks to @Anshieee). It
   was published as the new version of the configuration, and the nodes could not apply it.
 - **Fewer writes when the nodes contact the server** (#83, #92, thanks to @Anshieee). The date of
@@ -151,9 +155,11 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **The server starts when the SAML identity provider is unreachable** (#61). A restart during an
   outage of the provider also stopped the distribution of the configurations. The nodes are now
   always served. The last metadata downloaded is kept next to `config.json`, in
-  `saml_idp_metadata.json`, and SAML goes on working with it. This copy never expires. Without a
-  copy, SAML sign-in stays closed with a clear message until the provider answers. An invalid
-  SAML configuration still stops the startup.
+  `saml_idp_metadata.json`, and SAML goes on working with it. The copy expires at the date given
+  by the provider, if any, or after `saml.idp_metadata_max_age_days`, a new setting that sets no
+  limit by default. Without a valid copy, SAML sign-in stays closed with a clear message until
+  the provider answers. The copy is not used when the SAML page is saved. An invalid SAML
+  configuration still stops the startup.
 - **An update of a configuration through the API no longer loses the previous one** (#67). `PUT`
   replaced the MOF without a version or an audit entry, and recorded the author sent by the
   client. Without a `name`, it also emptied the name of the configuration, and the nodes no longer
@@ -196,6 +202,7 @@ Thank you to the contributors of this version:
 - `doc/webui/nodes.md`
 - `doc/webui/storage.md`
 - `.gitignore`
+- `SECURITY.md`
 - `.github/workflows/ci.yml`
 - `doc/installation.md`
 - `build/version.json`

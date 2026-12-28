@@ -79,6 +79,10 @@ not repeat them.
 | `POST /agents/{id}/approve-reregistration` | The node presented another certificate since | Read the new certificate and approve again |
 | `PUT /dsc/settings` | The change would quarantine nodes, or concerns SAML accounts with a mutable identifier | Send the confirmation count given in the answer |
 | `POST /modules/upload` | This module and version already exist | Delete it first, or upload another version |
+| `DELETE /modules/delete` | A current configuration still needs the module | Publish these configurations without it first |
+| `PUT /configuration_models/{id}` | The `id` is an old version, or another configuration has the new name | Use the `id` of the current version, or another name |
+| `POST /agents/{id}/recompile` | No configuration repository is set | Set it on the Scheduler page |
+| `POST /scheduler/…/run` | The task is already running | Wait for its end: `GET /scheduler/tasks` |
 
 ### Codes of each route
 
@@ -162,7 +166,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `GET /saml/enabled` | `200`, without a sign-in | – |
 | `GET /saml/userinfo` | `200` | `401` without a SAML session |
 | `GET /scheduler/tasks`, `GET /scheduler/tasks/{task}/history` | `200` | – |
-| `POST /scheduler/…/run` | `200` | `400` when the setting that the task needs is missing |
+| `POST /scheduler/…/run` | `202` | `400` when the setting that the task needs is missing, `409` when the task is already running |
 | **Monitoring and audit** | | |
 | `GET /audit`, `/audit/export`, `/audit/export/json` | `200` | `400` for a filter that is not valid |
 | `GET /audit/filters`, `GET /drift_events`, `GET /search`, `GET /about` | `200` | – |
@@ -826,7 +830,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Get SAML config (admin).
 
 ### PUT `/api/v1/saml/config`
-- Update SAML config (admin). `idp_metadata_file` (optional, 2.0.1) is the path of a metadata file on the server, read instead of `idp_metadata_url`. When the field is absent, its value is kept; an empty string removes it.
+- Update SAML config (admin). `idp_metadata_file` (optional, 2.0.1) is the path of a metadata file on the server, read instead of `idp_metadata_url`. When the field is absent, its value is kept; an empty string removes it. `idp_metadata_max_age_days` (optional, 2.0.1) limits the use of the local copy of the metadata; when it is absent, its value is kept, and `0` removes the limit. The metadata is always downloaded again: when the IdP does not answer, the change is refused with a `500`.
 
 ### POST `/api/v1/saml/upload_sp_keycert`
 - Upload SAML SP key/cert (admin).
