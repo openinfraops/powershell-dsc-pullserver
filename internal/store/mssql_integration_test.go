@@ -604,9 +604,9 @@ func TestMSSQL_MigrateOutMatchesNormal(t *testing.T) {
 		t.Fatalf("BuildMigrationScript: %v", err)
 	}
 	// A legacy DB is stamped at the baseline (v1) and has v2 (2.0.0), v3
-	// (rc3), v4 (rc4), v5 (rc5) and v6 (2.0.1) pending.
-	if len(script.Migrations) != 5 || script.Migrations[0].Version != 2 || script.Migrations[1].Version != 3 || script.Migrations[2].Version != 4 || script.Migrations[3].Version != 5 || script.Migrations[4].Version != 6 {
-		t.Fatalf("expected migrations 0002 to 0006 to be pending for a legacy DB, got %+v", script.Migrations)
+	// (rc3), v4 (rc4), v5 (rc5) and v6, v7 (2.0.1) pending.
+	if len(script.Migrations) != 6 || script.Migrations[0].Version != 2 || script.Migrations[1].Version != 3 || script.Migrations[2].Version != 4 || script.Migrations[3].Version != 5 || script.Migrations[4].Version != 6 || script.Migrations[5].Version != 7 {
+		t.Fatalf("expected migrations 0002 to 0007 to be pending for a legacy DB, got %+v", script.Migrations)
 	}
 	// The migration's own SQL relies on a single transaction spanning its GO
 	// batches (an ALTER in an earlier batch is visible to an UPDATE in a later

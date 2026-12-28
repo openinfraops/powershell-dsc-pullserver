@@ -86,6 +86,16 @@ type CompiledConfiguration struct {
 	Name string
 	Path string
 	Data []byte
+	// Commit is the commit of the repository that the MOF was compiled from.
+	Commit string
+}
+
+// fromCommit records the commit that the MOFs were compiled from.
+func fromCommit(compiled []CompiledConfiguration, commit string) []CompiledConfiguration {
+	for i := range compiled {
+		compiled[i].Commit = commit
+	}
+	return compiled
 }
 
 func RunConfigurationRepoSync(config ConfigurationRepoConfig, process func([]CompiledConfiguration) (int, error)) (int, error) {
@@ -450,14 +460,14 @@ func syncAndCompile(config ConfigurationRepoConfig, names []string, nodeName str
 		return nil, "", err
 	}
 	logs.Infof("[CONFIGURATION REPO] Git sync completed")
+	head, err := checkoutCommit(repoDir)
+	if err != nil {
+		return nil, "", err
+	}
 	commit := ""
 	if !singleNode {
 		due := gitChanged
 		if config.ImportedCommit != nil {
-			head, headErr := checkoutCommit(repoDir)
-			if headErr != nil {
-				return nil, "", headErr
-			}
 			imported, _, getErr := config.ImportedCommit.Get()
 			if getErr != nil {
 				return nil, "", fmt.Errorf("read the imported commit: %w", getErr)
@@ -474,7 +484,7 @@ func syncAndCompile(config ConfigurationRepoConfig, names []string, nodeName str
 	}
 	logs.Infof("[CONFIGURATION REPO] PowerShell compilation starting")
 	compiled, err := compileNodeContext(config, names, nodeName, tags, certDER, repoDir)
-	return compiled, commit, err
+	return fromCommit(compiled, head), commit, err
 }
 
 // initImportedCommit gives the marker its first value, before anything is

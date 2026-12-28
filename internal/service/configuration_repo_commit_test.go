@@ -34,6 +34,7 @@ type repoLab struct {
 	cfg       ConfigurationRepoConfig
 	marker    *memoryCommit
 	published map[string]string
+	commits   map[string]string // commit given with each MOF
 }
 
 func newRepoLab(t *testing.T) *repoLab {
@@ -50,7 +51,7 @@ func newRepoLab(t *testing.T) *repoLab {
 		t.Skipf("git-http-backend is not available: %v", err)
 	}
 	root := t.TempDir()
-	l := &repoLab{t: t, src: filepath.Join(root, "cfg"), failFlag: filepath.Join(root, "FAIL"), marker: &memoryCommit{}, published: map[string]string{}}
+	l := &repoLab{t: t, src: filepath.Join(root, "cfg"), failFlag: filepath.Join(root, "FAIL"), marker: &memoryCommit{}, published: map[string]string{}, commits: map[string]string{}}
 	if err := os.MkdirAll(l.src, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +111,7 @@ func (l *repoLab) commit(version string) {
 func (l *repoLab) publish(compiled []CompiledConfiguration) (int, error) {
 	for _, c := range compiled {
 		l.published[c.Name] = string(c.Data)
+		l.commits[c.Name] = c.Commit
 	}
 	return len(compiled), nil
 }
@@ -132,6 +134,7 @@ func TestSync_SingleNodeCompileDoesNotSettleTheCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.expect("v1", "v1")
+	v1 := l.marker.commit
 
 	l.commit("v2")
 	one := l.cfg
@@ -140,6 +143,9 @@ func TestSync_SingleNodeCompileDoesNotSettleTheCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.expect("v2", "v1")
+	if l.commits["a"] == "" || l.commits["a"] == v1 || l.commits["b"] != v1 {
+		t.Errorf("commits of the MOFs = %v, first commit %s", l.commits, v1)
+	}
 
 	if _, err := l.sync(); err != nil {
 		t.Fatal(err)
@@ -243,6 +249,9 @@ func TestCompileOne_WhenTheCheckoutIsAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.mustCompileOne("v1")
+	if l.commits["a"] != l.marker.commit {
+		t.Errorf("commit of the MOF = %s, want the imported one %s", l.commits["a"], l.marker.commit)
+	}
 	if got, err := os.ReadFile(filepath.Join(l.cfg.Directory, "version")); err != nil || string(got) != "v2" {
 		t.Fatalf("local copy = %q (%v), want v2", got, err)
 	}

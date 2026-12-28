@@ -105,6 +105,17 @@ With the rings enabled:
 > **A ring that is closed stays closed.** A MOF encrypted again for a new certificate is a new
 > version. The node only gets it once its ring opens.
 
+### Which commit a node runs
+
+The page of a node shows three versions of its MOF: **Target**, the one it must run, **Served**,
+the last one the server sent, and **Applied**, the last one it reported. Each has the first
+characters of its SHA-256 and, since 2.0.1, the commit that it was compiled from.
+
+- A MOF that a new commit does not change keeps the commit that published it.
+- A MOF sent by hand has no commit.
+- The commit of the MOFs published before 2.0.1 is not known. It is filled in when the
+  synchronisation compiles them again and gives the same MOF.
+
 ### When the synchronisation stays in error
 
 The server only moves its local copy **forward** on the branch. It never rewrites or

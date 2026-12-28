@@ -23,6 +23,8 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
   authenticated user. It answers `400` when the file is missing or is not a compiled
   configuration, `404` when the `id` does not exist, and `409` when the `id` is an old version or
   when another configuration has the new name.
+- *Additive:* the `deployment` object of the nodes has `target_commit`, `served_commit` and
+  `applied_commit`.
 - *Additive:* `GET /api/v1/users` gives the number of active API tokens of each user, in
   `active_api_tokens`.
 - *Additive:* `GET` and `PUT /api/v1/saml/config` have an optional field `idp_metadata_file`. A
@@ -38,9 +40,10 @@ metric without a filter on `code` now counts every response.
 page with the original manifests. When a version is wrong, upload the module again with 2.0.1, then
 delete the wrong version. Keep a copy of the archive first.
 
-Migration `0006_v2_0_1` only records the version `2.0.1`: the schema does not change. As with
-every migration, the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the
-database before the upgrade**: you need that copy to go back to 2.0.0.
+Migration `0007_v2_0_1_mof_commit` adds the column `source_commit` to `configuration_model`.
+Migration `0006_v2_0_1` only records the version `2.0.1`. As with every migration,
+the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the database before
+the upgrade**: you need that copy to go back to 2.0.0.
 
 ## Planned for 2.0.3: API tokens will expire
 
@@ -78,6 +81,9 @@ because nobody signs in with a service account. "Do not show again" is remembere
   was compiled from the latest pushed commit. It is now compiled from the last commit that the
   synchronisation imported. Without rings, nothing changes. When the periodic synchronisation is
   off, press "Run" on the Scheduler page to publish a commit.
+- **The page of a node shows the commit that it runs** (#117), next to Target, Served and Applied. A
+  MOF sent by hand has no commit. For the MOFs that already exist, the commit appears when the
+  synchronisation compiles them again.
 - **A module still in use can no longer be deleted** (#72, #89, thanks to @Anshieee). The server
   names the configurations that need it. The name and the version of a module are read from
   the MOF whatever the order of its properties, which PowerShell 7 changes at each compilation.
@@ -141,6 +147,7 @@ Thank you to the contributors of this version:
 - `build/version.json`
 - `cmd/go-dsc-pull/main.go`
 - `doc/dscpull/configuration-repo.md`
+- `frontend-tests/deployment.test.js`
 - `frontend-tests/login.test.js`
 - `frontend-tests/scheduler.test.js`
 - `frontend-tests/token_notice.test.js`
@@ -162,6 +169,7 @@ Thank you to the contributors of this version:
 - `internal/api/user_api.go`
 - `internal/assets/templates/menu.tmpl`
 - `internal/assets/templates/saml_config.tmpl`
+- `internal/assets/web/deployment.js`
 - `internal/assets/web/login.js`
 - `internal/assets/web/saml_config.js`
 - `internal/assets/web/scheduler_config.js`
@@ -181,10 +189,15 @@ Thank you to the contributors of this version:
 - `internal/service/configuration_repo_commit_test.go`
 - `internal/service/configuration_repo_imported.go`
 - `internal/store/configuration_model.go`
+- `internal/store/configuration_model_sync.go`
+- `internal/store/configuration_model_sync_test.go`
 - `internal/store/configuration_usage_test.go`
+- `internal/store/deployment_status.go`
 - `internal/store/migrate_out_test.go`
 - `internal/store/migrations/0006_v2_0_1.mssql.sql`
 - `internal/store/migrations/0006_v2_0_1.sqlite.sql`
+- `internal/store/migrations/0007_v2_0_1_mof_commit.mssql.sql`
+- `internal/store/migrations/0007_v2_0_1_mof_commit.sqlite.sql`
 - `internal/store/migrations_runner.go`
 - `internal/store/migrations_runner_test.go`
 - `internal/store/mof_sha256_test.go`

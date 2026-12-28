@@ -69,14 +69,14 @@ func compileImportedCommit(config ConfigurationRepoConfig, names []string, nodeN
 	return compiled, err
 }
 
-// wrapImported names the commit in a compilation error: the configuration of the node
-// may only exist in a newer one.
+// wrapImported records the commit of the MOFs. It also names it in a compilation
+// error: the configuration of the node may only exist in a newer one.
 func wrapImported(commit string) func([]CompiledConfiguration, error) ([]CompiledConfiguration, error) {
 	return func(compiled []CompiledConfiguration, err error) ([]CompiledConfiguration, error) {
 		if err != nil {
 			return nil, fmt.Errorf("compile from the imported commit %s: %w", commit, err)
 		}
-		return compiled, nil
+		return fromCommit(compiled, commit), nil
 	}
 }
 

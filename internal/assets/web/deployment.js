@@ -36,9 +36,11 @@
         return badge(ok ? 'Success' : d.last_report_status, ok ? 'success' : 'danger') +
             (d.last_report_at ? '<div class="small text-muted">' + esc(d.last_report_at) + ' UTC</div>' : '');
     }
-    function version(checksum, date) {
+    // The commit is only known for a MOF compiled from the repository.
+    function version(checksum, date, commit) {
         if (!checksum) { return '<span class="text-muted">none</span>'; }
         return '<code title="' + esc(checksum) + '">' + esc(String(checksum).slice(0, 8)) + '</code>' +
+            (commit ? ' <span class="small">commit <code title="' + esc(commit) + '">' + esc(String(commit).slice(0, 7)) + '</code></span>' : '') +
             (date ? ' <span class="small text-muted">' + esc(date) + ' UTC</span>' : '');
     }
     // Block of the node page: status, then target / served / applied versions.
@@ -47,9 +49,9 @@
         return '<div><strong>Deployment:</strong> ' + status(d) + '</div>' +
             '<div><strong>Last report:</strong> ' + lastReport(d) + '</div>' +
             '<table class="table table-sm mb-0"><tbody>' +
-            '<tr><th>Target</th><td>' + version(d.target_checksum, d.target_date) + '</td></tr>' +
-            '<tr><th>Served</th><td>' + version(d.served_checksum, d.served_at) + '</td></tr>' +
-            '<tr><th>Applied</th><td>' + version(d.applied_checksum, d.applied_at) + '</td></tr>' +
+            '<tr><th>Target</th><td>' + version(d.target_checksum, d.target_date, d.target_commit) + '</td></tr>' +
+            '<tr><th>Served</th><td>' + version(d.served_checksum, d.served_at, d.served_commit) + '</td></tr>' +
+            '<tr><th>Applied</th><td>' + version(d.applied_checksum, d.applied_at, d.applied_commit) + '</td></tr>' +
             '</tbody></table>';
     }
     window.Deployment = { STATUSES: STATUSES, status: status, lastReport: lastReport, details: details };
