@@ -102,7 +102,7 @@ func TestConfigApplyStateFollowsTargetChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	cm.MofFile = []byte("v1 edited")
-	if err := UpdateConfigurationModel(db, cm); err != nil {
+	if _, err := UpdateConfigurationModel(db, cm); err != nil {
 		t.Fatal(err)
 	}
 	check("configuration edited", ConfigApplyStatePending)
