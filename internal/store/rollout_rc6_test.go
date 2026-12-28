@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -97,4 +98,52 @@ func TestJoinARingWithNothingToDeploy(t *testing.T) {
 	}
 	tick(t, db)
 	wantServed(t, db, "p3", false)
+}
+
+// A failed read of the configuration of a late node must not make the server approve the
+// ring by itself (#55), whatever the read that fails.
+func TestReadErrorGivesNoAutomaticApproval(t *testing.T) {
+	db, hook, v1 := ringLab(t, "manual")
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = ? WHERE agent_id = 'p1'`, v1)
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = 'OLD' WHERE agent_id = 'p2'`)
+	tick(t, db)
+	wantState(t, db, 2, GateStateManualWait)
+
+	for _, read := range []string{"SELECT configuration_name FROM agent_configurations", "mof_sha256"} {
+		for n, failed := 1, true; failed; n++ {
+			seen := 0
+			failed = false
+			hook.set(func(q string) error {
+				if strings.Contains(q, read) {
+					if seen++; seen == n {
+						failed = true
+						return errors.New("injected: i/o timeout")
+					}
+				}
+				return nil
+			})
+			_, _ = RunRolloutMonitor(db, "sqlite")
+			hook.set(nil)
+			if g, err := GetGroupGate(db, 2); err != nil || g.State == GateStateOpen {
+				t.Fatalf("read %d of %q failed: ring %s, approved by %q (%v)", n, read, g.State, g.ApprovedBy, err)
+			}
+			wantServed(t, db, "p2", false)
+		}
+	}
+
+	// The late node catches up: nothing is left to deploy.
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = ? WHERE agent_id = 'p2'`, v1)
+	tick(t, db)
+	wantState(t, db, 2, GateStateOpen)
+}
+
+// An enrolled node without any configuration does not hold the ring.
+func TestNodeWithoutConfigurationNeedsNoApproval(t *testing.T) {
+	db, _ := upToDateLab(t)
+	mustExecStore(t, db, `DELETE FROM agent_configurations WHERE agent_id = 'p2'`)
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = NULL WHERE agent_id = 'p2'`)
+	tick(t, db)
+	if g := wantState(t, db, 2, GateStateOpen); g.ApprovedBy != approvedBySystem {
+		t.Errorf("approved by %q", g.ApprovedBy)
+	}
 }
