@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -15,24 +16,46 @@ import (
 // findConfigsUsingModule returns the names of current configurations whose MOF
 // needs this module: see mofNeedsModule.
 func findConfigsUsingModule(db *sql.DB, modName, modVersion string) ([]string, error) {
-	rows, err := db.Query(`SELECT name, mof_file FROM configuration_model WHERE original_name IS NULL OR original_name = '' OR name = original_name`)
+	names, err := currentConfigurations(db)
+	if err != nil {
+		return nil, err
+	}
+	var usedBy []string
+	for id, name := range names {
+		var mofBytes []byte
+		found, err := store.QueryOptional(db.QueryRow(`SELECT mof_file FROM configuration_model WHERE id = ?`, id), &mofBytes)
+		if err != nil {
+			return nil, err
+		}
+		if found && mofNeedsModule(mofBytes, modName, modVersion) {
+			usedBy = append(usedBy, name)
+		}
+	}
+	sort.Strings(usedBy)
+	return usedBy, nil
+}
+
+// currentConfigurations returns the id and the name of the configurations that are not
+// an old version. The name can differ from original_name: before 2.0.1, an update that
+// changed the name left original_name as it was.
+func currentConfigurations(db *sql.DB) (map[int64]string, error) {
+	rows, err := db.Query(`SELECT id, name, COALESCE(original_name, '') FROM configuration_model`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
-	var usedBy []string
+	names := map[int64]string{}
 	for rows.Next() {
-		var cfgName string
-		var mofBytes []byte
-		if err := rows.Scan(&cfgName, &mofBytes); err != nil {
+		var id int64
+		var name, base string
+		if err := rows.Scan(&id, &name, &base); err != nil {
 			return nil, err
 		}
-		if mofNeedsModule(mofBytes, modName, modVersion) {
-			usedBy = append(usedBy, cfgName)
+		if !store.IsOldVersionName(name, base) {
+			names[id] = name
 		}
 	}
-	return usedBy, rows.Err()
+	return names, rows.Err()
 }
 
 // ModuleDeleteHandler deletes a module by id (admin only)

@@ -27,7 +27,7 @@ func TestFindConfigsUsingModule(t *testing.T) {
 	mofV2 := []byte("instance of cChocoSource as $r1\n{\n ModuleName = \"cChoco\";\n ModuleVersion = \"2.6.0.0\";\n};\n")
 	mofV1 := []byte("instance of cChocoSource as $r1\n{\n ModuleName = \"cChoco\";\n ModuleVersion = \"1.0.0.0\";\n};\n")
 	// Current config uses 2.6.0.0; historical config (name != original_name) used 1.0.0.0.
-	if _, err := db.Exec(`INSERT INTO configuration_model (name, original_name, mof_file) VALUES ('web', 'web', ?), ('web-old', 'web', ?)`, mofV2, mofV1); err != nil {
+	if _, err := db.Exec(`INSERT INTO configuration_model (name, original_name, mof_file) VALUES ('web', 'web', ?), ('web-20260101_000000.000', 'web', ?)`, mofV2, mofV1); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
 
@@ -45,6 +45,15 @@ func TestFindConfigsUsingModule(t *testing.T) {
 	}
 	if len(oldUsed) != 0 {
 		t.Fatalf("expected historical version to be ignored, got %v", oldUsed)
+	}
+
+	// Renamed by an update of 2.0.0, which left original_name as it was.
+	if _, err := db.Exec(`UPDATE configuration_model SET name = 'web2' WHERE name = 'web'`); err != nil {
+		t.Fatal(err)
+	}
+	used, err = findConfigsUsingModule(db, "cChoco", "2.6.0.0")
+	if err != nil || len(used) != 1 || used[0] != "web2" {
+		t.Fatalf("renamed configuration: got %v (%v), want [web2]", used, err)
 	}
 }
 

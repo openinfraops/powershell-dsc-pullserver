@@ -156,7 +156,7 @@ func UpdateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) (Config
 	if err != nil {
 		return none, err
 	}
-	if isOldVersionName(oldName, originalName.String) {
+	if IsOldVersionName(oldName, originalName.String) {
 		return none, ErrConfigurationNotCurrent
 	}
 
@@ -204,10 +204,10 @@ func UpdateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) (Config
 // "-20260102_150405.000", or "-20260102T150405Z" after an upload.
 var oldVersionSuffix = regexp.MustCompile(`^-[0-9]{8}[_T][0-9]{6}`)
 
-// isOldVersionName tells whether name is an old version of the configuration base. A
+// IsOldVersionName tells whether name is an old version of the configuration base. A
 // name that only differs from base is not one: before 2.0.1, an update changed the
 // name of the current version and left original_name as it was.
-func isOldVersionName(name, base string) bool {
+func IsOldVersionName(name, base string) bool {
 	return base != "" && len(name) > len(base) && strings.EqualFold(name[:len(base)], base) &&
 		oldVersionSuffix.MatchString(name[len(base):])
 }
