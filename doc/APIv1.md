@@ -130,7 +130,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `GET /configuration_models/{id}/detail` | `200` | `404` |
 | `GET /configuration_models/{id}/diff` | `200` | `400`, `404` |
 | `POST /configuration_models` | `201`, or `200` when the MOF is the same as the current one | `400` |
-| `PUT /configuration_models/{id}` | `200` | `400` |
+| `PUT /configuration_models/{id}` | `200` | `400`, `404`, `409` for an old version or a name already used |
 | `POST /configuration_models/{id}/revert` | `200` | `400`, `404` |
 | `DELETE /configuration_models?id=` | `200` | `400`, `403` when a node uses the configuration |
 | **Modules** | | |
@@ -183,8 +183,8 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - **A list for an unknown object is empty, not a `404`.** For example, the reports, the tags or the
   configurations of a node that does not exist.
 - **A deletion or an update of an unknown identifier can be a success.** `DELETE /users/{id}`,
-  `DELETE /groups/rules/{ruleId}`, `DELETE /properties/{id}`, the revocation of a token and
-  `PUT /configuration_models/{id}` do not check that the object exists.
+  `DELETE /groups/rules/{ruleId}`, `DELETE /properties/{id}` and the revocation of a token do not
+  check that the object exists.
 - **Some errors of the request are returned as a `500`:** a user with an e-mail that already
   exists, a ring with a name that already exists, more than 10 active tokens for a user, and the
   deletion of a module or a configuration that does not exist.
@@ -792,7 +792,13 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - The change is audited (action `revert`).
 
 ### PUT `/api/v1/configuration_models/{id}`
-- Update a model (admin only).
+- Publish a new MOF for a configuration (admin only). Multipart form, with the MOF in the field `mof_file`.
+- The `id` stays the one of the current version. The previous MOF is kept as an old version, given by `previous_id`, and can be restored with `revert`.
+- `name` is optional. Without it, the configuration keeps its name. A new name is stored in lower case, and the history follows it. The nodes linked to the old name are not linked to the new one.
+- The author is the authenticated user: the field `uploaded_by` is ignored. The change is audited (action `update`).
+- When the MOF and the name are the same as the current ones, the answer is `200` and nothing is changed.
+- `400` when the file is missing, empty, or is not a compiled configuration, `404` when the `id` does not exist, `409` when the `id` is an old version or when another configuration has this name. Nothing is changed.
+- Before 2.0.1, the previous MOF was lost and the change was not audited.
 
 ### DELETE `/api/v1/configuration_models`
 - Delete a model (admin only). Query param: `id=<id>`. `403` when a node uses the configuration.

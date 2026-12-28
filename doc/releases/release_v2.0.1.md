@@ -13,6 +13,11 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
 - `GET /api/v1/modules/{name}` compares the numbers of the versions, by default and with
   `?latest=1`: `10.0.0` wins over `9.1.0`. A version that cannot be read is skipped. A request
   for an exact version is unchanged.
+- `PUT /api/v1/configuration_models/{id}` keeps the previous MOF as an old version, and the `id`
+  stays the one of the current version. The field `uploaded_by` is ignored: the author is the
+  authenticated user. It answers `400` when the file is missing or is not a compiled
+  configuration, `404` when the `id` does not exist, and `409` when the `id` is an old version or
+  when another configuration has the new name.
 - *Additive:* `GET` and `PUT /api/v1/saml/config` have an optional field `idp_metadata_file`. A
   `PUT` without this field keeps its value.
 
@@ -69,6 +74,13 @@ revoke those you no longer need on your profile page.
   `saml_idp_metadata.json`, and SAML goes on working with it. This copy never expires. Without a
   copy, SAML sign-in stays closed with a clear message until the provider answers. An invalid
   SAML configuration still stops the startup.
+- **An update of a configuration through the API no longer loses the previous one** (#67). `PUT`
+  replaced the MOF without a version or an audit entry, and recorded the author sent by the
+  client. Without a `name`, it also emptied the name of the configuration, and the nodes no longer
+  found it: send a new `PUT` to repair such a configuration. The console does not use this route:
+  only your own scripts are concerned.
+- **Every version of a configuration can be deleted.** `DELETE` answered `500` when another
+  version pointed to this one, for example after a synchronisation.
 - **SAML works on a server without access to the Internet.** The new setting
   `saml.idp_metadata_file`, empty by default, gives a metadata file to use instead of the URL.
   Read [SAML](../SAML.md#server-without-access-to-the-internet) first: the file must be replaced
@@ -100,6 +112,7 @@ Thank you to the contributors of this version:
 - `internal/api/configuration_model_api.go`
 - `internal/api/configuration_model_modules.go`
 - `internal/api/configuration_model_modules_test.go`
+- `internal/api/configuration_model_update_test.go`
 - `internal/api/configuration_model_upload_test.go`
 - `internal/api/metrics_api.go`
 - `internal/api/module_delete.go`
@@ -122,14 +135,17 @@ Thank you to the contributors of this version:
 - `internal/platform/monitor/monitor.go`
 - `internal/routes/saml_single_use_test.go`
 - `internal/routes/web_routes.go`
+- `internal/store/configuration_model.go`
 - `internal/store/configuration_usage_test.go`
 - `internal/store/migrate_out_test.go`
 - `internal/store/migrations/0006_v2_0_1.mssql.sql`
 - `internal/store/migrations/0006_v2_0_1.sqlite.sql`
 - `internal/store/migrations_runner.go`
 - `internal/store/migrations_runner_test.go`
+- `internal/store/mof_sha256_test.go`
 - `internal/store/monitoring.go`
 - `internal/store/monitoring_test.go`
 - `internal/store/mssql_integration_test.go`
 - `internal/store/nodestore.go`
+- `internal/store/rc3_review_test.go`
 - `internal/store/upgrade_matrix_test.go`

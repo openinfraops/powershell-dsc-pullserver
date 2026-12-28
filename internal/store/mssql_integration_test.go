@@ -1241,7 +1241,7 @@ func TestMSSQL_WritePathSetsMofSHA256(t *testing.T) {
 	// Update rewrites both the blob and the checksum.
 	cm.ID = id
 	cm.MofFile = []byte("v2")
-	if err := UpdateConfigurationModel(db, cm); err != nil {
+	if _, err := UpdateConfigurationModel(db, cm); err != nil {
 		t.Fatalf("UpdateConfigurationModel: %v", err)
 	}
 	if err := db.QueryRow(`SELECT mof_sha256 FROM configuration_model WHERE id = ?`, id).Scan(&got); err != nil {
@@ -1249,6 +1249,21 @@ func TestMSSQL_WritePathSetsMofSHA256(t *testing.T) {
 	}
 	if want := MofSHA256([]byte("v2")); got != want {
 		t.Fatalf("update mof_sha256 = %q, want %q", got, want)
+	}
+	// The previous MOF is kept as an old version, linked to the current one.
+	if err := db.QueryRow(`SELECT o.mof_sha256 FROM configuration_model c JOIN configuration_model o ON o.id = c.previous_id WHERE c.id = ? AND o.original_name = ?`, id, name).Scan(&got); err != nil {
+		t.Fatalf("read the old version: %v", err)
+	}
+	if want := MofSHA256([]byte("v1")); got != want {
+		t.Fatalf("old version mof_sha256 = %q, want %q", got, want)
+	}
+	// The foreign key previous_id does not prevent the deletion of the old version.
+	var oldID int64
+	if err := db.QueryRow(`SELECT previous_id FROM configuration_model WHERE id = ?`, id).Scan(&oldID); err != nil {
+		t.Fatalf("read previous_id: %v", err)
+	}
+	if err := DeleteConfigurationModel(db, oldID); err != nil {
+		t.Fatalf("delete the old version: %v", err)
 	}
 }
 

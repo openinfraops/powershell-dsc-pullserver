@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/ioutil"
 	"log/slog"
@@ -88,10 +89,9 @@ func readConfigurationUpload(w http.ResponseWriter, r *http.Request) (string, []
 		w.WriteHeader(http.StatusInternalServerError)
 		return "", nil, false
 	}
-	decoded := decodeMOFText(mofBytes)
-	if strings.TrimSpace(decoded) == "" || !strings.Contains(strings.ToLower(decoded), "omi_configurationdocument") {
+	if !isCompiledConfiguration(mofBytes) {
 		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("Invalid MOF file: expected compiled configuration with OMI_ConfigurationDocument"))
+		w.Write([]byte(invalidMOFMessage))
 		return "", nil, false
 	}
 	return name, mofBytes, true
@@ -324,27 +324,80 @@ func UpdateConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 		}
 		// Bound the size of the MOF upload multipart body.
 		r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestBody)
-		name := r.FormValue("name")
-		uploadedBy := r.FormValue("uploaded_by")
-		file, _, err := r.FormFile("mof_file")
-		var mofBytes []byte
-		if err == nil {
-			defer file.Close()
-			mofBytes, _ = ioutil.ReadAll(file)
+		mofBytes, ok := readUpdatedMOF(w, r)
+		if !ok {
+			return
 		}
-		cm := &schema.ConfigurationModel{
+		// The author is the authenticated user. The field uploaded_by is ignored.
+		uploadedBy, secretMissing := resolveConfigurationUploader(r, dbConn)
+		if secretMissing {
+			http.Error(w, "Missing shared_secret", http.StatusInternalServerError)
+			return
+		}
+		res, err := store.UpdateConfigurationModel(dbConn, &schema.ConfigurationModel{
 			ID:         id,
-			Name:       name,
+			Name:       r.FormValue("name"),
 			UploadedBy: uploadedBy,
 			MofFile:    mofBytes,
-		}
-		err = store.UpdateConfigurationModel(dbConn, cm)
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
+		})
+		switch {
+		case errors.Is(err, store.ErrConfigurationNotFound):
+			http.Error(w, "Configuration not found", http.StatusNotFound)
 			return
+		case errors.Is(err, store.ErrConfigurationNotCurrent), errors.Is(err, store.ErrConfigurationNameTaken):
+			http.Error(w, "Not updated: "+err.Error(), http.StatusConflict)
+			return
+		case err != nil:
+			logs.Errorf("[CONFIG][UPDATE] configuration %d: %v", id, err)
+			http.Error(w, "DB update error", http.StatusInternalServerError)
+			return
+		}
+		if !res.Changed {
+			writeIdenticalConfigurationResponse(w)
+			return
+		}
+		before := ""
+		if res.ArchivedID > 0 {
+			before = strconv.FormatInt(res.ArchivedID, 10)
+		}
+		_ = store.InsertAuditBeforeAfter(dbConn, config.Current.Database.Driver, uploadedBy, "update", "configuration_model",
+			"Updated configuration: "+res.Name, before, strconv.FormatInt(id, 10),
+			auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
+		// A new name alone gives nothing to apply: a node in failure stays in failure.
+		if res.ArchivedID > 0 {
+			markConfigurationAgentsPendingApply(dbConn, res.Name)
 		}
 		w.WriteHeader(http.StatusOK)
 	}
+}
+
+// readUpdatedMOF reads the field mof_file of an update. It writes the refusal and
+// returns ok=false when the file is missing or is not a compiled configuration.
+func readUpdatedMOF(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	file, _, err := r.FormFile("mof_file")
+	if err != nil {
+		http.Error(w, "Missing MOF file", http.StatusBadRequest)
+		return nil, false
+	}
+	defer file.Close()
+	mofBytes, err := ioutil.ReadAll(file)
+	if err != nil {
+		http.Error(w, "Cannot read the MOF file", http.StatusInternalServerError)
+		return nil, false
+	}
+	if !isCompiledConfiguration(mofBytes) {
+		http.Error(w, invalidMOFMessage, http.StatusBadRequest)
+		return nil, false
+	}
+	return mofBytes, true
+}
+
+const invalidMOFMessage = "Invalid MOF file: expected compiled configuration with OMI_ConfigurationDocument"
+
+// isCompiledConfiguration tells whether the file is a compiled configuration, in
+// UTF-8 or UTF-16.
+func isCompiledConfiguration(mofBytes []byte) bool {
+	return strings.Contains(strings.ToLower(decodeMOFText(mofBytes)), "omi_configurationdocument")
 }
 
 // DELETE /api/v1/configuration_models/{id}
