@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"io/ioutil"
+	"log/slog"
 	"net/http"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
@@ -16,12 +16,6 @@ import (
 func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		configPath, err := config.ConfigFilePath("config.json")
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(map[string]string{"error": "Failed to resolve config path"})
-			return
-		}
 		switch r.Method {
 		case http.MethodGet:
 			cfg := config.Current
@@ -65,29 +59,9 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to build SAML middleware from the updated configuration: " + err.Error()})
 				return
 			}
-			// Load the existing config file
-			fileData, err := ioutil.ReadFile(configPath)
+			err = config.UpdateConfigFile(func(fullConfig map[string]interface{}) { fullConfig["saml"] = newSAML })
 			if err != nil {
-				w.WriteHeader(http.StatusInternalServerError)
-				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to read config file"})
-				return
-			}
-			var fullConfig map[string]interface{}
-			if err := json.Unmarshal(fileData, &fullConfig); err != nil {
-				w.WriteHeader(http.StatusInternalServerError)
-				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to decode config"})
-				return
-			}
-			// Overwrite SAML config
-			fullConfig["saml"] = newSAML
-			// Write back to file
-			data, err := json.MarshalIndent(fullConfig, "", "  ")
-			if err != nil {
-				w.WriteHeader(http.StatusInternalServerError)
-				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to marshal config"})
-				return
-			}
-			if err := ioutil.WriteFile(configPath, data, 0644); err != nil {
+				slog.Error("[CONFIG] The SAML settings could not be written to the configuration file", "error", err)
 				w.WriteHeader(http.StatusInternalServerError)
 				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to write config"})
 				return

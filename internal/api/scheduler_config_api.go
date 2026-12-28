@@ -4,8 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
@@ -111,10 +111,6 @@ type SchedulerConfigDTO struct {
 	EnableIndexMaintenance                  bool   `json:"enable_index_maintenance"`
 	IndexMaintenanceIntervalMins            int    `json:"index_maintenance_interval_mins"`
 	IndexMaintenanceVacuum                  bool   `json:"index_maintenance_vacuum"`
-}
-
-func resolveConfigPath() (string, error) {
-	return config.ConfigFilePath("config.json")
 }
 
 // schedulerEnabledFromConfig reports whether a scheduled task is enabled under
@@ -350,65 +346,38 @@ func (f *schedulerConfigFlow) validatePut(req *SchedulerConfigDTO) bool {
 }
 
 // writeConfigFile merges the scheduler knobs into the dsc_pullserver section of
-// config.json and writes it back with 0600 permissions.
+// config.json.
 func (f *schedulerConfigFlow) writeConfigFile(req *SchedulerConfigDTO) bool {
-	configPath, err := resolveConfigPath()
+	err := config.UpdateConfigFile(func(fullConfig map[string]interface{}) {
+		dscPullRaw, ok := fullConfig["dsc_pullserver"].(map[string]interface{})
+		if !ok {
+			dscPullRaw = map[string]interface{}{}
+		}
+		dscPullRaw["enable_report_auto_cleanup"] = req.EnableReportAutoCleanup
+		dscPullRaw["report_retention_days"] = req.ReportRetentionDays
+		dscPullRaw["report_cleanup_interval_mins"] = req.ReportCleanupIntervalMins
+		dscPullRaw["enable_release_check"] = req.EnableReleaseCheck
+		dscPullRaw["release_check_interval_mins"] = req.ReleaseCheckIntervalMins
+		dscPullRaw["enable_log_rotation"] = req.EnableLogRotation
+		dscPullRaw["log_rotate_max_size_mb"] = req.LogRotateMaxSizeMB
+		dscPullRaw["log_rotate_max_backups"] = req.LogRotateMaxBackups
+		dscPullRaw["log_rotate_max_age_days"] = req.LogRotateMaxAgeDays
+		dscPullRaw["enable_agent_purge"] = req.EnableAgentPurge
+		dscPullRaw["agent_purge_retention_days"] = req.AgentPurgeRetentionDays
+		dscPullRaw["agent_purge_interval_mins"] = req.AgentPurgeIntervalMins
+		dscPullRaw["enable_configuration_version_cleanup"] = req.EnableConfigurationVersionCleanup
+		dscPullRaw["configuration_version_max_keep"] = req.ConfigurationVersionMaxKeep
+		dscPullRaw["configuration_version_cleanup_interval_mins"] = req.ConfigurationVersionCleanupIntervalMins
+		dscPullRaw["enable_ephemeral_node_cleanup"] = req.EnableEphemeralNodeCleanup
+		dscPullRaw["ephemeral_node_inactive_days"] = req.EphemeralNodeInactiveDays
+		dscPullRaw["ephemeral_node_cleanup_interval_mins"] = req.EphemeralNodeCleanupIntervalMins
+		dscPullRaw["enable_index_maintenance"] = req.EnableIndexMaintenance
+		dscPullRaw["index_maintenance_interval_mins"] = req.IndexMaintenanceIntervalMins
+		dscPullRaw["index_maintenance_vacuum"] = req.IndexMaintenanceVacuum
+		fullConfig["dsc_pullserver"] = dscPullRaw
+	})
 	if err != nil {
-		f.w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(f.w).Encode(map[string]string{"error": "Failed to resolve config path"})
-		return false
-	}
-
-	fileData, err := os.ReadFile(configPath)
-	if err != nil {
-		f.w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(f.w).Encode(map[string]string{"error": "Failed to read config file"})
-		return false
-	}
-
-	var fullConfig map[string]interface{}
-	if err := json.Unmarshal(fileData, &fullConfig); err != nil {
-		f.w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(f.w).Encode(map[string]string{"error": "Failed to decode config"})
-		return false
-	}
-
-	dscPullRaw, ok := fullConfig["dsc_pullserver"].(map[string]interface{})
-	if !ok {
-		dscPullRaw = map[string]interface{}{}
-	}
-	dscPullRaw["enable_report_auto_cleanup"] = req.EnableReportAutoCleanup
-	dscPullRaw["report_retention_days"] = req.ReportRetentionDays
-	dscPullRaw["report_cleanup_interval_mins"] = req.ReportCleanupIntervalMins
-	dscPullRaw["enable_release_check"] = req.EnableReleaseCheck
-	dscPullRaw["release_check_interval_mins"] = req.ReleaseCheckIntervalMins
-	dscPullRaw["enable_log_rotation"] = req.EnableLogRotation
-	dscPullRaw["log_rotate_max_size_mb"] = req.LogRotateMaxSizeMB
-	dscPullRaw["log_rotate_max_backups"] = req.LogRotateMaxBackups
-	dscPullRaw["log_rotate_max_age_days"] = req.LogRotateMaxAgeDays
-	dscPullRaw["enable_agent_purge"] = req.EnableAgentPurge
-	dscPullRaw["agent_purge_retention_days"] = req.AgentPurgeRetentionDays
-	dscPullRaw["agent_purge_interval_mins"] = req.AgentPurgeIntervalMins
-	dscPullRaw["enable_configuration_version_cleanup"] = req.EnableConfigurationVersionCleanup
-	dscPullRaw["configuration_version_max_keep"] = req.ConfigurationVersionMaxKeep
-	dscPullRaw["configuration_version_cleanup_interval_mins"] = req.ConfigurationVersionCleanupIntervalMins
-	dscPullRaw["enable_ephemeral_node_cleanup"] = req.EnableEphemeralNodeCleanup
-	dscPullRaw["ephemeral_node_inactive_days"] = req.EphemeralNodeInactiveDays
-	dscPullRaw["ephemeral_node_cleanup_interval_mins"] = req.EphemeralNodeCleanupIntervalMins
-	dscPullRaw["enable_index_maintenance"] = req.EnableIndexMaintenance
-	dscPullRaw["index_maintenance_interval_mins"] = req.IndexMaintenanceIntervalMins
-	dscPullRaw["index_maintenance_vacuum"] = req.IndexMaintenanceVacuum
-	fullConfig["dsc_pullserver"] = dscPullRaw
-
-	data, err := json.MarshalIndent(fullConfig, "", "  ")
-	if err != nil {
-		f.w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(f.w).Encode(map[string]string{"error": "Failed to marshal config"})
-		return false
-	}
-	// 0600: the config file contains secrets (shared_secret, database
-	// password). We restrict reading to the owner.
-	if err := os.WriteFile(configPath, data, 0600); err != nil {
+		slog.Error("[CONFIG] The scheduler settings could not be written to the configuration file", "error", err)
 		f.w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(f.w).Encode(map[string]string{"error": "Failed to write config"})
 		return false

@@ -97,6 +97,11 @@ because nobody signs in with a service account. "Do not show again" is remembere
   was compiled from the latest pushed commit. It is now compiled from the last commit that the
   synchronisation imported. Without rings, nothing changes. When the periodic synchronisation is
   off, press "Run" on the Scheduler page to publish a commit.
+- **A crash no longer leaves half of `config.json`** (#10). When the Scheduler or SAML page is saved,
+  the server writes a new file, then puts it in place of the old one, with the same access rights
+  (on Windows too). If the service account cannot write in the folder, the file is written in place
+  as before, with a warning in the log. The file is no longer read again at each request made with
+  an API token.
 - **A download during an import no longer gets a version that the ring does not allow** (#54). The
   server checked the ring, then read the MOF: a version published in between was served without
   any check. The MOF is now read first, and the ring is checked again when a new version arrives.
@@ -184,6 +189,8 @@ Thank you to the contributors of this version:
 - `doc/webui/nodes.md`
 - `doc/webui/storage.md`
 - `.gitignore`
+- `.github/workflows/ci.yml`
+- `doc/installation.md`
 - `build/version.json`
 - `cmd/go-dsc-pull/main.go`
 - `doc/dscpull/configuration-repo.md`
@@ -209,6 +216,7 @@ Thank you to the contributors of this version:
 - `internal/api/monitoring_test.go`
 - `internal/api/saml_config_api.go`
 - `internal/api/saml_config_api_test.go`
+- `internal/api/scheduler_config_api.go`
 - `internal/app/saml_migration.go`
 - `internal/api/user_admin_test.go`
 - `internal/api/user_api.go`
@@ -223,6 +231,11 @@ Thank you to the contributors of this version:
 - `internal/auth/saml_metadata.go`
 - `internal/auth/saml_startup_test.go`
 - `internal/config/appconfig_types.go`
+- `internal/config/configfile.go`
+- `internal/config/configfile_test.go`
+- `internal/config/configfile_unix.go`
+- `internal/config/configfile_windows.go`
+- `internal/config/configfile_windows_test.go`
 - `internal/dsc/agent_config_compile.go`
 - `internal/dsc/agent_config_compile_test.go`
 - `internal/dsc/configuration_content.go`
@@ -239,6 +252,8 @@ Thank you to the contributors of this version:
 - `internal/service/configuration_repo_imported.go`
 - `internal/store/configuration_model.go`
 - `internal/store/configuration_model_sync.go`
+- `internal/store/last_logon_test.go`
+- `internal/store/db.go`
 - `internal/store/configuration_model_sync_test.go`
 - `internal/store/configuration_usage_test.go`
 - `internal/store/deployment_status.go`
