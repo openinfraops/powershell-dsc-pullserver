@@ -126,9 +126,11 @@ This metric counts the responses of the console, the API and the DSC port since 
 | Item (Zabbix key) | Prometheus metric | Description |
 | --- | --- | --- |
 | `dsc.metrics.saml_enabled` | `dsc_saml_enabled` | `1` when SAML is enabled |
-| `dsc.metrics.saml_signin_open` | `dsc_saml_signin_open` | `1` when SAML sign-in is open. `0` with SAML enabled: the server has no valid metadata of the IdP |
+| `dsc.metrics.saml_signin_open` | `dsc_saml_signin_open` | `1` when SAML sign-in is open. `0` with SAML enabled: the server has no valid metadata of the IdP, or cannot load its own certificate |
+| `dsc.metrics.saml_metadata_age` | `dsc_saml_metadata_age_hours` | Full hours since the download of the metadata in use, `0` for a file |
 | `dsc.metrics.saml_idp_cert_active` | `dsc_saml_idp_certificate_active` | `1` when the server has a signing certificate of the IdP |
 | `dsc.metrics.saml_idp_cert_days` | `dsc_saml_idp_certificate_days_remaining` | Full days left of the one that ends last |
+| `dsc.metrics.saml_sp_cert_configured` | `dsc_saml_sp_certificate_configured` | `1` when `sp_key_file` or `sp_cert_file` is set |
 | `dsc.metrics.saml_sp_cert_active` | `dsc_saml_sp_certificate_active` | `1` when a SAML certificate of this server is in use |
 | `dsc.metrics.saml_sp_cert_days` | `dsc_saml_sp_certificate_days_remaining` | Full days left of this certificate |
 
@@ -158,9 +160,12 @@ The template ships triggers for console health, nodes stuck in a reboot loop, ex
 - `WARNING - DSC DB pool saturated` — fires when `idle = 0` for 5m while connections are in use.
 - `WARNING - DSC server errors (HTTP 500)` — fires when the server answered `500` in the last 15m. The reason is in its log.
 - `HIGH - DSC server does not answer` — fires when `/health` gave nothing for 5m: the server is stopped or cannot be reached. The other triggers have no data then.
+- `WARNING - DSC metrics not received` — fires when `/health` answers but `/metrics` gave nothing for 15m: check the token. The triggers on the metrics, SAML included, are silent then.
 - `WARNING - DSC SAML sign-in closed` — fires when SAML is enabled but closed for 15m. The local accounts still work.
 - `WARNING - DSC SAML IdP certificate expiring` — fires from 30 days before the end, and `HIGH - DSC SAML IdP certificate expired or expiring in 7 days` from 7 days before.
 - `WARNING - DSC SAML encryption certificate expiring` and `HIGH - DSC SAML encryption certificate expired or expiring in 7 days` — the same for the certificate of this server. The server cannot tell whether the IdP uses it: if yours does not encrypt, leave `sp_key_file` and `sp_cert_file` empty.
+- `WARNING - DSC SAML SP certificate cannot be loaded` — fires when a certificate is configured but not usable for 15m: a file is missing or not valid. SAML sign-in is closed.
+- `WARNING - DSC SAML IdP metadata not renewed` — fires when SAML is open with metadata older than 48h: the IdP does not answer, or the server refuses what it gives. The log has the reason.
 - `INFO - DSC SAML assertions cannot be encrypted (no SP certificate)` — SAML works without encryption, over HTTPS. Set the macro `{$SAML_ENCRYPTION_INFO}` to `0` on the host to stop it.
 - `HIGH - DSC server unavailable for requests (HTTP 503)` — fires when the server answered `503` in the last 15m. Check the database.
 

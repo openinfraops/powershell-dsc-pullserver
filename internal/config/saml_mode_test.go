@@ -17,3 +17,19 @@ func TestSAMLMetadataMode(t *testing.T) {
 		}
 	}
 }
+
+func TestSAMLValidateMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		cfg SAMLConfig
+		ok  bool
+	}{
+		{SAMLConfig{}, true},
+		{SAMLConfig{IdpMetadataMaxAgeDays: 7}, true},
+		{SAMLConfig{IdpMetadataMaxAgeDays: -1}, false},
+		{SAMLConfig{IdpMetadataMode: "other"}, false},
+	} {
+		if err := tc.cfg.ValidateMetadata(); (err == nil) != tc.ok {
+			t.Errorf("%+v: %v", tc.cfg, err)
+		}
+	}
+}

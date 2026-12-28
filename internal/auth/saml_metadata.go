@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/crewjam/saml"
@@ -74,16 +75,23 @@ func (e *samlExpiredError) Unwrap() error { return ErrSamlMetadataUnavailable }
 
 func (m samlMetadata) expired() bool { return !m.expires.IsZero() && !time.Now().Before(m.expires) }
 
-// checked returns the metadata with its dates, or an error when it is out of date. The
-// dates of a file are only reported: the server cannot get another one by itself.
+// checked returns the metadata with its dates, or an error when nobody could sign in with
+// it, or when it is out of date. The dates of a file are only reported: the server cannot
+// get another one by itself.
 func (m samlMetadata) checked(maxAgeDays int) (samlMetadata, error) {
+	var err error
+	if m.certs, err = usableMetadata(m.entity); err != nil {
+		return samlMetadata{}, fmt.Errorf("%w: %v", ErrSamlMetadataUnavailable, err)
+	}
 	m.validUntil = metadataValidUntil(m.entity)
-	m.certs = signingCertificates(m.entity)
 	if m.source == SamlSourceFile {
 		return m, nil
 	}
 	m.expires = m.validUntil
 	if m.source == SamlSourceCopy && maxAgeDays > 0 {
+		if time.Until(m.at) > time.Hour {
+			return samlMetadata{}, fmt.Errorf("%w: the local copy has a date in the future (%s), its age is not known", ErrSamlMetadataUnavailable, m.at.Format(time.RFC3339))
+		}
 		if limit := m.at.AddDate(0, 0, maxAgeDays); m.expires.IsZero() || limit.Before(m.expires) {
 			m.expires = limit
 		}
@@ -94,11 +102,18 @@ func (m samlMetadata) checked(maxAgeDays int) (samlMetadata, error) {
 	return m, nil
 }
 
-// signingCertificates returns the certificates that the IdP signs with. One that cannot
-// be read is left out: the SAML library reports it at the sign-in.
-func signingCertificates(entity *saml.EntityDescriptor) []*x509.Certificate {
+// usableMetadata returns the signing certificates of an IdP, or the reason why nobody could
+// sign in with its metadata. The SAML library accepts it, and refuses every sign-in later.
+func usableMetadata(entity *saml.EntityDescriptor) ([]*x509.Certificate, error) {
+	if entity.EntityID == "" {
+		return nil, errors.New("the metadata has no entityID")
+	}
+	signIn := false
 	var certs []*x509.Certificate
 	for _, idp := range entity.IDPSSODescriptors {
+		for _, sso := range idp.SingleSignOnServices {
+			signIn = signIn || sso.Location != "" && (sso.Binding == saml.HTTPRedirectBinding || sso.Binding == saml.HTTPPostBinding)
+		}
 		for _, key := range idp.KeyDescriptors {
 			if key.Use != "" && key.Use != "signing" {
 				continue
@@ -106,15 +121,23 @@ func signingCertificates(entity *saml.EntityDescriptor) []*x509.Certificate {
 			for _, c := range key.KeyInfo.X509Data.X509Certificates {
 				der, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(c.Data), ""))
 				if err != nil {
-					continue
+					return nil, fmt.Errorf("a signing certificate of the metadata cannot be read: %v", err)
 				}
-				if cert, err := x509.ParseCertificate(der); err == nil {
-					certs = append(certs, cert)
+				cert, err := x509.ParseCertificate(der)
+				if err != nil {
+					return nil, fmt.Errorf("a signing certificate of the metadata cannot be read: %v", err)
 				}
+				certs = append(certs, cert)
 			}
 		}
 	}
-	return certs
+	if !signIn {
+		return nil, errors.New("the metadata has no sign-in address of an identity provider")
+	}
+	if len(certs) == 0 {
+		return nil, errors.New("the metadata has no signing certificate")
+	}
+	return certs, nil
 }
 
 // nextCheck returns the time to wait before the metadata in use is loaded or checked
@@ -131,15 +154,23 @@ func (m samlMetadata) nextCheck(retry time.Duration, failed bool) time.Duration 
 	return wait
 }
 
-// installed is called when the metadata comes into use: the hybrid mode keeps what was
-// downloaded for the next start.
-func (m samlMetadata) installed(mode string) {
-	if m.source == SamlSourceURL && mode == config.SAMLMetadataHybrid {
-		if err := writeSamlMetadataCopy(samlMetadataCopy{URL: m.url, FetchedAt: m.at, Metadata: string(m.raw)}); err != nil {
-			slog.Warn("[SAML] The IdP metadata could not be kept for the next start", "error", err)
-		}
+// samlCopyMu makes the check of the installs and the write of the copy one step.
+var samlCopyMu sync.Mutex
+
+// keepCopy keeps what was downloaded for the next start, in the hybrid mode, unless
+// something else was installed since the given count.
+func (m samlMetadata) keepCopy(mode string, installs uint64) {
+	if m.source != SamlSourceURL || mode != config.SAMLMetadataHybrid {
+		return
 	}
-	m.warnEndDates()
+	samlCopyMu.Lock()
+	defer samlCopyMu.Unlock()
+	if samlInstalls() != installs {
+		return
+	}
+	if err := writeSamlMetadataCopy(samlMetadataCopy{URL: m.url, FetchedAt: m.at, Metadata: string(m.raw)}); err != nil {
+		slog.Warn("[SAML] The IdP metadata could not be kept for the next start", "error", err)
+	}
 }
 
 // warnEndDates reports in time what the administrator has to renew: the certificate of
@@ -196,7 +227,10 @@ type SamlCertificate struct {
 // SamlSPCertificate is the certificate of this server. Without one, Active is false and
 // DaysRemaining is 0: a monitoring tool always gets a number.
 type SamlSPCertificate struct {
-	Active bool `json:"active"`
+	// Configured tells whether sp_key_file or sp_cert_file is set. When it is and Active is
+	// not, SAML sign-in is closed: the files cannot be loaded.
+	Configured bool `json:"configured"`
+	Active     bool `json:"active"`
 	SamlCertificate
 }
 
@@ -210,6 +244,15 @@ func (s SamlMetadataStatus) IdPDaysRemaining() (int, bool) {
 		}
 	}
 	return days, len(s.SigningCertificates) > 0
+}
+
+// MetadataAgeHours returns the full hours since the download of the metadata in use, 0
+// without a download.
+func (s SamlMetadataStatus) MetadataAgeHours() int {
+	if s.DownloadedAt == nil {
+		return 0
+	}
+	return max(0, int(time.Since(*s.DownloadedAt).Hours()))
 }
 
 func describeCertificate(c *x509.Certificate, now time.Time) SamlCertificate {
@@ -238,11 +281,11 @@ func CurrentSamlMetadataStatus(cfg config.SAMLConfig) SamlMetadataStatus {
 	for _, c := range m.certs {
 		certs = append(certs, describeCertificate(c, now))
 	}
-	var spCert SamlSPCertificate
+	spCert := SamlSPCertificate{Configured: cfg.SPKeyFile != "" || cfg.SPCertFile != ""}
 	if m.spCert != nil {
-		spCert = SamlSPCertificate{Active: true, SamlCertificate: describeCertificate(m.spCert, now)}
+		spCert.Active, spCert.SamlCertificate = true, describeCertificate(m.spCert, now)
 	}
-	return SamlMetadataStatus{Enabled: cfg.Enabled, Active: samlRuntimeState.mw != nil, Mode: mode, Source: m.source,
+	return SamlMetadataStatus{Enabled: cfg.Enabled, Active: liveSamlMiddleware() != nil, Mode: mode, Source: m.source,
 		DownloadedAt: date(m.at), ValidUntil: date(m.validUntil), ExpiresAt: date(m.expires), SigningCertificates: certs, SPCertificate: spCert}
 }
 

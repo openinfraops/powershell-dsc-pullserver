@@ -405,9 +405,11 @@ func writeSAMLMetrics(b *strings.Builder) {
 		value      float64
 	}{
 		{"dsc_saml_enabled", "Whether SAML is enabled in the configuration (1=yes).", flag(cfg.Enabled)},
-		{"dsc_saml_signin_open", "Whether SAML sign-in is open (1=yes). 0 with SAML enabled: no valid IdP metadata.", flag(status.Active)},
+		{"dsc_saml_signin_open", "Whether SAML sign-in is open (1=yes). 0 with SAML enabled: no valid metadata of the IdP, or no usable certificate of this server.", flag(status.Active)},
+		{"dsc_saml_metadata_age_hours", "Full hours since the download of the IdP metadata in use, 0 for a file or without metadata.", float64(status.MetadataAgeHours())},
 		{"dsc_saml_idp_certificate_active", "Whether a signing certificate of the IdP is in use (1=yes).", flag(idpActive)},
 		{"dsc_saml_idp_certificate_days_remaining", "Full days left of the signing certificate of the IdP that ends last, negative after its end, 0 without one.", float64(idpDays)},
+		{"dsc_saml_sp_certificate_configured", "Whether a SAML certificate of this server is set in the configuration (1=yes).", flag(status.SPCertificate.Configured)},
 		{"dsc_saml_sp_certificate_active", "Whether a SAML certificate of this server is in use (1=yes).", flag(status.SPCertificate.Active)},
 		{"dsc_saml_sp_certificate_days_remaining", "Full days left of the SAML certificate of this server, negative after its end, 0 without one.", float64(status.SPCertificate.DaysRemaining)},
 	} {

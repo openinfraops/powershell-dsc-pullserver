@@ -43,7 +43,7 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 				json.NewEncoder(w).Encode(map[string]string{"error": "Invalid JSON"})
 				return
 			}
-			if _, err := newSAML.MetadataMode(); err != nil {
+			if err := newSAML.ValidateMetadata(); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 				return

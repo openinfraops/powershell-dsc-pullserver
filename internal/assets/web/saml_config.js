@@ -41,13 +41,19 @@ $(function() {
         });
     }
 
+    // The key and the certificate are sent with the page: nothing is used before a save.
+    function setSpFiles(key, cert) {
+        $form.find('[name="sp_key_file"]').val(key);
+        $form.find('[name="sp_cert_file"]').val(cert);
+        $('#sp-cert-state').text(cert || key || 'no certificate');
+    }
+
     function loadConfig() {
         $.get('/api/v1/saml/config')
         .done(function(cfg) {
             $form.find('[name="enabled"]').prop('checked', !!cfg.enabled);
             $form.find('[name="entity_id"]').val(cfg.entity_id || '');
-            $form.find('[name="sp_cert_file"]').val(cfg.sp_cert_file || '');
-            $form.find('[name="sp_key_file"]').val(cfg.sp_key_file || '');
+            setSpFiles(cfg.sp_key_file || '', cfg.sp_cert_file || '');
             $form.find('[name="idp_metadata_url"]').val(cfg.idp_metadata_url || '');
             $form.find('[name="idp_metadata_file"]').val(cfg.idp_metadata_file || '');
             // Without a setting, the server chooses: see SAMLConfig.MetadataMode.
@@ -142,7 +148,9 @@ $(function() {
             processData: false,
             contentType: false,
             success: function() {
-                $uploadStatus.text('Key/certificate uploaded and validated!').css('color', 'green');
+                // The names under which the server keeps the two files.
+                setSpFiles('sp.key', 'sp.crt.pem');
+                $uploadStatus.text('Key/certificate uploaded and validated. Save the page to use them.').css('color', 'green');
             },
             error: function(xhr) {
                 let msg = 'Upload failed.';
@@ -150,6 +158,11 @@ $(function() {
                 $uploadStatus.text(msg).css('color', 'red');
             }
         });
+    });
+
+    $('#remove-sp-keycert').on('click', function() {
+        setSpFiles('', '');
+        $('#sp-upload-status').text('Save the page to stop using the certificate. The files stay on the server.').css('color', '');
     });
 
     loadConfig();

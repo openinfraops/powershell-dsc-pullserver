@@ -110,11 +110,17 @@ The SP files are only read at startup and when the SAML page is saved. A file th
 
 When you save the SAML page, the metadata is loaded first, without the local copy. If it cannot be, or if it is out of date, the change is refused and the current configuration stays.
 
+### What the server refuses
+
+New metadata, downloaded or read from a file, is only used when somebody can sign in with it: an identifier (`entityID`), a sign-in address, and signing certificates that can all be read. Otherwise the current metadata and the local copy stay, and the log gives the reason.
+
+**The identifier of the IdP cannot change by itself.** The SAML accounts are bound to it. When a daily download gives another one, the server keeps the old metadata and logs an error. Save the SAML page to accept the new IdP: the accounts bound to the old one are then refused.
+
 ### Hybrid mode
 
-The metadata is downloaded at startup, then every day. After a failure, the server tries again every hour. The copy is only used for the URL it was downloaded from.
+The metadata is downloaded at startup, then every day. After a failure, the server tries again every hour and keeps the current metadata. The copy is only used for the URL it was downloaded from.
 
-> **By default the copy has no limit of age.** If the IdP withdraws a compromised certificate while the server cannot reach it, the server goes on trusting that certificate. Set `idp_metadata_max_age_days` to limit this. To stop it at once, disable SAML, or use the online mode.
+> **By default the copy has no limit of age.** If the IdP withdraws a compromised certificate while the server cannot reach it, the server goes on trusting that certificate. Set `idp_metadata_max_age_days` to limit this. **To stop it at once, disable SAML** on the SAML page. Another mode does not help while the IdP does not answer: the page refuses the change, and the old certificate stays accepted.
 
 The service account needs the right to write in the folder of `config.json` to keep the copy. Otherwise a warning is logged and SAML works without it. The same right lets the server replace `config.json` in one step when you save a page of the console (2.0.1).
 
@@ -144,9 +150,9 @@ Two dates can stop SAML. `GET /api/v1/saml/config` gives both in `idp_metadata_s
 
 Each certificate also has `days_remaining`, the number of full days left. `GET /metrics` gives the same numbers, and the [Zabbix template](Integrations.md#saml-sign-in-and-certificates-dsc_saml_) has alerts on them.
 
-The **encryption certificate** is the one of this server, `sp_cert_file`, in `sp_certificate`. It is optional, and only used when the IdP encrypts its answers. Without it, the answers are still signed by the IdP and sent over HTTPS. This server still decrypts them after the end of the certificate, but the IdP can refuse to use it: renew it before, give it to the IdP, then restart the server. The encryption certificate that an IdP can publish in its metadata is not used.
+The **encryption certificate** is the one of this server, `sp_cert_file`, in `sp_certificate`. It is optional, and only used when the IdP encrypts its answers. Without it, the answers are still signed by the IdP and sent over HTTPS. This server still decrypts them after the end of the certificate, but the IdP can refuse to use it: renew it before, give it to the IdP, then save the SAML page or restart the server. The encryption certificate that an IdP can publish in its metadata is not used.
 
-A warning is logged every day from 30 days before the end of the last signing certificate and, in the offline mode, before the end of the file.
+While SAML sign-in is open, a warning is logged every day from 30 days before the end of the last signing certificate and, in the offline mode, before the end of the file.
 
 With Entra ID, use the metadata URL of the application, which ends with `?appid=...`: it holds the certificate of the application.
 

@@ -27,3 +27,12 @@ func (c SAMLConfig) MetadataMode() (string, error) {
 	}
 	return "", fmt.Errorf("saml.idp_metadata_mode %q is not valid: use hybrid, online or offline", c.IdpMetadataMode)
 }
+
+// ValidateMetadata reports a metadata setting that is not valid.
+func (c SAMLConfig) ValidateMetadata() error {
+	if c.IdpMetadataMaxAgeDays < 0 {
+		return fmt.Errorf("saml.idp_metadata_max_age_days cannot be negative (%d): use 0 for no limit", c.IdpMetadataMaxAgeDays)
+	}
+	_, err := c.MetadataMode()
+	return err
+}

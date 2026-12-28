@@ -28,11 +28,11 @@ import (
 
 const startupIdP = "https://idp.example.test/entity"
 
-const startupMetadata = `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="` + startupIdP + `">
-  <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-    <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.test/sso"/>
-  </IDPSSODescriptor>
-</EntityDescriptor>`
+// startupProvider is the IdP of the tests, and startupMetadata what it publishes.
+var (
+	startupProvider = newTestIdP(startupIdP)
+	startupMetadata = startupProvider.metadata()
+)
 
 // idpFunc plays the IdP: it returns the status and the body of an answer, or an error
 // when the IdP is unreachable.
@@ -239,6 +239,8 @@ func TestInitSamlMiddleware_InvalidConfiguration(t *testing.T) {
 	for name, change := range map[string]func(c *config.SAMLConfig){
 		"metadata over http": func(c *config.SAMLConfig) { c.IdpMetadataURL = "http://idp.example.test/metadata.xml" },
 		"no metadata url":    func(c *config.SAMLConfig) { c.IdpMetadataURL = "" },
+		"negative age":       func(c *config.SAMLConfig) { c.IdpMetadataMaxAgeDays = -1 },
+		"no key, over http":  func(c *config.SAMLConfig) { c.SPKeyFile += ".missing"; c.IdpMetadataURL = "http://idp.example.test/m" },
 		"unknown mode":       func(c *config.SAMLConfig) { c.IdpMetadataMode = "other" },
 		"invalid entity id":  func(c *config.SAMLConfig) { c.EntityID = "https://[::1" },
 	} {
@@ -305,10 +307,13 @@ func TestInitSamlMiddleware_SPCertificateIsOptional(t *testing.T) {
 	}
 }
 
-// SAML opens without a restart once the missing file is back.
+// SAML opens without a restart once the missing file is back, even when the IdP is down.
 func TestWaitForSPKeyPair(t *testing.T) {
-	setIdP(t, idpUp)
+	setIdP(t, idpDown)
 	cfg := startupConfig(t)
+	if err := writeSamlMetadataCopy(samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: time.Now(), Metadata: startupMetadata}); err != nil {
+		t.Fatal(err)
+	}
 	key := cfg.SAML.SPKeyFile
 	if err := os.Rename(key, key+".away"); err != nil {
 		t.Fatal(err)
@@ -513,6 +518,7 @@ func TestInitSamlMiddleware_ExpiredLocalCopy(t *testing.T) {
 		{"validity over", metadataValidTo(time.Now().Add(-day)), 2 * day, 0, false},
 		{"younger than the limit", startupMetadata, 6 * day, 7, true},
 		{"older than the limit", startupMetadata, 8 * day, 7, false},
+		{"date in the future", startupMetadata, -2 * day, 7, false},
 		{"the limit does not extend the validity", metadataValidTo(time.Now().Add(-day)), 2 * day, 7, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -586,7 +592,7 @@ func TestFollowSamlMetadata_RenewsBeforeTheEnd(t *testing.T) {
 	renewed := metadataValidTo(time.Now().Add(time.Hour))
 	setIdP(t, func() (int, string, error) { return http.StatusOK, renewed, nil })
 	cfg := startupConfig(t)
-	first := samlMetadata{entity: &saml.EntityDescriptor{}, source: SamlSourceURL, expires: time.Now().Add(2 * time.Second)}
+	first := samlMetadata{entity: &saml.EntityDescriptor{EntityID: startupIdP}, source: SamlSourceURL, expires: time.Now().Add(2 * time.Second)}
 	follow(t, cfg, installSaml(activeTestMiddleware(t), startupIdP, first), first)
 	waitFor(t, "the new end date", func() bool {
 		if !SamlActive() {
@@ -599,7 +605,7 @@ func TestFollowSamlMetadata_RenewsBeforeTheEnd(t *testing.T) {
 // A change of the configuration ends the watch: the old end date closes nothing.
 func TestFollowSamlMetadata_ExpiryKeepsAChangeOfTheConfiguration(t *testing.T) {
 	setIdP(t, idpDown)
-	past := samlMetadata{entity: &saml.EntityDescriptor{}, source: SamlSourceURL, expires: time.Now().Add(20 * time.Millisecond)}
+	past := samlMetadata{entity: &saml.EntityDescriptor{EntityID: startupIdP}, source: SamlSourceURL, expires: time.Now().Add(20 * time.Millisecond)}
 	installs := installSaml(activeTestMiddleware(t), startupIdP, past)
 	InstallSamlMiddleware(activeTestMiddleware(t), startupIdP)
 	followEnds(t, startupConfig(t), installs, past)
@@ -697,18 +703,9 @@ func TestCurrentSamlMetadataStatus_SPCertificate(t *testing.T) {
 // The API gives the signing certificates of the IdP, not the encryption ones.
 func TestCurrentSamlMetadataStatus_SigningCertificates(t *testing.T) {
 	setIdP(t, idpDown)
-	pemBytes, err := os.ReadFile(startupConfig(t).SAML.SPCertFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	block, _ := pem.Decode(pemBytes)
-	b64 := base64.StdEncoding.EncodeToString(block.Bytes)
-	key := func(use, data string) string {
-		return `<KeyDescriptor` + use + `><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data><X509Certificate>` + data + `</X509Certificate></X509Data></KeyInfo></KeyDescriptor>`
-	}
-	doc := strings.Replace(startupMetadata, "<SingleSignOnService",
-		key(` use="signing"`, b64[:40]+"\n  "+b64[40:])+key(` use="encryption"`, b64)+key(` use="signing"`, "bm90IGEgY2VydA==")+"<SingleSignOnService", 1)
-	entity, err := samlsp.ParseMetadata([]byte(doc))
+	b64 := base64.StdEncoding.EncodeToString(startupProvider.cert.Raw)
+	entity, err := samlsp.ParseMetadata([]byte(metadataWith(startupIdP,
+		keyDescriptor("signing", b64[:40]+"\n  "+b64[40:])+keyDescriptor("encryption", b64), testSSO)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -721,7 +718,7 @@ func TestCurrentSamlMetadataStatus_SigningCertificates(t *testing.T) {
 	if len(certs) != 1 {
 		t.Fatalf("%d certificates, want 1: %+v", len(certs), certs)
 	}
-	if c := certs[0]; c.Subject != "CN=sp" || len(c.Thumbprint) != 40 || !c.NotAfter.After(time.Now()) {
+	if c := certs[0]; c.Subject != "CN=idp" || len(c.Thumbprint) != 40 || !c.NotAfter.After(time.Now()) || c.DaysRemaining != 89 {
 		t.Errorf("certificate: %+v", c)
 	}
 }

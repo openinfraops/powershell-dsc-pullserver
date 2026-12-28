@@ -52,6 +52,9 @@ delete the wrong version. Keep a copy of the archive first.
 is over, 2.0.0 still accepts the sign-ins, but 2.0.1 will not. Correct the provider first, and keep
 a local administrator account.
 
+**The SAML sessions are refused for a moment at the first start of 2.0.1**, until the metadata of the
+provider is downloaded: there is no local copy yet. The users sign in again.
+
 **Check your frozen rings** (#38). A ring whose gate is disabled, and that somebody froze in the past,
 is still served by 2.0.0. It will really be frozen after the update: unfreeze it before if you do
 not want that. The page Deployment rings shows the frozen rings.
@@ -177,7 +180,8 @@ because nobody signs in with a service account. "Do not show again" is remembere
     and no date is checked at startup.
 - **A new certificate of the SAML provider is found without a restart.** The metadata is downloaded
   every day, and no longer only at startup. In the offline mode, the file must be replaced by hand.
-  The log warns 30 days before the end of the last certificate.
+  The log warns 30 days before the end of the last certificate. Metadata that nobody could sign in
+  with, or that comes from another provider, never replaces the current one.
 - **Zabbix follows the SAML sign-in and its certificates**: import the template again to get the days
   left of the certificate of the provider and of the server, and the alerts on them. The template
   also has an alert when the server does not answer at all: nothing reported it before.
@@ -223,6 +227,7 @@ Thank you to the contributors of this version:
 - `doc/SAML.md`
 - `doc/releases/release_v2.0.1.md`
 - `doc/webui/configurations.md`
+- `doc/webui/authentication.md`
 - `doc/webui/nodes.md`
 - `doc/webui/storage.md`
 - `.gitignore`
@@ -269,6 +274,7 @@ Thank you to the contributors of this version:
 - `internal/assets/web/token_notice.js`
 - `internal/auth/saml.go`
 - `internal/auth/saml_metadata.go`
+- `internal/auth/saml_signin_test.go`
 - `internal/auth/saml_startup_test.go`
 - `internal/config/appconfig_types.go`
 - `internal/config/configfile.go`
