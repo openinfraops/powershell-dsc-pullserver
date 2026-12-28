@@ -359,7 +359,9 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 // List users
 func ListUsersHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows, err := db.Query("SELECT id, first_name, last_name, email, role, is_active, created_at, last_logon_date, source FROM users")
+		rows, err := db.Query(`SELECT id, first_name, last_name, email, role, is_active, created_at, last_logon_date, source,
+			(SELECT COUNT(*) FROM user_api_tokens t WHERE t.user_id = users.id AND t.is_active = 1 AND t.revoked_at IS NULL)
+			FROM users`)
 		if err != nil {
 			internalError(w, r, "user_api: list users", err)
 			return
@@ -370,9 +372,11 @@ func ListUsersHandler(db *sql.DB) http.HandlerFunc {
 			var u schema.User
 			var lastLogon sql.NullString
 			var isActiveBool bool
-			if err := rows.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &isActiveBool, &u.CreatedAt, &lastLogon, &u.Source); err != nil {
+			var activeTokens int
+			if err := rows.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &isActiveBool, &u.CreatedAt, &lastLogon, &u.Source, &activeTokens); err != nil {
 				continue
 			}
+			u.ActiveAPITokens = &activeTokens
 			u.IsActive = isActiveBool
 			if lastLogon.Valid {
 				u.LastLogonDate = &lastLogon.String

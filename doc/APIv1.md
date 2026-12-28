@@ -202,7 +202,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 ## Users
 
 ### GET `/api/v1/users`
-- List all users (admin).
+- List all users (admin). `active_api_tokens` (2.0.1) is the number of API tokens of the user that are not revoked.
 
 ### GET `/api/v1/users/{id}`
 - Get user details.
