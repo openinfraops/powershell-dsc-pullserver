@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -53,7 +55,8 @@ func setIdP(t *testing.T, f idpFunc) {
 	t.Setenv("DSC_CONFIG", filepath.Join(t.TempDir(), "config.json"))
 	prev := samlMetadataTransport
 	samlMetadataTransport = f
-	t.Cleanup(func() { samlMetadataTransport = prev })
+	// The context of the test ended: so does the background work.
+	t.Cleanup(func() { samlBackground.Wait(); samlMetadataTransport = prev })
 }
 
 // startupConfig returns a valid SAML configuration, with a real key and certificate.
@@ -86,13 +89,126 @@ func startupConfig(t *testing.T) *config.AppConfig {
 	return cfg
 }
 
+// waitFor waits until cond is true.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout: %s", what)
+		}
+	}
+}
+
+// follow starts the background work with short intervals. It ends with the test, or when
+// the returned function is called.
+func follow(t *testing.T, cfg *config.AppConfig, installs uint64, current samlMetadata) (stop func()) {
+	t.Helper()
+	setup, err := prepareSaml(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		followSamlMetadata(ctx, setup, installs, current, 5*time.Millisecond, false)
+	}()
+	stop = func() { cancel(); <-done }
+	t.Cleanup(stop)
+	return stop
+}
+
+// followEnds runs the background work, which must stop by itself.
+func followEnds(t *testing.T, cfg *config.AppConfig, installs uint64, current samlMetadata) {
+	t.Helper()
+	setup, err := prepareSaml(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	followSamlMetadata(ctx, setup, installs, current, time.Millisecond, false)
+	if ctx.Err() != nil {
+		t.Fatal("the background work goes on although the configuration changed")
+	}
+}
+
+func startupFile(t *testing.T, name, content string) string {
+	t.Helper()
+	dir, err := samlConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestInitSamlMiddleware_IdPAnswers(t *testing.T) {
 	setIdP(t, func() (int, string, error) { return http.StatusOK, startupMetadata, nil })
-	if err := InitSamlMiddleware(t.Context(), startupConfig(t)); err != nil {
-		t.Fatalf("InitSamlMiddleware: %v", err)
+	for _, mode := range []string{config.SAMLMetadataHybrid, config.SAMLMetadataOnline} {
+		InstallSamlMiddleware(nil, "")
+		cfg := startupConfig(t)
+		cfg.SAML.IdpMetadataMode = mode
+		if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+			t.Fatalf("InitSamlMiddleware: %v", err)
+		}
+		waitFor(t, mode+": SAML opens", SamlActive)
+		if SamlIdPIssuer() != startupIdP {
+			t.Fatalf("issuer=%q", SamlIdPIssuer())
+		}
+		_, _, err := readSamlMetadataCopy(cfg.SAML.IdpMetadataURL)
+		if mode == config.SAMLMetadataHybrid {
+			waitFor(t, "the local copy", func() bool { _, _, err = readSamlMetadataCopy(cfg.SAML.IdpMetadataURL); return err == nil })
+			if err := os.Remove(startupFile(t, samlMetadataCopyName, "")); err != nil {
+				t.Fatal(err)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the online mode must not keep a copy: %v", err)
+		}
 	}
-	if !SamlActive() || SamlIdPIssuer() != startupIdP {
-		t.Fatalf("active=%v issuer=%q", SamlActive(), SamlIdPIssuer())
+}
+
+// The hybrid mode never waits for the IdP: SAML is open at once with the copy.
+func TestInitSamlMiddleware_HybridDoesNotWait(t *testing.T) {
+	wait := make(chan struct{})
+	release := sync.OnceFunc(func() { close(wait) })
+	setIdP(t, func() (int, string, error) { <-wait; return idpUp() })
+	t.Cleanup(release)
+	cfg := startupConfig(t)
+	old := time.Now().Add(-48 * time.Hour)
+	if err := writeSamlMetadataCopy(samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: old, Metadata: startupMetadata}); err != nil {
+		t.Fatal(err)
+	}
+	if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s := CurrentSamlMetadataStatus(cfg.SAML); !s.Active || s.Source != SamlSourceCopy || s.Mode != config.SAMLMetadataHybrid {
+		t.Fatalf("status before the answer of the IdP: %+v", s)
+	}
+	release()
+	waitFor(t, "the metadata of the IdP replaces the copy", func() bool { return CurrentSamlMetadataStatus(cfg.SAML).Source == SamlSourceURL })
+	waitFor(t, "the copy is renewed", func() bool {
+		_, at, err := readSamlMetadataCopy(cfg.SAML.IdpMetadataURL)
+		return err == nil && at.After(old.Add(time.Hour))
+	})
+}
+
+// The online mode ignores a copy left by the hybrid mode.
+func TestInitSamlMiddleware_OnlineIgnoresTheLocalCopy(t *testing.T) {
+	setIdP(t, idpDown)
+	cfg := startupConfig(t)
+	cfg.SAML.IdpMetadataMode = config.SAMLMetadataOnline
+	if err := writeSamlMetadataCopy(samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: time.Now(), Metadata: startupMetadata}); err != nil {
+		t.Fatal(err)
+	}
+	if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+		t.Fatalf("the server must start: %v", err)
+	}
+	if SamlActive() {
+		t.Fatal("SAML must stay closed until the IdP answers")
 	}
 }
 
@@ -124,6 +240,7 @@ func TestInitSamlMiddleware_InvalidConfiguration(t *testing.T) {
 		"missing certificate": func(c *config.SAMLConfig) { c.SPCertFile += ".missing" },
 		"metadata over http":  func(c *config.SAMLConfig) { c.IdpMetadataURL = "http://idp.example.test/metadata.xml" },
 		"no metadata url":     func(c *config.SAMLConfig) { c.IdpMetadataURL = "" },
+		"unknown mode":        func(c *config.SAMLConfig) { c.IdpMetadataMode = "other" },
 		"invalid entity id":   func(c *config.SAMLConfig) { c.EntityID = "https://[::1" },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -139,20 +256,21 @@ func TestInitSamlMiddleware_InvalidConfiguration(t *testing.T) {
 }
 
 func TestFollowSamlMetadata_InstallsOnceTheIdPAnswers(t *testing.T) {
-	calls := 0
+	var calls atomic.Int32
 	setIdP(t, func() (int, string, error) {
-		if calls++; calls < 3 {
+		if calls.Add(1) < 3 {
 			return idpDown()
 		}
 		return http.StatusOK, startupMetadata, nil
 	})
-	followSamlMetadata(t.Context(), startupConfig(t), samlInstalls(), samlMetadata{}, time.Millisecond)
-	if calls != 3 || !SamlActive() || SamlIdPIssuer() != startupIdP {
-		t.Fatalf("calls=%d active=%v issuer=%q", calls, SamlActive(), SamlIdPIssuer())
+	follow(t, startupConfig(t), samlInstalls(), samlMetadata{})
+	waitFor(t, "SAML opens", SamlActive)
+	if calls.Load() != 3 || SamlIdPIssuer() != startupIdP {
+		t.Fatalf("calls=%d issuer=%q", calls.Load(), SamlIdPIssuer())
 	}
 }
 
-// A change made by an administrator during a retry wins over that retry.
+// A change made by an administrator during a download wins over it.
 func TestFollowSamlMetadata_KeepsAChangeOfTheConfiguration(t *testing.T) {
 	var chosen *samlsp.Middleware
 	issuer := ""
@@ -162,17 +280,16 @@ func TestFollowSamlMetadata_KeepsAChangeOfTheConfiguration(t *testing.T) {
 	})
 	cfg := startupConfig(t)
 
-	followSamlMetadata(t.Context(), cfg, samlInstalls(), samlMetadata{}, time.Millisecond)
+	followEnds(t, cfg, samlInstalls(), samlMetadata{})
 	if SamlActive() {
 		t.Fatal("SAML was disabled meanwhile: it must stay disabled")
 	}
-
 	if _, _, err := readSamlMetadataCopy(cfg.SAML.IdpMetadataURL); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("metadata that is not installed must not be kept: %v", err)
 	}
 
 	chosen, issuer = activeTestMiddleware(t), "https://other.example.test"
-	followSamlMetadata(t.Context(), cfg, samlInstalls(), samlMetadata{}, time.Millisecond)
+	followEnds(t, cfg, samlInstalls(), samlMetadata{})
 	if CurrentSamlMiddleware() != chosen || SamlIdPIssuer() != issuer {
 		t.Fatalf("issuer = %q, want the one of the new configuration", SamlIdPIssuer())
 	}
@@ -180,15 +297,12 @@ func TestFollowSamlMetadata_KeepsAChangeOfTheConfiguration(t *testing.T) {
 
 func TestFollowSamlMetadata_StopsWithTheServer(t *testing.T) {
 	setIdP(t, idpDown)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	done := make(chan struct{})
-	go func() {
-		followSamlMetadata(ctx, startupConfig(t), samlInstalls(), samlMetadata{}, time.Millisecond)
-		close(done)
-	}()
+	stop := follow(t, startupConfig(t), samlInstalls(), samlMetadata{})
+	time.Sleep(20 * time.Millisecond)
+	stopped := make(chan struct{})
+	go func() { stop(); close(stopped) }()
 	select {
-	case <-done:
+	case <-stopped:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the retries go on after the shutdown")
 	}
@@ -198,21 +312,29 @@ func idpUp() (int, string, error) { return http.StatusOK, startupMetadata, nil }
 
 // The metadata of the last start is used when the IdP is down, whatever its age.
 func TestInitSamlMiddleware_UsesTheLocalCopy(t *testing.T) {
-	setIdP(t, idpUp)
+	var up atomic.Bool
+	up.Store(true)
+	setIdP(t, func() (int, string, error) {
+		if up.Load() {
+			return idpUp()
+		}
+		return idpDown()
+	})
 	cfg := startupConfig(t)
 	if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
 		t.Fatalf("first start: %v", err)
 	}
 	c := samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: time.Now().AddDate(-2, 0, 0), Metadata: startupMetadata}
-	if _, at, err := readSamlMetadataCopy(c.URL); err != nil || time.Since(at) > time.Minute {
-		t.Fatalf("the first start must keep a copy: %v, %v", at, err)
-	}
+	waitFor(t, "the first start keeps a copy", func() bool {
+		_, at, err := readSamlMetadataCopy(c.URL)
+		return err == nil && time.Since(at) < time.Minute
+	})
 	if err := writeSamlMetadataCopy(c); err != nil {
 		t.Fatal(err)
 	}
 
 	InstallSamlMiddleware(nil, "")
-	samlMetadataTransport = idpFunc(idpDown)
+	up.Store(false)
 	if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
 		t.Fatalf("start with the IdP down: %v", err)
 	}
@@ -252,59 +374,41 @@ func TestInitSamlMiddleware_DamagedLocalCopy(t *testing.T) {
 	}
 }
 
-// A retry ends with a real download, never with the copy it wants to replace.
-func TestFollowSamlMetadata_IgnoresTheLocalCopy(t *testing.T) {
-	calls := 0
-	setIdP(t, func() (int, string, error) {
-		if calls++; calls < 2 {
-			return idpDown()
-		}
-		return idpUp()
-	})
-	cfg := startupConfig(t)
-	old := time.Now().AddDate(0, 0, -1)
-	if err := writeSamlMetadataCopy(samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: old, Metadata: startupMetadata}); err != nil {
-		t.Fatal(err)
-	}
-	followSamlMetadata(t.Context(), cfg, samlInstalls(), samlMetadata{}, time.Millisecond)
-	if _, at, err := readSamlMetadataCopy(cfg.SAML.IdpMetadataURL); err != nil || calls != 2 || !at.After(old.Add(time.Hour)) {
-		t.Fatalf("calls=%d copy=%v err=%v, want a new copy", calls, at, err)
-	}
-}
-
-// With a metadata file, the server never contacts the IdP.
-func TestInitSamlMiddleware_MetadataFile(t *testing.T) {
+// The offline mode never contacts the IdP, and checks nothing at startup: the server
+// starts in every case, and the end date given by the IdP is only reported.
+func TestInitSamlMiddleware_Offline(t *testing.T) {
 	setIdP(t, func() (int, string, error) {
 		t.Error("the IdP must not be contacted")
 		return idpDown()
 	})
-	dir, err := samlConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "idp.xml"), []byte(startupMetadata), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("top-secret"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	path := startupFile(t, "idp.xml", startupMetadata)
+	startupFile(t, "expired.xml", metadataValidTo(time.Now().Add(-time.Hour)))
+	startupFile(t, "secret.txt", "top-secret")
 	for _, tc := range []struct {
-		name, file, url string
-		ok              bool
+		name, mode, file, url string
+		ok                    bool
 	}{
-		{"relative path, no url", "idp.xml", "", true},
-		{"absolute path", filepath.Join(dir, "idp.xml"), "", true},
-		{"the file wins over the url", "idp.xml", "https://idp.example.test/metadata.xml", true},
-		{"missing file", "missing.xml", "", false},
-		{"not metadata", "secret.txt", "", false},
+		{"relative path, no url", "", "idp.xml", "", true},
+		{"absolute path", "", path, "", true},
+		{"the url is not used", "offline", "idp.xml", "https://idp.example.test/metadata.xml", true},
+		{"end date over", "offline", "expired.xml", "", true},
+		{"missing file", "offline", "missing.xml", "", false},
+		{"no file", "offline", "", "", false},
+		{"not metadata", "offline", "secret.txt", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			InstallSamlMiddleware(nil, "")
 			cfg := startupConfig(t)
-			cfg.SAML.IdpMetadataFile, cfg.SAML.IdpMetadataURL = tc.file, tc.url
-			err := InitSamlMiddleware(t.Context(), cfg)
-			if (err == nil) != tc.ok || SamlActive() != tc.ok {
-				t.Fatalf("err=%v active=%v, want ok=%v", err, SamlActive(), tc.ok)
+			cfg.SAML.IdpMetadataMode, cfg.SAML.IdpMetadataFile, cfg.SAML.IdpMetadataURL = tc.mode, tc.file, tc.url
+			if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+				t.Fatalf("the server must start: %v", err)
+			}
+			if s := CurrentSamlMetadataStatus(cfg.SAML); s.Active != tc.ok || s.ExpiresAt != nil || s.Mode != "offline" {
+				t.Fatalf("status: %+v", s)
+			}
+			_, err := BuildSaml(cfg)
+			if (err == nil) != tc.ok {
+				t.Fatalf("save: %v, want ok=%v", err, tc.ok)
 			}
 			if err != nil && strings.Contains(err.Error(), "top-secret") {
 				t.Fatal("the error quotes the content of the file")
@@ -354,123 +458,65 @@ func TestInitSamlMiddleware_ExpiredLocalCopy(t *testing.T) {
 	}
 }
 
-// waitFor waits until cond is true.
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("timeout: %s", what)
-		}
-	}
-}
-
-// follow installs the build and follows its metadata with short intervals, until the end
-// of the test.
-func follow(t *testing.T, cfg *config.AppConfig, build *SamlBuild) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	installs := installSaml(build.Middleware, build.Issuer, build.metadata)
-	go func() {
-		defer close(done)
-		followSamlMetadata(ctx, cfg, installs, build.metadata, 5*time.Millisecond)
-	}()
-	t.Cleanup(func() { cancel(); <-done })
-}
-
-// Metadata that expires while the server runs closes SAML, wherever it comes from, and
-// new metadata opens it again.
+// Metadata that expires while the server runs closes SAML, and new metadata opens it.
 func TestFollowSamlMetadata_Expiry(t *testing.T) {
-	for _, source := range []string{SamlSourceURL, SamlSourceCopy, SamlSourceFile} {
+	for _, source := range []string{SamlSourceURL, SamlSourceCopy} {
 		t.Run(source, func(t *testing.T) {
-			var mu sync.Mutex
-			end := time.Now().Add(1500 * time.Millisecond)
-			answer, up := metadataValidTo(end.Add(time.Second).Truncate(time.Second)), source == SamlSourceURL
+			var up atomic.Bool
+			renewed := metadataValidTo(time.Now().Add(48 * time.Hour))
 			setIdP(t, func() (int, string, error) {
-				mu.Lock()
-				defer mu.Unlock()
-				if !up {
-					return idpDown()
+				if up.Load() {
+					return http.StatusOK, renewed, nil
 				}
-				return http.StatusOK, answer, nil
+				return idpDown()
 			})
 			cfg := startupConfig(t)
-			dir, err := samlConfigDir()
+			setup, err := prepareSaml(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
-			writeFile := func(content string) {
-				tmp := filepath.Join(dir, "idp.new")
-				if err := os.WriteFile(tmp, []byte(content), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Rename(tmp, filepath.Join(dir, "idp.xml")); err != nil {
-					t.Fatal(err)
-				}
-			}
-			switch source {
-			case SamlSourceCopy:
-				if err := writeSamlMetadataCopy(samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: time.Now(), Metadata: answer}); err != nil {
-					t.Fatal(err)
-				}
-			case SamlSourceFile:
-				writeFile(answer)
-				cfg.SAML.IdpMetadataFile = "idp.xml"
-			}
-			build, err := buildSaml(t.Context(), cfg, true)
+			entity, err := samlsp.ParseMetadata([]byte(metadataValidTo(time.Now().Add(2 * time.Second))))
 			if err != nil {
 				t.Fatal(err)
 			}
-			follow(t, cfg, build)
-			status := CurrentSamlMetadataStatus()
-			if !status.Active || status.Source != source || status.ValidUntil == nil || status.ExpiresAt == nil || !status.ValidUntil.Equal(*status.ExpiresAt) {
+			metadata, err := samlMetadata{entity: entity, source: source, at: time.Now()}.checked(0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			build, err := setup.build(metadata)
+			if err != nil {
+				t.Fatal(err)
+			}
+			follow(t, cfg, installSaml(build.Middleware, build.Issuer, metadata), metadata)
+			status := CurrentSamlMetadataStatus(cfg.SAML)
+			if !status.Active || status.Source != source || status.ExpiresAt == nil || !status.ValidUntil.Equal(*status.ExpiresAt) {
 				t.Fatalf("status before the end: %+v", status)
 			}
-
 			waitFor(t, "SAML closes at the end date", func() bool { return !SamlActive() })
 			if time.Now().Before(*status.ExpiresAt) {
 				t.Error("SAML closed before the end date")
 			}
-			if after := CurrentSamlMetadataStatus(); after.Active || after.Source != source || after.ExpiresAt == nil {
+			if after := CurrentSamlMetadataStatus(cfg.SAML); after.Active || after.Source != source || after.ExpiresAt == nil {
 				t.Errorf("status after the end: %+v", after)
 			}
-
-			renewed := metadataValidTo(time.Now().Add(48 * time.Hour))
-			if source == SamlSourceFile {
-				writeFile(renewed)
-			}
-			mu.Lock()
-			answer, up = renewed, true
-			mu.Unlock()
+			up.Store(true)
 			waitFor(t, "SAML opens again", SamlActive)
 		})
 	}
 }
 
-// Metadata with an end date is renewed before it: SAML never closes.
+// Metadata is renewed before its end date: SAML never closes.
 func TestFollowSamlMetadata_RenewsBeforeTheEnd(t *testing.T) {
-	var mu sync.Mutex
-	answer := metadataValidTo(time.Now().Add(3 * time.Second))
-	setIdP(t, func() (int, string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return http.StatusOK, answer, nil
-	})
+	renewed := metadataValidTo(time.Now().Add(time.Hour))
+	setIdP(t, func() (int, string, error) { return http.StatusOK, renewed, nil })
 	cfg := startupConfig(t)
-	build, err := buildSaml(t.Context(), cfg, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	answer = metadataValidTo(time.Now().Add(time.Hour))
-	mu.Unlock()
-	first := *build
-	follow(t, cfg, build)
+	first := samlMetadata{entity: &saml.EntityDescriptor{}, source: SamlSourceURL, expires: time.Now().Add(2 * time.Second)}
+	follow(t, cfg, installSaml(activeTestMiddleware(t), startupIdP, first), first)
 	waitFor(t, "the new end date", func() bool {
 		if !SamlActive() {
 			t.Fatal("SAML closed although the IdP answers")
 		}
-		return CurrentSamlMetadataStatus().ExpiresAt.After(first.metadata.expires)
+		return CurrentSamlMetadataStatus(cfg.SAML).ExpiresAt.After(first.expires)
 	})
 }
 
@@ -480,60 +526,82 @@ func TestFollowSamlMetadata_ExpiryKeepsAChangeOfTheConfiguration(t *testing.T) {
 	past := samlMetadata{entity: &saml.EntityDescriptor{}, source: SamlSourceURL, expires: time.Now().Add(20 * time.Millisecond)}
 	installs := installSaml(activeTestMiddleware(t), startupIdP, past)
 	InstallSamlMiddleware(activeTestMiddleware(t), startupIdP)
-	followSamlMetadata(t.Context(), startupConfig(t), installs, past, time.Millisecond)
+	followEnds(t, startupConfig(t), installs, past)
 	if !SamlActive() {
 		t.Fatal("the configuration changed meanwhile: SAML must stay open")
 	}
 }
 
-// Metadata that is already out of date never opens SAML, and the server starts. An
-// administrator who saves such a configuration gets an error.
+// Metadata of the IdP that is already out of date never opens SAML, and the server
+// starts. An administrator who saves such a configuration gets an error.
 func TestInitSamlMiddleware_ExpiredMetadata(t *testing.T) {
 	expired := metadataValidTo(time.Now().Add(-time.Hour))
-	for _, source := range []string{SamlSourceURL, SamlSourceFile} {
-		t.Run(source, func(t *testing.T) {
-			setIdP(t, func() (int, string, error) { return http.StatusOK, expired, nil })
-			cfg := startupConfig(t)
-			if source == SamlSourceFile {
-				path := filepath.Join(t.TempDir(), "idp.xml")
-				if err := os.WriteFile(path, []byte(expired), 0600); err != nil {
-					t.Fatal(err)
-				}
-				cfg.SAML.IdpMetadataFile = path
-			}
-			if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
-				t.Fatalf("the server must start: %v", err)
-			}
-			if s := CurrentSamlMetadataStatus(); s.Active || s.Source != source || s.ExpiresAt == nil {
-				t.Errorf("status: %+v", s)
-			}
-			if _, err := BuildSaml(cfg); !errors.Is(err, ErrSamlMetadataUnavailable) || !strings.Contains(err.Error(), "expired") {
-				t.Errorf("save: %v, want a refusal that names the end date", err)
-			}
-		})
+	setIdP(t, func() (int, string, error) { return http.StatusOK, expired, nil })
+	cfg := startupConfig(t)
+	cfg.SAML.IdpMetadataMode = config.SAMLMetadataOnline
+	if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+		t.Fatalf("the server must start: %v", err)
+	}
+	if s := CurrentSamlMetadataStatus(cfg.SAML); s.Active || s.Source != SamlSourceURL || s.ExpiresAt == nil {
+		t.Errorf("status: %+v", s)
+	}
+	if _, err := BuildSaml(cfg); !errors.Is(err, ErrSamlMetadataUnavailable) || !strings.Contains(err.Error(), "expired") {
+		t.Errorf("save: %v, want a refusal that names the end date", err)
 	}
 }
 
-func TestSamlMetadata_NextLoad(t *testing.T) {
+func TestSamlMetadata_NextCheck(t *testing.T) {
 	in := func(d time.Duration) time.Time { return time.Now().Add(d) }
+	const day = 24 * time.Hour
 	for _, tc := range []struct {
 		name     string
 		m        samlMetadata
+		failed   bool
 		min, max time.Duration
-		needed   bool
 	}{
-		{"url without end", samlMetadata{source: SamlSourceURL}, 0, 0, false},
-		{"file without end", samlMetadata{source: SamlSourceFile}, 0, 0, false},
-		{"copy without end", samlMetadata{source: SamlSourceCopy}, time.Hour, time.Hour, true},
-		{"far end", samlMetadata{source: SamlSourceURL, expires: in(8000 * 24 * time.Hour)}, 24 * time.Hour, 24 * time.Hour, true},
-		{"near end", samlMetadata{source: SamlSourceURL, expires: in(10 * time.Hour)}, 4 * time.Hour, 5 * time.Hour, true},
-		{"last minute", samlMetadata{source: SamlSourceCopy, expires: in(30 * time.Second)}, 20 * time.Second, 30 * time.Second, true},
-		{"over", samlMetadata{source: SamlSourceFile, expires: in(-time.Hour)}, 0, 0, true},
+		{"no end: every day", samlMetadata{source: SamlSourceURL}, false, day, day},
+		{"the last download failed", samlMetadata{source: SamlSourceURL}, true, time.Hour, time.Hour},
+		{"copy", samlMetadata{source: SamlSourceCopy}, false, time.Hour, time.Hour},
+		{"far end", samlMetadata{source: SamlSourceURL, expires: in(8000 * day)}, false, day, day},
+		{"near end", samlMetadata{source: SamlSourceURL, expires: in(10 * time.Hour)}, false, 4 * time.Hour, 5 * time.Hour},
+		{"last minute", samlMetadata{source: SamlSourceCopy, expires: in(30 * time.Second)}, false, 20 * time.Second, 30 * time.Second},
+		{"over", samlMetadata{source: SamlSourceURL, expires: in(-time.Hour)}, false, 0, 0},
 	} {
-		wait, needed := tc.m.nextLoad(time.Minute)
-		if needed != tc.needed || wait < tc.min || wait > tc.max {
-			t.Errorf("%s: %v, %v", tc.name, wait, needed)
+		if wait := tc.m.nextCheck(time.Minute, tc.failed); wait < tc.min || wait > tc.max {
+			t.Errorf("%s: %v", tc.name, wait)
 		}
+	}
+}
+
+// The API gives the signing certificates, not the encryption ones.
+func TestCurrentSamlMetadataStatus_SigningCertificates(t *testing.T) {
+	setIdP(t, idpDown)
+	pemBytes, err := os.ReadFile(startupConfig(t).SAML.SPCertFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(pemBytes)
+	b64 := base64.StdEncoding.EncodeToString(block.Bytes)
+	key := func(use, data string) string {
+		return `<KeyDescriptor` + use + `><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data><X509Certificate>` + data + `</X509Certificate></X509Data></KeyInfo></KeyDescriptor>`
+	}
+	doc := strings.Replace(startupMetadata, "<SingleSignOnService",
+		key(` use="signing"`, b64[:40]+"\n  "+b64[40:])+key(` use="encryption"`, b64)+key(` use="signing"`, "bm90IGEgY2VydA==")+"<SingleSignOnService", 1)
+	entity, err := samlsp.ParseMetadata([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := samlMetadata{entity: entity, source: SamlSourceFile}.checked(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installSaml(activeTestMiddleware(t), startupIdP, metadata)
+	certs := CurrentSamlMetadataStatus(config.SAMLConfig{}).SigningCertificates
+	if len(certs) != 1 {
+		t.Fatalf("%d certificates, want 1: %+v", len(certs), certs)
+	}
+	if c := certs[0]; c.Subject != "CN=sp" || len(c.Thumbprint) != 40 || !c.NotAfter.After(time.Now()) {
+		t.Errorf("certificate: %+v", c)
 	}
 }
 

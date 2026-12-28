@@ -16,6 +16,9 @@ $(function() {
         const $fields = $form.find('.saml-fields');
         if (enabled) {
             $fields.show();
+            const offline = $form.find('[name="idp_metadata_mode"]').val() === 'offline';
+            $form.find('.saml-metadata-url').toggle(!offline);
+            $form.find('.saml-metadata-file').toggle(offline);
         } else {
             $fields.hide();
         }
@@ -47,6 +50,8 @@ $(function() {
             $form.find('[name="sp_key_file"]').val(cfg.sp_key_file || '');
             $form.find('[name="idp_metadata_url"]').val(cfg.idp_metadata_url || '');
             $form.find('[name="idp_metadata_file"]').val(cfg.idp_metadata_file || '');
+            // Without a setting, the server chooses: see SAMLConfig.MetadataMode.
+            $form.find('[name="idp_metadata_mode"]').val(cfg.idp_metadata_mode || (cfg.idp_metadata_file ? 'offline' : 'hybrid'));
             claims = (cfg.user_mapping && typeof cfg.user_mapping === 'object') ? {...cfg.user_mapping} : {};
             // Group mapping
             const group = (cfg.group_mapping && typeof cfg.group_mapping === 'object') ? cfg.group_mapping : {};
@@ -69,6 +74,9 @@ $(function() {
 
     $form.find('[name="enabled"]').on('change', function() {
         toggleFields($(this).prop('checked'));
+    });
+    $form.find('[name="idp_metadata_mode"]').on('change', function() {
+        toggleFields($form.find('[name="enabled"]').prop('checked'));
     });
 
     // Hide the fields on load
@@ -93,6 +101,7 @@ $(function() {
             sp_cert_file: $form.find('[name="sp_cert_file"]').val(),
             sp_key_file: $form.find('[name="sp_key_file"]').val(),
             idp_metadata_url: $form.find('[name="idp_metadata_url"]').val(),
+            idp_metadata_mode: $form.find('[name="idp_metadata_mode"]').val(),
             idp_metadata_file: $form.find('[name="idp_metadata_file"]').val().trim(),
             user_mapping: claims,
             group_mapping: group_mapping
@@ -107,7 +116,8 @@ $(function() {
             $status.text('Configuration updated!').css('color', 'green');
         })
         .fail(function(xhr) {
-            $status.text('Update failed.').css('color', 'red');
+            const reason = xhr.responseJSON && xhr.responseJSON.error;
+            $status.text(reason ? 'Update failed: ' + reason : 'Update failed.').css('color', 'red');
         });
     });
 

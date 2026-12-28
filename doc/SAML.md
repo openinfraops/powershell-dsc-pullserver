@@ -38,8 +38,9 @@ SAML settings are defined in `config.json` under the `saml` section:
 - **enabled**: Enable/disable SAML authentication.
 - **entity_id**: The SP Entity ID (must match IdP configuration).
 - **idp_metadata_url**: URL to the IdP metadata XML.
-- **idp_metadata_file** (optional, empty by default): path of a metadata file on the server. The URL is then not used: see [Server without access to the Internet](#server-without-access-to-the-internet).
-- **idp_metadata_max_age_days** (optional, `0` by default: no limit): number of days during which the local copy of the metadata can be used. See [When the IdP cannot be reached](#when-the-idp-cannot-be-reached).
+- **idp_metadata_mode** (optional, 2.0.1): `hybrid`, `online` or `offline`. See [Metadata of the IdP](#metadata-of-the-idp).
+- **idp_metadata_file** (optional): path of the metadata file on the server, for the offline mode.
+- **idp_metadata_max_age_days** (optional, `0` by default: no limit): number of days during which the local copy of the metadata can be used, in the hybrid mode.
 - **sp_key_file**: Path to the SP private key.
 - **sp_cert_file**: Path to the SP certificate.
 - **user_mapping**: Maps SAML attributes to user fields.
@@ -88,56 +89,60 @@ SAML settings are defined in `config.json` under the `saml` section:
 
 ## Metadata of the IdP
 
-The metadata holds the signing certificate of the IdP, its sign-in address and its identifier. The server needs it to check a SAML sign-in. The server downloads it at each start and when the SAML configuration is saved. During a sign-in, only the browser of the user contacts the IdP. The nodes never use SAML.
+The metadata holds the signing certificates of the IdP, its sign-in address and its identifier. The server needs it to check a SAML sign-in. During a sign-in, only the browser of the user contacts the IdP. The nodes never use SAML.
 
-### When the IdP cannot be reached
+`idp_metadata_mode` tells how the server gets it. The console has the same field on the SAML page.
 
-The last metadata downloaded is kept in `saml_idp_metadata.json`, next to `config.json`:
+| | `hybrid` | `online` | `offline` |
+|---|---|---|---|
+| Source | `idp_metadata_url`, and a local copy | `idp_metadata_url` only | `idp_metadata_file` only |
+| Kept on the disk | `saml_idp_metadata.json`, next to `config.json` | Nothing | The file that you give |
+| At startup | The copy is used at once. The IdP is contacted in the background: the start never waits | The IdP is contacted once, 15 seconds at most | The file is read. The IdP is never contacted, and no date is checked |
+| Restart while the IdP is down | SAML works with the copy | SAML stays closed until the IdP answers | Not concerned |
+| New certificate of the IdP | Found by itself, in one day at most | Found by itself, in one day at most | Replace the file |
+| End date given by the IdP | SAML closes at that date without new metadata | The same | Only reported in the log |
 
-| At startup | Result |
-|---|---|
-| The IdP answers | Its metadata is used, and the copy is replaced |
-| The IdP answers, but its metadata is out of date | The same as "no copy" below |
-| No answer, there is a copy | The copy is used until it expires, and the download is tried again every hour |
-| No answer, no copy or an expired one | The server starts and serves the nodes. SAML sign-in is refused, the open SAML sessions are not accepted, and the download is tried again every minute |
+Without this setting, the mode is `offline` when `idp_metadata_file` is set, and `hybrid` otherwise.
 
-The copy is only used for the URL it was downloaded from. A warning in the log gives its date. SAML follows the IdP again without a restart once it answers.
+In every mode the server starts and serves the nodes, even without metadata. SAML sign-in is then closed, the open SAML sessions are not accepted, and the server tries again every minute. Only an invalid setting stops the startup, such as a missing SP key or a URL without HTTPS.
 
-The copy expires at the [end date given by the IdP](#end-date-of-the-metadata), or after `idp_metadata_max_age_days`, whichever comes first.
+When you save the SAML page, the metadata is loaded first, without the local copy. If it cannot be, or if it is out of date, the change is refused and the current configuration stays.
 
-> **Without either, the copy never expires.** Many IdPs give no date. If the IdP withdraws a compromised certificate while the server cannot reach it, the server goes on trusting that certificate. Set `idp_metadata_max_age_days` to limit this. To stop it at once, disable SAML, or delete `saml_idp_metadata.json` and restart.
+### Hybrid mode
 
-When you save the SAML page, the copy is never used: if the IdP does not answer, the change is refused and the current configuration stays.
+The metadata is downloaded at startup, then every day. After a failure, the server tries again every hour. The copy is only used for the URL it was downloaded from.
+
+> **By default the copy has no limit of age.** If the IdP withdraws a compromised certificate while the server cannot reach it, the server goes on trusting that certificate. Set `idp_metadata_max_age_days` to limit this. To stop it at once, disable SAML, or use the online mode.
 
 The service account needs the right to write in the folder of `config.json` to keep the copy. Otherwise a warning is logged and SAML works without it. The same right lets the server replace `config.json` in one step when you save a page of the console (2.0.1).
 
-### End date of the metadata
-
-An IdP can write in its metadata a date after which it must no longer be trusted: `validUntil`. It is optional, and many IdPs do not give it: nothing expires then.
-
-The server checks this date for all the metadata that it uses: downloaded, local copy or file (2.0.1). **At that date, SAML sign-in is closed and the open SAML sessions are no longer accepted**, even while the server runs. The nodes are still served, and the local accounts still work.
-
-- **Downloaded:** the server downloads the metadata again at least every day, and more often as the date comes. You have nothing to do while the IdP answers and renews the date.
-- **File:** the server reads the file again at the same rhythm. A warning is logged from 30 days before the date: replace the file in time. SAML opens again one minute at most after you replace a file that expired.
-- When you save the SAML page, metadata that is out of date is refused.
-
-`GET /api/v1/saml/config` gives the date in `idp_metadata_status.expires_at`, for example to raise an alert.
-
-### Server without access to the Internet
+### Offline mode
 
 1. Download the metadata of the IdP from a computer that can reach it.
 2. Check that it comes from your IdP: this file decides who can sign in, administrators included. Only the administrators of the server must be able to change it.
 3. Copy it on the server, for example as `idp_metadata.xml` next to `config.json`, and set:
 
    ```json
+   "idp_metadata_mode": "offline",
    "idp_metadata_file": "idp_metadata.xml"
    ```
 
-   The console has the same field on the SAML page. A relative path starts at the folder of `config.json`.
+   A relative path starts at the folder of `config.json`.
 
-The server then never contacts the IdP. The browsers of the users still have to reach it.
+The browsers of the users still have to reach the IdP.
 
-**Replace the file when the IdP changes its certificate**, and before its [end date](#end-date-of-the-metadata) if it has one, then save the SAML page or restart the server. Otherwise the SAML sign-ins fail. A missing or invalid file stops the startup, like a missing key.
+**Replace the file before the IdP changes its certificate**, then save the SAML page or restart the server. Otherwise the SAML sign-ins fail.
+
+### End dates
+
+Two dates can stop SAML. `GET /api/v1/saml/config` gives both in `idp_metadata_status`, for example to raise an alert.
+
+- **The end of the signing certificate** (`signing_certificates[].not_after`). It always exists: three years by default with Entra ID. A sign-in signed with a certificate that is out of date is refused, in every mode. The sessions that are open go on.
+- **The end of the metadata** (`valid_until`). It is optional, and many IdPs, such as Entra ID, do not give it. In the hybrid and online modes, SAML sign-in closes at that date and the open SAML sessions are no longer accepted, until the server gets new metadata. The server renews it before.
+
+A warning is logged every day from 30 days before the end of the last signing certificate and, in the offline mode, before the end of the file.
+
+With Entra ID, use the metadata URL of the application, which ends with `?appid=...`: it holds the certificate of the application.
 
 ---
 
@@ -145,7 +150,7 @@ The server then never contacts the IdP. The browsers of the users still have to 
 
 - Ensure SP certificate and key files are present and valid.
 - The `entity_id` must match the IdP configuration.
-- The IdP metadata URL must be accessible by the server, unless you give a [metadata file](#server-without-access-to-the-internet). For an outage, see [When the IdP cannot be reached](#when-the-idp-cannot-be-reached). Keep a local administrator account in any case.
+- The IdP metadata URL must be accessible by the server, except in the [offline mode](#offline-mode). For an outage, see [Metadata of the IdP](#metadata-of-the-idp). Keep a local administrator account in any case.
 - An invalid configuration (key or certificate missing, metadata URL that is not HTTPS) still stops the startup.
 - Check server logs for SAML errors or misconfigurations.
 - User/group mapping must match the IdP's SAML attribute names and values.

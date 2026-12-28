@@ -31,10 +31,11 @@ Fixes for 2.0.0.
   answered `202` and compiled nothing. The bulk route counts these nodes as failed.
 - *Additive:* `GET /api/v1/users` gives the number of active API tokens of each user, in
   `active_api_tokens`.
-- *Additive:* `GET` and `PUT /api/v1/saml/config` have an optional field `idp_metadata_file`. A
-  `PUT` without this field keeps its value. The same goes for `idp_metadata_max_age_days`.
-- *Additive:* `GET /api/v1/saml/config` gives the state of the metadata of the IdP, with its end
-  date, in `idp_metadata_status`.
+- *Additive:* `GET` and `PUT /api/v1/saml/config` have three optional fields:
+  `idp_metadata_mode`, `idp_metadata_file` and `idp_metadata_max_age_days`. A `PUT` without one of
+  them keeps its value.
+- *Additive:* `GET /api/v1/saml/config` gives the state of the metadata of the IdP in
+  `idp_metadata_status`, with its end date and those of the signing certificates.
 
 `GET /metrics` is outside `/api/v1`, but its output changes too: `dsc_http_responses_total` now
 has one line per HTTP code returned, instead of `401` and `403` only. A query that sums this
@@ -162,16 +163,21 @@ because nobody signs in with a service account. "Do not show again" is remembere
   template has a trigger for `500` and one for `503`: import it again to get them.
 - **The server starts when the SAML identity provider is unreachable** (#61). A restart during an
   outage of the provider also stopped the distribution of the configurations. The nodes are now
-  always served. The last metadata downloaded is kept next to `config.json`, in
-  `saml_idp_metadata.json`, and SAML goes on working with it. The copy expires at the date given
-  by the provider, if any, or after `saml.idp_metadata_max_age_days`, a new setting that sets no
-  limit by default. Without a valid copy, SAML sign-in stays closed with a clear message until
-  the provider answers. The copy is not used when the SAML page is saved. An invalid SAML
-  configuration still stops the startup.
-- **The end date of the metadata of the SAML provider is checked** (`validUntil`). 2.0.0 ignored it.
-  When the provider gives one, SAML sign-in closes at that date, until there is new metadata. The
-  server downloads it again before the date; a file (`idp_metadata_file`) must be replaced by hand.
-  The nodes and the local accounts are not concerned. Without an end date, nothing changes.
+  always served. Without metadata, SAML sign-in stays closed with a clear message. An invalid
+  SAML configuration still stops the startup.
+- **Three modes for the metadata of the SAML provider** (`saml.idp_metadata_mode`):
+  - `hybrid`, the default: the server starts at once with a local copy, `saml_idp_metadata.json`
+    next to `config.json`, and downloads the metadata in the background. The copy has no limit of
+    age, unless you set `saml.idp_metadata_max_age_days`.
+  - `online`: only what the provider answers, nothing is kept on the disk.
+  - `offline`: only the file given in `saml.idp_metadata_file`. The provider is never contacted,
+    and no date is checked at startup.
+- **A new certificate of the SAML provider is found without a restart.** The metadata is downloaded
+  every day, and no longer only at startup. In the offline mode, the file must be replaced by hand.
+  The log warns 30 days before the end of the last certificate.
+- **The end date of the metadata of the SAML provider is checked** (`validUntil`), except in the
+  offline mode. 2.0.0 ignored it. When the provider gives one, SAML sign-in closes at that date,
+  until there is new metadata. Many providers, such as Entra ID, do not give one.
 - **An update of a configuration through the API no longer loses the previous one** (#67). `PUT`
   replaced the MOF without a version or an audit entry, and recorded the author sent by the
   client. Without a `name`, it also emptied the name of the configuration, and the nodes no longer
@@ -183,10 +189,6 @@ because nobody signs in with a service account. "Do not show again" is remembere
   versions. The cleanup, off by default, could take a configuration renamed through the API of
   2.0.0 for an old version. A version that a node still runs is now kept beyond
   `configuration_version_max_keep`.
-- **SAML works on a server without access to the Internet.** The new setting
-  `saml.idp_metadata_file`, empty by default, gives a metadata file to use instead of the URL.
-  Read [SAML](../SAML.md#server-without-access-to-the-internet) first: the file must be replaced
-  when the provider changes its certificate.
 - **The return codes of the API are documented** (#93), in `doc/APIv1.md`.
 
 ## Contributors
@@ -229,6 +231,7 @@ Thank you to the contributors of this version:
 - `frontend-tests/deployment.test.js`
 - `frontend-tests/login.test.js`
 - `frontend-tests/scheduler.test.js`
+- `frontend-tests/saml_config.test.js`
 - `frontend-tests/token_notice.test.js`
 - `internal/api/agent_bulk_api.go`
 - `internal/api/agent_recompile_api.go`
@@ -267,6 +270,8 @@ Thank you to the contributors of this version:
 - `internal/config/configfile_unix.go`
 - `internal/config/configfile_windows.go`
 - `internal/config/configfile_windows_test.go`
+- `internal/config/saml_mode.go`
+- `internal/config/saml_mode_test.go`
 - `internal/dsc/agent_config_compile.go`
 - `internal/dsc/agent_config_compile_test.go`
 - `internal/dsc/configuration_content.go`

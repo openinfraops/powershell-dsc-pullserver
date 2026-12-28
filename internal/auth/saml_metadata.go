@@ -2,6 +2,9 @@ package auth
 
 import (
 	"context"
+	"crypto/sha1"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/crewjam/saml"
@@ -33,8 +37,8 @@ const (
 	SamlSourceFile = "file" // saml.idp_metadata_file
 )
 
-// samlRenewInterval is the longest time between two loads of metadata that has an end
-// date, and samlExpiryWarning the time before that date when the log starts to warn.
+// samlRenewInterval is the longest time between two downloads of the metadata, and
+// samlExpiryWarning the time before an end date when the log starts to warn.
 const (
 	samlRenewInterval = 24 * time.Hour
 	samlExpiryWarning = 30 * 24 * time.Hour
@@ -48,31 +52,33 @@ type samlMetadata struct {
 	url    string
 	// at is the date of the download, zero for a file.
 	at time.Time
-	// fetchErr is the reason why the local copy is used.
-	fetchErr error
 	// validUntil is the end of the validity given by the IdP. expires is when SAML sign-in
-	// closes: the same date, or sooner for a local copy. They are zero when there is none.
+	// closes: the same date, sooner for a local copy, and never for a file. They are zero
+	// when there is none.
 	validUntil, expires time.Time
+	// certs are the certificates that sign the answers of the IdP.
+	certs []*x509.Certificate
 }
 
 // samlExpiredError tells that there is metadata, but that it is out of date.
 type samlExpiredError struct{ metadata samlMetadata }
 
 func (e *samlExpiredError) Error() string {
-	msg := fmt.Sprintf("%v: it expired on %s (source: %s)", ErrSamlMetadataUnavailable, e.metadata.expires.Format(time.RFC3339), e.metadata.source)
-	if e.metadata.fetchErr != nil {
-		msg += fmt.Sprintf(", and the IdP cannot be reached: %v", e.metadata.fetchErr)
-	}
-	return msg
+	return fmt.Sprintf("%v: it expired on %s (source: %s)", ErrSamlMetadataUnavailable, e.metadata.expires.Format(time.RFC3339), e.metadata.source)
 }
 
 func (e *samlExpiredError) Unwrap() error { return ErrSamlMetadataUnavailable }
 
 func (m samlMetadata) expired() bool { return !m.expires.IsZero() && !time.Now().Before(m.expires) }
 
-// checked returns the metadata with its dates, or an error when it is out of date.
+// checked returns the metadata with its dates, or an error when it is out of date. The
+// dates of a file are only reported: the server cannot get another one by itself.
 func (m samlMetadata) checked(maxAgeDays int) (samlMetadata, error) {
 	m.validUntil = metadataValidUntil(m.entity)
+	m.certs = signingCertificates(m.entity)
+	if m.source == SamlSourceFile {
+		return m, nil
+	}
 	m.expires = m.validUntil
 	if m.source == SamlSourceCopy && maxAgeDays > 0 {
 		if limit := m.at.AddDate(0, 0, maxAgeDays); m.expires.IsZero() || limit.Before(m.expires) {
@@ -85,26 +91,68 @@ func (m samlMetadata) checked(maxAgeDays int) (samlMetadata, error) {
 	return m, nil
 }
 
-// nextLoad returns the time to wait before the metadata is loaded again, and false when
-// it never has to be. The attempts get closer as the end date comes.
-func (m samlMetadata) nextLoad(retry time.Duration) (time.Duration, bool) {
+// signingCertificates returns the certificates that the IdP signs with. One that cannot
+// be read is left out: the SAML library reports it at the sign-in.
+func signingCertificates(entity *saml.EntityDescriptor) []*x509.Certificate {
+	var certs []*x509.Certificate
+	for _, idp := range entity.IDPSSODescriptors {
+		for _, key := range idp.KeyDescriptors {
+			if key.Use != "" && key.Use != "signing" {
+				continue
+			}
+			for _, c := range key.KeyInfo.X509Data.X509Certificates {
+				der, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(c.Data), ""))
+				if err != nil {
+					continue
+				}
+				if cert, err := x509.ParseCertificate(der); err == nil {
+					certs = append(certs, cert)
+				}
+			}
+		}
+	}
+	return certs
+}
+
+// nextCheck returns the time to wait before the metadata in use is loaded or checked
+// again. The attempts get closer as its end date comes.
+func (m samlMetadata) nextCheck(retry time.Duration, failed bool) time.Duration {
 	wait := samlRenewInterval
-	if m.source == SamlSourceCopy {
+	if m.source == SamlSourceCopy || failed {
 		wait = 60 * retry // SAML works, so there is no hurry
-	} else if m.expires.IsZero() {
-		return 0, false
 	}
 	if !m.expires.IsZero() {
 		left := time.Until(m.expires)
 		wait = min(wait, max(left/2, retry), max(left, 0))
 	}
-	return wait, true
+	return wait
 }
 
-// warnSoonExpired asks for a new file in time: nothing else can renew it.
-func (m samlMetadata) warnSoonExpired() {
-	if m.source == SamlSourceFile && !m.expires.IsZero() && time.Until(m.expires) < samlExpiryWarning {
-		slog.Warn("[SAML] The IdP metadata file expires soon: replace it, or SAML sign-in will close", "expires_at", m.expires.Format(time.RFC3339))
+// installed is called when the metadata comes into use: the hybrid mode keeps what was
+// downloaded for the next start.
+func (m samlMetadata) installed(mode string) {
+	if m.source == SamlSourceURL && mode == config.SAMLMetadataHybrid {
+		if err := writeSamlMetadataCopy(samlMetadataCopy{URL: m.url, FetchedAt: m.at, Metadata: string(m.raw)}); err != nil {
+			slog.Warn("[SAML] The IdP metadata could not be kept for the next start", "error", err)
+		}
+	}
+	m.warnEndDates()
+}
+
+// warnEndDates reports in time what the administrator has to renew: the certificate of
+// the IdP, and the metadata file.
+func (m samlMetadata) warnEndDates() {
+	var last time.Time
+	for _, c := range m.certs {
+		if c.NotAfter.After(last) {
+			last = c.NotAfter
+		}
+	}
+	if !last.IsZero() && time.Until(last) < samlExpiryWarning {
+		slog.Warn("[SAML] The last signing certificate of the IdP ends: the sign-ins are refused after that date without new metadata", "not_after", last.Format(time.RFC3339), "source", m.source)
+	}
+	if m.source == SamlSourceFile && !m.validUntil.IsZero() && time.Until(m.validUntil) < samlExpiryWarning {
+		slog.Warn("[SAML] The IdP asks not to use the metadata file after its end date: replace it", "valid_until", m.validUntil.Format(time.RFC3339))
 	}
 }
 
@@ -113,6 +161,8 @@ func (m samlMetadata) warnSoonExpired() {
 type SamlMetadataStatus struct {
 	// Active tells whether SAML sign-in is open.
 	Active bool `json:"active"`
+	// Mode is the mode in use: "hybrid", "online" or "offline".
+	Mode string `json:"mode"`
 	// Source is "url", "copy" or "file", and empty when the server has no metadata.
 	Source       string     `json:"source"`
 	DownloadedAt *time.Time `json:"downloaded_at"`
@@ -120,10 +170,23 @@ type SamlMetadataStatus struct {
 	ValidUntil *time.Time `json:"valid_until"`
 	// ExpiresAt is when SAML sign-in closes without new metadata.
 	ExpiresAt *time.Time `json:"expires_at"`
+	// SigningCertificates are the certificates that the IdP signs with.
+	SigningCertificates []SamlSigningCertificate `json:"signing_certificates"`
 }
 
-// CurrentSamlMetadataStatus returns the state of the live SAML runtime.
-func CurrentSamlMetadataStatus() SamlMetadataStatus {
+// SamlSigningCertificate is a signing certificate of the IdP. A sign-in is refused when
+// the certificate that signed it is out of date.
+type SamlSigningCertificate struct {
+	Subject string `json:"subject"`
+	// Thumbprint is the SHA-1 of the certificate, the one that Entra ID and Windows show.
+	Thumbprint string    `json:"thumbprint"`
+	NotBefore  time.Time `json:"not_before"`
+	NotAfter   time.Time `json:"not_after"`
+}
+
+// CurrentSamlMetadataStatus returns the state of the live SAML runtime. cfg is the
+// configuration in use.
+func CurrentSamlMetadataStatus(cfg config.SAMLConfig) SamlMetadataStatus {
 	samlRuntimeState.mu.RLock()
 	defer samlRuntimeState.mu.RUnlock()
 	date := func(t time.Time) *time.Time {
@@ -134,8 +197,14 @@ func CurrentSamlMetadataStatus() SamlMetadataStatus {
 		return &t
 	}
 	m := samlRuntimeState.metadata
-	return SamlMetadataStatus{Active: samlRuntimeState.mw != nil, Source: m.source,
-		DownloadedAt: date(m.at), ValidUntil: date(m.validUntil), ExpiresAt: date(m.expires)}
+	mode, _ := cfg.MetadataMode()
+	certs := []SamlSigningCertificate{}
+	for _, c := range m.certs {
+		certs = append(certs, SamlSigningCertificate{Subject: c.Subject.String(), Thumbprint: fmt.Sprintf("%X", sha1.Sum(c.Raw)),
+			NotBefore: c.NotBefore.UTC(), NotAfter: c.NotAfter.UTC()})
+	}
+	return SamlMetadataStatus{Active: samlRuntimeState.mw != nil, Mode: mode, Source: m.source,
+		DownloadedAt: date(m.at), ValidUntil: date(m.validUntil), ExpiresAt: date(m.expires), SigningCertificates: certs}
 }
 
 // samlMetadataCopy is the content of the local copy. The URL is recorded so that the
@@ -146,44 +215,35 @@ type samlMetadataCopy struct {
 	Metadata  string    `json:"metadata"`
 }
 
-// loadSamlMetadata returns the metadata of the IdP: from saml.idp_metadata_file when it
-// is set, and the network is then never used; otherwise from saml.idp_metadata_url or,
-// with useCopy, from the local copy when the IdP gives nothing usable. Metadata that is
-// out of date is refused, wherever it comes from.
-func loadSamlMetadata(ctx context.Context, appCfg *config.AppConfig, useCopy bool) (samlMetadata, error) {
-	if file := appCfg.SAML.IdpMetadataFile; file != "" {
-		entity, raw, err := readSamlMetadataFile(file)
+// loadSamlMetadata returns the metadata of the IdP: from saml.idp_metadata_file in the
+// offline mode, and the network is then never used; otherwise from saml.idp_metadata_url.
+func loadSamlMetadata(ctx context.Context, appCfg *config.AppConfig, mode string) (samlMetadata, error) {
+	if mode == config.SAMLMetadataOffline {
+		entity, raw, err := readSamlMetadataFile(appCfg.SAML.IdpMetadataFile)
 		if err != nil {
 			return samlMetadata{}, err
 		}
 		return samlMetadata{entity: entity, source: SamlSourceFile, raw: raw}.checked(0)
 	}
-	// Fail-closed: the IdP metadata is the source of the trusted signing
-	// certificate, so it must be fetched over an authenticated (HTTPS) transport
-	// from the configured IdP origin. A non-HTTPS or downgradeable URL would let
-	// an on-path attacker substitute the IdP signing key and forge an admin
-	// assertion.
 	idpURL := appCfg.SAML.IdpMetadataURL
-	if err := ValidateSAMLMetadataURL(idpURL); err != nil {
-		return samlMetadata{}, fmt.Errorf("Error validating IdP Metadata URL: %v", err)
-	}
 	raw, err := fetchSamlMetadata(ctx, idpURL)
-	if err == nil {
-		var entity *saml.EntityDescriptor
-		if entity, err = samlsp.ParseMetadata(raw); err == nil {
-			return samlMetadata{entity: entity, source: SamlSourceURL, url: idpURL, raw: raw, at: time.Now().UTC()}.checked(0)
-		}
+	if err != nil {
+		return samlMetadata{}, fmt.Errorf("%w: %v", ErrSamlMetadataUnavailable, err)
 	}
-	if useCopy {
-		entity, at, copyErr := readSamlMetadataCopy(idpURL)
-		if copyErr == nil {
-			return samlMetadata{entity: entity, source: SamlSourceCopy, at: at, fetchErr: err}.checked(appCfg.SAML.IdpMetadataMaxAgeDays)
-		}
-		if !errors.Is(copyErr, os.ErrNotExist) {
-			slog.Warn("[SAML] The local copy of the IdP metadata cannot be used", "error", copyErr)
-		}
+	entity, err := samlsp.ParseMetadata(raw)
+	if err != nil {
+		return samlMetadata{}, fmt.Errorf("%w: %v", ErrSamlMetadataUnavailable, err)
 	}
-	return samlMetadata{}, fmt.Errorf("%w: %v", ErrSamlMetadataUnavailable, err)
+	return samlMetadata{entity: entity, source: SamlSourceURL, url: idpURL, raw: raw, at: time.Now().UTC()}.checked(0)
+}
+
+// loadSamlCopy returns the local copy of the metadata, for the hybrid mode.
+func loadSamlCopy(appCfg *config.AppConfig) (samlMetadata, error) {
+	entity, at, err := readSamlMetadataCopy(appCfg.SAML.IdpMetadataURL)
+	if err != nil {
+		return samlMetadata{}, err
+	}
+	return samlMetadata{entity: entity, source: SamlSourceCopy, at: at}.checked(appCfg.SAML.IdpMetadataMaxAgeDays)
 }
 
 // metadataValidUntil returns the end of the validity given by the IdP in its metadata,
@@ -238,6 +298,9 @@ func readBounded(r io.Reader) ([]byte, error) {
 // path starts next to config.json. The error does not quote the content: the API
 // returns it, and the path can name any file.
 func readSamlMetadataFile(path string) (*saml.EntityDescriptor, []byte, error) {
+	if path == "" {
+		return nil, nil, errors.New("Error: saml.idp_metadata_file is required in the offline mode")
+	}
 	if !filepath.IsAbs(path) {
 		dir, err := samlConfigDir()
 		if err != nil {
@@ -291,18 +354,7 @@ func readSamlMetadataCopy(idpURL string) (*saml.EntityDescriptor, time.Time, err
 	return entity, c.FetchedAt, err
 }
 
-// save keeps a local copy of metadata that was just downloaded. A failure is only
-// logged: SAML works without the copy. The file is replaced in one step, so a crash
-// never leaves half of it.
-func (m samlMetadata) save() {
-	if m.source != SamlSourceURL {
-		return
-	}
-	if err := writeSamlMetadataCopy(samlMetadataCopy{URL: m.url, FetchedAt: m.at, Metadata: string(m.raw)}); err != nil {
-		slog.Warn("[SAML] The IdP metadata could not be kept for the next start", "error", err)
-	}
-}
-
+// writeSamlMetadataCopy replaces the file in one step, so a crash never leaves half of it.
 func writeSamlMetadataCopy(c samlMetadataCopy) error {
 	dir, err := samlConfigDir()
 	if err != nil {

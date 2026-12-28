@@ -30,7 +30,7 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 				MetadataStatus *auth.SamlMetadataStatus `json:"idp_metadata_status"`
 			}{SAMLConfig: cfg.SAML}
 			if cfg.SAML.Enabled {
-				status := auth.CurrentSamlMetadataStatus()
+				status := auth.CurrentSamlMetadataStatus(cfg.SAML)
 				answer.MetadataStatus = &status
 			}
 			json.NewEncoder(w).Encode(answer)
@@ -38,12 +38,18 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			// Only allow admin (add your own middleware/check here)
 			// A client that does not know the fields added in 2.0.1 must not erase them.
 			newSAML := config.SAMLConfig{
+				IdpMetadataMode:       config.Current.SAML.IdpMetadataMode,
 				IdpMetadataFile:       config.Current.SAML.IdpMetadataFile,
 				IdpMetadataMaxAgeDays: config.Current.SAML.IdpMetadataMaxAgeDays,
 			}
 			if err := json.NewDecoder(r.Body).Decode(&newSAML); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				json.NewEncoder(w).Encode(map[string]string{"error": "Invalid JSON"})
+				return
+			}
+			if _, err := newSAML.MetadataMode(); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 				return
 			}
 			// Fail-closed: when SAML is (or is about to be) configured with a

@@ -354,11 +354,13 @@ type SAMLConfig struct {
 	Enabled        bool   `json:"enabled"`
 	EntityID       string `json:"entity_id"`
 	IdpMetadataURL string `json:"idp_metadata_url"`
-	// IdpMetadataFile, when set, is read instead of IdpMetadataURL, and the server never
-	// contacts the IdP: for a server without access to the Internet. Empty by default.
+	// IdpMetadataMode tells how the server gets the metadata of the IdP: "hybrid",
+	// "online" or "offline". When it is empty, see SAMLConfig.MetadataMode.
+	IdpMetadataMode string `json:"idp_metadata_mode,omitempty"`
+	// IdpMetadataFile is the metadata file of the offline mode.
 	IdpMetadataFile string `json:"idp_metadata_file,omitempty"`
 	// IdpMetadataMaxAgeDays limits the use of the local copy of the metadata when the IdP
-	// cannot be reached. 0, the default, sets no limit.
+	// cannot be reached, in the hybrid mode. 0, the default, sets no limit.
 	IdpMetadataMaxAgeDays int                  `json:"idp_metadata_max_age_days,omitempty"`
 	SPKeyFile             string               `json:"sp_key_file"`
 	SPCertFile            string               `json:"sp_cert_file"`

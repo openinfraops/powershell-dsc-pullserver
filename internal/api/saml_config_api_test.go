@@ -21,6 +21,7 @@ func TestSAMLConfigPut_MetadataFile(t *testing.T) {
 	}
 	config.Current.SAML.IdpMetadataFile = "idp.xml"
 	config.Current.SAML.IdpMetadataMaxAgeDays = 7
+	config.Current.SAML.IdpMetadataMode = "online"
 
 	for _, tc := range []struct{ name, body, want string }{
 		{"absent: kept", `{"enabled":false}`, "idp.xml"},
@@ -39,6 +40,9 @@ func TestSAMLConfigPut_MetadataFile(t *testing.T) {
 			if got := config.Current.SAML.IdpMetadataMaxAgeDays; got != 7 {
 				t.Errorf("idp_metadata_max_age_days = %d, want 7: the client did not send it", got)
 			}
+			if got := config.Current.SAML.IdpMetadataMode; got != "online" {
+				t.Errorf("idp_metadata_mode = %q, want online: the client did not send it", got)
+			}
 			saved, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
@@ -47,6 +51,15 @@ func TestSAMLConfigPut_MetadataFile(t *testing.T) {
 				t.Errorf("config.json: %s", saved)
 			}
 		})
+	}
+}
+
+func TestSAMLConfigPut_UnknownMode(t *testing.T) {
+	db := setupMigratedAPI(t)
+	w := httptest.NewRecorder()
+	SAMLConfigAPIHandler(db)(w, httptest.NewRequest(http.MethodPut, "/api/v1/saml/config", strings.NewReader(`{"enabled":false,"idp_metadata_mode":"other"}`)))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -65,7 +78,7 @@ func TestSAMLConfigGet_MetadataStatus(t *testing.T) {
 		return w.Body.String()
 	}
 	config.Current.SAML.Enabled = true
-	const want = `"idp_metadata_status":{"active":false,"source":"","downloaded_at":null,"valid_until":null,"expires_at":null}`
+	const want = `"idp_metadata_status":{"active":false,"mode":"hybrid","source":"","downloaded_at":null,"valid_until":null,"expires_at":null,"signing_certificates":[]}`
 	if body := get(); !strings.Contains(body, want) || !strings.Contains(body, `"enabled":true`) {
 		t.Errorf("SAML enabled: %s", body)
 	}

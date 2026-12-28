@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"crypto"
 	"crypto/tls"
@@ -45,6 +44,9 @@ var ErrSamlMetadataUnavailable = errors.New("IdP metadata not available")
 // IdP that was unreachable at startup.
 const samlRetryInterval = time.Minute
 
+// samlBackground counts the running followSamlMetadata: the tests wait for their end.
+var samlBackground sync.WaitGroup
+
 // samlMetadataTransport replaces the default HTTP transport in the tests.
 var samlMetadataTransport http.RoundTripper
 
@@ -71,25 +73,44 @@ func SamlActive() bool { return CurrentSamlMiddleware() != nil }
 
 // InitSamlMiddleware installs the SAML middleware of the configuration at startup.
 //
-// An invalid configuration is an error. An IdP that gives no metadata is not: the
-// nodes do not use SAML and must be served. The local copy of the last download is
-// then used. Without a copy SAML sign-in stays closed. In both cases the download is
-// tried again in the background until it succeeds, ctx ends, or an administrator
-// changes the SAML configuration.
+// An invalid configuration is an error. Metadata that is missing is not: the nodes do not
+// use SAML and must be served. SAML sign-in is then closed until there is metadata.
+//   - hybrid: the local copy is used at once, and the IdP is contacted in the background;
+//   - online: the IdP is contacted once, then in the background if it does not answer;
+//   - offline: the file is read, and nothing is contacted or checked.
 func InitSamlMiddleware(ctx context.Context, appCfg *config.AppConfig) error {
-	build, err := buildSaml(ctx, appCfg, true)
-	if errors.Is(err, ErrSamlMetadataUnavailable) {
-		slog.Error("[SAML] The server starts without SAML sign-in and tries again in the background", "error", err, "interval", samlRetryInterval)
+	setup, err := prepareSaml(appCfg)
+	if err != nil {
+		return err
+	}
+	if setup == nil {
+		installSaml(nil, "", samlMetadata{})
+		return nil
+	}
+	var metadata samlMetadata
+	if setup.mode == config.SAMLMetadataHybrid {
+		metadata, err = loadSamlCopy(&setup.cfg)
+	} else {
+		metadata, err = loadSamlMetadata(ctx, &setup.cfg, setup.mode)
+	}
+	if err != nil {
+		if setup.mode == config.SAMLMetadataHybrid {
+			slog.Info("[SAML] No local copy of the IdP metadata: SAML sign-in opens once it is downloaded", "reason", err)
+		} else {
+			slog.Error("[SAML] The server starts without SAML sign-in and tries again in the background", "error", err, "interval", samlRetryInterval)
+		}
 		var expired *samlExpiredError
-		var metadata samlMetadata
 		if errors.As(err, &expired) {
 			metadata = expired.metadata
 		}
-		// A copy: the configuration can change while the retries run.
-		cfg := *appCfg
-		go followSamlMetadata(ctx, &cfg, installSaml(nil, "", metadata), metadata, samlRetryInterval)
+		// The background only waits when the load that failed was a real attempt.
+		installs := installSaml(nil, "", metadata)
+		samlBackground.Go(func() {
+			followSamlMetadata(ctx, setup, installs, metadata, samlRetryInterval, setup.mode == config.SAMLMetadataHybrid)
+		})
 		return nil
 	}
+	build, err := setup.build(metadata)
 	if err != nil {
 		return err
 	}
@@ -101,41 +122,43 @@ func InitSamlMiddleware(ctx context.Context, appCfg *config.AppConfig) error {
 type SamlBuild struct {
 	Middleware *samlsp.Middleware // nil when SAML is disabled
 	Issuer     string             // entity ID of the IdP
-	cfg        config.AppConfig
+	setup      *samlSetup
 	metadata   samlMetadata
 }
 
-// Install makes the build the live SAML runtime. Metadata that was just downloaded is
-// kept for the next start. The metadata is then followed in the background until ctx ends.
+// Install makes the build the live SAML runtime, and follows its metadata in the
+// background until ctx ends.
 func (b *SamlBuild) Install(ctx context.Context) {
 	installs := installSaml(b.Middleware, b.Issuer, b.metadata)
-	b.metadata.save()
 	if b.Middleware == nil {
 		return
 	}
-	if b.metadata.source == SamlSourceCopy {
-		slog.Warn("[SAML] The IdP cannot be reached: using the local copy of its metadata", "error", b.metadata.fetchErr, "downloaded_at", b.metadata.at.Format(time.RFC3339))
-	}
-	b.metadata.warnSoonExpired()
-	go followSamlMetadata(ctx, &b.cfg, installs, b.metadata, samlRetryInterval)
+	b.metadata.installed(b.setup.mode)
+	samlBackground.Go(func() {
+		followSamlMetadata(ctx, b.setup, installs, b.metadata, samlRetryInterval, b.metadata.source == SamlSourceCopy)
+	})
 }
 
-// followSamlMetadata renews the metadata in use, and closes SAML sign-in when it expires:
-//   - without metadata, or once it expired, a new one is loaded at each retry interval;
+// followSamlMetadata keeps the metadata up to date:
+//   - without metadata, it is loaded at each retry interval until there is one;
 //   - the local copy is replaced as soon as the IdP answers;
-//   - metadata with an end date is loaded again before that date.
+//   - downloaded metadata is downloaded again at least every day: this is how a new signing
+//     certificate is known before the IdP uses it;
+//   - a file is not read again: only its end dates are reported.
 //
-// It stops when there is nothing to follow, when ctx ends, or when something else was
-// installed since the given count: an administrator changed the configuration.
-func followSamlMetadata(ctx context.Context, appCfg *config.AppConfig, installs uint64, current samlMetadata, retry time.Duration) {
+// SAML sign-in closes when the metadata expires. With now, the first load does not wait.
+// It stops when ctx ends, or when something else was installed since the given count: an
+// administrator changed the configuration.
+func followSamlMetadata(ctx context.Context, setup *samlSetup, installs uint64, current samlMetadata, retry time.Duration, now bool) {
 	open := current.entity != nil && !current.expired()
+	failed := false
 	for {
 		wait := retry
 		if open {
-			var needed bool
-			if wait, needed = current.nextLoad(retry); !needed {
-				return
-			}
+			wait = current.nextCheck(retry, failed)
+		}
+		if now {
+			wait, now = 0, false
 		}
 		timer := time.NewTimer(wait)
 		select {
@@ -155,27 +178,32 @@ func followSamlMetadata(ctx context.Context, appCfg *config.AppConfig, installs 
 			open = false
 			slog.Error("[SAML] The metadata of the IdP expired: SAML sign-in is closed until there is a new one", "source", current.source, "expired_at", current.expires.Format(time.RFC3339))
 		}
-		build, err := buildSaml(ctx, appCfg, false)
+		if open && current.source == SamlSourceFile {
+			current.warnEndDates()
+			continue
+		}
+		metadata, err := loadSamlMetadata(ctx, &setup.cfg, setup.mode)
+		var build *SamlBuild
+		if err == nil {
+			build, err = setup.build(metadata)
+		}
 		if ctx.Err() != nil {
 			return
 		}
-		if err != nil {
-			slog.Warn("[SAML] The metadata of the IdP is still unavailable", "error", err)
+		if failed = err != nil; failed {
+			slog.Warn("[SAML] No new metadata of the IdP", "sign_in_open", open, "error", err)
 			continue
 		}
-		if open && build.metadata.source == current.source && bytes.Equal(build.metadata.raw, current.raw) {
-			current.warnSoonExpired()
-			continue
-		}
-		if !installSamlIfUnchanged(build.Middleware, build.Issuer, build.metadata, installs) {
+		if !installSamlIfUnchanged(build.Middleware, build.Issuer, metadata, installs) {
 			return
+		}
+		if !open || current.source != metadata.source {
+			slog.Info("[SAML] SAML sign-in uses the current metadata of the IdP", "issuer", build.Issuer, "source", metadata.source)
 		}
 		installs++
 		open = true
-		current = build.metadata
-		current.save()
-		current.warnSoonExpired()
-		slog.Info("[SAML] SAML sign-in uses the current metadata of the IdP", "issuer", build.Issuer, "source", current.source)
+		current = metadata
+		current.installed(setup.mode)
 	}
 }
 
@@ -200,12 +228,23 @@ func installSamlIfUnchanged(mw *samlsp.Middleware, issuer string, metadata samlM
 
 // BuildSaml builds (but does not install) the SAML middleware from the given
 // configuration. The middleware is nil when SAML is disabled. It returns an error when
-// the configuration is invalid, or when the IdP gives no metadata. The local copy is not
-// used: an administrator who saves the configuration may do it to renew the trust. The
-// runtime config endpoint uses it to validate/rebuild the middleware BEFORE persisting,
-// so a failed rebuild fails closed without reporting success.
+// the configuration is invalid, or when there is no metadata. The local copy is not used:
+// an administrator who saves the configuration may do it to renew the trust. The runtime
+// config endpoint uses it to validate/rebuild the middleware BEFORE persisting, so a
+// failed rebuild fails closed without reporting success.
 func BuildSaml(appCfg *config.AppConfig) (*SamlBuild, error) {
-	return buildSaml(context.Background(), appCfg, false)
+	setup, err := prepareSaml(appCfg)
+	if err != nil {
+		return nil, err
+	}
+	if setup == nil {
+		return &SamlBuild{}, nil
+	}
+	metadata, err := loadSamlMetadata(context.Background(), &setup.cfg, setup.mode)
+	if err != nil {
+		return nil, err
+	}
+	return setup.build(metadata)
 }
 
 // InstallSamlMiddleware atomically installs a middleware (possibly nil) and its
@@ -223,13 +262,24 @@ func installSaml(mw *samlsp.Middleware, issuer string, metadata samlMetadata) ui
 	return samlRuntimeState.installs
 }
 
-// buildSaml constructs a SAML middleware from the configuration. Everything that does
-// not need the IdP is checked before the download, so that an invalid configuration is
-// reported as such even when the IdP is down. With useCopy, the local copy of the
-// metadata replaces a download that failed.
-func buildSaml(ctx context.Context, appCfg *config.AppConfig, useCopy bool) (*SamlBuild, error) {
+// samlSetup is the part of a SAML middleware that does not come from the IdP.
+type samlSetup struct {
+	cfg  config.AppConfig // a copy: the configuration can change while it is in use
+	mode string
+	url  url.URL
+	cert tls.Certificate
+}
+
+// prepareSaml checks everything that does not need the IdP, so that an invalid
+// configuration is reported as such even when the IdP is down. It returns nil when SAML
+// is disabled.
+func prepareSaml(appCfg *config.AppConfig) (*samlSetup, error) {
 	if appCfg == nil || !appCfg.SAML.Enabled {
-		return &SamlBuild{}, nil
+		return nil, nil
+	}
+	mode, err := appCfg.SAML.MetadataMode()
+	if err != nil {
+		return nil, err
 	}
 	// Dynamically resolve the key/cert file paths if necessary
 	spKeyPath := appCfg.SAML.SPKeyFile
@@ -253,32 +303,41 @@ func buildSaml(ctx context.Context, appCfg *config.AppConfig, useCopy bool) (*Sa
 		return nil, fmt.Errorf("Error loading SP key/cert: %v", err)
 	}
 	// Use the config's entity_id for the SP URL
-	spURL := appCfg.SAML.EntityID
-	parsedSpURL, err := url.Parse(spURL)
+	parsedSpURL, err := url.Parse(appCfg.SAML.EntityID)
 	if err != nil {
 		return nil, fmt.Errorf("Error parsing SP URL: %v", err)
 	}
-	metadata, err := loadSamlMetadata(ctx, appCfg, useCopy)
-	if err != nil {
-		return nil, err
+	// Fail-closed: the IdP metadata is the source of the trusted signing
+	// certificate, so it must be fetched over an authenticated (HTTPS) transport
+	// from the configured IdP origin. A non-HTTPS or downgradeable URL would let
+	// an on-path attacker substitute the IdP signing key and forge an admin
+	// assertion.
+	if mode != config.SAMLMetadataOffline {
+		if err := ValidateSAMLMetadataURL(appCfg.SAML.IdpMetadataURL); err != nil {
+			return nil, fmt.Errorf("Error validating IdP Metadata URL: %v", err)
+		}
 	}
-	samlOptions := samlsp.Options{
-		URL:            *parsedSpURL,
-		Key:            cert.PrivateKey.(crypto.Signer),
-		Certificate:    cert.Leaf,
+	return &samlSetup{cfg: *appCfg, mode: mode, url: *parsedSpURL, cert: cert}, nil
+}
+
+// build constructs the middleware that trusts the given metadata.
+func (s *samlSetup) build(metadata samlMetadata) (*SamlBuild, error) {
+	samlMiddleware, err := samlsp.New(samlsp.Options{
+		URL:            s.url,
+		Key:            s.cert.PrivateKey.(crypto.Signer),
+		Certificate:    s.cert.Leaf,
 		IDPMetadata:    metadata.entity,
 		CookieName:     "saml_session",
 		CookieSameSite: http.SameSiteNoneMode,
-	}
-	samlMiddleware, err := samlsp.New(samlOptions)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("Error initializing SAML middleware: %v", err)
 	}
 	if samlMiddleware != nil {
 		// Force the EntityID to the value from the config
-		samlMiddleware.ServiceProvider.EntityID = appCfg.SAML.EntityID
+		samlMiddleware.ServiceProvider.EntityID = s.cfg.SAML.EntityID
 	}
-	return &SamlBuild{Middleware: samlMiddleware, Issuer: metadata.entity.EntityID, cfg: *appCfg, metadata: metadata}, nil
+	return &SamlBuild{Middleware: samlMiddleware, Issuer: metadata.entity.EntityID, setup: s, metadata: metadata}, nil
 }
 
 // ValidateSAMLMetadataURL returns an error unless idpURL is an absolute HTTPS URL
