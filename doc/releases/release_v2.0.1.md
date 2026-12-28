@@ -6,6 +6,9 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
 
 ## API changes
 
+- Module uploads read the root manifest with a valid ModuleVersion. Resource files are allowed.
+  Multiple valid manifests or invalid versions return HTTP 400. Only ZIPs without root .psd1
+  files fall back to Name_1.2.zip. Versions require two to four numeric components.
 - `DELETE /api/v1/modules/delete` answers `409` when a current configuration still needs the
   module.
 - `POST /api/v1/configuration_models` answers `400` when the file is empty or is not a compiled
@@ -26,6 +29,9 @@ has one line per HTTP code returned, instead of `401` and `403` only. A query th
 metric without a filter on `code` now counts every response.
 
 ## Upgrade
+
+Existing module versions are unchanged. Compare them with the original manifests. Keep a copy
+of the archive before deleting and uploading an incorrectly versioned module again.
 
 Migration `0006_v2_0_1` only records the version `2.0.1`: the schema does not change. As with
 every migration, the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the
@@ -48,6 +54,8 @@ revoke those you no longer need on your profile page.
 
 ## Changes
 
+- Module uploads ignore dependency versions and comments (#71) and accept Windows PowerShell
+  archive separators. Native ZIP files are stored unchanged.
 - **A click on "Run" is no longer lost.** The Scheduler page draws its table again every
   second. A click was ignored when the button was replaced between the press and the release
   of the mouse. The table is now drawn only when something changed, and never during a click.
@@ -96,6 +104,11 @@ Thank you to the contributors of this version:
 
 ## Impacted files
 
+- `internal/api/module_upload.go`
+- `internal/api/module_upload_test.go`
+- `internal/api/module_manifest.go`
+- `internal/api/module_manifest_test.go`
+- `internal/api/module_fuzz_test.go`
 - `doc/APIv1.md`
 - `doc/Configuration.md`
 - `doc/DatabaseSchema.md`
