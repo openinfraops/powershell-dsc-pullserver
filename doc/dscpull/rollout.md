@@ -133,6 +133,22 @@ A node counts as **validated** when the checksum of the configuration it reports
 
 > With several new nodes in a ring, the first one that succeeds can be enough to reach `promotion_percent`. Use `observation_minutes` or `promotion_mode = manual` on the next ring when you want to wait for more of them.
 
+### One configuration per node
+
+**The rings follow only one configuration per node.** When a node is linked to several, only the
+first one in alphabetical order counts ([#37](https://github.com/openinfraops/powershell-dsc-pullserver/issues/37)):
+
+- a new version of another one reaches every open ring at once, without any validation upstream;
+- a node that reports the checksum of another one is never validated, and blocks the next rings.
+
+A closed ring still holds back all the configurations of its nodes. Before you turn the rings on,
+check that this query on the database returns no node:
+
+```sql
+SELECT agent_id, COUNT(*) FROM agent_configurations
+GROUP BY agent_id HAVING COUNT(*) > 1;
+```
+
 ### Deployment status vs. last report result (2.0.0-rc3)
 
 `agents.state` carries only the **last report result** (`Success` / `Failure` and the
