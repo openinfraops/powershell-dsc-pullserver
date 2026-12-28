@@ -121,6 +121,21 @@ This metric counts the responses of the console, the API and the DSC port since 
 
 > These two items need a server **2.0.1** or later. An older server does not give these lines, and Zabbix shows the items as "Not supported". A template that is already imported has to be imported again to get them.
 
+### SAML sign-in and certificates (`dsc_saml_*`)
+
+| Item (Zabbix key) | Prometheus metric | Description |
+| --- | --- | --- |
+| `dsc.metrics.saml_enabled` | `dsc_saml_enabled` | `1` when SAML is enabled |
+| `dsc.metrics.saml_signin_open` | `dsc_saml_signin_open` | `1` when SAML sign-in is open. `0` with SAML enabled: the server has no valid metadata of the IdP |
+| `dsc.metrics.saml_idp_cert_active` | `dsc_saml_idp_certificate_active` | `1` when the server has a signing certificate of the IdP |
+| `dsc.metrics.saml_idp_cert_days` | `dsc_saml_idp_certificate_days_remaining` | Full days left of the one that ends last |
+| `dsc.metrics.saml_sp_cert_active` | `dsc_saml_sp_certificate_active` | `1` when a SAML certificate of this server is in use |
+| `dsc.metrics.saml_sp_cert_days` | `dsc_saml_sp_certificate_days_remaining` | Full days left of this certificate |
+
+These lines are always there. Without a certificate, for example when SAML is disabled, the days are `0` and the "active" line is `0` too: the triggers only fire when it is `1`. The days are negative after the end of the certificate.
+
+> These items also need a server **2.0.1** or later, and the template to be imported again.
+
 ### Host macros
 
 The template declares two empty host macros that **must** be set on the host (or host group) where the template is linked:
@@ -142,9 +157,12 @@ The template ships triggers for console health, nodes stuck in a reboot loop, ex
 - `WARNING - DSC DB pool connection wait` — fires when the wait counter changes within 5m.
 - `WARNING - DSC DB pool saturated` — fires when `idle = 0` for 5m while connections are in use.
 - `WARNING - DSC server errors (HTTP 500)` — fires when the server answered `500` in the last 15m. The reason is in its log.
+- `WARNING - DSC SAML sign-in closed` — fires when SAML is enabled but closed for 15m. The local accounts still work.
+- `WARNING - DSC SAML IdP certificate expiring` — fires from 30 days before the end, and `HIGH - DSC SAML IdP certificate expired or expiring in 7 days` from 7 days before.
+- `WARNING - DSC SAML SP certificate expired or expiring` — fires from 30 days before the end. It only stops the sign-ins if the IdP encrypts its answers or checks this certificate.
 - `HIGH - DSC server unavailable for requests (HTTP 503)` — fires when the server answered `503` in the last 15m. Check the database.
 
-The last two resolve by themselves after 15m without a new error. A restart of the server, which puts the counters back to 0, does not fire them.
+The two triggers on the HTTP errors resolve by themselves after 15m without a new error. A restart of the server, which puts the counters back to 0, does not fire them.
 
 It also ships a per-task trigger prototype, created by `DSC Scheduler Task Discovery`, that fires `HIGH - DSC scheduler task {#TASK_DISPLAY} failed` whenever a task's last status is `error`.
 

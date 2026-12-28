@@ -162,6 +162,8 @@ func (m samlMetadata) warnEndDates() {
 // SamlMetadataStatus describes the metadata of the IdP in use. A date is nil when there
 // is none.
 type SamlMetadataStatus struct {
+	// Enabled tells whether SAML is enabled in the configuration.
+	Enabled bool `json:"enabled"`
 	// Active tells whether SAML sign-in is open.
 	Active bool `json:"active"`
 	// Mode is the mode in use: "hybrid", "online" or "offline".
@@ -177,7 +179,7 @@ type SamlMetadataStatus struct {
 	SigningCertificates []SamlCertificate `json:"signing_certificates"`
 	// SPCertificate is the certificate of this server: the IdP encrypts its answers with
 	// it, when it encrypts them.
-	SPCertificate *SamlCertificate `json:"sp_certificate"`
+	SPCertificate SamlSPCertificate `json:"sp_certificate"`
 }
 
 // SamlCertificate describes a certificate. A sign-in is refused when the certificate of
@@ -185,16 +187,36 @@ type SamlMetadataStatus struct {
 type SamlCertificate struct {
 	Subject string `json:"subject"`
 	// Thumbprint is the SHA-1 of the certificate, the one that Entra ID and Windows show.
-	Thumbprint string    `json:"thumbprint"`
-	NotBefore  time.Time `json:"not_before"`
-	NotAfter   time.Time `json:"not_after"`
+	Thumbprint string     `json:"thumbprint"`
+	NotBefore  *time.Time `json:"not_before"`
+	NotAfter   *time.Time `json:"not_after"`
 	// DaysRemaining is the number of full days before NotAfter, negative after it.
 	DaysRemaining int `json:"days_remaining"`
 }
 
+// SamlSPCertificate is the certificate of this server. Without one, Active is false and
+// DaysRemaining is 0: a monitoring tool always gets a number.
+type SamlSPCertificate struct {
+	Active bool `json:"active"`
+	SamlCertificate
+}
+
+// IdPDaysRemaining returns the days left of the signing certificate of the IdP that ends
+// last, and false with 0 when there is none.
+func (s SamlMetadataStatus) IdPDaysRemaining() (int, bool) {
+	days := 0
+	for i, c := range s.SigningCertificates {
+		if i == 0 || c.DaysRemaining > days {
+			days = c.DaysRemaining
+		}
+	}
+	return days, len(s.SigningCertificates) > 0
+}
+
 func describeCertificate(c *x509.Certificate, now time.Time) SamlCertificate {
+	from, to := c.NotBefore.UTC(), c.NotAfter.UTC()
 	return SamlCertificate{Subject: c.Subject.String(), Thumbprint: fmt.Sprintf("%X", sha1.Sum(c.Raw)),
-		NotBefore: c.NotBefore.UTC(), NotAfter: c.NotAfter.UTC(),
+		NotBefore: &from, NotAfter: &to,
 		DaysRemaining: int(math.Floor(c.NotAfter.Sub(now).Hours() / 24))}
 }
 
@@ -217,12 +239,11 @@ func CurrentSamlMetadataStatus(cfg config.SAMLConfig) SamlMetadataStatus {
 	for _, c := range m.certs {
 		certs = append(certs, describeCertificate(c, now))
 	}
-	var spCert *SamlCertificate
+	var spCert SamlSPCertificate
 	if m.spCert != nil {
-		c := describeCertificate(m.spCert, now)
-		spCert = &c
+		spCert = SamlSPCertificate{Active: true, SamlCertificate: describeCertificate(m.spCert, now)}
 	}
-	return SamlMetadataStatus{Active: samlRuntimeState.mw != nil, Mode: mode, Source: m.source,
+	return SamlMetadataStatus{Enabled: cfg.Enabled, Active: samlRuntimeState.mw != nil, Mode: mode, Source: m.source,
 		DownloadedAt: date(m.at), ValidUntil: date(m.validUntil), ExpiresAt: date(m.expires), SigningCertificates: certs, SPCertificate: spCert}
 }
 

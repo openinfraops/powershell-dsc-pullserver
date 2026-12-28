@@ -39,7 +39,7 @@ Fixes for 2.0.0.
   ones of the provider and the one of this server, with the number of days left.
 
 `GET /metrics` is outside `/api/v1`, but its output changes too: `dsc_http_responses_total` now
-has one line per HTTP code returned, instead of `401` and `403` only. A query that sums this
+has one line per HTTP code returned, instead of `401` and `403` only, and the `dsc_saml_*` lines are new. A query that sums this
 metric without a filter on `code` now counts every response.
 
 ## Upgrade
@@ -176,6 +176,8 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **A new certificate of the SAML provider is found without a restart.** The metadata is downloaded
   every day, and no longer only at startup. In the offline mode, the file must be replaced by hand.
   The log warns 30 days before the end of the last certificate.
+- **Zabbix follows the SAML sign-in and its certificates**: import the template again to get the days
+  left of the certificate of the provider and of the server, and the alerts on them.
 - **The end date of the metadata of the SAML provider is checked** (`validUntil`), except in the
   offline mode. 2.0.0 ignored it. When the provider gives one, SAML sign-in closes at that date,
   until there is new metadata. Many providers, such as Entra ID, do not give one.

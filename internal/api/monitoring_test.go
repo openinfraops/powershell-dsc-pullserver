@@ -346,6 +346,13 @@ func TestMetricsHandler_Renders(t *testing.T) {
 		`dsc_http_responses_total{code="403"} `,
 		`dsc_http_responses_total{code="500"} `,
 		`dsc_http_responses_total{code="503"} `,
+		// Without SAML every line is there, with 0: Zabbix always gets a number.
+		"\ndsc_saml_enabled 0\n",
+		"\ndsc_saml_signin_open 0\n",
+		"\ndsc_saml_idp_certificate_active 0\n",
+		"\ndsc_saml_idp_certificate_days_remaining 0\n",
+		"\ndsc_saml_sp_certificate_active 0\n",
+		"\ndsc_saml_sp_certificate_days_remaining 0\n",
 		`dsc_update_available 1`,
 		`dsc_release_check_ok 1`,
 		`dsc_error_groups{status="open"} 2`,

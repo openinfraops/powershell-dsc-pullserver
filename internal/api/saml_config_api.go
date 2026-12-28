@@ -26,13 +26,9 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			}
 			answer := struct {
 				config.SAMLConfig
-				// Read only, null when SAML is disabled: a PUT ignores it.
-				MetadataStatus *auth.SamlMetadataStatus `json:"idp_metadata_status"`
-			}{SAMLConfig: cfg.SAML}
-			if cfg.SAML.Enabled {
-				status := auth.CurrentSamlMetadataStatus(cfg.SAML)
-				answer.MetadataStatus = &status
-			}
+				// Read only: a PUT ignores it.
+				MetadataStatus auth.SamlMetadataStatus `json:"idp_metadata_status"`
+			}{cfg.SAML, auth.CurrentSamlMetadataStatus(cfg.SAML)}
 			json.NewEncoder(w).Encode(answer)
 		case http.MethodPut:
 			// Only allow admin (add your own middleware/check here)

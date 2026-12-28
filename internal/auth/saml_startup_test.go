@@ -573,6 +573,22 @@ func TestSamlMetadata_NextCheck(t *testing.T) {
 	}
 }
 
+func TestSamlMetadataStatus_IdPDaysRemaining(t *testing.T) {
+	for _, tc := range []struct {
+		days []int
+		want int
+		ok   bool
+	}{{nil, 0, false}, {[]int{-5}, -5, true}, {[]int{-5, 400, 12}, 400, true}} {
+		var s SamlMetadataStatus
+		for _, d := range tc.days {
+			s.SigningCertificates = append(s.SigningCertificates, SamlCertificate{DaysRemaining: d})
+		}
+		if got, ok := s.IdPDaysRemaining(); got != tc.want || ok != tc.ok {
+			t.Errorf("%v: %d, %v", tc.days, got, ok)
+		}
+	}
+}
+
 func TestDescribeCertificate_DaysRemaining(t *testing.T) {
 	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
 	for left, want := range map[time.Duration]int{
@@ -595,7 +611,7 @@ func TestCurrentSamlMetadataStatus_SPCertificate(t *testing.T) {
 				t.Fatal(err)
 			}
 			s := CurrentSamlMetadataStatus(cfg.SAML)
-			if s.Active != (name == "open") || s.SPCertificate == nil || s.SPCertificate.Subject != "CN=sp" {
+			if s.Active != (name == "open") || !s.SPCertificate.Active || s.SPCertificate.Subject != "CN=sp" {
 				t.Errorf("status: %+v", s)
 			}
 		})
