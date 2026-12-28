@@ -25,6 +25,8 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
   when another configuration has the new name.
 - *Additive:* the `deployment` object of the nodes has `target_commit`, `served_commit` and
   `applied_commit`.
+- `POST /api/v1/agents/{id}/recompile` answers `409` when no configuration repository is set. It
+  answered `202` and compiled nothing. The bulk route counts these nodes as failed.
 - *Additive:* `GET /api/v1/users` gives the number of active API tokens of each user, in
   `active_api_tokens`.
 - *Additive:* `GET` and `PUT /api/v1/saml/config` have an optional field `idp_metadata_file`. A
@@ -88,6 +90,11 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **The page of a node shows the commit that it runs** (#117), next to Target, Served and Applied. A
   MOF sent by hand has no commit. For the MOFs that already exist, the commit appears when the
   synchronisation compiles them again.
+- **"Recompute configuration" really compiles** (#7). By default the server compiled nothing, but it
+  answered that the configuration was recomputed, and the node lost its mark. A request of an
+  administrator, for one node, several nodes or a group, now compiles whatever the setting
+  `compile_configuration_on_node_registration` is. When nothing was compiled, the node stays
+  marked.
 - **A module still in use can no longer be deleted** (#72, #89, thanks to @Anshieee). The server
   names the configurations that need it. The name and the version of a module are read from
   the MOF whatever the order of its properties, which PowerShell 7 changes at each compilation.
@@ -162,11 +169,15 @@ Thank you to the contributors of this version:
 - `frontend-tests/login.test.js`
 - `frontend-tests/scheduler.test.js`
 - `frontend-tests/token_notice.test.js`
+- `internal/api/agent_bulk_api.go`
+- `internal/api/agent_recompile_api.go`
+- `internal/api/agent_recompile_api_test.go`
 - `internal/api/configuration_model_api.go`
 - `internal/api/configuration_model_modules.go`
 - `internal/api/configuration_model_modules_test.go`
 - `internal/api/configuration_model_update_test.go`
 - `internal/api/configuration_model_upload_test.go`
+- `internal/api/groups_api.go`
 - `internal/api/metrics_api.go`
 - `internal/api/module_delete.go`
 - `internal/api/module_delete_test.go`
@@ -192,6 +203,7 @@ Thank you to the contributors of this version:
 - `internal/dsc/agent_config_compile.go`
 - `internal/dsc/agent_config_compile_test.go`
 - `internal/dsc/configuration_content.go`
+- `internal/dsc/export_test.go`
 - `internal/dsc/getdscaction_helpers.go`
 - `internal/dsc/maintenance_content_test.go`
 - `internal/platform/monitor/monitor.go`

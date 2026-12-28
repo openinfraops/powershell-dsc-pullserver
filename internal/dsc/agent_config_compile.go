@@ -2,6 +2,7 @@ package dsc
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -11,15 +12,37 @@ import (
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
-// compileNodeConfig compiles a node's configuration from the configuration
-// repository and assigns the generated MOFs to the agent. Returns nil if
-// compilation is not enabled or the repository is incomplete (nothing to do).
+// ErrNoRepository is returned when there is no configuration repository to compile from.
+var ErrNoRepository = errors.New("no configuration repository is set")
+
+// errCompilationOff means that nothing was compiled, because the server is not set to
+// compile without a request. It is not a failure, and the node stays marked.
+var errCompilationOff = errors.New("compile_configuration_on_node_registration is off")
+
+// compileNodeConfig compiles a node that nobody asked to compile (enrolment, release
+// from quarantine, return from the trash), when the server is set to do so.
 func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
-	repoSettings, err := store.GetConfigurationRepoSettings(database)
-	if err != nil || !repoSettings.CompileOnNodeRegistration || !repositoryConfigured(repoSettings) {
-		return nil
+	repoSettings, err := repositorySettings(database)
+	if err != nil {
+		return err
+	}
+	if !repoSettings.CompileOnNodeRegistration {
+		return errCompilationOff
 	}
 	return compileNodeFrom(database, repoSettings, agentId, nodeName)
+}
+
+// repositorySettings returns the settings of the configuration repository, or
+// ErrNoRepository when they are not complete.
+func repositorySettings(database *sql.DB) (store.ConfigurationRepoSettings, error) {
+	settings, err := store.GetConfigurationRepoSettings(database)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !repositoryConfigured(settings)) {
+		return settings, ErrNoRepository
+	}
+	if err != nil {
+		return settings, fmt.Errorf("read the settings of the configuration repository: %w", err)
+	}
+	return settings, nil
 }
 
 // repositoryConfigured reports whether the server has what it takes to compile.
@@ -89,25 +112,49 @@ func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSetti
 	return compileErr
 }
 
-// TriggerNodeRecompileAsync runs a node's compilation in the background and
-// resets the needs_recompile flag to 0 on success. It holds no reference to the
-// process-wide shared pool: the connection pool is injected by the caller
-// (the handler that triggered the recompile), so a handler never reaches for a
-// global database handle (OPT6/F24). The node may be compiled after the handler
-// has already responded, so it runs on its own goroutine using the injected pool
-// (which is safe: the pool is owned by the server and outlives a request).
+// TriggerNodeRecompileAsync compiles a node in the background, when the server is set to
+// compile without a request (see compileNodeConfig), and clears its needs_recompile flag.
+// When nothing is compiled, the flag stays set.
+//
+// It holds no reference to the process-wide shared pool: the connection pool is injected
+// by the caller, so a handler never reaches for a global database handle (OPT6/F24). The
+// node may be compiled after the handler has already responded, so it runs on its own
+// goroutine using the injected pool (which is safe: the pool is owned by the server and
+// outlives a request).
 func TriggerNodeRecompileAsync(dbConn *sql.DB, agentId, nodeName string) {
 	recompileAsync(dbConn, agentId, nodeName, compileNodeConfig)
 }
 
-// compileForCertificate compiles a node whose certificate was replaced. A variable, so
-// that the tests need neither a repository nor PowerShell.
-var compileForCertificate = func(database *sql.DB, agentID, nodeName string) error {
+// compileNow compiles a node whatever compile_configuration_on_node_registration is: its
+// certificate was replaced, or an administrator asked for it. A variable, so that the
+// tests need neither a repository nor PowerShell.
+var compileNow = func(database *sql.DB, agentID, nodeName string) error {
 	settings, err := store.GetConfigurationRepoSettings(database)
 	if err != nil {
 		return err
 	}
 	return compileNodeFrom(database, settings, agentID, nodeName)
+}
+
+// RecompileNodes compiles nodes in the background, because an administrator asked for it.
+// The nodes are marked needs_recompile first: the mark tells whether the compilation is
+// done, and stays set when it fails. Nothing is started, and an error is returned, when
+// there is no repository to compile from.
+func RecompileNodes(dbConn *sql.DB, targets []RecompileTarget) error {
+	if _, err := repositorySettings(dbConn); err != nil {
+		return err
+	}
+	for _, t := range targets {
+		if _, err := dbConn.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, t.AgentID); err != nil {
+			return fmt.Errorf("mark node %s: %w", t.AgentID, err)
+		}
+	}
+	if len(targets) == 1 {
+		recompileAsync(dbConn, targets[0].AgentID, targets[0].NodeName, compileNow)
+		return nil
+	}
+	recompileAllAsync(dbConn, targets, compileNow)
+	return nil
 }
 
 // RecompileForCertificateAsync compiles a node again after its certificate was
@@ -143,7 +190,7 @@ func recompileForCertificate(dbConn *sql.DB, agentID string, replaced bool) bool
 		return false
 	}
 	logs.Infof("[RECOMPILE] The certificate of %s was replaced: compiling its configuration again", nodeName)
-	recompileAsync(dbConn, agentID, nodeName, compileForCertificate)
+	recompileAsync(dbConn, agentID, nodeName, compileNow)
 	return true
 }
 
@@ -158,13 +205,21 @@ func recompileAsync(dbConn *sql.DB, agentId, nodeName string, compile func(*sql.
 		if dbConn == nil {
 			return
 		}
-		if err := compile(dbConn, agentId, nodeName); err != nil {
-			logs.Errorf("[RECOMPILE] Compilation failed for %s: %v", nodeName, err)
-			return
-		}
-		clearNeedsRecompile(dbConn, agentId)
-		logs.Infof("[RECOMPILE] Compilation completed for %s", nodeName)
+		compileAndClear(dbConn, agentId, nodeName, compile)
 	}()
+}
+
+// compileAndClear compiles a node, and clears its mark only when it was compiled (#7).
+func compileAndClear(dbConn *sql.DB, agentID, nodeName string, compile func(*sql.DB, string, string) error) {
+	switch err := compile(dbConn, agentID, nodeName); {
+	case err == nil:
+		clearNeedsRecompile(dbConn, agentID)
+		logs.Infof("[RECOMPILE] Compilation completed for %s", nodeName)
+	case errors.Is(err, errCompilationOff), errors.Is(err, ErrNoRepository):
+		logs.Infof("[RECOMPILE] %s was not compiled: %v", nodeName, err)
+	default:
+		logs.Errorf("[RECOMPILE] Compilation failed for %s: %v", nodeName, err)
+	}
 }
 
 // clearNeedsRecompile records that a node's configuration is up to date. On error
@@ -187,6 +242,10 @@ type RecompileTarget struct {
 // spawn N goroutines (F1). Compilation is already serialized by
 // configurationRepoSyncMu. The pool is injected by the caller (OPT6/F24).
 func TriggerNodeRecompilesAsync(dbConn *sql.DB, targets []RecompileTarget) {
+	recompileAllAsync(dbConn, targets, compileNodeConfig)
+}
+
+func recompileAllAsync(dbConn *sql.DB, targets []RecompileTarget, compile func(*sql.DB, string, string) error) {
 	if len(targets) == 0 {
 		return
 	}
@@ -196,13 +255,7 @@ func TriggerNodeRecompilesAsync(dbConn *sql.DB, targets []RecompileTarget) {
 		}
 		for _, t := range targets {
 			finish := service.MarkNodeCompileStart(t.NodeName)
-			if err := compileNodeConfig(dbConn, t.AgentID, t.NodeName); err != nil {
-				logs.Errorf("[RECOMPILE] Compilation failed for %s: %v", t.NodeName, err)
-				finish()
-				continue
-			}
-			clearNeedsRecompile(dbConn, t.AgentID)
-			logs.Infof("[RECOMPILE] Compilation completed for %s", t.NodeName)
+			compileAndClear(dbConn, t.AgentID, t.NodeName, compile)
 			finish()
 		}
 	}()
