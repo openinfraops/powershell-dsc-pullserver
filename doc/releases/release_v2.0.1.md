@@ -26,6 +26,21 @@ Migration `0006_v2_0_1` only records the version `2.0.1`: the schema does not ch
 every migration, the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the
 database before the upgrade**: you need that copy to go back to 2.0.0.
 
+## Planned for 2.0.3: API tokens will expire
+
+Nothing changes in 2.0.1. From 2.0.3, **every API token will have an expiry date**
+([#75](https://github.com/openinfraops/powershell-dsc-pullserver/issues/75)). A script or a
+monitoring tool that uses a token will stop working one day if nobody renews it.
+
+- The tokens that already exist will go on working after the update to 2.0.3. Their lifetime will
+  start on that day, not on the day they were created.
+- An expired token will be refused with a `401`, on `/metrics` too. The separate setting
+  `metrics_token` is not concerned.
+- To renew a token, create another one, change it where it is used, then revoke the old one.
+
+You can prepare now: list where your tokens are used (Zabbix, Terraform, PowerShell, scripts), and
+revoke those you no longer need on your profile page.
+
 ## Changes
 
 - **A click on "Run" is no longer lost.** The Scheduler page draws its table again every
