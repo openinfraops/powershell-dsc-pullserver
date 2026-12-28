@@ -226,8 +226,8 @@ func TestUpgrade_PreservesDataAndDefaults(t *testing.T) {
 	if err := db.QueryRow(`SELECT db_version FROM dsc_infra_info WHERE id = 1`).Scan(&dbVersion); err != nil {
 		t.Fatalf("read db_version: %v", err)
 	}
-	if dbVersion != "2.0.0" {
-		t.Fatalf("db_version = %q, want 2.0.0", dbVersion)
+	if dbVersion != "2.0.1" {
+		t.Fatalf("db_version = %q, want 2.0.1", dbVersion)
 	}
 
 	// Bookkeeping recorded 0001 and 0002.
@@ -235,8 +235,8 @@ func TestUpgrade_PreservesDataAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 5 || applied[1] == "" || applied[2] == "" || applied[3] == "" || applied[4] == "" || applied[5] == "" {
-		t.Fatalf("schema_migrations = %v, want versions 1 to 5", applied)
+	if len(applied) != 6 || applied[1] == "" || applied[2] == "" || applied[3] == "" || applied[4] == "" || applied[5] == "" || applied[6] == "" {
+		t.Fatalf("schema_migrations = %v, want versions 1 to 6", applied)
 	}
 
 	// New indexes present.
@@ -316,7 +316,7 @@ func TestUpgrade_SecondMigrateNoOp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 5 {
-		t.Fatalf("schema_migrations = %v, want still 5 versions", applied)
+	if len(applied) != 6 {
+		t.Fatalf("schema_migrations = %v, want still 6 versions", applied)
 	}
 }

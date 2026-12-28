@@ -10,6 +10,19 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
   module.
 - `POST /api/v1/configuration_models` answers `400` when the file is empty or is not a compiled
   configuration.
+- `GET /api/v1/modules/{name}` compares the numbers of the versions, by default and with
+  `?latest=1`: `10.0.0` wins over `9.1.0`. A version that cannot be read is skipped. A request
+  for an exact version is unchanged.
+
+`GET /metrics` is outside `/api/v1`, but its output changes too: `dsc_http_responses_total` now
+has one line per HTTP code returned, instead of `401` and `403` only. A query that sums this
+metric without a filter on `code` now counts every response.
+
+## Upgrade
+
+Migration `0006_v2_0_1` only records the version `2.0.1`: the schema does not change. As with
+every migration, the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the
+database before the upgrade**: you need that copy to go back to 2.0.0.
 
 ## Changes
 
@@ -23,17 +36,55 @@ Fixes for 2.0.0. This note is completed as the changes are merged in the branch 
   was published as the new version of the configuration, and the nodes could not apply it.
 - **Fewer writes when the nodes contact the server** (#83, #92, thanks to @Anshieee). The date of
   the last use of a configuration is written at most once per hour, instead of at each contact.
+- **The latest version of a module is right from 10.0.0** (#65, #73, thanks to @MohitXCode). The
+  versions were sorted as text, so `9.1.0` came before `10.0.0`. The page of a configuration
+  could then show a module as too old although the right version was on the server.
+- **A pre-enrolled node no longer hides the silent nodes** (#68, #87, thanks to @Anshieee). The
+  metric `dsc_last_report_age_seconds` fell to 0 as soon as one node was pre-enrolled, and the
+  Zabbix trigger "DSC node reports stale" could no longer fire.
+- **The errors of the server appear in the metrics** (#80, #91, thanks to @Anshieee).
+  `dsc_http_responses_total` gives every HTTP code returned. `401`, `403`, `500` and `503` are
+  always present, even at 0, so that an alert can be written before the first error.
+- **The return codes of the API are documented** (#93), in `doc/APIv1.md`.
+
+## Contributors
+
+Thank you to the contributors of this version:
+
+- [@Anshieee](https://github.com/Anshieee): #87, #88, #89, #91, #92
+- [@MohitXCode](https://github.com/MohitXCode): #73
 
 ## Impacted files
 
-- `doc/releases/release_v2.0.1.md`
-- `doc/README.md`
 - `doc/APIv1.md`
 - `doc/DatabaseSchema.md`
+- `doc/README.md`
+- `doc/releases/release_v2.0.1.md`
 - `doc/webui/configurations.md`
+- `doc/webui/storage.md`
+- `build/version.json`
+- `frontend-tests/scheduler.test.js`
 - `internal/api/configuration_model_api.go`
 - `internal/api/configuration_model_modules.go`
+- `internal/api/configuration_model_modules_test.go`
+- `internal/api/configuration_model_upload_test.go`
+- `internal/api/metrics_api.go`
 - `internal/api/module_delete.go`
-- `internal/dsc/getdscaction_helpers.go`
-- `internal/store/nodestore.go`
+- `internal/api/module_delete_test.go`
+- `internal/api/module_list.go`
+- `internal/api/module_list_test.go`
+- `internal/api/monitoring_test.go`
 - `internal/assets/web/scheduler_config.js`
+- `internal/dsc/getdscaction_helpers.go`
+- `internal/platform/monitor/monitor.go`
+- `internal/store/configuration_usage_test.go`
+- `internal/store/migrate_out_test.go`
+- `internal/store/migrations/0006_v2_0_1.mssql.sql`
+- `internal/store/migrations/0006_v2_0_1.sqlite.sql`
+- `internal/store/migrations_runner.go`
+- `internal/store/migrations_runner_test.go`
+- `internal/store/monitoring.go`
+- `internal/store/monitoring_test.go`
+- `internal/store/mssql_integration_test.go`
+- `internal/store/nodestore.go`
+- `internal/store/upgrade_matrix_test.go`
