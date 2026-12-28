@@ -104,7 +104,9 @@ The metadata holds the signing certificates of the IdP, its sign-in address and 
 
 Without this setting, the mode is `offline` when `idp_metadata_file` is set, and `hybrid` otherwise.
 
-In every mode the server starts and serves the nodes, even without metadata. SAML sign-in is then closed, the open SAML sessions are not accepted, and the server tries again every minute. Only an invalid setting stops the startup, such as a missing SP key or a URL without HTTPS.
+In every mode the server starts and serves the nodes, even without metadata, or without the SP key and certificate. SAML sign-in is then closed, the open SAML sessions are not accepted, and the server tries again every minute: no restart is needed. Only an invalid setting stops the startup, such as a metadata URL without HTTPS or an unknown mode.
+
+The SP files are only read at startup and when the SAML page is saved. A file that is deleted while the server runs is noticed at the next restart.
 
 When you save the SAML page, the metadata is loaded first, without the local copy. If it cannot be, or if it is out of date, the change is refused and the current configuration stays.
 
@@ -155,7 +157,7 @@ With Entra ID, use the metadata URL of the application, which ends with `?appid=
 - Ensure SP certificate and key files are present and valid.
 - The `entity_id` must match the IdP configuration.
 - The IdP metadata URL must be accessible by the server, except in the [offline mode](#offline-mode). For an outage, see [Metadata of the IdP](#metadata-of-the-idp). Keep a local administrator account in any case.
-- An invalid configuration (key or certificate missing, metadata URL that is not HTTPS) still stops the startup.
+- An invalid setting (metadata URL that is not HTTPS, unknown mode) still stops the startup. A missing key or certificate does not (2.0.1): SAML sign-in is closed, and the log gives the reason.
 - Check server logs for SAML errors or misconfigurations.
 - User/group mapping must match the IdP's SAML attribute names and values.
 

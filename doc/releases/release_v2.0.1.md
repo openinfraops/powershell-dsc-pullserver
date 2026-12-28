@@ -164,8 +164,8 @@ because nobody signs in with a service account. "Do not show again" is remembere
   template has a trigger for `500` and one for `503`: import it again to get them.
 - **The server starts when the SAML identity provider is unreachable** (#61). A restart during an
   outage of the provider also stopped the distribution of the configurations. The nodes are now
-  always served. Without metadata, SAML sign-in stays closed with a clear message. An invalid
-  SAML configuration still stops the startup.
+  always served. Without metadata, SAML sign-in stays closed with a clear message. The same goes
+  when the SP key or certificate is missing. An invalid setting still stops the startup.
 - **Three modes for the metadata of the SAML provider** (`saml.idp_metadata_mode`):
   - `hybrid`, the default: the server starts at once with a local copy, `saml_idp_metadata.json`
     next to `config.json`, and downloads the metadata in the background. The copy has no limit of
@@ -177,7 +177,8 @@ because nobody signs in with a service account. "Do not show again" is remembere
   every day, and no longer only at startup. In the offline mode, the file must be replaced by hand.
   The log warns 30 days before the end of the last certificate.
 - **Zabbix follows the SAML sign-in and its certificates**: import the template again to get the days
-  left of the certificate of the provider and of the server, and the alerts on them.
+  left of the certificate of the provider and of the server, and the alerts on them. The template
+  also has an alert when the server does not answer at all: nothing reported it before.
 - **The end date of the metadata of the SAML provider is checked** (`validUntil`), except in the
   offline mode. 2.0.0 ignored it. When the provider gives one, SAML sign-in closes at that date,
   until there is new metadata. Many providers, such as Entra ID, do not give one.

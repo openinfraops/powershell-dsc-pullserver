@@ -40,6 +40,10 @@ var samlRuntimeState struct {
 // gave no usable metadata: it is down, unreachable, or answers something else.
 var ErrSamlMetadataUnavailable = errors.New("IdP metadata not available")
 
+// errSamlSPKeyPair is returned when the key or the certificate of this server cannot be
+// loaded: a file is missing, not readable or not valid.
+var errSamlSPKeyPair = errors.New("Error loading SP key/cert")
+
 // samlRetryInterval is the time between two attempts to download the metadata of an
 // IdP that was unreachable at startup.
 const samlRetryInterval = time.Minute
@@ -73,13 +77,19 @@ func SamlActive() bool { return CurrentSamlMiddleware() != nil }
 
 // InitSamlMiddleware installs the SAML middleware of the configuration at startup.
 //
-// An invalid configuration is an error. Metadata that is missing is not: the nodes do not
-// use SAML and must be served. SAML sign-in is then closed until there is metadata.
+// An invalid setting is an error. A missing file or missing metadata is not: the nodes do
+// not use SAML and must be served. SAML sign-in is then closed until it is there.
 //   - hybrid: the local copy is used at once, and the IdP is contacted in the background;
 //   - online: the IdP is contacted once, then in the background if it does not answer;
 //   - offline: the file is read, and nothing is contacted or checked.
 func InitSamlMiddleware(ctx context.Context, appCfg *config.AppConfig) error {
 	setup, err := prepareSaml(appCfg)
+	if errors.Is(err, errSamlSPKeyPair) {
+		slog.Error("[SAML] The server starts without SAML sign-in and tries again in the background", "error", err, "interval", samlRetryInterval)
+		cfg, installs := *appCfg, installSaml(nil, "", samlMetadata{})
+		samlBackground.Go(func() { waitForSPKeyPair(ctx, &cfg, installs, samlRetryInterval) })
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -117,6 +127,33 @@ func InitSamlMiddleware(ctx context.Context, appCfg *config.AppConfig) error {
 	}
 	build.Install(ctx)
 	return nil
+}
+
+// waitForSPKeyPair tries again until the key and the certificate of this server can be
+// loaded, then loads the metadata. It stops like followSamlMetadata.
+func waitForSPKeyPair(ctx context.Context, appCfg *config.AppConfig, installs uint64, retry time.Duration) {
+	ticker := time.NewTicker(retry)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if samlInstalls() != installs {
+			return
+		}
+		setup, err := prepareSaml(appCfg)
+		if err != nil {
+			slog.Warn("[SAML] SAML sign-in stays closed", "error", err)
+			continue
+		}
+		none := samlMetadata{spCert: setup.cert.Leaf}
+		if installSamlIfUnchanged(nil, "", none, installs) {
+			followSamlMetadata(ctx, setup, installs+1, none, retry, true)
+		}
+		return
+	}
 }
 
 // SamlBuild is a SAML middleware that is ready to be installed.
@@ -301,7 +338,7 @@ func prepareSaml(appCfg *config.AppConfig) (*samlSetup, error) {
 	// Load the private key and the certificate
 	cert, err := tls.LoadX509KeyPair(spCertPath, spKeyPath)
 	if err != nil {
-		return nil, fmt.Errorf("Error loading SP key/cert: %v", err)
+		return nil, fmt.Errorf("%w: %v", errSamlSPKeyPair, err)
 	}
 	// Use the config's entity_id for the SP URL
 	parsedSpURL, err := url.Parse(appCfg.SAML.EntityID)

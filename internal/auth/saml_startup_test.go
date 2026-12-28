@@ -236,8 +236,6 @@ func TestInitSamlMiddleware_IdPDown(t *testing.T) {
 // An invalid configuration stops the startup, even when the IdP is down.
 func TestInitSamlMiddleware_InvalidConfiguration(t *testing.T) {
 	for name, change := range map[string]func(c *config.SAMLConfig){
-		"missing key":         func(c *config.SAMLConfig) { c.SPKeyFile += ".missing" },
-		"missing certificate": func(c *config.SAMLConfig) { c.SPCertFile += ".missing" },
 		"metadata over http":  func(c *config.SAMLConfig) { c.IdpMetadataURL = "http://idp.example.test/metadata.xml" },
 		"no metadata url":     func(c *config.SAMLConfig) { c.IdpMetadataURL = "" },
 		"unknown mode":        func(c *config.SAMLConfig) { c.IdpMetadataMode = "other" },
@@ -252,6 +250,57 @@ func TestInitSamlMiddleware_InvalidConfiguration(t *testing.T) {
 				t.Fatalf("err = %v, want a configuration error", err)
 			}
 		})
+	}
+}
+
+// Without the key or the certificate of this server, the server starts with SAML closed.
+func TestInitSamlMiddleware_NoSPKeyPair(t *testing.T) {
+	for name, change := range map[string]func(c *config.SAMLConfig){
+		"missing key":         func(c *config.SAMLConfig) { c.SPKeyFile += ".missing" },
+		"missing certificate": func(c *config.SAMLConfig) { c.SPCertFile += ".missing" },
+		"empty key setting":   func(c *config.SAMLConfig) { c.SPKeyFile = "" },
+		"not a certificate":   func(c *config.SAMLConfig) { c.SPCertFile = c.SPKeyFile },
+	} {
+		t.Run(name, func(t *testing.T) {
+			setIdP(t, idpUp)
+			cfg := startupConfig(t)
+			change(&cfg.SAML)
+			if err := InitSamlMiddleware(t.Context(), cfg); err != nil {
+				t.Fatalf("the server must start: %v", err)
+			}
+			if s := CurrentSamlMetadataStatus(cfg.SAML); !s.Enabled || s.Active || s.SPCertificate.Active || s.SPCertificate.DaysRemaining != 0 {
+				t.Errorf("status: %+v", s)
+			}
+			if _, err := BuildSaml(cfg); err == nil {
+				t.Error("save: want a refusal")
+			}
+		})
+	}
+}
+
+// SAML opens without a restart once the missing file is back.
+func TestWaitForSPKeyPair(t *testing.T) {
+	setIdP(t, idpUp)
+	cfg := startupConfig(t)
+	key := cfg.SAML.SPKeyFile
+	if err := os.Rename(key, key+".away"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	installs := samlInstalls()
+	go func() { defer close(done); waitForSPKeyPair(ctx, cfg, installs, 5*time.Millisecond) }()
+	t.Cleanup(func() { cancel(); <-done })
+	time.Sleep(30 * time.Millisecond)
+	if SamlActive() {
+		t.Fatal("SAML must stay closed without the key")
+	}
+	if err := os.Rename(key+".away", key); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "SAML opens", SamlActive)
+	if !CurrentSamlMetadataStatus(cfg.SAML).SPCertificate.Active {
+		t.Error("the certificate of the server must be in use")
 	}
 }
 

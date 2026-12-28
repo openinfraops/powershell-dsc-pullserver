@@ -157,6 +157,8 @@ The template ships triggers for console health, nodes stuck in a reboot loop, ex
 - `WARNING - DSC DB pool connection wait` — fires when the wait counter changes within 5m.
 - `WARNING - DSC DB pool saturated` — fires when `idle = 0` for 5m while connections are in use.
 - `WARNING - DSC server errors (HTTP 500)` — fires when the server answered `500` in the last 15m. The reason is in its log.
+- `HIGH - DSC server does not answer` — fires when `/health` gave nothing for 5m: the server is stopped or cannot be reached. The other triggers have no data then.
+- `HIGH - DSC SAML SP certificate missing` — fires when SAML is enabled for 15m without a usable key and certificate (`sp_key_file`, `sp_cert_file`). `WARNING - DSC SAML sign-in closed` fires too. The nodes are still served.
 - `WARNING - DSC SAML sign-in closed` — fires when SAML is enabled but closed for 15m. The local accounts still work.
 - `WARNING - DSC SAML IdP certificate expiring` — fires from 30 days before the end, and `HIGH - DSC SAML IdP certificate expired or expiring in 7 days` from 7 days before.
 - `WARNING - DSC SAML SP certificate expired or expiring` — fires from 30 days before the end. It only stops the sign-ins if the IdP encrypts its answers or checks this certificate.

@@ -279,6 +279,13 @@ zabbix_export:
             - tag: Application
               value: DSC
           triggers:
+            - uuid: 0fb2202d94564ff8907d011b2e026dc0
+              expression: 'nodata(/Template - DSC Console/dsc.console.health.status,5m)=1'
+              name: 'HIGH - DSC server does not answer'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
             - uuid: abcd000111114a2b8c3d000000000001
               expression: 'last(/Template - DSC Console/dsc.console.health.status)<>"ok"'
               name: 'HIGH - DSC Console health degraded/unavailable'
@@ -736,6 +743,14 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
+          triggers:
+            - uuid: 316b2754dde8480e9f78770923a4396e
+              expression: 'min(/Template - DSC Console/dsc.metrics.saml_enabled,15m)=1 and max(/Template - DSC Console/dsc.metrics.saml_sp_cert_active,15m)=0'
+              name: 'HIGH - DSC SAML SP certificate missing'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
         - uuid: 6e2ad88c918b42eea7f66a215923e723
           name: 'DSC - SAML SP certificate days remaining'
           type: DEPENDENT
