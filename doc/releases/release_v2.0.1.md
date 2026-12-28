@@ -32,6 +32,7 @@ database before the upgrade**: you need that copy to go back to 2.0.0.
 - **A module still in use can no longer be deleted** (#72, #89, thanks to @Anshieee). The server
   names the configurations that need it. The name and the version of a module are read from
   the MOF whatever the order of its properties, which PowerShell 7 changes at each compilation.
+  A configuration that names a module without a version protects every version of it.
 - **An empty file or a text is no longer accepted as a MOF** (#69, #88, thanks to @Anshieee). It
   was published as the new version of the configuration, and the nodes could not apply it.
 - **Fewer writes when the nodes contact the server** (#83, #92, thanks to @Anshieee). The date of
