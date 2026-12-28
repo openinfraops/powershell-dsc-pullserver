@@ -1281,6 +1281,10 @@ func mssqlRolloutTestDB(t *testing.T) *sql.DB {
 
 // TestMSSQL_DeploymentStatuses runs the deployment status queries (dates, BIT
 // columns, derived tables) on a real SQL Server.
+func TestMSSQL_MaintenanceVersion(t *testing.T) {
+	checkMaintenanceVersion(t, mssqlRolloutTestDB(t), "mssql")
+}
+
 func TestMSSQL_DeploymentStatuses(t *testing.T) {
 	checkDeploymentStatuses(t, mssqlRolloutTestDB(t), "mssql")
 }

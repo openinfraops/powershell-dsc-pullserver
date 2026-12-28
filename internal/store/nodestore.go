@@ -114,6 +114,37 @@ func (s *NodeStore) GetConfigurationMof(configName string) ([]byte, error) {
 	return data, err
 }
 
+// MaintenanceVersion is what a node in maintenance may download.
+type MaintenanceVersion struct {
+	InMaintenance bool
+	Mof           []byte // version that the node runs, nil when it is not known
+	Current       bool   // it is also the version that the server publishes
+}
+
+// MaintenanceVersion returns the version that a node in maintenance runs, from its
+// last report: it keeps this one, and gets no other. For any other node, only
+// InMaintenance is set.
+func (s *NodeStore) MaintenanceVersion(agentID, configName string) (MaintenanceVersion, error) {
+	var v MaintenanceVersion
+	var applied string
+	found, err := QueryOptional(s.db.QueryRow(`SELECT COALESCE(maintenance, 0), COALESCE(applied_config_checksum, '') FROM agents WHERE agent_id = ?`, agentID), &v.InMaintenance, &applied)
+	if isMissingColumn(err) {
+		return MaintenanceVersion{}, nil // a database without maintenance
+	}
+	if err != nil || !found || !v.InMaintenance || applied == "" {
+		return v, err
+	}
+	var current int
+	_, err = QueryOptional(s.db.QueryRow(`SELECT mof_file, is_current FROM (
+			SELECT id, mof_file, CASE WHEN LOWER(name) = LOWER(?) THEN 1 ELSE 0 END AS is_current,
+				ROW_NUMBER() OVER (ORDER BY CASE WHEN LOWER(name) = LOWER(?) THEN 1 ELSE 0 END DESC, id DESC) AS rn
+			FROM configuration_model
+			WHERE LOWER(COALESCE(original_name, name)) = LOWER(?) AND UPPER(mof_sha256) = UPPER(?)
+		) versions WHERE rn = 1`, configName, configName, configName, applied), &v.Mof, &current)
+	v.Current = current == 1
+	return v, err
+}
+
 // RotationForceFlag reads the force_cert_rotation flag of a node, reporting
 // whether the row exists (found=false means the node is absent). A real DB error
 // is returned so a serving path can fail closed.

@@ -2,6 +2,7 @@ package dsc
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
@@ -81,15 +82,11 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
-	decision, err := store.PullGateDecisionRefreshed(dbConn, agentId)
-	if err != nil {
-		slog.Error(fmt.Sprintf("[CONFIGURATIONCONTENT] Error evaluating gate for agentId=%q: %v", agentId, err))
-		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+	kept, ok := versionInMaintenance(w, s, agentId, configName)
+	if !ok {
 		return
 	}
-	if decision.Blocked {
-		slog.Warn(fmt.Sprintf("[CONFIGURATIONCONTENT] Refusing MOF to agentId=%q (gated: %s)", agentId, decision.Reason))
-		http.Error(w, "Forbidden", http.StatusForbidden)
+	if (!kept.InMaintenance || kept.Current) && !ringAllows(w, dbConn, agentId) {
 		return
 	}
 	// The requested configuration must be attached to this node: prevent
@@ -110,10 +107,12 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 	if err := s.TouchConfigurationUsage(configName); err != nil {
 		slog.Error(fmt.Sprintf("[CONFIGURATIONCONTENT] Error updating last_usage: %v", err))
 	}
-	data, err := s.GetConfigurationMof(configName)
-	if err != nil {
-		http.Error(w, "Configuration not found", http.StatusNotFound)
-		return
+	data := kept.Mof
+	if !kept.InMaintenance {
+		if data, err = s.GetConfigurationMof(configName); err != nil {
+			http.Error(w, "Configuration not found", http.StatusNotFound)
+			return
+		}
 	}
 	// Compute the SHA256 checksum
 	hash := sha256.Sum256(data)
@@ -133,4 +132,40 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 	w.Header().Set("ProtocolVersion", "2.0")
 	w.WriteHeader(http.StatusOK)
 	w.Write(data)
+}
+
+// versionInMaintenance returns the version that a node in maintenance runs: it gets this
+// one, never a new one (#41). That version releases nothing, so the caller only checks
+// the ring when it is also the published one. It writes the refusal and returns ok=false
+// when the version is not known.
+func versionInMaintenance(w http.ResponseWriter, s *store.NodeStore, agentId, configName string) (store.MaintenanceVersion, bool) {
+	kept, err := s.MaintenanceVersion(agentId, configName)
+	if err != nil {
+		slog.Error(fmt.Sprintf("[CONFIGURATIONCONTENT] Error reading the maintenance of agentId=%q: %v", agentId, err))
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+		return kept, false
+	}
+	if kept.InMaintenance && kept.Mof == nil {
+		slog.Warn(fmt.Sprintf("[CONFIGURATIONCONTENT] Refusing MOF to agentId=%q: in maintenance, and the version that it runs is not known", agentId))
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return kept, false
+	}
+	return kept, true
+}
+
+// ringAllows checks the persisted gate of the node's ring. It writes the refusal and
+// returns false when the ring is closed or cannot be read.
+func ringAllows(w http.ResponseWriter, dbConn *sql.DB, agentId string) bool {
+	decision, err := store.PullGateDecisionRefreshed(dbConn, agentId)
+	if err != nil {
+		slog.Error(fmt.Sprintf("[CONFIGURATIONCONTENT] Error evaluating gate for agentId=%q: %v", agentId, err))
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+		return false
+	}
+	if decision.Blocked {
+		slog.Warn(fmt.Sprintf("[CONFIGURATIONCONTENT] Refusing MOF to agentId=%q (gated: %s)", agentId, decision.Reason))
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return false
+	}
+	return true
 }
