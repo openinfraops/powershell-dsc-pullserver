@@ -28,10 +28,10 @@ const (
 )
 
 // unsafeZipEntryName reports whether an archive entry name is dangerous
-// (directory traversal `..`, absolute path, backslash), to avoid a zip-slip on
+// (directory traversal `..`, absolute path, drive prefix), to avoid a zip-slip on
 // the client side when the archive is redistributed.
 func unsafeZipEntryName(name string) bool {
-	return strings.Contains(name, "..") || strings.Contains(name, "\\") ||
+	return strings.Contains(name, "..") || strings.ContainsAny(name, "\\:") ||
 		strings.HasPrefix(name, "/") || strings.HasPrefix(name, "./") ||
 		strings.HasPrefix(name, "../")
 }
@@ -103,7 +103,7 @@ func (f *moduleUploadFlow) storeZip(name, version string) {
 
 // readModuleFiles opens the zip archive, iterates its entries (skipping
 // NuGet metadata, rejecting traversal and bounding the decompression), and
-// returns the extracted files plus the root .psd1 name/content. It writes a
+// returns the extracted files plus the module name and version. It writes a
 // response and returns ok=false on an invalid entry or archive.
 func (f *moduleUploadFlow) readModuleFiles() (map[string][]byte, string, string, bool) {
 	slog.Debug("[DEBUG] zip.NewReader...")
@@ -114,8 +114,8 @@ func (f *moduleUploadFlow) readModuleFiles() (map[string][]byte, string, string,
 		return nil, "", "", false
 	}
 	moduleFiles := make(map[string][]byte)
-	psd1Name := ""
-	psd1Content := ""
+	var moduleName, version string
+	var hasRootPSD1 bool
 	slog.Debug("[DEBUG] Loop zip files...")
 	if len(zipReader.File) > maxModuleZipEntries {
 		http.Error(f.w, "Archive contains too many entries", http.StatusBadRequest)
@@ -123,18 +123,20 @@ func (f *moduleUploadFlow) readModuleFiles() (map[string][]byte, string, string,
 	}
 	var totalDecompressed int64
 	for _, file := range zipReader.File {
+		// Windows PowerShell 5.1 uses backslashes in Compress-Archive entries.
+		name := strings.ReplaceAll(file.Name, "\\", "/")
+		// Reject dangerous entry names (directory traversal).
+		if unsafeZipEntryName(name) {
+			http.Error(f.w, "Archive contains an unsafe entry name", http.StatusBadRequest)
+			return nil, "", "", false
+		}
 		// Exclude useless NuGet files
-		lower := strings.ToLower(file.Name)
+		lower := strings.ToLower(name)
 		if strings.HasSuffix(lower, ".nuspec") ||
 			lower == "[content_types].xml" ||
 			strings.HasPrefix(lower, "_rels/") ||
 			strings.HasPrefix(lower, "package/") {
 			continue
-		}
-		// Reject dangerous entry names (directory traversal).
-		if unsafeZipEntryName(file.Name) {
-			http.Error(f.w, "Archive contains an unsafe entry name", http.StatusBadRequest)
-			return nil, "", "", false
 		}
 		fileReader, err := file.Open()
 		if err != nil {
@@ -157,32 +159,42 @@ func (f *moduleUploadFlow) readModuleFiles() (map[string][]byte, string, string,
 			http.Error(f.w, "Archive too large after decompression", http.StatusBadRequest)
 			return nil, "", "", false
 		}
-		moduleFiles[file.Name] = fileBytes
-		// Look for the .psd1 at the root
-		if strings.HasSuffix(lower, ".psd1") && !strings.Contains(file.Name, "/") {
-			if psd1Name != "" {
+		if _, exists := moduleFiles[name]; exists {
+			http.Error(f.w, "Duplicate archive entry", http.StatusBadRequest)
+			return nil, "", "", false
+		}
+		moduleFiles[name] = fileBytes
+		if strings.HasSuffix(lower, ".psd1") && !strings.Contains(name, "/") {
+			hasRootPSD1 = true
+			// Resource dictionaries can sit beside the module manifest.
+			candidate, v := extractModuleInfoFromPsd1(name, string(fileBytes))
+			if v == "" {
+				continue
+			}
+			if version != "" {
 				http.Error(f.w, "Multiple root module manifests", http.StatusBadRequest)
 				return nil, "", "", false
 			}
-			psd1Name = file.Name
-			psd1Content = string(fileBytes)
-			slog.Debug(fmt.Sprintf("[DEBUG] Found root psd1: %s", psd1Name))
+			moduleName, version = candidate, v
 		}
 	}
-	return moduleFiles, psd1Name, psd1Content, true
+	if hasRootPSD1 && (moduleName == "" || version == "") {
+		http.Error(f.w, "Missing or invalid module name or version", http.StatusBadRequest)
+		return nil, "", "", false
+	}
+	return moduleFiles, moduleName, version, true
 }
 
 // processUpload validates the module identity before writing either archive format.
 func (f *moduleUploadFlow) processUpload() {
-	moduleFiles, psd1Name, psd1Content, ok := f.readModuleFiles()
+	moduleFiles, name, version, ok := f.readModuleFiles()
 	if !ok {
 		return
 	}
 	slog.Debug("[DEBUG] ExtractModuleInfo...")
 	filename := f.r.MultipartForm.File["nupkg"][0].Filename
 	isZip := strings.EqualFold(filepath.Ext(filename), ".zip")
-	name, version := extractModuleInfoFromPsd1(psd1Name, psd1Content)
-	if isZip && psd1Name == "" {
+	if isZip && name == "" {
 		base := strings.TrimSuffix(filename, filepath.Ext(filename))
 		if i := strings.LastIndexByte(base, '_'); i > 0 {
 			name, version = base[:i], base[i+1:]

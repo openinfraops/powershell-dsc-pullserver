@@ -257,3 +257,71 @@ func TestModuleUploadManifestVersion(t *testing.T) {
 		t.Fatalf("stored modules = %d, want 4: %v", rows, err)
 	}
 }
+
+// Some modules have other .psd1 files at the root, such as translated messages.
+func TestModuleUploadSeveralRootManifests(t *testing.T) {
+	db := setupMigratedAPI(t)
+	_, token := seedUser(t, db, "admin@x.local", "admin")
+	messages := "ConvertFrom-StringData @'\nModuleVersionInUse=The version is in use.\n'@"
+	for _, tc := range []struct {
+		file    string
+		entries map[string]string
+		want    int
+	}{
+		{"PowerShellGet.nupkg", map[string]string{"PowerShellGet.psd1": psd1("2.2.5"), "PSGet.Resource.psd1": messages}, http.StatusOK},
+		{"PackageManagement_1.4.7.zip", map[string]string{"PackageManagement.psd1": psd1("1.4.7"), "PackageManagement.Resources.psd1": messages, "Utilities.strings.psd1": messages}, http.StatusOK},
+		{"Collision.zip", map[string]string{"Collision.psd1": psd1("1.0"), "a/b": "one", "a\\b": "two"}, http.StatusBadRequest},
+		{"Two.nupkg", map[string]string{"One.psd1": psd1("1.0"), "Two.psd1": psd1("2.0")}, http.StatusBadRequest},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			ModuleUploadHandler(db)(w, moduleUploadRequest(t, token, tc.file, makeModuleZip(t, tc.entries)))
+			if w.Code != tc.want {
+				t.Fatalf("got %d, want %d: %s", w.Code, tc.want, w.Body.String())
+			}
+		})
+	}
+	if moduleRowCount(t, db, "PowerShellGet", "2.2.5") != 1 || moduleRowCount(t, db, "PackageManagement", "1.4.7") != 1 {
+		t.Fatal("the version must come from the real manifest")
+	}
+	if moduleRowCount(t, db, "One", "1.0")+moduleRowCount(t, db, "Two", "2.0") != 0 {
+		t.Fatal("a refused archive must not be stored")
+	}
+}
+
+// Compress-Archive in Windows PowerShell 5.1 writes "\" in the entry names.
+func TestModuleUploadBackslashEntries(t *testing.T) {
+	db := setupMigratedAPI(t)
+	_, token := seedUser(t, db, "admin@x.local", "admin")
+	for _, tc := range []struct {
+		name, entry string
+		want        int
+	}{
+		{"Good", `DSCResources\Res\Res.psm1`, http.StatusOK},
+		{"NotRoot", `en-US\Other.psd1`, http.StatusOK},
+		{"Parent", `..\evil.psm1`, http.StatusBadRequest},
+		{"Absolute", `\evil.psm1`, http.StatusBadRequest},
+		{"Colon", "file:stream", http.StatusBadRequest},
+		{"Drive", `C:\evil.psm1`, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			archive := makeModuleZip(t, map[string]string{tc.name + ".psd1": psd1("1.0"), tc.entry: psd1("9.0")})
+			w := httptest.NewRecorder()
+			ModuleUploadHandler(db)(w, moduleUploadRequest(t, token, tc.name+"_1.0.zip", archive))
+			if w.Code != tc.want {
+				t.Fatalf("got %d, want %d: %s", w.Code, tc.want, w.Body.String())
+			}
+			stored := 0
+			if tc.want == http.StatusOK {
+				stored = 1
+				var blob []byte
+				if err := db.QueryRow("SELECT zip_blob FROM modules WHERE name = ?", tc.name).Scan(&blob); err != nil || !bytes.Equal(blob, archive) {
+					t.Fatalf("stored ZIP must match original: %v", err)
+				}
+			}
+			if n := moduleRowCount(t, db, tc.name, "1.0"); n != stored {
+				t.Fatalf("stored %d modules, want %d", n, stored)
+			}
+		})
+	}
+}
