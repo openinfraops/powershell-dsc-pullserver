@@ -37,7 +37,7 @@ Web UI: the Scheduler page lives on **`/web/scheduler`** (any authenticated user
 | `configuration_repo_username` | string | `""` | Git username (optional). |
 | `configuration_repo_password` | string | `""` | Git password / personal access token (optional). |
 | `configuration_repo_sync_interval_mins` | int | `60` | Scheduled sync interval, in minutes. |
-| `compile_configuration_on_node_registration` | bool | `false` | Also compile and import when a **new node registers** (in addition to the scheduled sync). |
+| `compile_configuration_on_node_registration` | bool | `false` | Also compile and import when a **new node registers** (in addition to the scheduled sync), leaves the quarantine or comes back from the trash. When it is off, such a node stays marked for recompilation. "Recompute configuration", the synchronisation of a group and a change of certificate always compile (2.0.1). |
 
 > **Credential stored encrypted at rest.** `configuration_repo_password` is never
 > stored in plaintext in the database: it is encrypted (AES-256-GCM) with
@@ -81,8 +81,9 @@ The sync flow:
 
 ### Which commit a single node gets
 
-A node is also compiled alone: when its certificate changes, when its tags change, when it
-enrols, or with "Recompute configuration".
+A node is also compiled alone: when its certificate changes, with "Recompute configuration", or with
+the synchronisation of its group. When `compile_configuration_on_node_registration` is on, it is also
+compiled when it enrols, leaves the quarantine or comes back from the trash.
 
 | Deployment rings | Commit used |
 |---|---|

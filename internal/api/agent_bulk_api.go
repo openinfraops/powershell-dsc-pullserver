@@ -85,7 +85,8 @@ func BulkAgentsRecompileHandler(s *store.NodeStore) http.HandlerFunc {
 			return
 		}
 
-		processed, failed := 0, 0
+		failed := 0
+		var targets []dsc.RecompileTarget
 		errs := []string{}
 		for _, id := range req.AgentIDs {
 			nodeName, found, err := s.NodeName(id)
@@ -94,10 +95,19 @@ func BulkAgentsRecompileHandler(s *store.NodeStore) http.HandlerFunc {
 				errs = append(errs, id+": agent not found")
 				continue
 			}
-			dsc.TriggerNodeRecompileAsync(s.DB(), id, nodeName)
-			processed++
+			targets = append(targets, dsc.RecompileTarget{AgentID: id, NodeName: nodeName})
 		}
-		writeBulkResult(w, processed, failed, errs)
+		if len(targets) > 0 {
+			if err := dsc.RecompileNodes(s.DB(), targets); err != nil {
+				if !errors.Is(err, dsc.ErrNoRepository) {
+					internalError(w, r, "agent_bulk: start the recompilation", err)
+					return
+				}
+				writeBulkResult(w, 0, failed+len(targets), append(errs, noRepositoryMessage))
+				return
+			}
+		}
+		writeBulkResult(w, len(targets), failed, errs)
 	}
 }
 

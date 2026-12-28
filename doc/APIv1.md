@@ -106,7 +106,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `GET /agents/{id}` | `200` | `404` |
 | `DELETE /agents/{id}`, `POST /agents/{id}/restore`, `POST /agents/{id}/purge` | `200` | `404` |
 | `POST /agents/preenroll` | `200` | `400`, `409` |
-| `POST /agents/{id}/recompile` | `202` | `404` |
+| `POST /agents/{id}/recompile` | `202` | `404`, `409` when no configuration repository is set |
 | `PUT /agents/{id}/maintenance`, `PUT /agents/{id}/persistent` | `200` | `400`, `404` |
 | `POST`, `DELETE /agents/{id}/rotate-certificate` | `200` | `400`, `404` |
 | `POST /agents/{id}/approve-reregistration` | `200` | `400`, `404`, `409` |
@@ -384,7 +384,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Response: JSON array of `{ "id", "user_email", "action", "target", "details", "ip_address", "created_at" }`, capped at the last 100 entries.
 
 ### POST `/api/v1/agents/{id}/recompile`
-- **Admin only.** Trigger the compilation of a node in the background. Compiles nothing when `compile_configuration_on_node_registration` is off, although it answers `202` ([#7](https://github.com/openinfraops/powershell-dsc-pullserver/issues/7)).
+- **Admin only.** Trigger the compilation of a node in the background, whatever `compile_configuration_on_node_registration` is (2.0.1). The node has `needs_recompile` until it is compiled: the mark stays when the compilation fails, and the reason is in the log. `409` when no configuration repository is set.
 
 ### POST `/api/v1/agents/{id}/restore`
 - **Admin only.** Restore a trashed node back to the active list.
@@ -405,7 +405,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - List the distinct tag keys and values, for the tag-filter dropdowns.
 
 ### POST `/api/v1/agents/bulk/recompile`
-- **Admin only.** Trigger recompilation for a list of nodes.
+- **Admin only.** Trigger recompilation for a list of nodes, one after the other. When no configuration repository is set, `processed` is `0` and `errors` gives the reason.
 - Body: `{ "agent_ids": [ "..." ] }`.
 
 ### POST `/api/v1/agents/bulk/trash`

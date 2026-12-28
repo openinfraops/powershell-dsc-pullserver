@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -9,6 +10,9 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/dsc"
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
+
+// noRepositoryMessage is shown by the console when a node cannot be compiled.
+const noRepositoryMessage = "Nothing was compiled: no configuration repository is set (Scheduler page)"
 
 // AgentRecompileHandler triggers the recompilation of an agent's
 // configuration. Restricted to admins. The compilation runs in the background;
@@ -34,7 +38,14 @@ func AgentRecompileHandler(s *store.NodeStore) http.HandlerFunc {
 			http.Error(w, "Agent not found", http.StatusNotFound)
 			return
 		}
-		dsc.TriggerNodeRecompileAsync(s.DB(), agentId, nodeName)
+		if err := dsc.RecompileNodes(s.DB(), []dsc.RecompileTarget{{AgentID: agentId, NodeName: nodeName}}); err != nil {
+			if errors.Is(err, dsc.ErrNoRepository) {
+				http.Error(w, noRepositoryMessage, http.StatusConflict)
+				return
+			}
+			internalError(w, r, "agent_recompile: start", err)
+			return
+		}
 		w.WriteHeader(http.StatusAccepted)
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "recompile_triggered", "agent_id": agentId})
 	}
