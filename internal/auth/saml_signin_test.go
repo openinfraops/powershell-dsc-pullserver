@@ -266,3 +266,39 @@ func TestKeepCopy_AfterAnotherInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A change of the clock never makes a wait longer.
+func TestSamlWaitLeft(t *testing.T) {
+	const m = time.Minute
+	for _, tc := range []struct {
+		name                         string
+		wait, passed, untilEnd, want time.Duration
+	}{
+		{"normal", 10 * m, 4 * m, 6 * m, 6 * m},
+		{"clock set back by 2 h", m, m, 2 * time.Hour, 0},
+		{"clock set back, not over", 10 * m, 4 * m, 2 * time.Hour, 6 * m},
+		{"clock moved forward", 60 * m, m, -m, -m},
+		{"machine that slept", 60 * m, m, -30 * m, -30 * m},
+	} {
+		if got := samlWaitLeft(tc.wait, tc.passed, tc.untilEnd); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Even without any wait, a change of the configuration or the end of the server is seen.
+func TestWaitSaml_NoWait(t *testing.T) {
+	resetSamlRuntime(t)
+	installs := samlInstalls()
+	if !waitSaml(t.Context(), 0, time.Minute, installs) {
+		t.Error("nothing changed: want true")
+	}
+	if waitSaml(t.Context(), 0, time.Minute, installs+1) {
+		t.Error("another configuration: want false")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if waitSaml(ctx, 0, time.Minute, installs) {
+		t.Error("the server stops: want false")
+	}
+}

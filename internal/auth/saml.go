@@ -285,22 +285,30 @@ func (s *samlSetup) renew(ctx context.Context, current samlMetadata) (*SamlBuild
 // waitSaml waits, and returns false when ctx ends or when something else was installed. It
 // wakes up at each step, so that a change of the clock or of the configuration is seen.
 func waitSaml(ctx context.Context, wait, step time.Duration, installs uint64) bool {
-	end := time.Now().Add(wait).Round(0) // the clock of the wall, as the end dates
+	start := time.Now()
+	end := start.Add(wait).Round(0) // the clock of the wall, as the end dates
 	for {
-		timer := time.NewTimer(max(0, min(step, time.Until(end))))
+		if ctx.Err() != nil || samlInstalls() != installs {
+			return false
+		}
+		left := samlWaitLeft(wait, time.Since(start), time.Until(end))
+		if left <= 0 {
+			return true
+		}
+		timer := time.NewTimer(min(step, left))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return false
 		case <-timer.C:
 		}
-		if samlInstalls() != installs {
-			return false
-		}
-		if !time.Now().Before(end) {
-			return true
-		}
 	}
+}
+
+// samlWaitLeft returns what is left of a wait, from the time that really passed and from
+// the clock of the wall. The shortest wins: the first one does not count the sleep of a
+// virtual machine, and the second one grows when the clock is set back.
+func samlWaitLeft(wait, passed, untilEnd time.Duration) time.Duration {
+	return min(wait-passed, untilEnd)
 }
 
 func samlInstalls() uint64 {

@@ -419,6 +419,8 @@ func logRunSamlState() {
 	if config.Current.SAML.Enabled {
 		if auth.SamlActive() {
 			logs.Infof("[SAML] SAML Authentication activated (EntityID: %s)", config.Current.SAML.EntityID)
+		} else if sp := auth.CurrentSamlMetadataStatus(config.Current.SAML).SPCertificate; sp.Configured && !sp.Active {
+			logs.Warnf("[SAML] SAML Authentication is enabled but not available yet: the SP key and certificate (sp_key_file, sp_cert_file) cannot be loaded")
 		} else {
 			logs.Warnf("[SAML] SAML Authentication is enabled but not available yet: waiting for the metadata of the IdP")
 		}

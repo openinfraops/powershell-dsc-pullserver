@@ -114,7 +114,9 @@ When you save the SAML page, the metadata is loaded first, without the local cop
 
 New metadata, downloaded or read from a file, is only used when somebody can sign in with it: an identifier (`entityID`), a sign-in address, and signing certificates that can all be read. Otherwise the current metadata and the local copy stay, and the log gives the reason.
 
-**The identifier of the IdP cannot change by itself.** The SAML accounts are bound to it. When a daily download gives another one, the server keeps the old metadata and logs an error. Save the SAML page to accept the new IdP: the accounts bound to the old one are then refused.
+**The identifier of the IdP cannot change while the server runs.** The SAML accounts are bound to it. When a daily download gives another one, the server keeps the old metadata and logs an error. Save the SAML page to accept the new IdP: the accounts bound to the old one are then refused.
+
+After a restart, the server compares with the local copy. Without one, there is nothing to compare with: the online mode, the offline mode and the first start of the hybrid mode accept the identifier that they find.
 
 ### Hybrid mode
 
@@ -160,7 +162,7 @@ With Entra ID, use the metadata URL of the application, which ends with `?appid=
 
 ## Troubleshooting
 
-- Ensure SP certificate and key files are present and valid.
+- If you use an SP certificate, ensure that its file and the key file are present and valid. Without one, leave both settings empty.
 - The `entity_id` must match the IdP configuration.
 - The IdP metadata URL must be accessible by the server, except in the [offline mode](#offline-mode). For an outage, see [Metadata of the IdP](#metadata-of-the-idp). Keep a local administrator account in any case.
 - An invalid setting (metadata URL that is not HTTPS, unknown mode) still stops the startup. A key or certificate that cannot be loaded does not (2.0.1): SAML sign-in is closed, and the log gives the reason.
