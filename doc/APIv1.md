@@ -738,7 +738,8 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ### DELETE `/api/v1/modules/delete`
 - **Admin only.** Delete a module.
 - Returns `409 Conflict` when a current configuration still needs this name and version: the
-  message lists the configurations. Old versions of a configuration do not block it.
+  message lists the configurations. A configuration that names the module without a version
+  blocks every version of it. Old versions of a configuration do not block it.
 
 ---
 

@@ -13,7 +13,7 @@ import (
 )
 
 // findConfigsUsingModule returns the names of current configurations whose MOF
-// declares a dependency on the exact module name and version.
+// needs this module: see mofNeedsModule.
 func findConfigsUsingModule(db *sql.DB, modName, modVersion string) ([]string, error) {
 	rows, err := db.Query(`SELECT name, mof_file FROM configuration_model WHERE original_name IS NULL OR original_name = '' OR name = original_name`)
 	if err != nil {
@@ -28,13 +28,8 @@ func findConfigsUsingModule(db *sql.DB, modName, modVersion string) ([]string, e
 		if err := rows.Scan(&cfgName, &mofBytes); err != nil {
 			return nil, err
 		}
-		for _, m := range parseModulesFromMOFBytes(mofBytes) {
-			n, _ := m["name"].(string)
-			v, _ := m["version"].(string)
-			if strings.EqualFold(n, modName) && v == modVersion {
-				usedBy = append(usedBy, cfgName)
-				break
-			}
+		if mofNeedsModule(mofBytes, modName, modVersion) {
+			usedBy = append(usedBy, cfgName)
 		}
 	}
 	return usedBy, rows.Err()
