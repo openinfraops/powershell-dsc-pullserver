@@ -54,11 +54,11 @@ func TestUpdateConfigFile_KeepsTheAccessRights(t *testing.T) {
 				}
 			}
 			before := dacl(t, path)
-			old, _ := os.Stat(path)
+			old := identity(t, path)
 			if err := UpdateConfigFile(set("new")); err != nil {
 				t.Fatal(err)
 			}
-			if now, _ := os.Stat(path); os.SameFile(old, now) {
+			if os.SameFile(old, identity(t, path)) {
 				t.Error("the file was written in place")
 			}
 			if after := dacl(t, path); after != before {

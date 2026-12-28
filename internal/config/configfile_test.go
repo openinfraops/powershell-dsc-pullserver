@@ -34,6 +34,18 @@ func readConfig(t *testing.T, path string) map[string]interface{} {
 	return content
 }
 
+// identity returns the information of the file that is at path now. Windows only reads
+// the identity of a file when it is compared: SameFile reads it before the file changes.
+func identity(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.SameFile(info, info)
+	return info
+}
+
 func onlyFile(t *testing.T, path string) {
 	t.Helper()
 	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
@@ -52,14 +64,14 @@ func TestUpdateConfigFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	before, _ := os.Stat(path)
+	before := identity(t, path)
 	if err := UpdateConfigFile(set("new")); err != nil {
 		t.Fatal(err)
 	}
 	if c := readConfig(t, path); c["kept"] != "value" || c["new"] != true {
 		t.Errorf("content: %v", c)
 	}
-	after, _ := os.Stat(path)
+	after := identity(t, path)
 	if os.SameFile(before, after) {
 		t.Error("the file was written in place")
 	}
