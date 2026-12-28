@@ -26,7 +26,7 @@ func requestMof(database *sql.DB, cert *x509.Certificate, agentID, config string
 // server goes on answering, but never with a new version.
 func TestMaintenance_KeepsTheAppliedVersion(t *testing.T) {
 	database := setupSoftDeleteTestDB(t, true)
-	const id = "NODE-1"
+	const id = dscAgentID
 	cert := testutil.GenDSCClientCert(t)
 	seedAgentWithThumb(t, database, id, certThumbprint(cert), sql.NullString{})
 	testutil.MustExec(t, database, `UPDATE dsc_settings SET quarantine_enabled = 0 WHERE id = 1`)

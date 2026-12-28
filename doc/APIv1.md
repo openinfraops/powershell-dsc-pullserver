@@ -394,7 +394,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 
 ### PUT `/api/v1/agents/{id}/maintenance`
 - **Admin only.** Enter or exit maintenance for a node.
-- Body: `{ "maintenance": boolean, "reason": string }`. `reason` is required when entering maintenance (else `400`). A node in maintenance is told that nothing changed and keeps its applied configuration.
+- Body: `{ "maintenance": boolean, "reason": string }`. `reason` is required when entering maintenance (else `400`). A node in maintenance keeps the version of its configuration that it runs, and never gets a new one. See [Maintenance of a node](webui/nodes.md#maintenance-of-a-node).
 - Audited (`agent.maintenance.enter` / `agent.maintenance.exit`).
 
 ### GET `/api/v1/agents/export`

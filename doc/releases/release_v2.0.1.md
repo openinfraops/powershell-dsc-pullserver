@@ -84,7 +84,7 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **A node in maintenance never gets a new version** (#41). It was told that nothing changed, but it
   received the new MOF when it asked for it, for example when the maintenance started between its
   two requests. It now gets the version that it already runs. Its reports and its modules are
-  handled as before.
+  handled as before. See "Maintenance of a node" in `doc/webui/nodes.md`.
 - **The page of a node shows the commit that it runs** (#117), next to Target, Served and Applied. A
   MOF sent by hand has no commit. For the MOFs that already exist, the commit appears when the
   synchronisation compiles them again.
@@ -151,6 +151,7 @@ Thank you to the contributors of this version:
 - `doc/SAML.md`
 - `doc/releases/release_v2.0.1.md`
 - `doc/webui/configurations.md`
+- `doc/webui/nodes.md`
 - `doc/webui/storage.md`
 - `.gitignore`
 - `build/version.json`
