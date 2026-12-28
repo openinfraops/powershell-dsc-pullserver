@@ -88,6 +88,9 @@ because nobody signs in with a service account. "Do not show again" is remembere
   received the new MOF when it asked for it, for example when the maintenance started between its
   two requests. It now gets the version that it already runs. Its reports and its modules are
   handled as before. See "Maintenance of a node" in `doc/webui/nodes.md`.
+- **A read error no longer approves a ring by itself** (#55). When the server could not read the
+  configuration of a late node, it took the node for one without a configuration, found nothing to
+  deploy, and opened a manual ring without an administrator. The ring now stays closed.
 - **The page of a node shows the commit that it runs** (#117), next to Target, Served and Applied. A
   MOF sent by hand has no commit. For the MOFs that already exist, the commit appears when the
   synchronisation compiles them again.
@@ -225,4 +228,5 @@ Thank you to the contributors of this version:
 - `internal/store/rc3_engine_scenarios_test.go`
 - `internal/store/rc3_review_test.go`
 - `internal/store/rollout.go`
+- `internal/store/rollout_rc6_test.go`
 - `internal/store/upgrade_matrix_test.go`

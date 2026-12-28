@@ -253,7 +253,8 @@ covers are recorded with it, so a node that joins or leaves is not a new version
 
 - A node **in maintenance** that is behind counts: the ring waits, since the node would get the version at its return.
 - A node that fails, or that has not reported yet, counts as behind too.
-- A pre-enrolled node that never registered does not count, and at least one node must run the version.
+- A pre-enrolled node that never registered does not count, nor does a node without any configuration. At least one node must run the version.
+- When the server cannot read the configuration of a node, the ring stays closed until the next evaluation (2.0.1).
 - A node that joins later is served, as in any approved ring; its next version needs an approval.
 - There is nothing to undo: freeze the ring to hold it.
 

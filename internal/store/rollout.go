@@ -1747,7 +1747,8 @@ func withoutApproval(database *sql.DB, groupID int64, groupName string) GateDeci
 // nothingToDeploy reports whether every node of a ring already runs the current version
 // of its configuration, successfully. An approval would then release nothing, so nobody
 // has to give it. A node in maintenance that is behind counts: it would get the version
-// at its return. A node that never registered, or without a configuration, does not.
+// at its return. A node that never registered, or without a configuration, does not. A
+// node that cannot be read is an error: the ring stays closed.
 func nothingToDeploy(database *sql.DB, groupID int64) (ringApproval, bool, error) {
 	// The snapshot is taken first: a publication in between makes the nodes late.
 	version, nodes, err := ringSnapshot(database, groupID)
@@ -1763,9 +1764,15 @@ func nothingToDeploy(database *sql.DB, groupID int64) (ringApproval, bool, error
 		if err != nil {
 			return ringApproval{}, false, err
 		}
-		current := currentChecksumForConfig(database, agentConfigName(database, agentID))
-		if !agentEnrolled(state) || current == "" {
+		if !agentEnrolled(state) {
 			continue
+		}
+		current, err := targetChecksum(database, agentID)
+		if err != nil {
+			return ringApproval{}, false, err
+		}
+		if current == "" {
+			continue // no configuration
 		}
 		if hasError == 1 || !strings.EqualFold(applied, current) || strings.EqualFold(state, "Failure") || strings.EqualFold(state, "pending_reregistration") {
 			return ringApproval{}, false, nil
@@ -1774,6 +1781,36 @@ func nothingToDeploy(database *sql.DB, groupID int64) (ringApproval, bool, error
 	}
 	a := ringApproval{holds: true, version: version, members: encodeApprovedMembers(nodes), changed: true, system: true}
 	return a, upToDate > 0, nil
+}
+
+// targetChecksum returns the checksum of the MOF that a node must run, "" when it has no
+// configuration. Unlike currentChecksumForConfig, it returns the read errors: the caller
+// must not take a node that it cannot read for a node without a configuration (#55).
+func targetChecksum(database *sql.DB, agentID string) (string, error) {
+	cfgQuery := `SELECT configuration_name FROM agent_configurations WHERE agent_id = ? ORDER BY configuration_name LIMIT 1`
+	if isMSSQL() {
+		cfgQuery = `SELECT TOP 1 configuration_name FROM agent_configurations WHERE agent_id = ? ORDER BY configuration_name`
+	}
+	var name string
+	if _, err := QueryOptional(database.QueryRow(cfgQuery, agentID), &name); err != nil {
+		return "", fmt.Errorf("configuration of node %s: %w", agentID, err)
+	}
+	if name == "" { // same fallback as agentConfigName
+		if _, err := QueryOptional(database.QueryRow(`SELECT COALESCE(node_name, '') FROM agents WHERE agent_id = ?`, agentID), &name); err != nil {
+			return "", fmt.Errorf("name of node %s: %w", agentID, err)
+		}
+	}
+	var checksum string
+	found, err := QueryOptional(database.QueryRow(`SELECT COALESCE(mof_sha256, '') FROM configuration_model WHERE LOWER(name) = LOWER(?)`, name), &checksum)
+	if err != nil {
+		return "", fmt.Errorf("checksum of configuration %s: %w", name, err)
+	}
+	if found && checksum == "" {
+		if checksum = repairMofSHA256(database, name); checksum == "" {
+			return "", fmt.Errorf("checksum of configuration %s: the MOF could not be read", name)
+		}
+	}
+	return checksum, nil
 }
 
 // readApproval tells whether an approval covers the ring as it is now. It does for
