@@ -90,6 +90,9 @@ because nobody signs in with a service account. "Do not show again" is remembere
   received the new MOF when it asked for it, for example when the maintenance started between its
   two requests. It now gets the version that it already runs. Its reports and its modules are
   handled as before. See "Maintenance of a node" in `doc/webui/nodes.md`.
+- **The first download of a new node is recorded** (#40). The approval of a ring could be undone
+  although a new node had received the version, and the failure of this node did not always count
+  for the automatic freeze. The page of the node also showed "none" as the version served.
 - **A read error no longer approves a ring by itself** (#55). When the server could not read the
   configuration of a late node, it took the node for one without a configuration, found nothing to
   deploy, and opened a manual ring without an administrator. The ring now stays closed.
