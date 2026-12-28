@@ -174,7 +174,7 @@ func processClientStatus(w http.ResponseWriter, database *sql.DB, agentId string
 					}
 				}
 				logs.Debugf("[GETDSCACTION-NODE] Config=%s, Hash sent=%s, Hash computed=%s", logs.SanitizeLogMessage(configName), logs.SanitizeLogMessage(cs.Checksum), hash)
-				_, err := database.Exec("UPDATE configuration_model SET last_usage = ? WHERE LOWER(name) = LOWER(?)", store.NowValue(config.Current.Database.Driver), configName)
+				err := store.MaybeTouchConfigurationUsage(database, config.Current.Database.Driver, configName)
 				logs.Debugf("[GETDSCACTION-NODE] Updating last_usage for configName='%s', err=%v", logs.SanitizeLogMessage(configName), err)
 				// Progressive rollout: record the configuration version we served
 				// to this node (the optimistic "in flight" value).
