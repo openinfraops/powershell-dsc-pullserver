@@ -105,13 +105,40 @@ func MaybeTouchConfigurationUsage(db *sql.DB, driver, configName string) error {
 	return err
 }
 
-// GetConfigurationMof returns the MOF payload of the named configuration
-// (§2.2.2.8), without the .mof extension. Returns sql.ErrNoRows when the
-// configuration does not exist.
-func (s *NodeStore) GetConfigurationMof(configName string) ([]byte, error) {
-	var data []byte
-	err := s.db.QueryRow(`SELECT mof_file FROM configuration_model WHERE LOWER(name) = LOWER(?)`, configName).Scan(&data)
-	return data, err
+// ErrConfigurationChanging is returned by ReleasedMof when the configuration is
+// published again at each attempt.
+var ErrConfigurationChanging = errors.New("the configuration is being published")
+
+// releasedMofAttempts bounds the attempts of ReleasedMof.
+const releasedMofAttempts = 3
+
+// ReleasedMof returns the published MOF of a configuration when released allows it.
+//
+// The MOF is read before the decision and must still be the published one after it. A
+// version published in between is not the one that was decided on: serving it could
+// bypass the rings (#54), and the previous one may have been published to be replaced.
+// The decision is then taken again for the new version.
+//
+// ok is false when released refuses. The error is sql.ErrNoRows when the configuration
+// does not exist.
+func (s *NodeStore) ReleasedMof(configName string, released func() bool) (mof []byte, ok bool, err error) {
+	for i := 0; i < releasedMofAttempts; i++ {
+		var version, after string
+		readErr := s.db.QueryRow(`SELECT mof_file, COALESCE(mof_sha256, '') FROM configuration_model WHERE LOWER(name) = LOWER(?)`, configName).Scan(&mof, &version)
+		if !released() {
+			return nil, false, nil
+		}
+		if readErr != nil {
+			return nil, false, readErr
+		}
+		if err := s.db.QueryRow(`SELECT COALESCE(mof_sha256, '') FROM configuration_model WHERE LOWER(name) = LOWER(?)`, configName).Scan(&after); err != nil {
+			return nil, false, err
+		}
+		if after == version {
+			return mof, true, nil
+		}
+	}
+	return nil, false, ErrConfigurationChanging
 }
 
 // MaintenanceVersion is what a node in maintenance may download.

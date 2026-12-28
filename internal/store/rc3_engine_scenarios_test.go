@@ -2,11 +2,14 @@ package store
 
 import (
 	"database/sql"
+	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
@@ -188,4 +191,59 @@ func checkMaintenanceVersion(t *testing.T, db *sql.DB, driver string) {
 			t.Errorf("maintenance=%v, applied=%s: %+v (%s)", tc.maintenance, tc.applied, got, got.Mof)
 		}
 	}
+}
+
+func TestSQLite_ReleasedMof(t *testing.T) { checkReleasedMof(t, setupRolloutDB(t), "sqlite") }
+
+// checkReleasedMof publishes a version while the decision for the previous one is taken
+// (#54): only the version that was decided on can be served.
+func checkReleasedMof(t *testing.T, db *sql.DB, driver string) {
+	t.Helper()
+	s := NewNodeStore(db, driver)
+	publish := func(mof string) {
+		t.Helper()
+		if _, err := ImportCompiledConfigurations(db, []service.CompiledConfiguration{{Name: "cfg", Data: []byte(mof)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(step, want string, wantOK bool, wantErr error, released func() bool) {
+		t.Helper()
+		mof, ok, err := s.ReleasedMof("CFG", released)
+		if ok != wantOK || !errors.Is(err, wantErr) || (ok && string(mof) != want) {
+			t.Errorf("%s: %q, %v, %v, want %q, %v, %v", step, mof, ok, err, want, wantOK, wantErr)
+		}
+	}
+	expect("no configuration", "", false, sql.ErrNoRows, func() bool { return true })
+	publish("v1")
+	expect("released", "v1", true, nil, func() bool { return true })
+	expect("refused", "", false, nil, func() bool { return false })
+
+	calls := 0
+	expect("the new version is refused", "", false, nil, func() bool {
+		calls++
+		if calls == 1 {
+			publish("v2")
+		}
+		return calls == 1
+	})
+	calls = 0
+	expect("the new version is released", "v3", true, nil, func() bool {
+		calls++
+		if calls == 1 { // through the API, which keeps the id of the row
+			var id int64
+			if err := db.QueryRow(`SELECT id FROM configuration_model WHERE name = 'cfg'`).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := UpdateConfigurationModel(db, &schema.ConfigurationModel{ID: id, UploadedBy: "admin", MofFile: []byte("v3")}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return true
+	})
+	calls = 0
+	expect("published at each attempt", "", false, ErrConfigurationChanging, func() bool {
+		calls++
+		publish(fmt.Sprintf("v3.%d", calls))
+		return true
+	})
 }
