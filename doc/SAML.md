@@ -97,18 +97,31 @@ The last metadata downloaded is kept in `saml_idp_metadata.json`, next to `confi
 | At startup | Result |
 |---|---|
 | The IdP answers | Its metadata is used, and the copy is replaced |
+| The IdP answers, but its metadata is out of date | The same as "no copy" below |
 | No answer, there is a copy | The copy is used until it expires, and the download is tried again every hour |
 | No answer, no copy or an expired one | The server starts and serves the nodes. SAML sign-in is refused, the open SAML sessions are not accepted, and the download is tried again every minute |
 
 The copy is only used for the URL it was downloaded from. A warning in the log gives its date. SAML follows the IdP again without a restart once it answers.
 
-The copy expires at the date that the IdP gives in its metadata (`validUntil`), or after `idp_metadata_max_age_days`, whichever comes first. SAML sign-in is then closed, even while the server runs, until the IdP answers.
+The copy expires at the [end date given by the IdP](#end-date-of-the-metadata), or after `idp_metadata_max_age_days`, whichever comes first.
 
 > **Without either, the copy never expires.** Many IdPs give no date. If the IdP withdraws a compromised certificate while the server cannot reach it, the server goes on trusting that certificate. Set `idp_metadata_max_age_days` to limit this. To stop it at once, disable SAML, or delete `saml_idp_metadata.json` and restart.
 
 When you save the SAML page, the copy is never used: if the IdP does not answer, the change is refused and the current configuration stays.
 
 The service account needs the right to write in the folder of `config.json` to keep the copy. Otherwise a warning is logged and SAML works without it. The same right lets the server replace `config.json` in one step when you save a page of the console (2.0.1).
+
+### End date of the metadata
+
+An IdP can write in its metadata a date after which it must no longer be trusted: `validUntil`. It is optional, and many IdPs do not give it: nothing expires then.
+
+The server checks this date for all the metadata that it uses: downloaded, local copy or file (2.0.1). **At that date, SAML sign-in is closed and the open SAML sessions are no longer accepted**, even while the server runs. The nodes are still served, and the local accounts still work.
+
+- **Downloaded:** the server downloads the metadata again at least every day, and more often as the date comes. You have nothing to do while the IdP answers and renews the date.
+- **File:** the server reads the file again at the same rhythm. A warning is logged from 30 days before the date: replace the file in time. SAML opens again one minute at most after you replace a file that expired.
+- When you save the SAML page, metadata that is out of date is refused.
+
+`GET /api/v1/saml/config` gives the date in `idp_metadata_status.expires_at`, for example to raise an alert.
 
 ### Server without access to the Internet
 
@@ -124,7 +137,7 @@ The service account needs the right to write in the folder of `config.json` to k
 
 The server then never contacts the IdP. The browsers of the users still have to reach it.
 
-**Replace the file when the IdP changes its certificate**, then save the SAML page or restart the server. Otherwise the SAML sign-ins fail. A missing or invalid file stops the startup, like a missing key.
+**Replace the file when the IdP changes its certificate**, and before its [end date](#end-date-of-the-metadata) if it has one, then save the SAML page or restart the server. Otherwise the SAML sign-ins fail. A missing or invalid file stops the startup, like a missing key.
 
 ---
 

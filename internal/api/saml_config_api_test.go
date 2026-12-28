@@ -49,3 +49,37 @@ func TestSAMLConfigPut_MetadataFile(t *testing.T) {
 		})
 	}
 }
+
+// GET gives the state of the metadata of the IdP; a PUT of the same body does not write it.
+func TestSAMLConfigGet_MetadataStatus(t *testing.T) {
+	db := setupMigratedAPI(t)
+	path := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("DSC_CONFIG", path)
+	if err := os.WriteFile(path, []byte(`{"saml":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	get := func() string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		SAMLConfigAPIHandler(db)(w, httptest.NewRequest(http.MethodGet, "/api/v1/saml/config", nil))
+		return w.Body.String()
+	}
+	config.Current.SAML.Enabled = true
+	const want = `"idp_metadata_status":{"active":false,"source":"","downloaded_at":null,"valid_until":null,"expires_at":null}`
+	if body := get(); !strings.Contains(body, want) || !strings.Contains(body, `"enabled":true`) {
+		t.Errorf("SAML enabled: %s", body)
+	}
+	config.Current.SAML.Enabled = false
+	body := get()
+	if !strings.Contains(body, `"idp_metadata_status":null`) {
+		t.Errorf("SAML disabled: %s", body)
+	}
+	w := httptest.NewRecorder()
+	SAMLConfigAPIHandler(db)(w, httptest.NewRequest(http.MethodPut, "/api/v1/saml/config", strings.NewReader(body)))
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("PUT: %d %s", w.Code, w.Body.String())
+	}
+	if saved, _ := os.ReadFile(path); strings.Contains(string(saved), "idp_metadata_status") {
+		t.Errorf("config.json: %s", saved)
+	}
+}

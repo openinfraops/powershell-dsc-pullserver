@@ -33,6 +33,8 @@ Fixes for 2.0.0.
   `active_api_tokens`.
 - *Additive:* `GET` and `PUT /api/v1/saml/config` have an optional field `idp_metadata_file`. A
   `PUT` without this field keeps its value. The same goes for `idp_metadata_max_age_days`.
+- *Additive:* `GET /api/v1/saml/config` gives the state of the metadata of the IdP, with its end
+  date, in `idp_metadata_status`.
 
 `GET /metrics` is outside `/api/v1`, but its output changes too: `dsc_http_responses_total` now
 has one line per HTTP code returned, instead of `401` and `403` only. A query that sums this
@@ -43,6 +45,10 @@ metric without a filter on `code` now counts every response.
 **Check the versions of the modules already stored** (#71): they do not change. Compare the Modules
 page with the original manifests. When a version is wrong, upload the module again with 2.0.1, then
 delete the wrong version. Keep a copy of the archive first.
+
+**If you use SAML, open the metadata URL of your provider and look for `validUntil`.** If this date
+is over, 2.0.0 still accepts the sign-ins, but 2.0.1 will not. Correct the provider first, and keep
+a local administrator account.
 
 **Check your frozen rings** (#38). A ring whose gate is disabled, and that somebody froze in the past,
 is still served by 2.0.0. It will really be frozen after the update: unfreeze it before if you do
@@ -162,6 +168,10 @@ because nobody signs in with a service account. "Do not show again" is remembere
   limit by default. Without a valid copy, SAML sign-in stays closed with a clear message until
   the provider answers. The copy is not used when the SAML page is saved. An invalid SAML
   configuration still stops the startup.
+- **The end date of the metadata of the SAML provider is checked** (`validUntil`). 2.0.0 ignored it.
+  When the provider gives one, SAML sign-in closes at that date, until there is new metadata. The
+  server downloads it again before the date; a file (`idp_metadata_file`) must be replaced by hand.
+  The nodes and the local accounts are not concerned. Without an end date, nothing changes.
 - **An update of a configuration through the API no longer loses the previous one** (#67). `PUT`
   replaced the MOF without a version or an audit entry, and recorded the author sent by the
   client. Without a `name`, it also emptied the name of the configuration, and the nodes no longer

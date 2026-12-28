@@ -828,6 +828,17 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 
 ### GET `/api/v1/saml/config`
 - Get SAML config (admin).
+- `idp_metadata_status` (2.0.1, read only) describes the metadata of the IdP in use. It is `null` when SAML is disabled:
+
+| Field | Meaning |
+| --- | --- |
+| `active` | `true` when SAML sign-in is open |
+| `source` | `url` (downloaded), `copy` (local copy, the IdP does not answer), `file` (`idp_metadata_file`), or empty when there is no metadata |
+| `downloaded_at` | Date of the download, `null` for a file |
+| `valid_until` | End date given by the IdP (`validUntil`), `null` when it gives none |
+| `expires_at` | When SAML sign-in closes without new metadata: `valid_until`, or sooner for a copy limited by `idp_metadata_max_age_days`. `null` when there is no limit |
+
+  The dates are in UTC (RFC 3339). See [SAML](SAML.md#end-date-of-the-metadata).
 
 ### PUT `/api/v1/saml/config`
 - Update SAML config (admin). `idp_metadata_file` (optional, 2.0.1) is the path of a metadata file on the server, read instead of `idp_metadata_url`. When the field is absent, its value is kept; an empty string removes it. `idp_metadata_max_age_days` (optional, 2.0.1) limits the use of the local copy of the metadata; when it is absent, its value is kept, and `0` removes the limit. The metadata is always downloaded again: when the IdP does not answer, the change is refused with a `500`.

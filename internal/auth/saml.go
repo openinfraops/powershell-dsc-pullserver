@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/tls"
@@ -29,6 +30,8 @@ var samlRuntimeState struct {
 	mu     sync.RWMutex
 	mw     *samlsp.Middleware
 	issuer string
+	// metadata is the one of mw, or the one that expired when SAML is closed.
+	metadata samlMetadata
 	// installs counts the calls to InstallSamlMiddleware: a background retry gives up
 	// when an administrator changed the configuration since it started.
 	installs uint64
@@ -41,10 +44,6 @@ var ErrSamlMetadataUnavailable = errors.New("IdP metadata not available")
 // samlRetryInterval is the time between two attempts to download the metadata of an
 // IdP that was unreachable at startup.
 const samlRetryInterval = time.Minute
-
-// samlRefreshInterval is the same while the local copy of the metadata is in use: SAML
-// works, so there is no hurry.
-const samlRefreshInterval = time.Hour
 
 // samlMetadataTransport replaces the default HTTP transport in the tests.
 var samlMetadataTransport http.RoundTripper
@@ -81,9 +80,14 @@ func InitSamlMiddleware(ctx context.Context, appCfg *config.AppConfig) error {
 	build, err := buildSaml(ctx, appCfg, true)
 	if errors.Is(err, ErrSamlMetadataUnavailable) {
 		slog.Error("[SAML] The server starts without SAML sign-in and tries again in the background", "error", err, "interval", samlRetryInterval)
+		var expired *samlExpiredError
+		var metadata samlMetadata
+		if errors.As(err, &expired) {
+			metadata = expired.metadata
+		}
 		// A copy: the configuration can change while the retries run.
 		cfg := *appCfg
-		go retrySamlMiddleware(ctx, &cfg, installSaml(nil, ""), samlRetryInterval)
+		go followSamlMetadata(ctx, &cfg, installSaml(nil, "", metadata), metadata, samlRetryInterval)
 		return nil
 	}
 	if err != nil {
@@ -102,49 +106,54 @@ type SamlBuild struct {
 }
 
 // Install makes the build the live SAML runtime. Metadata that was just downloaded is
-// kept for the next start. When the build uses the local copy, the download is tried
-// again in the background until ctx ends.
+// kept for the next start. The metadata is then followed in the background until ctx ends.
 func (b *SamlBuild) Install(ctx context.Context) {
-	installs := installSaml(b.Middleware, b.Issuer)
+	installs := installSaml(b.Middleware, b.Issuer, b.metadata)
 	b.metadata.save()
-	if !b.metadata.copiedAt.IsZero() {
-		slog.Warn("[SAML] The IdP cannot be reached: using the local copy of its metadata", "error", b.metadata.fetchErr, "downloaded_at", b.metadata.copiedAt.Format(time.RFC3339))
-		go retrySamlMiddleware(ctx, &b.cfg, installs, samlRefreshInterval)
-		if !b.metadata.expires.IsZero() {
-			go expireSamlCopy(ctx, &b.cfg, installs, b.metadata.expires)
-		}
-	}
-}
-
-// expireSamlCopy closes SAML sign-in when the local copy in use expires, unless something
-// else was installed since the given count. The download is then tried more often.
-func expireSamlCopy(ctx context.Context, appCfg *config.AppConfig, installs uint64, expires time.Time) {
-	timer := time.NewTimer(time.Until(expires))
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
+	if b.Middleware == nil {
 		return
-	case <-timer.C:
 	}
-	if installSamlIfUnchanged(nil, "", installs) {
-		slog.Error("[SAML] The local copy of the IdP metadata expired: SAML sign-in is closed until the IdP answers", "expired_at", expires.Format(time.RFC3339))
-		retrySamlMiddleware(ctx, appCfg, installs+1, samlRetryInterval)
+	if b.metadata.source == SamlSourceCopy {
+		slog.Warn("[SAML] The IdP cannot be reached: using the local copy of its metadata", "error", b.metadata.fetchErr, "downloaded_at", b.metadata.at.Format(time.RFC3339))
 	}
+	b.metadata.warnSoonExpired()
+	go followSamlMetadata(ctx, &b.cfg, installs, b.metadata, samlRetryInterval)
 }
 
-// retrySamlMiddleware downloads the metadata again until it succeeds. It installs the
-// result only if nothing else was installed since the given count.
-func retrySamlMiddleware(ctx context.Context, appCfg *config.AppConfig, installs uint64, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+// followSamlMetadata renews the metadata in use, and closes SAML sign-in when it expires:
+//   - without metadata, or once it expired, a new one is loaded at each retry interval;
+//   - the local copy is replaced as soon as the IdP answers;
+//   - metadata with an end date is loaded again before that date.
+//
+// It stops when there is nothing to follow, when ctx ends, or when something else was
+// installed since the given count: an administrator changed the configuration.
+func followSamlMetadata(ctx context.Context, appCfg *config.AppConfig, installs uint64, current samlMetadata, retry time.Duration) {
+	open := current.entity != nil && !current.expired()
 	for {
+		wait := retry
+		if open {
+			var needed bool
+			if wait, needed = current.nextLoad(retry); !needed {
+				return
+			}
+		}
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
 		if samlInstalls() != installs {
 			return
+		}
+		if open && current.expired() {
+			if !installSamlIfUnchanged(nil, "", current, installs) {
+				return
+			}
+			installs++
+			open = false
+			slog.Error("[SAML] The metadata of the IdP expired: SAML sign-in is closed until there is a new one", "source", current.source, "expired_at", current.expires.Format(time.RFC3339))
 		}
 		build, err := buildSaml(ctx, appCfg, false)
 		if ctx.Err() != nil {
@@ -154,11 +163,19 @@ func retrySamlMiddleware(ctx context.Context, appCfg *config.AppConfig, installs
 			slog.Warn("[SAML] The metadata of the IdP is still unavailable", "error", err)
 			continue
 		}
-		if installSamlIfUnchanged(build.Middleware, build.Issuer, installs) {
-			build.metadata.save()
-			slog.Info("[SAML] The IdP answered: SAML sign-in uses its current metadata", "issuer", build.Issuer)
+		if open && build.metadata.source == current.source && bytes.Equal(build.metadata.raw, current.raw) {
+			current.warnSoonExpired()
+			continue
 		}
-		return
+		if !installSamlIfUnchanged(build.Middleware, build.Issuer, build.metadata, installs) {
+			return
+		}
+		installs++
+		open = true
+		current = build.metadata
+		current.save()
+		current.warnSoonExpired()
+		slog.Info("[SAML] SAML sign-in uses the current metadata of the IdP", "issuer", build.Issuer, "source", current.source)
 	}
 }
 
@@ -170,13 +187,13 @@ func samlInstalls() uint64 {
 
 // installSamlIfUnchanged is InstallSamlMiddleware, unless another middleware was
 // installed since the given count. It reports whether it installed this one.
-func installSamlIfUnchanged(mw *samlsp.Middleware, issuer string, installs uint64) bool {
+func installSamlIfUnchanged(mw *samlsp.Middleware, issuer string, metadata samlMetadata, installs uint64) bool {
 	samlRuntimeState.mu.Lock()
 	defer samlRuntimeState.mu.Unlock()
 	if samlRuntimeState.installs != installs {
 		return false
 	}
-	samlRuntimeState.mw, samlRuntimeState.issuer = mw, issuer
+	samlRuntimeState.mw, samlRuntimeState.issuer, samlRuntimeState.metadata = mw, issuer, metadata
 	samlRuntimeState.installs++
 	return true
 }
@@ -193,13 +210,15 @@ func BuildSaml(appCfg *config.AppConfig) (*SamlBuild, error) {
 
 // InstallSamlMiddleware atomically installs a middleware (possibly nil) and its
 // IdP issuer as the live SAML runtime.
-func InstallSamlMiddleware(mw *samlsp.Middleware, issuer string) { installSaml(mw, issuer) }
+func InstallSamlMiddleware(mw *samlsp.Middleware, issuer string) {
+	installSaml(mw, issuer, samlMetadata{})
+}
 
 // installSaml is InstallSamlMiddleware. It returns the new count of installs.
-func installSaml(mw *samlsp.Middleware, issuer string) uint64 {
+func installSaml(mw *samlsp.Middleware, issuer string, metadata samlMetadata) uint64 {
 	samlRuntimeState.mu.Lock()
 	defer samlRuntimeState.mu.Unlock()
-	samlRuntimeState.mw, samlRuntimeState.issuer = mw, issuer
+	samlRuntimeState.mw, samlRuntimeState.issuer, samlRuntimeState.metadata = mw, issuer, metadata
 	samlRuntimeState.installs++
 	return samlRuntimeState.installs
 }

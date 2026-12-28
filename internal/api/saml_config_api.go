@@ -24,7 +24,16 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to load config"})
 				return
 			}
-			json.NewEncoder(w).Encode(cfg.SAML)
+			answer := struct {
+				config.SAMLConfig
+				// Read only, null when SAML is disabled: a PUT ignores it.
+				MetadataStatus *auth.SamlMetadataStatus `json:"idp_metadata_status"`
+			}{SAMLConfig: cfg.SAML}
+			if cfg.SAML.Enabled {
+				status := auth.CurrentSamlMetadataStatus()
+				answer.MetadataStatus = &status
+			}
+			json.NewEncoder(w).Encode(answer)
 		case http.MethodPut:
 			// Only allow admin (add your own middleware/check here)
 			// A client that does not know the fields added in 2.0.1 must not erase them.
