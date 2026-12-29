@@ -42,8 +42,12 @@ function Protect-ItemAcl {
     $full = [System.Security.AccessControl.FileSystemRights]::FullControl
     $read = [System.Security.AccessControl.FileSystemRights]::Read -bor `
             [System.Security.AccessControl.FileSystemRights]::ReadAndExecute
-    $inherit = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor `
-               [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+    # Only a directory accepts inheritance flags: .NET refuses them on a file.
+    $inherit = [System.Security.AccessControl.InheritanceFlags]::None
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        $inherit = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor `
+                   [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+    }
     $prop = [System.Security.AccessControl.PropagationFlags]::None
     $allow = [System.Security.AccessControl.AccessControlType]::Allow
 
