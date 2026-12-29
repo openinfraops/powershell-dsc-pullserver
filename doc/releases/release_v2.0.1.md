@@ -140,6 +140,10 @@ See "One configuration per node" in `doc/dscpull/rollout.md`.
 - `GET /health` answers `200` even when the database cannot be reached
   ([#79](https://github.com/openinfraops/powershell-dsc-pullserver/issues/79)). A load balancer has to read
   `status` in the answer, as the Zabbix template does.
+- A node that had registered, then was deleted and pre-enrolled again, stays in the trash when the machine
+  registers with the same `agent_id`, for example after a `terraform destroy` followed by an `apply`
+  ([#138](https://github.com/openinfraops/powershell-dsc-pullserver/issues/138)). Restore the node from
+  the trash instead, or purge it before the machine registers again.
 
 ## Planned for 2.0.3: API tokens will expire
 
@@ -269,9 +273,10 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **A pre-enrolled node is found whatever the case of its name.** On SQLite, `srv01` pre-enrolled and
   registered as `SRV01` gave two nodes, and the tags stayed on the first one. To replace a node that
   is still active, pre-enroll it with its name written the same way.
-- **A pre-enrolled node that was deleted can be created again.** The API answered `200`, but the node
-  stayed in the trash, and registered later without its tags. A `terraform destroy` followed by an
-  `apply` did this.
+- **A pre-enrolled node that was deleted before it registered can be created again.** The API answered
+  `200`, but the node stayed in the trash, and registered later without its tags. A `terraform destroy`
+  followed by an `apply` did this. For a node that had already registered, see "Known issues"
+  ([#138](https://github.com/openinfraops/powershell-dsc-pullserver/issues/138)).
 - **The script of `migrate --out` works with `sqlcmd`.** `sqlcmd` turns off `QUOTED_IDENTIFIER`, and SQL
   Server then refuses an index of 2.0.0. The script now turns it on.
 - **The Windows scripts no longer depend on the language of Windows.** They named the group
