@@ -97,6 +97,30 @@ Describe "Windows service scripts" -Skip:(-not $IsWindows) {
         Get-Rules (Join-Path $new[0] "dsc.db") "BUILTIN\Users" | Should -BeNullOrEmpty
     }
 
+    It "keeps the configuration for the administrators only, and finishes" {
+        $folder = Join-Path $env:ProgramData "go-dsc-pull"
+        $kept = Join-Path $folder "config.json"
+        $existed = Test-Path $folder
+        if (Test-Path $kept) { throw "$kept exists already" }
+        try {
+            Install-Test $t
+            Uninstall-Test $t @("-KeepConfig", "-BackupOperator", "NT AUTHORITY\LOCAL SERVICE")
+            Test-Path $t.Install | Should -BeFalse
+            Test-Path $t.Registry | Should -BeFalse
+            (Get-Content -Raw $kept | ConvertFrom-Json).database.name | Should -Be "dsc.db"
+            foreach ($path in @($folder, $kept)) {
+                $acl = Get-Acl -LiteralPath $path
+                $acl.AreAccessRulesProtected | Should -BeTrue -Because $path
+                $accounts = @($acl.Access | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+                $accounts | Should -Be @("BUILTIN\Administrators", "NT AUTHORITY\LOCAL SERVICE", "NT AUTHORITY\SYSTEM") -Because $path
+                (Get-Rules $path "NT AUTHORITY\LOCAL SERVICE")[0].FileSystemRights | Should -Be "ReadAndExecute, Synchronize" -Because $path
+            }
+        } finally {
+            Remove-Item $kept -Force -ErrorAction SilentlyContinue
+            if (-not $existed) { Remove-Item $folder -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
     It "saves every .db file when the configuration cannot be read" {
         Install-Test $t
         "not json" | Set-Content (Join-Path $t.Install "config.json")
