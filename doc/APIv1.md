@@ -134,7 +134,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `POST /agents/bulk/recompile`, `/bulk/trash`, `/bulk/restore` | `200` | `400` |
 | `PUT /agents/bulk/tags` | `200` | `400`, `409` |
 | **Configurations** | | |
-| `GET /configuration_models` | `200` | `400` when `limit` or `offset` is not valid |
+| `GET /configuration_models` | `200` | `400` when `limit` or `offset` is not valid, or for `content=1` without a `limit` of 50 at most |
 | `GET /configuration_models/{id}`, `/{id}/download` | `200` | `400`, `404` |
 | `GET /configuration_models/{id}/detail` | `200` | `404` |
 | `GET /configuration_models/{id}/diff` | `200` | `400`, `404` |
@@ -796,7 +796,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - List all models. Each model object includes `mof_sha256` (2.0.0-rc3), the uppercase SHA-256 of the stored MOF, computed once at publication so the rollout gate and `GetDscAction` do not re-read and re-hash the blob on every evaluation/node poll.
 - **The MOFs are not returned by default since 2.0.1**: the field `mof_file` is absent. To get one MOF, use `/{id}` or `/{id}/download`.
 - Query params, all optional:
-	- `content=1`: also return the MOF of each version, in base64 in `mof_file`. The answer can be very large, and every MOF is read from the database: add `current=1` or `limit`.
+	- `content=1`: also return the MOF of each version, in base64 in `mof_file`. `limit` is then required, **50 at most** (otherwise `400`): read the next versions with `offset`. A version published or deleted between two pages shifts them: compare the `id`.
 	- `current=1`: only the current version of each configuration, in the order of their `id`.
 	- `limit=<n>` (greater than 0) and `offset=<n>`: pagination. Without `limit`, every version is returned.
 	- `count=1`: only the number of versions, as `{"count": n}`.

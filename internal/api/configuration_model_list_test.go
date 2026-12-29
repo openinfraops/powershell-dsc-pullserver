@@ -44,7 +44,7 @@ func TestListConfigurations(t *testing.T) {
 	if err := json.NewEncoder(&want).Encode(list); err != nil {
 		t.Fatal(err)
 	}
-	w := listConfigurations(db, "?content=1")
+	w := listConfigurations(db, "?content=1&limit=50")
 	if w.Code != http.StatusOK || w.Body.String() != want.String() || w.Header().Get("Content-Type") != "application/json" {
 		t.Errorf("%d %q:\n got %s\nwant %s", w.Code, w.Header().Get("Content-Type"), w.Body, want.String())
 	}
@@ -57,7 +57,7 @@ func TestListConfigurations(t *testing.T) {
 		"?content=x":                           {"web<01>", "dc01"},
 		"?current=1":                           {"dc01", "web<01>"},
 		"?limit=1":                             {"web<01>"},
-		"?content=1&offset=2":                  {},
+		"?content=1&limit=50&offset=2":         {},
 		"?content=0&offset=2":                  {},
 		"?content=1&current=1&limit=1":         {"dc01"},
 		"?content=0&current=1&limit=5&offset=": {"dc01", "web<01>"},
@@ -78,7 +78,7 @@ func TestListConfigurations(t *testing.T) {
 		}
 	}
 
-	for _, query := range []string{"?limit=0", "?limit=-1", "?limit=x", "?offset=-1", "?offset=x"} {
+	for _, query := range []string{"?content=1", "?content=1&current=1", "?content=1&limit=51", "?limit=0", "?limit=-1", "?limit=x", "?offset=-1", "?offset=x"} {
 		if w := listConfigurations(db, query); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", query, w.Code)
 		}
@@ -92,7 +92,7 @@ func TestListConfigurationsWithoutContentReadsNoMOF(t *testing.T) {
 	if w := listConfigurations(db, ""); w.Code != http.StatusOK {
 		t.Errorf("without content: %d %s", w.Code, w.Body)
 	}
-	if w := listConfigurations(db, "?content=1"); w.Code != http.StatusInternalServerError {
+	if w := listConfigurations(db, "?content=1&limit=50"); w.Code != http.StatusInternalServerError {
 		t.Errorf("first MOF not readable: %d, want 500", w.Code)
 	}
 }
@@ -116,6 +116,6 @@ func TestListConfigurationsCutsAnAnswerThatFails(t *testing.T) {
 			t.Errorf("recovered %v, want http.ErrAbortHandler", p)
 		}
 	}()
-	ListConfigurationModelsHandler(db)(brokenAfterFirst{httptest.NewRecorder(), db}, httptest.NewRequest(http.MethodGet, "/api/v1/configuration_models?content=1", nil))
+	ListConfigurationModelsHandler(db)(brokenAfterFirst{httptest.NewRecorder(), db}, httptest.NewRequest(http.MethodGet, "/api/v1/configuration_models?content=1&limit=50", nil))
 	t.Error("the answer looks complete")
 }

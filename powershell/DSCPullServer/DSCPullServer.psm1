@@ -76,11 +76,24 @@ function Get-DSCPullServerConfiguration {
         throw "Vous devez d'abord appeler Connect-DSCPullServer."
     }
     $uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/configuration_models"
-    if ($IncludeContent) {
-        $uri += '?content=1'
-    }
     $headers = @{ Authorization = "$($script:DSCPullServerSession.AuthType) $($script:DSCPullServerSession.Token)" }
-    Invoke-RestMethod -Uri $uri -Method Get -Headers $headers
+    if (-not $IncludeContent) {
+        return Invoke-RestMethod -Uri $uri -Method Get -Headers $headers
+    }
+    # The server returns 50 MOFs at most per request.
+    $pageSize = 50
+    $offset = 0
+    $seen = @{}
+    do {
+        $answer = Invoke-RestMethod -Uri "${uri}?content=1&limit=$pageSize&offset=$offset" -Method Get -Headers $headers
+        $page = @($answer | Where-Object { $null -ne $_ })
+        # A version published meanwhile shifts the pages. A server older than 2.0.1 returns
+        # everything each time: the second answer then has nothing new.
+        $new = @($page | Where-Object { -not $seen.ContainsKey([string]$_.id) })
+        foreach ($item in $new) { $seen[[string]$item.id] = $true }
+        $new
+        $offset += $pageSize
+    } while ($page.Count -eq $pageSize -and $new.Count -gt 0)
 }
 
 function Add-DSCPullServerConfiguration {

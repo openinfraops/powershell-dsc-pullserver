@@ -28,9 +28,9 @@ Fixes for 2.0.0.
 - *Additive:* the `deployment` object of the nodes has `target_commit`, `served_commit` and
   `applied_commit`.
 - **Security: `GET /api/v1/configuration_models` no longer returns the MOFs by default.** One request
-  of any signed-in user could overload the server and its database. The field `mof_file` is absent, with `current=1` too. Add `content=1` to get it, or read one MOF with `/{id}` or
-  `/{id}/download`. The route also accepts `limit` and `offset`, and `current=1` now gives
-  `mof_sha256`.
+  of any signed-in user could overload the server and its database. The field `mof_file` is absent,
+  with `current=1` too. To get it, add `content=1` and a `limit` of 50 at most, then use `offset` for
+  the next ones, or read one MOF with `/{id}` or `/{id}/download`. `current=1` now gives `mof_sha256`.
 - `POST /api/v1/agents/{id}/recompile` answers `409` when no configuration repository is set. It
   answered `202` and compiled nothing. The bulk route counts these nodes as failed.
 - *Additive:* `POST /api/v1/scheduler/configuration-repo/stop` stops the synchronisation that is
@@ -77,8 +77,9 @@ not want that. The page Deployment rings shows the frozen rings.
 
 **Check your scripts that list the configurations** (#84). The API answers `200` as before, but
 without the MOFs: a script that reads `mof_file` in the list, for a backup for example, finds
-nothing and gets no error. Add `content=1` to its request, or `-IncludeContent` to the PowerShell
-command `Get-DSCPullServerConfiguration`.
+nothing and gets no error. Add `content=1&limit=50` to its request and read the pages with
+`offset`, or add `-IncludeContent` to the PowerShell command `Get-DSCPullServerConfiguration`,
+which reads every page.
 
 **The first start can take longer on a large database**: migration `0008_v2_0_1_status_indexes`
 creates indexes on the reports. Do not stop the server while it runs.
@@ -272,7 +273,7 @@ because nobody signs in with a service account. "Do not show again" is remembere
   longer computes the status of the others. Not measured on SQL Server.
 - **The list of the configurations no longer overloads the server** (#84). The API read every version
   of every MOF, and loaded them all in memory before it answered. Any signed-in user could ask for
-  it. The MOFs are now left out, unless `content=1` asks for them: they are then sent one by one.
+  it. The MOFs are now left out, unless `content=1` asks for them, 50 at most per request.
 - **Every version of a configuration can be deleted.** `DELETE` answered `500` when another
   version pointed to this one, for example after a synchronisation.
 - **A MOF that a node uses can no longer be deleted**, neither by hand nor by the cleanup of the old

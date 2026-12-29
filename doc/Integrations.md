@@ -68,7 +68,7 @@ The provider is built around an **immutable node identity**, `internal_dsc_id`, 
 
 **Security exception.** A behaviour that puts the server at risk can change within `/api/v1/`, without a new major version. The release note must say it in `API changes` and in `Upgrade`, and a parameter must give the former answer back when that is safe. Used once so far:
 
-- **v2.0.1**, `GET /api/v1/configuration_models` no longer returns `mof_file` by default (#84). One request of any signed-in user made the server read every version of every MOF and load them all in memory. `content=1` returns them, one by one.
+- **v2.0.1**, `GET /api/v1/configuration_models` no longer returns `mof_file` by default (#84). One request of any signed-in user made the server read every version of every MOF and load them all in memory. `content=1` returns them, 50 at most per request.
 
 When any other breaking change is unavoidable, it must:
 

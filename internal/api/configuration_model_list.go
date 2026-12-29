@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,6 +15,10 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
+// maxConfigurationContents is the number of MOFs that one answer can hold: any signed-in
+// user can ask for them, and each one is read from the database.
+const maxConfigurationContents = 50
+
 // configurationSummary is a configuration without the field mof_file.
 type configurationSummary struct {
 	schema.ConfigurationModel
@@ -22,8 +27,8 @@ type configurationSummary struct {
 
 // ListConfigurationModelsHandler answers GET /api/v1/configuration_models.
 //
-// The MOFs are returned with content=1 only. They are then read and sent one at a time:
-// together they can be larger than the memory of the server.
+// The MOFs are returned with content=1 only, maxConfigurationContents at most. They are
+// then read and sent one at a time, to keep them out of the memory of the server.
 func ListConfigurationModelsHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -74,6 +79,9 @@ func configurationListFilter(q url.Values) (store.ConfigurationListFilter, error
 		if f.Limit, err = strconv.Atoi(raw); err != nil || f.Limit <= 0 {
 			return f, errors.New("limit must be a number greater than 0")
 		}
+	}
+	if q.Get("content") == "1" && (f.Limit == 0 || f.Limit > maxConfigurationContents) {
+		return f, fmt.Errorf("content=1 needs a limit from 1 to %d: use offset to read the next versions", maxConfigurationContents)
 	}
 	if raw := q.Get("offset"); raw != "" {
 		if f.Offset, err = strconv.Atoi(raw); err != nil || f.Offset < 0 {
