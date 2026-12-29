@@ -1,0 +1,63 @@
+name: Load
+
+# The load tests of the rollout monitor (build tag "load"). They count the SQL statements of
+# one pass on SQLite and SQL Server, and fail when the cost grows with the number of nodes
+# (#15). They are too slow for each pull request: they run every week, on demand, and on the
+# pull requests that change the rollout. GitHub only runs a schedule from the default branch.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/load.yml'
+      - 'internal/store/rollout*.go'
+      - 'internal/store/groups.go'
+
+permissions:
+  contents: read
+
+jobs:
+  rollout:
+    name: Rollout monitor load tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.12'
+
+      - name: Generate ephemeral SQL password
+        shell: bash
+        run: |
+          echo "MSSQL_SA_PASSWORD=Aa1-$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: Start SQL Server container
+        shell: bash
+        run: |
+          docker run -d --name mssql \
+            -e ACCEPT_EULA=Y \
+            -e MSSQL_PID=Developer \
+            -e MSSQL_SA_PASSWORD="$MSSQL_SA_PASSWORD" \
+            -p 1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 60); do
+            if docker exec mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q 'select 1' >/dev/null 2>&1; then
+              echo "SQL Server is ready"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "SQL Server did not become ready"
+          exit 1
+
+      - name: Run the load tests
+        env:
+          MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
+        run: go test -tags load -v -count=1 -timeout 20m -run 'TestLoadRollout|TestIssue15' ./internal/store/
