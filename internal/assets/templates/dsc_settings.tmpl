@@ -206,6 +206,16 @@
                   <a href="/web/rings/rollout">rollout guide (Quarantine)</a>.
                 </small>
               </div>
+              <div class="form-group form-check mt-3">
+                <input type="checkbox" class="form-check-input" id="rollout_console_only" name="rollout_console_only">
+                <label class="form-check-label" for="rollout_console_only">Release the rings from the console only</label>
+                <small class="form-text text-muted">
+                  When <strong>on</strong>, an API token can no longer open a ring (force, approve,
+                  unfreeze, end the pause, change the policy), nor change the accounts or the SAML
+                  settings. It can still stop a deployment. Only the console can turn this off.
+                  Default <strong>off</strong>.
+                </small>
+              </div>
             </div>
 
             <!-- Configuration drift detection -->

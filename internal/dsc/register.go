@@ -753,7 +753,7 @@ func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, regist
 // insertion of a new row followed by the re-attribution of the children
 // (every table that refers to an agent, except reports) and the deletion of the
 // old row, all within a transaction. The ring and the maintenance chosen by an
-// administrator follow the node.
+// administrator follow the node, and so does its internal_dsc_id.
 //
 // Two use cases:
 //   - TEMP-* â†’ real ID migration (pre-enrollment that registers).
@@ -769,7 +769,7 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 	}
 	defer tx.Rollback()
 
-	carried := []string{"maintenance", "maintenance_reason", "maintenance_since", "effective_group_id", "quarantined"}
+	carried := []string{"maintenance", "maintenance_reason", "maintenance_since", "effective_group_id", "quarantined", "internal_dsc_id"}
 	persistentVal := 0
 	if persistent == nil {
 		carried = append(carried, "persistent")

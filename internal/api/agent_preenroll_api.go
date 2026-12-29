@@ -130,6 +130,9 @@ func PreEnrollAgentHandler(dbConn *sql.DB) http.HandlerFunc {
 			LastCommunication: "0000-00-01 00:00:00",
 			State:             ptr("waiting_for_registration"),
 		}
+		if err := database.QueryRow(`SELECT internal_dsc_id FROM agents WHERE agent_id = ?`, tempAgentId).Scan(&agent.InternalDscID); err != nil {
+			logs.Errorf("[API][PRE-ENROLL] Reading the internal id of %s: %v", tempAgentId, err)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(agent)
 	}

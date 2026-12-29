@@ -68,6 +68,7 @@ type webRouteCtx struct {
 	jwtAuthMiddleware func(http.Handler) http.Handler
 	webFS             fs.FS
 	adminOnly         func(http.Handler) http.Handler
+	consoleOnly       func(http.Handler) http.Handler // see api.ConsoleReleaseOnly
 	renderDenied      func(http.ResponseWriter, *http.Request)
 	nodeStore         *store.NodeStore
 	tagStore          *store.TagStore
@@ -112,8 +113,8 @@ func (c *webRouteCtx) registerTokenAndSAMLRoutes() {
 	mux.Handle("GET /api/v1/saml/enabled", http.HandlerFunc(api.SAMLStatusHandler))
 	// SAML config management (admin only)
 	mux.Handle("GET /api/v1/saml/config", c.jwtAuthMiddleware(c.adminOnly(api.SAMLConfigAPIHandler(c.dbConn))))
-	mux.Handle("PUT /api/v1/saml/config", c.jwtAuthMiddleware(c.adminOnly(api.SAMLConfigAPIHandler(c.dbConn))))
-	mux.Handle("POST /api/v1/saml/upload_sp_keycert", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.SAMLUploadSPKeyCertHandler))))
+	mux.Handle("PUT /api/v1/saml/config", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.SAMLConfigAPIHandler(c.dbConn)))))
+	mux.Handle("POST /api/v1/saml/upload_sp_keycert", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.SAMLUploadSPKeyCertHandler)))))
 }
 
 // registerSettingsRoutes registers the scheduler config and DSC settings API
@@ -162,15 +163,15 @@ func (c *webRouteCtx) registerRolloutRoutes() {
 	mux.Handle("PUT /api/v1/rollout/pause", c.jwtAuthMiddleware(c.adminOnly(api.RolloutPauseHandler(c.rolloutStore))))
 	mux.Handle("GET /api/v1/rollout", c.jwtAuthMiddleware(api.RolloutOverviewHandler(c.rolloutStore)))
 	mux.Handle("GET /api/v1/rollout/gates/{id}/events", c.jwtAuthMiddleware(api.RolloutGateEventsHandler(c.rolloutStore)))
-	mux.Handle("POST /api/v1/rollout/gates/{id}/force", c.jwtAuthMiddleware(c.adminOnly(api.RolloutGateForceHandler(c.rolloutStore))))
+	mux.Handle("POST /api/v1/rollout/gates/{id}/force", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.RolloutGateForceHandler(c.rolloutStore)))))
 	mux.Handle("POST /api/v1/rollout/gates/{id}/freeze", c.jwtAuthMiddleware(c.adminOnly(api.RolloutGateFreezeHandler(c.rolloutStore))))
-	mux.Handle("POST /api/v1/rollout/gates/{id}/unfreeze", c.jwtAuthMiddleware(c.adminOnly(api.RolloutGateUnfreezeHandler(c.rolloutStore))))
-	mux.Handle("POST /api/v1/rollout/gates/{id}/approve", c.jwtAuthMiddleware(c.adminOnly(api.RolloutGateApproveHandler(c.rolloutStore))))
+	mux.Handle("POST /api/v1/rollout/gates/{id}/unfreeze", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.RolloutGateUnfreezeHandler(c.rolloutStore)))))
+	mux.Handle("POST /api/v1/rollout/gates/{id}/approve", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.RolloutGateApproveHandler(c.rolloutStore)))))
 	mux.Handle("POST /api/v1/rollout/gates/{id}/unapprove", c.jwtAuthMiddleware(c.adminOnly(api.RolloutGateUnapproveHandler(c.rolloutStore))))
-	mux.Handle("PUT /api/v1/rollout/groups/{id}/policy", c.jwtAuthMiddleware(c.adminOnly(api.RolloutPolicyHandler(c.rolloutStore))))
+	mux.Handle("PUT /api/v1/rollout/groups/{id}/policy", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.RolloutPolicyHandler(c.rolloutStore)))))
 	mux.Handle("GET /api/v1/rollout/groups/{id}/dependencies", c.jwtAuthMiddleware(api.RolloutDependenciesHandler(c.rolloutStore)))
 	mux.Handle("POST /api/v1/rollout/groups/{id}/dependencies", c.jwtAuthMiddleware(c.adminOnly(api.RolloutDependencyAddHandler(c.rolloutStore))))
-	mux.Handle("DELETE /api/v1/rollout/groups/{id}/dependencies/{depId}", c.jwtAuthMiddleware(c.adminOnly(api.RolloutDependencyRemoveHandler(c.rolloutStore))))
+	mux.Handle("DELETE /api/v1/rollout/groups/{id}/dependencies/{depId}", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.RolloutDependencyRemoveHandler(c.rolloutStore)))))
 }
 
 // registerSchedulerRoutes registers the scheduler task list/history (readable by
@@ -341,13 +342,13 @@ func (c *webRouteCtx) registerWebStaticRoutes() {
 func (c *webRouteCtx) registerUserRoutes() {
 	mux := c.mux
 	mux.Handle("GET /api/v1/user_roles", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.UserRolesHandler()))))
-	mux.Handle("POST /api/v1/users/{id}/password", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.ChangeUserPasswordHandler(c.dbConn)))))
+	mux.Handle("POST /api/v1/users/{id}/password", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.ChangeUserPasswordHandler(c.dbConn))))))
 	mux.Handle("GET /api/v1/users", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.ListUsersHandler(c.dbConn)))))
 	mux.Handle("GET /api/v1/users/{id}", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.GetUserHandler(c.dbConn)))))
-	mux.Handle("POST /api/v1/users", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.CreateUserHandler(c.dbConn)))))
-	mux.Handle("PUT /api/v1/users/{id}", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.UpdateUserHandler(c.dbConn)))))
+	mux.Handle("POST /api/v1/users", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.CreateUserHandler(c.dbConn))))))
+	mux.Handle("PUT /api/v1/users/{id}", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.UpdateUserHandler(c.dbConn))))))
 	mux.Handle("DELETE /api/v1/users/{id}", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.DeleteUserHandler(c.dbConn)))))
-	mux.Handle("POST /api/v1/users/{id}/active", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.SetUserActiveHandler(c.dbConn)))))
+	mux.Handle("POST /api/v1/users/{id}/active", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.SetUserActiveHandler(c.dbConn))))))
 }
 
 // registerAgentDetailRoutes registers the per-agent detail endpoints (tags,
@@ -439,6 +440,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 		jwtAuthMiddleware: jwtAuthMiddleware,
 		webFS:             webFS,
 		adminOnly:         adminOnly,
+		consoleOnly:       func(next http.Handler) http.Handler { return api.ConsoleReleaseOnly(dbConn, next) },
 		renderDenied:      renderDenied,
 		nodeStore:         nodeStore,
 		tagStore:          tagStore,

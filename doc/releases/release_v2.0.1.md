@@ -36,6 +36,11 @@ Fixes for 2.0.0.
 - *Additive:* `POST /api/v1/scheduler/configuration-repo/stop` stops the synchronisation that is
   running, and `GET /api/v1/scheduler/tasks` gives `can_stop` and `stopping` for each task. A run
   that was stopped has the status `cancelled`.
+- *Additive:* `GET /api/v1/agents`, `GET /api/v1/agents/{id}` and `POST /api/v1/agents/preenroll`
+  give `internal_dsc_id`, an identifier of the node that never changes.
+- *Additive:* `GET` and `PUT /api/v1/dsc/settings` have `rollout_console_only`, off by default. When
+  it is on, the routes that release a ring, change an account or change the SAML settings answer
+  `403` to an API token.
 - *Additive:* `GET /api/v1/users` gives the number of active API tokens of each user, in
   `active_api_tokens`.
 - *Additive:* `GET` and `PUT /api/v1/saml/config` have three optional fields:
@@ -77,6 +82,8 @@ command `Get-DSCPullServerConfiguration`.
 
 **The first start can take longer on a large database**: migration `0008_v2_0_1_status_indexes`
 creates indexes on the reports. Do not stop the server while it runs.
+Migration `0009_v2_0_1_node_identity` gives an `internal_dsc_id` to each node, and
+`0010_v2_0_1_console_release` adds the setting `rollout_console_only`.
 Migration `0007_v2_0_1_mof_commit` adds the column `source_commit` to `configuration_model`.
 Migration `0006_v2_0_1` only records the version `2.0.1`. As with every migration,
 the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the database before
@@ -129,9 +136,6 @@ See "One configuration per node" in `doc/dscpull/rollout.md`.
 - `GET /health` answers `200` even when the database cannot be reached
   ([#79](https://github.com/openinfraops/powershell-dsc-pullserver/issues/79)). A load balancer has to read
   `status` in the answer, as the Zabbix template does.
-- `uninstall-windows.ps1 -KeepConfig` may stop halfway
-  ([#60](https://github.com/openinfraops/powershell-dsc-pullserver/issues/60)). Copy `config.json` by hand before
-  you uninstall.
 
 ## Planned for 2.0.3: API tokens will expire
 
@@ -252,6 +256,16 @@ because nobody signs in with a service account. "Do not show again" is remembere
   client. Without a `name`, it also emptied the name of the configuration, and the nodes no longer
   found it: send a new `PUT` to repair such a configuration. The console does not use this route:
   only your own scripts are concerned.
+- **The rings can be released from the console only** (#103). A new setting, off by default, refuses to
+  release a ring with an API token: a leaked token is then not enough to deploy to the whole fleet.
+  A token can still stop a deployment. See "Release from the console only" in
+  `doc/dscpull/rollout.md`.
+- **Each node has an identifier that never changes** (#13), `internal_dsc_id`. `agent_id` changes when a
+  pre-enrolled node registers, or when a node registers again. The Terraform provider needs it.
+- **The rings are evaluated at once when a node enters or leaves maintenance** (#52), instead of at the
+  next pass of the monitor.
+- **`uninstall-windows.ps1 -KeepConfig` runs to the end** (#60). It stopped after the removal of the
+  service, and left the installation folder and the registry keys.
 - **The status of the nodes is computed faster** (#82). The list of the nodes and the dashboard read
   all the reports, and on SQLite all the MOFs too. On a test database with 200 nodes, 40,000 reports
   and 4,000 versions of 100 KB, the time went from about 160 ms to 16 ms. The page of a node no
@@ -414,3 +428,31 @@ Thank you to the contributors of this version:
 - `internal/store/scheduler_history.go`
 - `doc/Audit.md`
 - `powershell/DSCPullServer/DSCPullServer.psm1`
+- `frontend-tests/dsc_settings.test.js`
+- `internal/api/agent_api.go`
+- `internal/api/agent_maintenance_api.go`
+- `internal/api/agent_maintenance_test.go`
+- `internal/api/agent_preenroll_api.go`
+- `internal/api/dsc_settings_api.go`
+- `internal/api/rollout_api.go`
+- `internal/assets/templates/dsc_settings.tmpl`
+- `internal/assets/web/dsc_settings.js`
+- `internal/auth/session.go`
+- `internal/dsc/dsc_integration_test.go`
+- `internal/dsc/register.go`
+- `internal/dsc/register_test.go`
+- `internal/dsc/registration_identity_test.go`
+- `internal/dsc/reregistration_policy_test.go`
+- `internal/schema/agent.go`
+- `internal/testutil/testutil.go`
+- `scripts/tests/Windows-Service.Tests.ps1`
+- `scripts/uninstall-windows.ps1`
+- `internal/api/console_release.go`
+- `internal/routes/console_release_test.go`
+- `internal/store/migrations/0009_v2_0_1_node_identity.mssql.sql`
+- `internal/store/migrations/0009_v2_0_1_node_identity.sqlite.sql`
+- `internal/store/migrations/0010_v2_0_1_console_release.mssql.sql`
+- `internal/store/migrations/0010_v2_0_1_console_release.sqlite.sql`
+- `internal/store/node_identity_test.go`
+- `internal/store/rollout_console_only.go`
+- `internal/store/rollout_console_only_test.go`

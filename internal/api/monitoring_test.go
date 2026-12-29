@@ -28,6 +28,7 @@ func setupMonitoringDB(t *testing.T) *sql.DB {
 
 	if _, err := database.Exec(`CREATE TABLE agents (
 		agent_id TEXT PRIMARY KEY,
+		internal_dsc_id TEXT,
 		node_name TEXT,
 		state TEXT,
 		last_communication TIMESTAMP,

@@ -217,7 +217,7 @@ func (s *NodeStore) AgentConfigNames(agentID string) ([]string, error) {
 // GetAgentByID loads a node's row into a schema.Agent. Returns sql.ErrNoRows when
 // the node does not exist.
 func (s *NodeStore) GetAgentByID(agentID string) (*schema.Agent, error) {
-	row := s.db.QueryRow(`SELECT agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, registered_at, last_communication, has_error_last_report, needs_recompile, force_cert_rotation, state, config_apply_state, config_apply_checked_at, reboot_pending, reboot_pending_since, reboot_requested_by, reboot_loop, reboot_request_count, deleted_at, deleted_by, persistent, reregistration_window_until, maintenance, maintenance_reason, maintenance_since FROM agents WHERE agent_id = ?`, agentID)
+	row := s.db.QueryRow(`SELECT agent_id, internal_dsc_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, registered_at, last_communication, has_error_last_report, needs_recompile, force_cert_rotation, state, config_apply_state, config_apply_checked_at, reboot_pending, reboot_pending_since, reboot_requested_by, reboot_loop, reboot_request_count, deleted_at, deleted_by, persistent, reregistration_window_until, maintenance, maintenance_reason, maintenance_since FROM agents WHERE agent_id = ?`, agentID)
 	a := &schema.Agent{}
 	var hasErrorBool bool
 	var needsRecompileBool bool
@@ -229,7 +229,7 @@ func (s *NodeStore) GetAgentByID(agentID string) (*schema.Agent, error) {
 	var rebootRequestCount int
 	var reregWindowUntil *string
 	var maintenanceReason, maintenanceSince *string
-	err := row.Scan(&a.AgentId, &a.NodeName, &a.LCMVersion, &a.RegistrationType, &a.CertificateThumbprint, &a.CertificateSubject, &a.CertificateIssuer, &a.CertificateNotBefore, &a.CertificateNotAfter, &a.CertificatePublicKey, &a.CertificateKeyAlg, &a.RegisteredAt, &a.LastCommunication, &hasErrorBool, &needsRecompileBool, &forceCertRotation, &state, &configApplyState, &configApplyCheckedAt, &rebootPending, &rebootPendingSince, &rebootRequestedBy, &rebootLoop, &rebootRequestCount, &deletedAt, &deletedBy, &a.Persistent, &reregWindowUntil, &a.Maintenance, &maintenanceReason, &maintenanceSince)
+	err := row.Scan(&a.AgentId, &a.InternalDscID, &a.NodeName, &a.LCMVersion, &a.RegistrationType, &a.CertificateThumbprint, &a.CertificateSubject, &a.CertificateIssuer, &a.CertificateNotBefore, &a.CertificateNotAfter, &a.CertificatePublicKey, &a.CertificateKeyAlg, &a.RegisteredAt, &a.LastCommunication, &hasErrorBool, &needsRecompileBool, &forceCertRotation, &state, &configApplyState, &configApplyCheckedAt, &rebootPending, &rebootPendingSince, &rebootRequestedBy, &rebootLoop, &rebootRequestCount, &deletedAt, &deletedBy, &a.Persistent, &reregWindowUntil, &a.Maintenance, &maintenanceReason, &maintenanceSince)
 	if err != nil {
 		return nil, err
 	}

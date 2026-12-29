@@ -69,6 +69,8 @@ func migrationList() []Migration {
 		{Version: 6, Name: "v2_0_1"},
 		{Version: 7, Name: "v2_0_1_mof_commit"},
 		{Version: 8, Name: "v2_0_1_status_indexes"},
+		{Version: 9, Name: "v2_0_1_node_identity"},
+		{Version: 10, Name: "v2_0_1_console_release"},
 	}
 }
 

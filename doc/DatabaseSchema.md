@@ -6,8 +6,8 @@ This page documents the database schema for the DSC Pull Server. The same data m
 
 | Backend | Migration files | Notes |
 |---------|-----------------|-------|
-| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql`, `0005_v2_0_0_approved_members.sqlite.sql`, `0006_v2_0_1.sqlite.sql`, `0007_v2_0_1_mof_commit.sqlite.sql`, `0008_v2_0_1_status_indexes.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
-| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql`, `0005_v2_0_0_approved_members.mssql.sql`, `0006_v2_0_1.mssql.sql`, `0007_v2_0_1_mof_commit.mssql.sql`, `0008_v2_0_1_status_indexes.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
+| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql`, `0005_v2_0_0_approved_members.sqlite.sql`, `0006_v2_0_1.sqlite.sql`, `0007_v2_0_1_mof_commit.sqlite.sql`, `0008_v2_0_1_status_indexes.sqlite.sql`, `0009_v2_0_1_node_identity.sqlite.sql`, `0010_v2_0_1_console_release.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
+| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql`, `0005_v2_0_0_approved_members.mssql.sql`, `0006_v2_0_1.mssql.sql`, `0007_v2_0_1_mof_commit.mssql.sql`, `0008_v2_0_1_status_indexes.mssql.sql`, `0009_v2_0_1_node_identity.mssql.sql`, `0010_v2_0_1_console_release.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
 
 > Type mapping (SQLite → MSSQL): `TEXT`→`NVARCHAR`, `INTEGER`→`INT`, `BOOLEAN`→`BIT`, `TIMESTAMP`→`DATETIME`, `BLOB`→`VARBINARY(MAX)`, auto-increment `INTEGER PRIMARY KEY AUTOINCREMENT`→`INT IDENTITY(1,1) PRIMARY KEY`.
 
@@ -73,6 +73,7 @@ DSC nodes (agents). Also stores the node certificate used for client-cert authen
 | Column                    | Type    | Description                              |
 |---------------------------|---------|------------------------------------------|
 | agent_id                  | TEXT    | PK, agent/registration identifier (GUID) |
+| internal_dsc_id           | TEXT    | **v2.0.1.** Random UUID that never changes, even when `agent_id` does. Filled by the database (trigger on SQLite, default value on SQL Server). |
 | node_name                 | TEXT    | Node name                                |
 | lcm_version               | TEXT    | LCM version                              |
 | registration_type         | TEXT    | Registration message type                |
@@ -445,6 +446,7 @@ Single-row table (id = 1) holding the DSC server's hot-adjustable settings, modi
 | registration_validation_mode | TEXT | `strict` (fresh install) / `lax` (upgrade) at registration (v2.0.0; default `strict`). |
 | quarantine_enabled  | BOOLEAN   | Master switch for the built-in Quarantine ring (v2.0.0; `1` fresh install, `0` upgrade). |
 | group_deployment_enabled | BOOLEAN | Master switch for rings and gates (v2.0.0; default 0). |
+| rollout_console_only | BOOLEAN | Release the rings from the console only (v2.0.1; default 0). |
 | config_revision     | INTEGER   | Global configuration revision counter (v2.0.0; default 0). |
 | saml_allow_mutable_nameid | BOOLEAN | Accept `emailAddress`/`unspecified`/empty SAML NameID formats (v2.0.0; `1` on upgrade with a mutable binding, `0` fresh). |
 

@@ -127,7 +127,7 @@ func (f *agentsFlow) handleCount() {
 // the agent list. It writes a response and returns ok=false on an invalid tag
 // filter.
 func (f *agentsFlow) buildAgentListQuery() (string, []interface{}, bool) {
-	q := `SELECT agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, registered_at, last_communication, has_error_last_report, needs_recompile, state, config_apply_state, config_apply_checked_at, reboot_pending, reboot_pending_since, reboot_requested_by, reboot_loop, reboot_request_count, deleted_at, deleted_by, persistent, maintenance, maintenance_reason, maintenance_since FROM agents WHERE 1=1`
+	q := `SELECT agent_id, internal_dsc_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, registered_at, last_communication, has_error_last_report, needs_recompile, state, config_apply_state, config_apply_checked_at, reboot_pending, reboot_pending_since, reboot_requested_by, reboot_loop, reboot_request_count, deleted_at, deleted_by, persistent, maintenance, maintenance_reason, maintenance_since FROM agents WHERE 1=1`
 	args := []interface{}{}
 	nodeName := f.r.URL.Query().Get("node_name")
 	if nodeName != "" {
@@ -196,7 +196,7 @@ func (f *agentsFlow) scanAgentRow(rows *sql.Rows) (schema.Agent, bool) {
 	var rebootPendingSince, rebootRequestedBy *string
 	var rebootRequestCount int
 	var maintenanceReason, maintenanceSince *string
-	if err := rows.Scan(&a.AgentId, &a.NodeName, &lcmVersion, &registrationType, &certificateThumbprint, &certificateSubject, &certificateIssuer, &certificateNotBefore, &certificateNotAfter, &registeredAt, &lastCommunication, &hasErrorBool, &needsRecompileBool, &state, &configApplyState, &configApplyCheckedAt, &rebootPendingBool, &rebootPendingSince, &rebootRequestedBy, &rebootLoopBool, &rebootRequestCount, &deletedAt, &deletedBy, &persistentBool, &a.Maintenance, &maintenanceReason, &maintenanceSince); err != nil {
+	if err := rows.Scan(&a.AgentId, &a.InternalDscID, &a.NodeName, &lcmVersion, &registrationType, &certificateThumbprint, &certificateSubject, &certificateIssuer, &certificateNotBefore, &certificateNotAfter, &registeredAt, &lastCommunication, &hasErrorBool, &needsRecompileBool, &state, &configApplyState, &configApplyCheckedAt, &rebootPendingBool, &rebootPendingSince, &rebootRequestedBy, &rebootLoopBool, &rebootRequestCount, &deletedAt, &deletedBy, &persistentBool, &a.Maintenance, &maintenanceReason, &maintenanceSince); err != nil {
 		slog.Error(fmt.Sprintf("[API][DB] Agent skipped, scan error: %v", err))
 		return a, false
 	}
