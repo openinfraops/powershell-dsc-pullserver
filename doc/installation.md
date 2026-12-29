@@ -255,7 +255,9 @@ of truth for the schema:
 1. **Back up** the database (and the configuration-repository checkout if used).
 2. **Check readiness** — read-only, prints a report and exits non-zero when a
    blocker is present (for example `agent_id` values that differ only by case, or
-   a source version older than the minimum supported version):
+   a source version older than the minimum supported version). On SQL Server it
+   also warns when the language of the login puts the day before the month, as in
+   French: this does not affect the server, only your own SQL scripts:
    ```sh
    .\DSC-Admin-Console.exe migrate --check
    ```

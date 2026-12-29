@@ -121,7 +121,9 @@ The F32 upgrade guarantee is enforced in CI:
   a fresh 2.0.0 install, that data (agent ids, defaults, `db_version`) is
   preserved, and that a second `migrate` is a no-op.
 - **SQL Server** — the `mssql-test` job runs `TestMSSQL_*` on a real engine,
-  including `TestMSSQL_UpgradeSchemaEqualsFresh`.
+  including `TestMSSQL_UpgradeSchemaEqualsFresh`. It runs them with an English and
+  with a French login, because the language of the login changes how SQL Server
+  reads a date written as text.
 
 The "legacy" starting schema in these tests is the **0001_initial baseline**
 reconstructed by the test (the pre-2.0 schema), not a database produced by the
