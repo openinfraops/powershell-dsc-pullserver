@@ -147,6 +147,20 @@ func GetGroupByName(database *sql.DB, name string) (*schema.Group, error) {
 // ListGroups returns all groups, ordered by position then name. MemberCount is
 // computed by resolving every rule/forced assignment (a node is counted once).
 func ListGroups(database *sql.DB) ([]schema.Group, error) {
+	return listGroupsWithTickCache(database, nil)
+}
+
+// listGroupsWithTickCache lets the rollout monitor reuse the membership it
+// already resolved once per tick instead of calling CountGroupMembers and the
+// virtual-group counts (each O(agents × groups)) for every ring.
+func listGroupsWithTickCache(database *sql.DB, cache *rolloutTickCache) ([]schema.Group, error) {
+	countOf := func(groupID int64) int {
+		mc, _ := CountGroupMembers(database, groupID)
+		return mc
+	}
+	if cache != nil {
+		countOf = cache.countOf
+	}
 	rows, err := database.Query(`SELECT id, name, COALESCE(description, ''), COALESCE(position, 0) FROM deployment_groups ORDER BY position, name`)
 	if err != nil {
 		return nil, err
@@ -172,19 +186,21 @@ func ListGroups(database *sql.DB) ([]schema.Group, error) {
 		if rc, err := CountGroupRules(database, groups[i].ID); err == nil {
 			groups[i].RuleCount = rc
 		}
-		if mc, err := CountGroupMembers(database, groups[i].ID); err == nil {
-			groups[i].MemberCount = mc
-		}
+		groups[i].MemberCount = countOf(groups[i].ID)
 	}
 
 	// Append the built-in, non-deletable "Orphaned" group (tagged, no effective
 	// group, served last) and the "Quarantine" group (no tag, not served). Both
 	// sort last (id=0 and id=-1, virtual).
-	if og, err := OrphanedGroup(database); err == nil {
-		groups = append(groups, og)
-	}
-	if qg, err := QuarantineGroup(database); err == nil {
-		groups = append(groups, qg)
+	if cache != nil {
+		groups = append(groups, cache.orphanedGroup(), cache.quarantineGroup())
+	} else {
+		if og, err := OrphanedGroup(database); err == nil {
+			groups = append(groups, og)
+		}
+		if qg, err := QuarantineGroup(database); err == nil {
+			groups = append(groups, qg)
+		}
 	}
 	return groups, nil
 }
