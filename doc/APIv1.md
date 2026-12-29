@@ -104,7 +104,8 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `GET /users/{id}` | `200` | `404` |
 | `POST /users` | `200` | `400` |
 | `PUT /users/{id}` | `200` | `400`, `409` |
-| `DELETE /users/{id}`, `POST /users/{id}/active` | `204` | `409` |
+| `DELETE /users/{id}` | `204` | `409` |
+| `POST /users/{id}/active` | `204` | `400`, `409` |
 | `POST /users/{id}/password` | `204` | `400` |
 | `GET /my` | `200` | `404` |
 | `GET /users/{id}/tokens` | `200` | `403` for the tokens of someone else |
@@ -227,7 +228,11 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Delete a user, with their console sessions and API tokens.
 
 ### POST `/api/v1/users/{id}/active`
-- Activate/deactivate a user. Deactivating ends their console sessions.
+
+- Set the required `active` query parameter to `true` or `1` to activate the user, or `false` or `0` to deactivate them. The words are case-insensitive.
+- Returns `204` on success. Deactivating a user ends their console sessions.
+- Returns `400` if `active` is missing, empty, or unrecognized. The user's state stays unchanged.
+- Returns `409` if deactivation would remove the last active administrator.
 
 ### POST `/api/v1/users/{id}/password`
 - Change user password. Ends the console sessions of the account, except the one making the change. API tokens stay valid.

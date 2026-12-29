@@ -520,10 +520,15 @@ func DeleteUserHandler(db *sql.DB) http.HandlerFunc {
 func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		active := r.URL.Query().Get("active")
-		isActive := 0
-		if strings.ToLower(active) == "true" || active == "1" {
-			isActive = 1
+		var isActive bool
+		switch strings.ToLower(r.URL.Query().Get("active")) {
+		case "true", "1":
+			isActive = true
+		case "false", "0":
+			isActive = false
+		default:
+			http.Error(w, "active must be true, 1, false, or 0", http.StatusBadRequest)
+			return
 		}
 		// actorEmail = userId/sub from context
 		actorEmail := currentUserEmail(r, db)
@@ -534,7 +539,7 @@ func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
 		if err := row.Scan(&email); err == nil {
 			targetEmail = email
 		}
-		err := store.SetUserActive(db, id, isActive == 1)
+		err := store.SetUserActive(db, id, isActive)
 		if err != nil {
 			accountError(w, r, "user_api: set user active", err)
 			return
@@ -542,7 +547,7 @@ func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
 		// Audit activation/deactivation
 		driverName := config.Current.Database.Driver
 		action := "deactivate"
-		if isActive == 1 {
+		if isActive {
 			action = "activate"
 		}
 		_ = store.InsertAudit(db, driverName, actorEmail, action, "user", action+" user: "+id+" ("+targetEmail+")", "")
