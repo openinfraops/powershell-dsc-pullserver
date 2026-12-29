@@ -54,8 +54,8 @@ SAML Single Sign-On (SSO) allows integration with enterprise identity providers 
 
 **Important:** SAML role mapping (from group_mapping) always takes precedence over roles configured directly in the application. If a user is mapped as admin via SAML, they will have admin rights regardless of local settings.
 
-- `sp_key_file`: Path to the Service Provider's private key file. This key is used to sign SAML requests and responses, ensuring their authenticity.
-- `sp_cert_file`: Path to the Service Provider's public certificate file. This certificate is used by the Identity Provider to verify the signature of SAML requests and responses.
+- `sp_key_file`: Path to the Service Provider's private key file, to decrypt the answers of an IdP that encrypts them. Optional since 2.0.1, with `sp_cert_file`. The server does not sign its SAML requests.
+- `sp_cert_file`: Path to the Service Provider's public certificate file, that the Identity Provider uses to encrypt its answers. Optional since 2.0.1, with `sp_key_file`.
 
 ### Setup Steps
 

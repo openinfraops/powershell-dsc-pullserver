@@ -306,8 +306,8 @@ func applyRunSecurity() {
 }
 
 // initRunSaml initializes the SAML Service Provider middleware if SAML is
-// enabled. A mis-configuration is fatal; an unreachable IdP is not, because the nodes
-// do not need it (see auth.InitSamlMiddleware).
+// enabled. An invalid setting is fatal; an unreachable IdP or a missing file is not,
+// because the nodes do not need SAML (see auth.InitSamlMiddleware).
 func initRunSaml(ctx context.Context) http.Handler {
 	if err := auth.InitSamlMiddleware(ctx, config.Current); err != nil {
 		logs.Errorf("[SAML] %v", err)
@@ -419,6 +419,8 @@ func logRunSamlState() {
 	if config.Current.SAML.Enabled {
 		if auth.SamlActive() {
 			logs.Infof("[SAML] SAML Authentication activated (EntityID: %s)", config.Current.SAML.EntityID)
+		} else if sp := auth.CurrentSamlMetadataStatus(config.Current.SAML).SPCertificate; sp.Configured && !sp.Active {
+			logs.Warnf("[SAML] SAML Authentication is enabled but not available yet: the SP key and certificate (sp_key_file, sp_cert_file) cannot be loaded")
 		} else {
 			logs.Warnf("[SAML] SAML Authentication is enabled but not available yet: waiting for the metadata of the IdP")
 		}

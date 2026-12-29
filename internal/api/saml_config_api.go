@@ -24,11 +24,17 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to load config"})
 				return
 			}
-			json.NewEncoder(w).Encode(cfg.SAML)
+			answer := struct {
+				config.SAMLConfig
+				// Read only: a PUT ignores it.
+				MetadataStatus auth.SamlMetadataStatus `json:"idp_metadata_status"`
+			}{cfg.SAML, auth.CurrentSamlMetadataStatus(cfg.SAML)}
+			json.NewEncoder(w).Encode(answer)
 		case http.MethodPut:
 			// Only allow admin (add your own middleware/check here)
 			// A client that does not know the fields added in 2.0.1 must not erase them.
 			newSAML := config.SAMLConfig{
+				IdpMetadataMode:       config.Current.SAML.IdpMetadataMode,
 				IdpMetadataFile:       config.Current.SAML.IdpMetadataFile,
 				IdpMetadataMaxAgeDays: config.Current.SAML.IdpMetadataMaxAgeDays,
 			}
@@ -37,12 +43,18 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 				json.NewEncoder(w).Encode(map[string]string{"error": "Invalid JSON"})
 				return
 			}
+			if err := newSAML.ValidateMetadata(); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				return
+			}
 			// Fail-closed: when SAML is (or is about to be) configured with a
 			// metadata URL, it must be an absolute HTTPS URL. An HTTP/downgradeable
 			// metadata URL lets an on-path attacker substitute the IdP signing key
 			// and forge an admin assertion. Rejecting it here prevents persisting an
 			// insecure value; the same validation runs at startup.
-			if newSAML.IdpMetadataURL != "" {
+			// The offline mode never uses the URL, and the page hides it.
+			if mode, _ := newSAML.MetadataMode(); newSAML.IdpMetadataURL != "" && mode != config.SAMLMetadataOffline {
 				if err := auth.ValidateSAMLMetadataURL(newSAML.IdpMetadataURL); err != nil {
 					w.WriteHeader(http.StatusBadRequest)
 					json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})

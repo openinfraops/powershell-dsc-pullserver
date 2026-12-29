@@ -835,9 +835,24 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 
 ### GET `/api/v1/saml/config`
 - Get SAML config (admin).
+- `idp_metadata_status` (2.0.1, read only) describes the metadata of the IdP in use:
+
+| Field | Meaning |
+| --- | --- |
+| `enabled` | `true` when SAML is enabled in the configuration |
+| `active` | `true` when SAML sign-in is open |
+| `mode` | `hybrid`, `online` or `offline` |
+| `source` | `url` (downloaded), `copy` (local copy, the IdP does not answer), `file` (`idp_metadata_file`), or empty when there is no metadata |
+| `downloaded_at` | Date of the download, `null` for a file |
+| `valid_until` | End date given by the IdP (`validUntil`), `null` when it gives none |
+| `expires_at` | When SAML sign-in closes without new metadata: `valid_until`, or sooner for a copy limited by `idp_metadata_max_age_days`. `null` when there is no limit, and always in the offline mode |
+| `signing_certificates` | Certificates that the IdP signs with: `subject`, `thumbprint` (SHA-1), `not_before`, `not_after`, and `days_remaining`: the number of full days left, negative when it is out of date. A sign-in signed with one that is out of date is refused |
+| `sp_certificate` | Certificate of this server (`sp_cert_file`), with the same fields, `configured` (a file is set) and `active` (it is in use). Without a certificate in use, `active` is `false`, `days_remaining` is `0` and the dates are `null`. The IdP encrypts its answers with it, when it encrypts them |
+
+  The dates are in UTC (RFC 3339). See [SAML](SAML.md#end-dates).
 
 ### PUT `/api/v1/saml/config`
-- Update SAML config (admin). `idp_metadata_file` (optional, 2.0.1) is the path of a metadata file on the server, read instead of `idp_metadata_url`. When the field is absent, its value is kept; an empty string removes it. `idp_metadata_max_age_days` (optional, 2.0.1) limits the use of the local copy of the metadata; when it is absent, its value is kept, and `0` removes the limit. The metadata is always downloaded again: when the IdP does not answer, the change is refused with a `500`.
+- Update SAML config (admin). `idp_metadata_mode` (optional, 2.0.1) is `hybrid`, `online` or `offline`; another value answers `400`, and its value is kept when it is absent. `idp_metadata_file` (optional, 2.0.1) is the path of the metadata file of the offline mode. When the field is absent, its value is kept; an empty string removes it. `idp_metadata_max_age_days` (optional, 2.0.1) limits the use of the local copy of the metadata; when it is absent, its value is kept, `0` removes the limit, and a negative number answers `400`. The metadata is always downloaded again: when the IdP does not answer, the change is refused with a `500`.
 
 ### POST `/api/v1/saml/upload_sp_keycert`
 - Upload SAML SP key/cert (admin).

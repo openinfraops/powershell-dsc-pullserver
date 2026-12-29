@@ -34,16 +34,26 @@
             <input type="text" class="form-control" id="entity_id" name="entity_id">
           </div>
           <div class="form-group saml-fields">
+            <label for="idp_metadata_mode">IdP Metadata mode</label>
+            <select class="form-control" id="idp_metadata_mode" name="idp_metadata_mode" aria-describedby="idp_metadata_mode_help">
+              <option value="hybrid">Hybrid: local copy, renewed in the background</option>
+              <option value="online">Online: no local copy</option>
+              <option value="offline">Offline: file on the server</option>
+            </select>
+            <small id="idp_metadata_mode_help" class="form-text text-muted">Hybrid starts SAML at once, even when the IdP does not answer. Online only trusts what the IdP answers. Offline never contacts the IdP.</small>
+          </div>
+          <div class="form-group saml-fields saml-metadata-url">
             <label for="idp_metadata_url">IdP Metadata URL</label>
             <input type="text" class="form-control" id="idp_metadata_url" name="idp_metadata_url">
           </div>
-          <div class="form-group saml-fields">
-            <label for="idp_metadata_file">IdP Metadata file (optional)</label>
+          <div class="form-group saml-fields saml-metadata-file">
+            <label for="idp_metadata_file">IdP Metadata file</label>
             <input type="text" class="form-control" id="idp_metadata_file" name="idp_metadata_file" placeholder="idp_metadata.xml" aria-describedby="idp_metadata_file_help">
-            <small id="idp_metadata_file_help" class="form-text text-muted">For a server without access to the Internet: path of the metadata file on the server, next to config.json if it is relative. The URL is then not used. Update the file when the IdP changes its certificate, then save this page.</small>
+            <small id="idp_metadata_file_help" class="form-text text-muted">Path of the metadata file on the server, next to config.json if it is relative. Update the file when the IdP changes its certificate, then save this page.</small>
           </div>
           <div class="form-group saml-fields">
-            <label>Service Provider Key/Certificate</label>
+            <label>Service Provider Key/Certificate (optional)</label>
+            <small class="form-text text-muted">Only for an IdP that encrypts its answers. In the configuration: <strong id="sp-cert-state"></strong></small>
             <div class="input-group">
               <div class="custom-file">
                 <input type="file" class="custom-file-input" id="sp_key_upload" name="sp_key_upload" accept=".key,.pem">
@@ -57,6 +67,7 @@
               </div>
             </div>
             <button type="button" class="btn btn-secondary mt-2" id="upload-sp-keycert">Upload Key/Cert</button>
+            <button type="button" class="btn btn-outline-secondary mt-2" id="remove-sp-keycert">Do not use a certificate</button>
             <span id="sp-upload-status" class="ml-3"></span>
           </div>
           <div class="form-group saml-fields">

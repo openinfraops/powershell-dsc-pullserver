@@ -44,7 +44,7 @@ $(function() {
         } else if (error === 'blocked') {
             msg = 'Your account is disabled. Please contact an administrator to reactivate it.';
         } else if (error === 'saml_unavailable') {
-            msg = 'SAML sign-in is not available: the server cannot reach the identity provider. Try again in a few minutes, or sign in with a local account.';
+            msg = 'SAML sign-in is not available: the server has no valid metadata of the identity provider, or cannot load its own certificate. Try again in a few minutes, or sign in with a local account.';
         } else {
             msg = 'An error occurred during login. Please try again or contact an administrator.';
         }

@@ -60,6 +60,6 @@ test('the login page explains that the SAML provider is unreachable', async () =
     evalScript(dom, readWeb('login.js'));
     await new Promise((r) => setTimeout(r, 5));
     const box = dom.window.document.getElementById('loginError');
-    assert.match(box.textContent, /cannot reach the identity provider/);
+    assert.match(box.textContent, /SAML sign-in is not available/);
     assert.notEqual(box.style.display, 'none');
 });
