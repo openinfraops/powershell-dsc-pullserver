@@ -2,7 +2,10 @@
 
 Date: 2026-12-29
 
-Fixes for 2.0.0.
+Fixes for 2.0.0, mostly in the deployment rings, the modules and the SAML sign-in. It also adds a way
+to stop a synchronisation, an identifier of the nodes that never changes, and an option to release the
+rings from the console only. **Read "API changes" and "Upgrade" before you update**: the list of the
+configurations no longer returns the MOFs, and expired SAML metadata is refused.
 
 ## API changes
 
@@ -31,6 +34,7 @@ Fixes for 2.0.0.
   of any signed-in user could overload the server and its database. The field `mof_file` is absent,
   with `current=1` too. To get it, add `content=1` and a `limit` of 50 at most, then use `offset` for
   the next ones, or read one MOF with `/{id}` or `/{id}/download`. `current=1` now gives `mof_sha256`.
+- `GET /api/v1/configuration_models/{id}` answers `500` when the read fails, instead of `404`.
 - `POST /api/v1/agents/{id}/recompile` answers `409` when no configuration repository is set. It
   answered `202` and compiled nothing. The bulk route counts these nodes as failed.
 - *Additive:* `POST /api/v1/scheduler/configuration-repo/stop` stops the synchronisation that is
@@ -77,9 +81,8 @@ not want that. The page Deployment rings shows the frozen rings.
 
 **Check your scripts that list the configurations** (#84). The API answers `200` as before, but
 without the MOFs: a script that reads `mof_file` in the list, for a backup for example, finds
-nothing and gets no error. Add `content=1&limit=50` to its request and read the pages with
-`offset`, or add `-IncludeContent` to the PowerShell command `Get-DSCPullServerConfiguration`,
-which reads the versions one by one.
+nothing and gets no error. For a complete backup, read the list, then each version with `/{id}`. The
+PowerShell command `Get-DSCPullServerConfiguration -IncludeContent` does this.
 
 **The first start can take longer on a large database**: migration `0008_v2_0_1_status_indexes`
 creates indexes on the reports. Do not stop the server while it runs.
@@ -264,7 +267,8 @@ because nobody signs in with a service account. "Do not show again" is remembere
 - **The global pause is no longer lost when the settings are saved at the same moment.** The page and
   the API wrote back every setting, with the value that they had read.
 - **A pre-enrolled node is found whatever the case of its name.** On SQLite, `srv01` pre-enrolled and
-  registered as `SRV01` gave two nodes, and the tags stayed on the first one.
+  registered as `SRV01` gave two nodes, and the tags stayed on the first one. To replace a node that
+  is still active, pre-enroll it with its name written the same way.
 - **A pre-enrolled node that was deleted can be created again.** The API answered `200`, but the node
   stayed in the trash, and registered later without its tags. A `terraform destroy` followed by an
   `apply` did this.
@@ -284,8 +288,7 @@ because nobody signs in with a service account. "Do not show again" is remembere
   longer computes the status of the others. Not measured on SQL Server.
 - **The list of the configurations no longer overloads the server** (#84). The API read every version
   of every MOF, and loaded them all in memory before it answered. Any signed-in user could ask for
-  it. The MOFs are now left out, unless `content=1` asks for them, 50 at most per request. A read error
-  on `/{id}` gives `500` instead of `404`.
+  it. The MOFs are now left out, unless `content=1` asks for them, 50 at most per request.
 - **Every version of a configuration can be deleted.** `DELETE` answered `500` when another
   version pointed to this one, for example after a synchronisation.
 - **A MOF that a node uses can no longer be deleted**, neither by hand nor by the cleanup of the old
@@ -293,6 +296,8 @@ because nobody signs in with a service account. "Do not show again" is remembere
   2.0.0 for an old version. A version that a node still runs is now kept beyond
   `configuration_version_max_keep`.
 - **The return codes of the API are documented** (#93), in `doc/APIv1.md`.
+- **The documentation no longer uses the issue numbers of the previous repository** (#132, #135, thanks
+  to @sarthakshetty94). They sent the reader to unrelated issues.
 
 ## Contributors
 
@@ -301,6 +306,7 @@ Thank you to the contributors of this version:
 - [@Anshieee](https://github.com/Anshieee): #87, #88, #89, #91, #92
 - [@kaz004](https://github.com/kaz004): #96
 - [@MohitXCode](https://github.com/MohitXCode): #73
+- [@sarthakshetty94](https://github.com/sarthakshetty94): #135
 
 ## Impacted files
 
@@ -477,3 +483,21 @@ Thank you to the contributors of this version:
 - `internal/api/powershell_module_test.go`
 - `internal/store/pre_enrolment.go`
 - `internal/store/pre_enrolment_test.go`
+- `cmd/go-dsc-pull/main_test.go`
+- `cmd/go-dsc-pull/shutdown.go`
+- `internal/api/agent_persistent_api.go`
+- `internal/api/agent_rotate_cert_api.go`
+- `internal/api/audit_export_test.go`
+- `internal/api/configuration_model_revert.go`
+- `internal/api/dsc_settings_persistent_rule_test.go`
+- `internal/assets/web/node.js`
+- `internal/dsc/certificate_rotation_test.go`
+- `internal/dsc/module_download.go`
+- `internal/dsc/reregistration_admin_test.go`
+- `internal/dsc/reregistration_policy.go`
+- `internal/service/service_windows_test.go`
+- `internal/store/agent_persistent.go`
+- `internal/store/cert_test.go`
+- `internal/store/dsc_settings.go`
+- `internal/store/dsc_settings_test.go`
+- `internal/store/schema.sql`

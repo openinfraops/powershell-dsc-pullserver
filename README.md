@@ -38,11 +38,11 @@ The REST API under `/api/v1/` is consumed by third-party tools for automation an
 - [Terraform / OpenTofu provider `dscpull`](https://github.com/openinfraops/terraform-provider-dscpull) — declarative provisioning of DSC Pull Server nodes.
 - [Zabbix template](doc/Integrations.md#zabbix-template).
 
-> **API stability.** The API is versioned by its URL prefix (`/api/v1/`). Breaking changes must be recorded in the release note's `API changes` section — see the [release-notes template](doc/release-notes-template.md) — and coordinated with the Terraform provider.
+> **API stability.** The API is versioned by its URL prefix (`/api/v1/`). Breaking changes must be recorded in the release note's `API changes` section — see the [release-notes template](doc/release-notes-template.md) — and coordinated with the Terraform provider. A default that puts the server at risk can change sooner: see the [security exception](doc/Integrations.md#api-versioning--breaking-changes).
 
 ## Roadmap
 
-The planned direction of the project — the delivered releases and the roadmap for what is coming next — is documented in [ROADMAP.md](ROADMAP.md).
+The planned direction of the project — the delivered releases and the roadmap for what is coming next — is documented in [ROADMAP.md](ROADMAP.md). The [release notes](doc/README.md#release-notes) give the changes of each version, the steps of the upgrade and the known issues.
 
 ## Quick Navigation
 
@@ -105,6 +105,7 @@ Thank you to everyone who has contributed to the project:
 - [@ayamzbalie](https://github.com/ayamzbalie)
 - [@kaz004](https://github.com/kaz004)
 - [@MohitXCode](https://github.com/MohitXCode)
+- [@sarthakshetty94](https://github.com/sarthakshetty94)
 
 ## Security
 
