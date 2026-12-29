@@ -114,8 +114,8 @@ func TestMigrate_FreshInstallAppliesBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 7 {
-		t.Fatalf("expected 7 applied migrations (0001 to 0007), got %d", len(applied))
+	if len(applied) != 8 {
+		t.Fatalf("expected 8 applied migrations (0001 to 0008), got %d", len(applied))
 	}
 }
 
@@ -134,8 +134,8 @@ func TestMigrate_LegacyDatabaseStampsBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 7 {
-		t.Fatalf("expected the legacy DB to be stamped at version 1 and then apply 0002 to 0007, got %d rows", len(applied))
+	if len(applied) != 8 {
+		t.Fatalf("expected the legacy DB to be stamped at version 1 and then apply 0002 to 0008, got %d rows", len(applied))
 	}
 	// The ensure-only column must still be present (the baseline was not re-run).
 	var one int

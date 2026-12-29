@@ -27,6 +27,10 @@ Fixes for 2.0.0.
   version, even an old one, or has its name and no link.
 - *Additive:* the `deployment` object of the nodes has `target_commit`, `served_commit` and
   `applied_commit`.
+- *Additive:* `GET /api/v1/configuration_models` accepts `content=0`, which leaves the MOFs out,
+  `limit` and `offset`. With `current=1`, each configuration also has `mof_sha256`. Without a new
+  parameter, the MOFs are still returned. **This will change in the next major version**: use
+  `content=0`, or read one MOF with `/{id}` or `/{id}/download`.
 - `POST /api/v1/agents/{id}/recompile` answers `409` when no configuration repository is set. It
   answered `202` and compiled nothing. The bulk route counts these nodes as failed.
 - *Additive:* `POST /api/v1/scheduler/configuration-repo/stop` stops the synchronisation that is
@@ -66,6 +70,11 @@ See "Windows Deployment Best Practices" in `doc/installation.md`.
 is still served by 2.0.0. It will really be frozen after the update: unfreeze it before if you do
 not want that. The page Deployment rings shows the frozen rings.
 
+**The PowerShell command `Get-DSCPullServerConfiguration` no longer returns the MOFs.** Add
+`-IncludeContent` to a script that reads `mof_file`.
+
+**The first start can take longer on a large database**: migration `0008_v2_0_1_status_indexes`
+creates indexes on the reports. Do not stop the server while it runs.
 Migration `0007_v2_0_1_mof_commit` adds the column `source_commit` to `configuration_model`.
 Migration `0006_v2_0_1` only records the version `2.0.1`. As with every migration,
 the 2.0.0 binary refuses to start on a database upgraded to 2.0.1. **Back up the database before
@@ -115,9 +124,6 @@ See "One configuration per node" in `doc/dscpull/rollout.md`.
 
 - A node removed from the Git repository keeps its last configuration, and still receives it
   ([#64](https://github.com/openinfraops/powershell-dsc-pullserver/issues/64)).
-- `GET /api/v1/configuration_models` returns the content of every version
-  ([#84](https://github.com/openinfraops/powershell-dsc-pullserver/issues/84)). With a long history the answer is
-  very large. The console is not concerned: it does not ask for the content.
 - `GET /health` answers `200` even when the database cannot be reached
   ([#79](https://github.com/openinfraops/powershell-dsc-pullserver/issues/79)). A load balancer has to read
   `status` in the answer, as the Zabbix template does.
@@ -244,6 +250,12 @@ because nobody signs in with a service account. "Do not show again" is remembere
   client. Without a `name`, it also emptied the name of the configuration, and the nodes no longer
   found it: send a new `PUT` to repair such a configuration. The console does not use this route:
   only your own scripts are concerned.
+- **The status of the nodes is computed faster** (#82). The list of the nodes and the dashboard read
+  all the reports, and on SQLite all the MOFs too. On a test database with 200 nodes, 40,000 reports
+  and 4,000 versions of 100 KB, the time went from about 160 ms to 16 ms. The page of a node no
+  longer computes the status of the others. Not measured on SQL Server.
+- **The list of the configurations no longer fills the memory of the server** (#84). The API loaded
+  every MOF before it answered. It now sends them one by one, and `content=0` leaves them out.
 - **Every version of a configuration can be deleted.** `DELETE` answered `500` when another
   version pointed to this one, for example after a synchronisation.
 - **A MOF that a node uses can no longer be deleted**, neither by hand nor by the cleanup of the old
@@ -299,7 +311,10 @@ Thank you to the contributors of this version:
 - `internal/api/agent_bulk_api.go`
 - `internal/api/agent_recompile_api.go`
 - `internal/api/agent_recompile_api_test.go`
+- `internal/api/agent_byid_api.go`
 - `internal/api/configuration_model_api.go`
+- `internal/api/configuration_model_list.go`
+- `internal/api/configuration_model_list_test.go`
 - `internal/api/configuration_model_modules.go`
 - `internal/api/configuration_model_modules_test.go`
 - `internal/api/configuration_model_update_test.go`
@@ -354,6 +369,8 @@ Thank you to the contributors of this version:
 - `internal/store/configuration_model.go`
 - `internal/store/configuration_model_cleanup.go`
 - `internal/store/configuration_model_cleanup_test.go`
+- `internal/store/configuration_model_list.go`
+- `internal/store/configuration_model_list_test.go`
 - `internal/store/rollout_query_count_test.go`
 - `internal/store/configuration_model_sync.go`
 - `internal/store/last_logon_test.go`
@@ -361,11 +378,14 @@ Thank you to the contributors of this version:
 - `internal/store/configuration_model_sync_test.go`
 - `internal/store/configuration_usage_test.go`
 - `internal/store/deployment_status.go`
+- `internal/store/deployment_status_test.go`
 - `internal/store/migrate_out_test.go`
 - `internal/store/migrations/0006_v2_0_1.mssql.sql`
 - `internal/store/migrations/0006_v2_0_1.sqlite.sql`
 - `internal/store/migrations/0007_v2_0_1_mof_commit.mssql.sql`
 - `internal/store/migrations/0007_v2_0_1_mof_commit.sqlite.sql`
+- `internal/store/migrations/0008_v2_0_1_status_indexes.mssql.sql`
+- `internal/store/migrations/0008_v2_0_1_status_indexes.sqlite.sql`
 - `internal/store/migrations_runner.go`
 - `internal/store/migrations_runner_test.go`
 - `internal/store/mof_sha256_test.go`
@@ -390,3 +410,4 @@ Thank you to the contributors of this version:
 - `internal/service/task_stop_test.go`
 - `internal/store/scheduler_history.go`
 - `doc/Audit.md`
+- `powershell/DSCPullServer/DSCPullServer.psm1`
