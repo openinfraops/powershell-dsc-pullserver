@@ -80,33 +80,43 @@ func loadRolloutTickCache(database *sql.DB) (*rolloutTickCache, error) {
 	if c.quarantine, err = quarantineEnabled(database); err != nil {
 		return nil, err
 	}
-
-	rows, err := database.Query(`SELECT agent_id, group_id FROM agent_group_assignments`)
-	if err != nil {
-		return nil, err
+	for _, load := range []func() error{c.loadForcedAssignments, c.loadAgents, c.loadTags, c.loadRules, c.loadConfigNames} {
+		if err := load(); err != nil {
+			return nil, err
+		}
 	}
+	c.resolveAutoGroups()
+	return c, nil
+}
+
+// loadForcedAssignments reads the nodes pinned to a group.
+func (c *rolloutTickCache) loadForcedAssignments() error {
+	rows, err := c.db.Query(`SELECT agent_id, group_id FROM agent_group_assignments`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
 	for rows.Next() {
 		var id string
 		var gid int64
 		if err := rows.Scan(&id, &gid); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		c.forcedGroup[id] = gid
 		c.forcedCount[gid]++
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
+	return rows.Err()
+}
 
-	rows, err = database.Query(`SELECT agent_id, COALESCE(node_name, ''), COALESCE(state, ''), deleted_at, maintenance,
+// loadAgents reads the state of every node, deleted ones included.
+func (c *rolloutTickCache) loadAgents() error {
+	rows, err := c.db.Query(`SELECT agent_id, COALESCE(node_name, ''), COALESCE(state, ''), deleted_at, maintenance,
 		COALESCE(effective_group_id, 0), COALESCE(quarantined, 0), COALESCE(applied_config_checksum, ''),
 		COALESCE(has_error_last_report, 0) FROM agents`)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var id string
 		var a rolloutAgentState
@@ -114,8 +124,7 @@ func loadRolloutTickCache(database *sql.DB) (*rolloutTickCache, error) {
 		var quarantined, hasError int
 		if err := rows.Scan(&id, &a.nodeName, &a.state, &deletedAt, &maintenance,
 			&a.effectiveGroupID, &quarantined, &a.appliedChecksum, &hasError); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		a.deleted = deletedAt != nil
 		a.maintenance = maintenanceTruthy(maintenance)
@@ -124,83 +133,79 @@ func loadRolloutTickCache(database *sql.DB) (*rolloutTickCache, error) {
 		c.agents[id] = a
 		c.agentOrder = append(c.agentOrder, id)
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
+	return rows.Err()
+}
 
-	rows, err = database.Query(`SELECT agent_id, tag_key, tag_value FROM agent_tags`)
+// loadTags reads the tags of every node. A database without the table has no tag.
+func (c *rolloutTickCache) loadTags() error {
+	rows, err := c.db.Query(`SELECT agent_id, tag_key, tag_value FROM agent_tags`)
 	if err != nil {
-		if !isMissingTable(err) {
-			return nil, err
+		if isMissingTable(err) {
+			return nil
 		}
-	} else {
-		for rows.Next() {
-			var id, key, value string
-			if err := rows.Scan(&id, &key, &value); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			if c.tags[id] == nil {
-				c.tags[id] = map[string][]string{}
-			}
-			k := normalizeTagKey(key)
-			c.tags[id][k] = append(c.tags[id][k], value)
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
+		return err
 	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, key, value string
+		if err := rows.Scan(&id, &key, &value); err != nil {
+			return err
+		}
+		if c.tags[id] == nil {
+			c.tags[id] = map[string][]string{}
+		}
+		k := normalizeTagKey(key)
+		c.tags[id][k] = append(c.tags[id][k], value)
+	}
+	return rows.Err()
+}
 
-	rows, err = database.Query(`SELECT r.group_id, g.name, g.position, r.match_on, COALESCE(r.name_pattern, ''),
+// loadRules reads the enabled rules, in the order in which they apply. A database that
+// predates the deployment rings has no rule.
+func (c *rolloutTickCache) loadRules() error {
+	rows, err := c.db.Query(`SELECT r.group_id, g.name, g.position, r.match_on, COALESCE(r.name_pattern, ''),
 		r.tag_key, COALESCE(r.tag_value, '')
 		FROM group_rules r JOIN deployment_groups g ON g.id = r.group_id
 		WHERE r.enabled = 1 ORDER BY g.position ASC, r.priority ASC, r.id ASC`)
 	if err != nil {
-		if !isMissingTable(err) && !isMissingColumn(err) {
-			return nil, err
+		if isMissingTable(err) || isMissingColumn(err) {
+			return nil
 		}
-	} else {
-		for rows.Next() {
-			var r rolloutMembershipRule
-			if err := rows.Scan(&r.groupID, &r.groupName, &r.position, &r.matchOn, &r.namePattern, &r.tagKey, &r.tagValue); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			c.rules = append(c.rules, r)
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
+		return err
 	}
+	defer rows.Close()
+	for rows.Next() {
+		var r rolloutMembershipRule
+		if err := rows.Scan(&r.groupID, &r.groupName, &r.position, &r.matchOn, &r.namePattern, &r.tagKey, &r.tagValue); err != nil {
+			return err
+		}
+		c.rules = append(c.rules, r)
+	}
+	return rows.Err()
+}
 
-	rows, err = database.Query(`SELECT agent_id, configuration_name FROM agent_configurations`)
+// loadConfigNames reads the first configuration linked to each node.
+func (c *rolloutTickCache) loadConfigNames() error {
+	rows, err := c.db.Query(`SELECT agent_id, configuration_name FROM agent_configurations`)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var id, name string
 		if err := rows.Scan(&id, &name); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		if prev, ok := c.configNames[id]; !ok || name < prev {
 			c.configNames[id] = name
 		}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
+	return rows.Err()
+}
 
-	// Resolve membership once for the entire fleet, mirroring
-	// resolveAgentMembershipMode / ruleMatchingGroup / MatchingGroups.
+// resolveAutoGroups resolves membership once for the entire fleet, mirroring
+// resolveAgentMembershipMode / ruleMatchingGroup / MatchingGroups.
+func (c *rolloutTickCache) resolveAutoGroups() {
 	for _, id := range c.agentOrder {
 		if _, forced := c.forcedGroup[id]; forced {
 			continue
@@ -212,7 +217,6 @@ func loadRolloutTickCache(database *sql.DB) (*rolloutTickCache, error) {
 			}
 		}
 	}
-	return c, nil
 }
 
 func maintenanceTruthy(v interface{}) bool {
