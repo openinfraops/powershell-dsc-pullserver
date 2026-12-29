@@ -56,7 +56,7 @@ func InsertAuditIfAbsent(db *sql.DB, driverName string, userEmail, action, targe
 }
 
 // InsertAuditBeforeAfter inserts an audit entry, optionally with the structured
-// before/after value of the changed field (see audit #95 review gap #7). The
+// before/after value of the changed field (see audit review gap #7). The
 // free-text `details` message is always present; before_value/after_value let a
 // reviewer see the old vs. new value without parsing details.
 func InsertAuditBeforeAfter(db *sql.DB, driverName string, userEmail, action, target, details, before, after, ip string) error {

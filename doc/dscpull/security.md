@@ -102,7 +102,7 @@ The rotation endpoint authenticates with the node's **current (old) certificate*
 
 An **already-registered** `agent_id` can register again at the DSC registration endpoint (`PUT /PSDSCPullServer.svc/{node}`) with the registration key and replace the stored certificate thumbprint. This is how a node legitimately rolls its certificate — but it is also exactly how a leaked registration key lets an attacker **take over** an existing node's identity by presenting a different thumbprint (the enrolled thumbprint is the only identity anchor on the pull endpoints).
 
-The re-registration policy (#87) decides whether this is accepted. A new node is **persistent** (`agents.persistent = 1`) by default, and this can be changed with the admin API `PUT /api/v1/agents/{id}/persistent` (admin-only). Every re-registration attempt of a persistent node is gated by the `dsc_settings.reregistration_mode` policy, `deny` by default.
+The re-registration policy decides whether this is accepted. A new node is **persistent** (`agents.persistent = 1`) by default, and this can be changed with the admin API `PUT /api/v1/agents/{id}/persistent` (admin-only). Every re-registration attempt of a persistent node is gated by the `dsc_settings.reregistration_mode` policy, `deny` by default.
 
 An **ephemeral** (non-persistent) node is gated separately by `dsc_settings.ephemeral_reregistration_mode`, which defaults to `approval` on a new install: the new identity is recorded and takes effect once an admin approves it — see [Ephemeral (non-persistent) nodes](#ephemeral-non-persistent-nodes).
 
@@ -112,7 +112,7 @@ An **ephemeral** (non-persistent) node is gated separately by `dsc_settings.ephe
 
 ### Persistent name rule (regex)
 
-In addition to the global `default_persistent` and the per-node override, an operator can set an optional **name rule** in `dsc_settings.persistent_name_regex` (#2): a RE2 regex applied to `agents.node_name` that **marks** a matching node persistent. This lets you protect a **subset** of the fleet by name (e.g. `^prod-`) without pinning each node individually.
+In addition to the global `default_persistent` and the per-node override, an operator can set an optional **name rule** in `dsc_settings.persistent_name_regex`: a RE2 regex applied to `agents.node_name` that **marks** a matching node persistent. This lets you protect a **subset** of the fleet by name (e.g. `^prod-`) without pinning each node individually.
 
 - **Applied at registration**: a **new** node whose name matches the rule is created persistent, in addition to the `default_persistent` default.
 - **Existing nodes**: an admin applies the rule to current non-persistent nodes (dry-run preview then real apply) via `POST /api/v1/dsc/settings/persistent-rule/apply` (admin-only) — or from the **DSC Settings** page ("Preview matched nodes" / "Mark matching non-persistent nodes"). The operation is audited (`agent.persistent_rule_apply`).
@@ -156,7 +156,7 @@ The modes below describe the behaviour at re-registration of a **persistent** no
 | `window` | | **Accept** only if the admin has opened a re-registration window for the node (`agents.reregistration_window_until`, set via the admin API) and it has **not yet elapsed**. Otherwise reject (`403`), **even with the same certificate**. |
 | `allow` | | **Accept** (audited). This is the most permissive mode; the server logs a `WARNING` at startup. |
 
-> An **unknown or empty** `reregistration_mode` is treated as `deny` (fail-closed), so a database created before #87 keeps the safest behaviour. For `ephemeral_reregistration_mode`, it is treated as `approval`. When the state of the node cannot be read (database error), the registration is answered `500` and changes nothing.
+> An **unknown or empty** `reregistration_mode` is treated as `deny` (fail-closed), so a database created before the re-registration policy keeps the safest behaviour. For `ephemeral_reregistration_mode`, it is treated as `approval`. When the state of the node cannot be read (database error), the registration is answered `500` and changes nothing.
 
 > **Double registration with a report server.** A node whose LCM has both a `ConfigurationRepositoryWeb` and a `ReportServerWeb` pointing at the same pull server registers **twice** (`ConfigurationManager == reportserver`): once for the configuration repository and once for the report server. Both carry the same `agent_id` and the same certificate, so the second one is a **same-identity** re-registration, not an identity change. In `deny` mode this is what the `allowed_same_identity` branch accepts (same certificate thumbprint). Note: the two registrations are **not** distinguishable via `RegistrationMessageType` or the source IP (verified by a protocol trace — a real double registration carries the same `RegistrationMessageType` and the same IP), so the **only reliable identity signal is the certificate thumbprint**. `deny` therefore accepts **any** same-thumbprint re-registration (this also covers an LCM restart with an unchanged certificate); a re-registration presenting a **different** thumbprint is the takeover case and is rejected. See [Registration protocol & double registration](protocol-registration.md) for the protocol evidence.
 

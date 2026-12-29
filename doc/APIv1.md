@@ -279,7 +279,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 	- `has_error_last_report=true|false`: filter by last report error status.
 	- `reboot_pending=true|false`: filter by whether the node currently has a reboot pending.
 	- `reboot_loop=true`: filter by whether the node is flagged in a reboot loop.
-	- `persistent=true|false`: filter by whether the node is marked persistent (re-registration policy, #87).
+	- `persistent=true|false`: filter by whether the node is marked persistent (re-registration policy).
 	- `tag=key:value`: filter by tag.
 	- Repeat `tag` multiple times to require all tags with `AND` semantics, for example: `/api/v1/agents?tag=env:prod&tag=role:web`.
 - Response objects may include `tags`, returned as a map of tag keys to arrays of values.
@@ -318,7 +318,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Response includes the `deployment` object (2.0.0-rc3); same fields as under `GET /api/v1/agents`.
 - Response also includes `force_cert_rotation` (boolean) — set when an admin has requested an ASAP certificate renewal.
 - Response includes the derived reboot state of the node (`reboot_pending`, `reboot_pending_since`, `reboot_requested_by`, `reboot_loop`, `reboot_request_count`) — see the same fields under `GET /api/v1/agents`.
-- Response includes the re-registration policy fields (#87):
+- Response includes the re-registration policy fields:
 	- `persistent` (boolean): whether the node is pinned and subject to the re-registration policy.
 	- `reregistration_window_until` (string, optional): the limit (UTC, RFC3339) of an admin-opened re-registration window (`window` mode).
 
@@ -329,13 +329,13 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - **Admin only.** Cancel a pending ASAP certificate-renewal request (clears `agents.force_cert_rotation`).
 
 ### PUT `/api/v1/agents/{id}/persistent`
-- **Admin only.** Mark / unmark a node as **persistent** (sets `agents.persistent`), which subjects it to the re-registration policy (#87).
+- **Admin only.** Mark / unmark a node as **persistent** (sets `agents.persistent`), which subjects it to the re-registration policy.
 - Request body: `{ "persistent": true|false }`.
 - Unmarking (`false`) also clears any open re-registration window on the node.
 - Audited (actor, source IP) with the `agent.persistent` action.
 
 ### POST `/api/v1/agents/{id}/approve-reregistration`
-- **Admin only.** Approve a node's pending re-registration (#87): the node takes the identity it presented, is marked `needs_recompile` and recompiled.
+- **Admin only.** Approve a node's pending re-registration: the node takes the identity it presented, is marked `needs_recompile` and recompiled.
 - Optional body: `{ "certificate_thumbprint": string }`, the certificate being approved. Answers `409` if another one was presented since.
 - The response carries the `agent_id` of the node, which changes when it registered again under a new one.
 - Returns `404` when no re-registration awaits approval.
@@ -347,7 +347,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Audited (actor, source IP) with the `agent.reject_reregistration` action.
 
 ### POST `/api/v1/agents/{id}/reregistration-window`
-- **Admin only.** Open a temporary re-registration window for a persistent node (`window` mode, #87), used to allow a one-off re-registration without permanently switching the policy to `allow`.
+- **Admin only.** Open a temporary re-registration window for a persistent node (`window` mode), used to allow a one-off re-registration without permanently switching the policy to `allow`.
 - Body: `{ "hours": N }` (from now) **or** `{ "until": "RFC3339" }` (absolute limit). Exactly one is required.
 - Sets `agents.reregistration_window_until`; a re-registration is accepted while `now <=` that limit.
 - Returns `400` when the current `dsc_settings.reregistration_mode` is not `window`: a window is only honored in `window` mode, so opening one under any other mode would silently have no effect (the UI hides the action accordingly).
@@ -534,7 +534,7 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 - `persistent_name_regex` (optional, default `""`/`null`) is a RE2 regex applied to `node_name` that **marks** matching nodes persistent (see below). Empty/`null` disables the rule; a non-empty value must be a valid regex (otherwise `400`). Matching is done in Go (RE2, linear-time — no ReDoS).
 
 ### POST `/api/v1/dsc/settings/persistent-rule/apply`
-- **Admin only.** Apply (or preview) the persistent name rule (#2): mark **persistent** (`agents.persistent = 1`) every **non-persistent** node whose `node_name` matches the rule. The rule only **tightens** — it never un-marks a node.
+- **Admin only.** Apply (or preview) the persistent name rule: mark **persistent** (`agents.persistent = 1`) every **non-persistent** node whose `node_name` matches the rule. The rule only **tightens** — it never un-marks a node.
 - Body: `{ "dry_run": boolean, "regex": string }`. Both optional. `regex` defaults to the stored `persistent_name_regex`; `dry_run` (default `false`) only counts matches without writing.
 - Response: `{ "matched": int, "applied": int, "dry_run": boolean }`.
 - Returns `400` when no rule is configured (neither stored nor provided) or the provided regex is invalid.
@@ -547,7 +547,7 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 - Returns `400` when no rule is configured (neither stored nor provided) or the provided regex is invalid.
 - Audited (actor, source IP) with the `agent.non_persistent_rule_apply` action (only when `dry_run` is `false` and at least one node is applied).
 
-> **Scope:** these settings control server-initiated certificate rotation, the re-registration policy, registration validation and the progressive rollout. `certificate_rotation_enabled` (default `false`) turns on the `DSC-certificateRotation: True` response header for nodes whose certificate is inside the renewal window; `certificate_renewal_days` (default `30`) is that window in days before `certificate_notafter`. `reregistration_mode` (default `deny`) gates re-registration of **persistent** nodes (#87), and `ephemeral_reregistration_mode` (default `approval`) gates re-registration of **non-persistent** (ephemeral) nodes. `default_persistent` (default `true`) makes a **newly registered** node persistent by default, and `persistent_name_regex` (optional) marks matching nodes persistent by name. `registration_validation_mode` (default `strict`) rejects a malformed `AgentId`/empty `NodeName` at registration (`lax` accepts but audits). `group_deployment_enabled` (default `false`) turns on gated deployment by group (progressive rollout). See [Re-registration policy](dscpull/security.md#re-registration-policy) and [Configuration](dscpull/configuration.md).
+> **Scope:** these settings control server-initiated certificate rotation, the re-registration policy, registration validation and the progressive rollout. `certificate_rotation_enabled` (default `false`) turns on the `DSC-certificateRotation: True` response header for nodes whose certificate is inside the renewal window; `certificate_renewal_days` (default `30`) is that window in days before `certificate_notafter`. `reregistration_mode` (default `deny`) gates re-registration of **persistent** nodes, and `ephemeral_reregistration_mode` (default `approval`) gates re-registration of **non-persistent** (ephemeral) nodes. `default_persistent` (default `true`) makes a **newly registered** node persistent by default, and `persistent_name_regex` (optional) marks matching nodes persistent by name. `registration_validation_mode` (default `strict`) rejects a malformed `AgentId`/empty `NodeName` at registration (`lax` accepts but audits). `group_deployment_enabled` (default `false`) turns on gated deployment by group (progressive rollout). See [Re-registration policy](dscpull/security.md#re-registration-policy) and [Configuration](dscpull/configuration.md).
 
 ---
 

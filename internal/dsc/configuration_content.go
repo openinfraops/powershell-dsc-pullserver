@@ -112,7 +112,7 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 	hash := sha256.Sum256(data)
 	checksum := hex.EncodeToString(hash[:])
 	recordServed(dbConn, agentId, configName, checksum)
-	// Audit the MOF download by the node (gap #3 of #95): record who pulled
+	// Audit the MOF download by the node (gap #3): record who pulled
 	// what configuration and when.
 	_ = store.InsertAudit(dbConn, config.Current.Database.Driver, NodeActor(agentId), "configuration.download", "configuration_model",
 		fmt.Sprintf("Configuration (MOF) downloaded by node: config_name=%s checksum=%s", configName, checksum),

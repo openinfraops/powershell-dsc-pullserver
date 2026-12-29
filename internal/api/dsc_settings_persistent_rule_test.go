@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestPersistentRuleApplyHandler verifies the "persistent" name rule (#2) via the
+// TestPersistentRuleApplyHandler verifies the "persistent" name rule via the
 // admin endpoint: dry-run (preview without writes) then real application.
 func TestPersistentRuleApplyHandler(t *testing.T) {
 	database := testutil.SetupReregDB(t)
@@ -167,7 +167,7 @@ func TestDscSettingsPut_ValidValidationMode(t *testing.T) {
 	}
 }
 
-// TestNonPersistentRuleApplyHandler verifies the "non-persistent" name rule (#2)
+// TestNonPersistentRuleApplyHandler verifies the "non-persistent" name rule
 // via the admin endpoint: dry-run (preview without writes) then real application.
 func TestNonPersistentRuleApplyHandler(t *testing.T) {
 	database := testutil.SetupReregDB(t)

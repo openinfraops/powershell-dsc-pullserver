@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS agents (
 );
 -- Index on the certificate thumbprint: the DSC middleware compares
 -- certificate_thumbprint = ? (thumbprint already lowercase) on every request,
--- the index avoids a full table scan (issue #73).
+-- the index avoids a full table scan.
 CREATE INDEX IF NOT EXISTS idx_agents_certificate_thumbprint ON agents(certificate_thumbprint);
 -- Migration: add the has_error_last_report column if needed
 -- Only run if the db version is earlier than 0.0.3

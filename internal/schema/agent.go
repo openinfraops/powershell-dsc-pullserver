@@ -57,11 +57,11 @@ type Agent struct {
 	DeletedAt          *string `json:"deleted_at,omitempty"`
 	DeletedBy          *string `json:"deleted_by,omitempty"`
 	// Persistent marks a persistent node subject to the re-registration policy
-	// (#87). Such a node cannot be re-registered without honoring the configured
+	// Such a node cannot be re-registered without honoring the configured
 	// mode (deny/approval/proof/window/allow).
 	Persistent bool `json:"persistent"`
 	// ReregistrationWindowUntil is the upper bound (UTC) of a re-registration
-	// window opened by an admin (window mode of #87).
+	// window opened by an admin (window mode).
 	ReregistrationWindowUntil *string `json:"reregistration_window_until,omitempty"`
 	// Maintenance marks a node frozen by an admin: it keeps its current
 	// configuration but is never assigned a new/updated one (GetDscAction

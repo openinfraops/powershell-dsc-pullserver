@@ -26,7 +26,7 @@ function renderNodeActionBlock() {
             html += '<button id="rotate-cert-btn" class="btn btn-info btn-sm mr-1">Renew certificate</button>';
         }
     }
-    // Persistence policy (#87): mark/unmark a persistent node, and
+    // Persistence policy: mark/unmark a persistent node, and
     // (for a persistent node) open a re-registration window or
     // approve a pending attempt. Admin only.
     if (isAdmin) {
@@ -132,7 +132,7 @@ function awaitsReregApproval(agent) {
     return !!agent.pending_reregistration || String(agent.state || '').toLowerCase() === 'pending_reregistration';
 }
 
-// Info block about the persistence / re-registration policy (#87):
+// Info block about the persistence / re-registration policy:
 // "pending approval" state and open re-registration window.
 function renderReregBlock() {
     if (!state.agent) return '';
@@ -321,7 +321,7 @@ $(document).on('click', '#cancel-rotate-cert-btn', function() {
     });
 });
 
-// Marks the node as persistent (#87): its identity will be protected by the
+// Marks the node as persistent: its identity will be protected by the
 // re-registration policy.
 $(document).on('click', '#mark-persistent-btn', function() {
     const nodeId = getNodeIdFromUrl();
@@ -583,7 +583,7 @@ function fillAgentInfo() {
     }
     $('#agent-thumbprint').text(certExp + daysLeft);
     $('#agent-lastcomm').text(lastComm);
-    // Persistence status (#87): "persistent" = the node's identity is
+    // Persistence status: "persistent" = the node's identity is
     // protected by the re-registration policy.
     if (state.agent.persistent) {
         $('#agent-persistent').text('Yes');

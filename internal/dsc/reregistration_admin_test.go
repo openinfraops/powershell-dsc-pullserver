@@ -22,7 +22,7 @@ func setReregModeExternal(t *testing.T, database *sql.DB, mode string) {
 	}
 }
 
-// --- Integration: admin API (#87) ---
+// --- Integration: admin API ---
 
 func TestAdminSetPersistentHandler(t *testing.T) {
 	database := testutil.SetupReregDB(t)

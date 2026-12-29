@@ -13,7 +13,7 @@ import (
 
 // reregistrationModeDefault is the mode applied to persistent nodes when
 // dsc_settings does not carry one. deny is the safest: no re-registration of a
-// persistent node is accepted without explicit control (#87).
+// persistent node is accepted without explicit control.
 const reregistrationModeDefault = "deny"
 
 // ephemeralReregistrationModeDefault is the mode applied to ephemeral nodes
@@ -29,7 +29,7 @@ const ephemeralReregistrationModeDefault = "approval"
 const reregistrationModeAllow = "allow"
 
 // ReregAction is the verdict of applying the re-registration policy of a
-// persistent node (#87).
+// persistent node.
 type ReregAction int
 
 const (
@@ -58,7 +58,7 @@ type ReregDecision struct {
 }
 
 // ValidReregistrationMode checks that a re-registration policy mode is
-// recognized (#87).
+// recognized.
 func ValidReregistrationMode(mode string) bool {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "deny", "approval", "proof", "window", "allow":
@@ -79,7 +79,7 @@ func ValidRegistrationValidationMode(mode string) bool {
 	return false
 }
 
-// ApplyReregistrationPolicy applies the re-registration policy (#87) to a node,
+// ApplyReregistrationPolicy applies the re-registration policy to a node,
 // persistent or ephemeral. It must be called BEFORE the upsert, so the old
 // thumbprint is read in its pre-modification state.
 //
@@ -212,7 +212,7 @@ func ApplyReregistrationPolicy(database *sql.DB, driver, agentId, nodeName, newT
 	// sensitiveSecurityNotification): only a refused attempt or a failed proof
 	// surfaces one.
 	auditReregistration(database, driver, agentId, nodeName, oldThumb, newThumb, oldRegType, regType, ip, mode, dec.Outcome)
-	// Observability (#87): log the full comparison (stored vs incoming) for every
+	// Observability: log the full comparison (stored vs incoming) for every
 	// gated decision, INCLUDING the ephemeral-allow case that the audit skips, so
 	// a real double registration can be correlated regardless of the mode/audit
 	// rules. Temporary; remove once the trace is validated.

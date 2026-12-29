@@ -127,7 +127,7 @@ func setupReregDB(t *testing.T) *sql.DB {
 	return database
 }
 
-// setReregMode forces the mode of the re-registration policy (#87).
+// setReregMode forces the mode of the re-registration policy.
 func setReregMode(t *testing.T, database *sql.DB, mode string) {
 	t.Helper()
 	if _, err := database.Exec(`UPDATE dsc_settings SET reregistration_mode = ? WHERE id = 1`, mode); err != nil {
@@ -539,7 +539,7 @@ func TestReregPolicy_WindowNoWindowSet(t *testing.T) {
 	}
 }
 
-// --- Integration: RegisterHandler applies the policy (#87) ---
+// --- Integration: RegisterHandler applies the policy ---
 
 func signDSCBody(t *testing.T, body []byte, xmsDate, key string) string {
 	t.Helper()
@@ -751,7 +751,7 @@ func TestRegisterHandler_WindowClosedRejects(t *testing.T) {
 }
 
 // TestGetDscAction_PendingReregBlocksConfig verifies that a node in
-// 'pending_reregistration' does not receive its configuration (#87).
+// 'pending_reregistration' does not receive its configuration.
 func TestGetDscAction_PendingReregBlocksConfig(t *testing.T) {
 	database := testutil.SetupReregDB(t)
 	testutil.SeedPersistentAgent(t, database, "agent-1", "node-1", "OLD", "pending_reregistration", true, nil)

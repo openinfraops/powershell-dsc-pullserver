@@ -83,7 +83,7 @@ func ConfigurationModelRevertHandler(dbConn *sql.DB) http.HandlerFunc {
 			return
 		}
 
-		// 2. Audit (gap #7 of #95): record the active version that was replaced
+		// 2. Audit (gap #7): record the active version that was replaced
 		// (before) and the version promoted to active (after).
 		uploadedBy := currentUserEmail(r, dbConn)
 		_ = store.InsertAuditBeforeAfter(dbConn, config.Current.Database.Driver, uploadedBy, "revert", "configuration_model",

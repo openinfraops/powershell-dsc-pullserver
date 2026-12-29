@@ -367,7 +367,7 @@ func (c *webRouteCtx) registerAgentDetailRoutes() {
 	mux.Handle("DELETE /api/v1/agents/{id}/rotate-certificate", c.jwtAuthMiddleware(c.adminOnly(api.AgentRotateCertificateHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/agents/{id}/restore", c.jwtAuthMiddleware(c.adminOnly(api.RestoreNodeHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/agents/{id}/purge", c.jwtAuthMiddleware(c.adminOnly(api.PurgeNodeHandler(c.dbConn))))
-	// Re-registration of persistent nodes (#87)
+	// Re-registration of persistent nodes
 	mux.Handle("PUT /api/v1/agents/{id}/persistent", c.jwtAuthMiddleware(c.adminOnly(api.SetAgentPersistentHandler(c.dbConn))))
 	mux.Handle("PUT /api/v1/agents/{id}/maintenance", c.jwtAuthMiddleware(c.adminOnly(api.SetAgentMaintenanceHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/agents/{id}/approve-reregistration", c.jwtAuthMiddleware(c.adminOnly(api.ApproveReregistrationHandler(c.dbConn))))
