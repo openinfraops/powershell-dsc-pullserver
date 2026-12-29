@@ -15,7 +15,7 @@ import (
 // graceful Shutdown of all passed servers then returns the eventual listener
 // error, so the calling layer can propagate a non-zero exit code.
 //
-// Issue #72: listener goroutines must no longer call os.Exit, which used to
+// Listener goroutines must no longer call os.Exit, which used to
 // bypass the defers (DB pool close, log flush, CloseSyslog). They now report
 // their error on srvErr; this helper receives it, stops the servers cleanly and
 // returns it.

@@ -114,7 +114,7 @@ DSC nodes (agents). Also stores the node certificate used for client-cert authen
 | reboot_request_count      | INTEGER | Consecutive reports that asked for a reboot. |
 | reboot_loop               | INTEGER | `1` = the node is stuck in a reboot loop. |
 
-Indexes (MSSQL): `idx_agents_state` on `state`; `idx_agents_certificate_thumbprint` on `certificate_thumbprint` (serves the DSC client-cert middleware lookup `WHERE certificate_thumbprint = ?`, issue #73); `idx_agents_effective_group` on `effective_group_id` (v2.0.0); `idx_agents_node_name` on `node_name` (v2.0.0); `idx_agents_agent_id_nocase` (unique, case-insensitive) on `agent_id` (v2.0.0).
+Indexes (MSSQL): `idx_agents_state` on `state`; `idx_agents_certificate_thumbprint` on `certificate_thumbprint` (serves the DSC client-cert middleware lookup `WHERE certificate_thumbprint = ?`); `idx_agents_effective_group` on `effective_group_id` (v2.0.0); `idx_agents_node_name` on `node_name` (v2.0.0); `idx_agents_agent_id_nocase` (unique, case-insensitive) on `agent_id` (v2.0.0).
 
 ### `agent_tags`
 Key/value tags attached to an agent.

@@ -135,7 +135,7 @@ func TestDscSettingsGroupDeploymentEnabled(t *testing.T) {
 }
 
 // TestDscSettingsPersistentNameRegex verifies the round-trip (Get/Save) of the
-// "persistent" name rule (#2): nil (no rule) → value → nil.
+// "persistent" name rule: nil (no rule) → value → nil.
 func TestDscSettingsPersistentNameRegex(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -206,7 +206,7 @@ func TestDscSettingsPersistentNameRegex(t *testing.T) {
 }
 
 // TestDscSettingsNonPersistentNameRegex verifies the round-trip (Get/Save) of the
-// "non-persistent" name rule (#2): nil (no rule) → value → nil.
+// "non-persistent" name rule: nil (no rule) → value → nil.
 func TestDscSettingsNonPersistentNameRegex(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -278,7 +278,7 @@ func TestDscSettingsNonPersistentNameRegex(t *testing.T) {
 
 // TestApplyPersistentNameRule verifies that the name rule marks non-persistent
 // nodes whose name matches as persistent, never unmarks, and that dry_run
-// modifies nothing (#2).
+// modifies nothing.
 func TestApplyPersistentNameRule(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -353,7 +353,7 @@ func TestApplyPersistentNameRule(t *testing.T) {
 
 // TestApplyNonPersistentNameRule verifies that the name rule marks persistent
 // nodes whose name matches as NON-persistent, never marks a node persistent, and
-// that dry_run modifies nothing (#2).
+// that dry_run modifies nothing.
 func TestApplyNonPersistentNameRule(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {

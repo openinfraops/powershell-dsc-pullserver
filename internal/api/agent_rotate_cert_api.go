@@ -41,7 +41,7 @@ func AgentRotateCertificateHandler(dbConn *sql.DB) http.HandlerFunc {
 		}
 
 		// Read the current state so the audit records the before/after value
-		// (gap #4 of #95). A read failure must not silently record 0 as the
+		// (gap #4). A read failure must not silently record 0 as the
 		// "before" value, so fail closed.
 		var current int
 		found, err := store.QueryOptional(database.QueryRow(`SELECT CAST(force_cert_rotation AS INT) FROM agents WHERE agent_id = ?`, agentId), &current)
@@ -74,7 +74,7 @@ func AgentRotateCertificateHandler(dbConn *sql.DB) http.HandlerFunc {
 		}
 		before := fmt.Sprintf("%d", current)
 		after := fmt.Sprintf("%d", value)
-		// Audit the admin-initiated forced certificate rotation (gap #4 of #95).
+		// Audit the admin-initiated forced certificate rotation (gap #4).
 		_ = store.InsertAuditBeforeAfter(database, config.Current.Database.Driver, currentUserEmail(r, database),
 			"agent.cert_rotation", "agent",
 			fmt.Sprintf("Forced certificate rotation for agent %s: %s (force_cert_rotation %s -> %s)", agentId, status, before, after),

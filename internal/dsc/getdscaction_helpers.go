@@ -54,7 +54,7 @@ func resolvePullInputs(w http.ResponseWriter, r *http.Request, database *sql.DB,
 		http.Error(w, "Configuration not found", http.StatusNotFound)
 		return in, false
 	}
-	// A persistent node re-registered in approval mode (#87) awaits admin approval.
+	// A persistent node re-registered in approval mode awaits admin approval.
 	if strings.EqualFold(node.State, "pending_reregistration") {
 		slog.Warn(fmt.Sprintf("[GETDSCACTION-NODE] agentId=%q is pending re-registration approval, configuration not served", agentId))
 		http.Error(w, "Configuration pending approval", http.StatusNotFound)

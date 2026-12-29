@@ -48,7 +48,7 @@ func waitForServiceStatus(t *testing.T, ch <-chan svc.Status, want svc.State) {
 
 // TestExecute_ListenerErrorExitNonZero: runFunc fails on its own (e.g. a
 // listener "port already in use"). Execute must then request shutdown with a
-// non-zero exit code (1) — acceptance #1 of issue #72 on the service side.
+// non-zero exit code (1) — the first acceptance criterion on the service side.
 func TestExecute_ListenerErrorExitNonZero(t *testing.T) {
 	runFunc := func(ctx context.Context) error {
 		return errors.New("listen tcp :8080: bind: address already in use")

@@ -61,7 +61,7 @@ type DscSettingsDTO struct {
 	RolloutConsoleOnly *bool `json:"rollout_console_only"`
 }
 
-// normalizePersistentRegex validates the "persistent" name rule (#2). Returns the
+// normalizePersistentRegex validates the "persistent" name rule. Returns the
 // regex to store (nil if disabled) or an error if the provided regex is invalid.
 // Go regexp uses RE2 (linear time): no ReDoS.
 func normalizePersistentRegex(raw *string) (*string, error) {
@@ -78,7 +78,7 @@ func normalizePersistentRegex(raw *string) (*string, error) {
 	return &trimmed, nil
 }
 
-// normalizeNonPersistentRegex validates the "non-persistent" name rule (#2).
+// normalizeNonPersistentRegex validates the "non-persistent" name rule.
 // Same semantics as normalizePersistentRegex: an empty/blank value disables the
 // rule (nil); an invalid RE2 regex returns an error.
 func normalizeNonPersistentRegex(raw *string) (*string, error) {
@@ -255,14 +255,14 @@ func (f *dscSettingsFlow) validatePut(req *DscSettingsDTO) (regexVal, nonPersist
 		http.Error(f.w, "registration_validation_mode must be one of lax, strict", http.StatusBadRequest)
 		return nil, nil, false
 	}
-	// The "persistent" name rule (#2) must be a valid regex (RE2).
+	// The "persistent" name rule must be a valid regex (RE2).
 	var err error
 	regexVal, err = normalizePersistentRegex(req.PersistentNameRegex)
 	if err != nil {
 		http.Error(f.w, "persistent_name_regex: "+err.Error(), http.StatusBadRequest)
 		return nil, nil, false
 	}
-	// The "non-persistent" name rule (#2) must be a valid regex (RE2).
+	// The "non-persistent" name rule must be a valid regex (RE2).
 	nonPersistRegexVal, err = normalizeNonPersistentRegex(req.NonPersistentNameRegex)
 	if err != nil {
 		http.Error(f.w, "non_persistent_name_regex: "+err.Error(), http.StatusBadRequest)
@@ -423,7 +423,7 @@ func (f *dscSettingsFlow) savePut(req *DscSettingsDTO, current store.DscSettings
 // DscSettingsAPIHandler exposes the DSC settings stored in the database
 // (dsc_settings table) for read/write: certificate renewal activation, window
 // (in days) before expiration, and the re-registration policy for persistent
-// nodes (#87). GET returns the current settings; PUT updates them. Admin only
+// nodes. GET returns the current settings; PUT updates them. Admin only
 // (filtered at the routing level).
 func DscSettingsAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -445,7 +445,7 @@ func DscSettingsAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 	}
 }
 
-// PersistentRuleApplyHandler applies (or tests) the "persistent" name rule (#2):
+// PersistentRuleApplyHandler applies (or tests) the "persistent" name rule:
 // marks as persistent all NON-persistent nodes whose name matches the regex
 // stored in dsc_settings.persistent_name_regex. The rule only hardens â€” it never
 // un-marks a node.
@@ -519,7 +519,7 @@ func PersistentRuleApplyHandler(dbConn *sql.DB) http.HandlerFunc {
 }
 
 // NonPersistentRuleApplyHandler applies (or tests) the "non-persistent" name rule
-// (#2): marks as NON-persistent all persistent nodes whose name matches the regex
+// Marks as NON-persistent all persistent nodes whose name matches the regex
 // stored in dsc_settings.non_persistent_name_regex. The rule only loosens â€” it
 // never marks a node as persistent.
 //

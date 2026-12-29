@@ -383,7 +383,7 @@ func TestMaybeSetCertificateRotationHeader_OutsideWindow(t *testing.T) {
 // certificate rotation is refused (403) when client-certificate validation is
 // disabled: with enable_client_cert_validation=false the node identity cannot be
 // established, so the rotation would be an unauthenticated replacement of a node's
-// certificate (#4).
+// certificate.
 func TestCertificateRotationHandler_MtlsDisabledRejects(t *testing.T) {
 	database := testutil.SetupAgentsDB(t)
 	if err := testutil.SetupDscSettingsDB(database, true); err != nil {
@@ -423,7 +423,7 @@ func TestCertificateRotationHandler_MtlsDisabledRejects(t *testing.T) {
 
 // TestCertificateRotationHandler_AuditsRotation verifies that a successful
 // node-initiated certificate rotation writes an audit entry (actor node:<agent_id>,
-// action agent.certificate_rotation) recording the before/after thumbprint (#4).
+// action agent.certificate_rotation) recording the before/after thumbprint.
 func TestCertificateRotationHandler_AuditsRotation(t *testing.T) {
 	database := testutil.SetupAgentsDB(t)
 	if err := testutil.SetupDscSettingsDB(database, true); err != nil {

@@ -119,7 +119,7 @@ func (f *registerFlow) loadPersistencePolicy() {
 	defaultPersistent := false
 	if settings, sErr := store.GetDscSettings(f.database); sErr == nil {
 		defaultPersistent = settings.DefaultPersistent
-		// "Persistent" name rule (#2): a regex stored in
+		// "Persistent" name rule: a regex stored in
 		// dsc_settings.persistent_name_regex marks as persistent any node whose name
 		// matches. It only hardens. RE2 = linear time, no ReDoS.
 		if settings.PersistentNameRegex != nil && strings.TrimSpace(*settings.PersistentNameRegex) != "" {
@@ -129,7 +129,7 @@ func (f *registerFlow) loadPersistencePolicy() {
 				logs.Warnf("[REGISTER][CONFIG] invalid persistent_name_regex %q ignored: %v", *settings.PersistentNameRegex, rErr)
 			}
 		}
-		// "Non-persistent" name rule (#2): a regex stored in
+		// "Non-persistent" name rule: a regex stored in
 		// dsc_settings.non_persistent_name_regex marks as NON-persistent any node
 		// whose name matches. It only loosens. RE2 = linear time, no ReDoS.
 		if settings.NonPersistentNameRegex != nil && strings.TrimSpace(*settings.NonPersistentNameRegex) != "" {
@@ -169,7 +169,7 @@ func (f *registerFlow) resolveRegistration() bool {
 	f.nodeName, _ = agentInfo["NodeName"].(string)
 	// EFFECTIVE default persistence for a new node: persistent if the global
 	// default_persistent setting is true OR if its name matches the "persistent"
-	// name rule (#2). The "non-persistent" name rule then wins: if the name also
+	// name rule. The "non-persistent" name rule then wins: if the name also
 	// matches it, the node is born NON-persistent. The persistent rule only
 	// hardens (never un-marks), the non-persistent rule only loosens (never
 	// marks as persistent).
@@ -253,7 +253,7 @@ func (f *registerFlow) validateRegistration() bool {
 		http.Error(f.w, "Bad request: "+msg, http.StatusBadRequest)
 		return false
 	}
-	// Observability for the re-registration policy (#87): capture, for EVERY
+	// Observability for the re-registration policy: capture, for EVERY
 	// registration (new enrollment, re-registration, rejected) the incoming
 	// envelope â€” source IP, RegistrationMessageType, thumbprint â€” so we can
 	// correlate a real LCM that registers twice (ConfigurationRepositoryWeb +
@@ -269,7 +269,7 @@ func (f *registerFlow) validateRegistration() bool {
 // ephemeral merge target. It writes a response and returns false when the
 // registration is rejected by policy.
 func (f *registerFlow) applyReregistrationPolicy() bool {
-	// Re-registration policy (#87): the verdict is computed BEFORE the upsert to
+	// Re-registration policy: the verdict is computed BEFORE the upsert to
 	// read the old thumbprint in its pre-modification state. A rejection stops
 	// the registration; a move to 'pending_reregistration' blocks serving the
 	// configuration until an admin approves it.
@@ -624,7 +624,7 @@ func (f *registerFlow) maybeRecompile() {
 // auditAndRespond records the enrollment / re-registration audit entry and writes
 // the RegisterResponse.
 func (f *registerFlow) auditAndRespond() {
-	// Audit the actual enrollment / re-registration (gap #2 of #95): the node
+	// Audit the actual enrollment / re-registration (gap #2): the node
 	// actions are otherwise only recorded as log lines. The identity
 	// overwrite/collision/merge and re-registration policy events are audited
 	// separately by DetectAndAuditIdentityChange.
@@ -704,7 +704,7 @@ func upsertAgent(database *sql.DB, driver, agentId, nodeName, lcmVersion, regist
 	if isNewNode {
 		// A new node is born "persistent" according to the global
 		// dsc_settings.default_persistent setting and/or the "persistent" name rule
-		// (#2/#87). The subsequent re-registration of a persistent node will be
+		// The subsequent re-registration of a persistent node will be
 		// subject to the re-registration policy.
 		persistentVal := 0
 		if persistent {

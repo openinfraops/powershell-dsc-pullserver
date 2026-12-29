@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// TestShutdownServers_ListenerError covers acceptance #1 of issue #72: when a
+// TestShutdownServers_ListenerError covers the first acceptance criterion: when a
 // listener fails (port already in use), shutdownServers returns a non-nil error
 // instead of calling os.Exit, allowing the calling layer to propagate a non-zero
 // exit code after a clean shutdown.
@@ -95,7 +95,7 @@ func TestShutdownServers_GracefulCancel(t *testing.T) {
 	}
 }
 
-// TestMainHasNoOsExitInGoroutines covers acceptance #2 of issue #72: no
+// TestMainHasNoOsExitInGoroutines covers the second acceptance criterion: no
 // goroutine (`go func() {}` block) must call os.Exit. Listener errors must be
 // propagated via srvErr to allow a clean shutdown.
 func TestMainHasNoOsExitInGoroutines(t *testing.T) {
@@ -117,7 +117,7 @@ func TestMainHasNoOsExitInGoroutines(t *testing.T) {
 		depth := strings.Count(lines[i], "{") - strings.Count(lines[i], "}")
 		for j := i; j < len(lines); j++ {
 			if strings.Contains(lines[j], "os.Exit") {
-				t.Fatalf("issue #72: os.Exit call found inside a goroutine at main.go:%d: %s",
+				t.Fatalf("os.Exit call found inside a goroutine at main.go:%d: %s",
 					j+1, strings.TrimSpace(lines[j]))
 			}
 			if j > i {

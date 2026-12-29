@@ -17,7 +17,7 @@ import (
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
-// SetAgentPersistentHandler marks/unmarks a node as persistent (#87).
+// SetAgentPersistentHandler marks/unmarks a node as persistent.
 // PUT /api/v1/agents/{id}/persistent, JSON body {"persistent": true|false}.
 // Admin only (filtered at the route level). The pool is injected at route
 // registration (OPT6/F24).
@@ -79,7 +79,7 @@ func SetAgentPersistentHandler(dbConn *sql.DB) http.HandlerFunc {
 }
 
 // ApproveReregistrationHandler accepts the re-registration that awaits approval
-// (#87): the node takes the identity it presented. An optional body
+// The node takes the identity it presented. An optional body
 // {"certificate_thumbprint": "..."} names the certificate being approved; the
 // request is refused with 409 when another one was presented since. A node put on
 // hold by an earlier version (state 'pending_reregistration') is released.
@@ -223,7 +223,7 @@ func RejectReregistrationHandler(dbConn *sql.DB) http.HandlerFunc {
 }
 
 // SetReregistrationWindowHandler opens a time window for re-registration of a
-// persistent node (#87, window mode).
+// persistent node (window mode).
 // POST /api/v1/agents/{id}/reregistration-window, JSON body
 // {"hours": 4} (duration from now) or {"until": "RFC3339"} (bound).
 // Admin only. The pool is injected at route registration (OPT6/F24).
