@@ -61,7 +61,9 @@ func HealthHandler(dbConn *sql.DB) http.HandlerFunc {
 		resp := healthResponse{Status: "ok", Version: buildinfo.Version}
 		code := http.StatusOK
 
-		ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
+		// Not the context of the request: a probe that leaves early is not an error of the
+		// database, and must not be logged as one.
+		ctx, cancel := context.WithTimeout(context.Background(), healthTimeout)
 		defer cancel()
 		running, err := store.CountRunningSchedulerTasks(ctx, dbConn)
 		resp.DB.Reachable = err == nil
