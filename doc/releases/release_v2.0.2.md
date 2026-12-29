@@ -8,6 +8,10 @@ Fixes for 2.0.1. This note is completed as the changes are merged in the branch 
 
 - **Breaking** (#146). `POST /api/v1/users/{id}/active` now returns `400` when the `active` query parameter is missing, empty, or unrecognized. Send `true` or `1` to activate, or `false` or `0` to deactivate. The words are case-insensitive. Success returns `204`. Attempting to deactivate the last active administrator returns `409`.
 
+## Upgrade
+
+**Check your scripts that call `POST /api/v1/users/{id}/active`** (#146). A script that left `active` out to deactivate an account must now send `active=0`. Without it, the server answers `400` and the account stays active. The console already sends the right value.
+
 ## Changes
 
 ### User activation
@@ -46,7 +50,6 @@ This snapshot must give the same decisions as a live read (#165):
 - `.github/workflows/load.yml`
 - `internal/api/dsc_settings_api.go`
 - `internal/store/rollout_load_test.go`
-- `doc/APIv1.md`
 - `doc/DatabaseSchema.md`
 - `doc/RELEASING.md`
 - `doc/dscpull/rollout.md`
@@ -56,6 +59,7 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/store/mssql_integration_test.go`
 - `internal/store/mssql_login_language_test.go`
 - `doc/installation.md`
+- `doc/Integrations.md`
 - `internal/store/groups.go`
 - `internal/store/rollout.go`
 - `internal/store/rollout_membership_snapshot.go`
