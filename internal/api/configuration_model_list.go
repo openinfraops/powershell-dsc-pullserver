@@ -22,8 +22,8 @@ type configurationSummary struct {
 
 // ListConfigurationModelsHandler answers GET /api/v1/configuration_models.
 //
-// The answer holds the MOF of every version unless content=0. The MOFs are read and
-// sent one at a time: together they can be larger than the memory of the server.
+// The MOFs are returned with content=1 only. They are then read and sent one at a time:
+// together they can be larger than the memory of the server.
 func ListConfigurationModelsHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -52,7 +52,7 @@ func ListConfigurationModelsHandler(dbConn *sql.DB) http.HandlerFunc {
 			internalError(w, r, "configuration_model: list", err)
 			return
 		}
-		if q.Get("content") == "0" {
+		if q.Get("content") != "1" {
 			out := make([]configurationSummary, len(list))
 			for i := range list {
 				out[i].ConfigurationModel = list[i]

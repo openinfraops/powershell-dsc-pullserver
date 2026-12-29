@@ -76,8 +76,8 @@ function Get-DSCPullServerConfiguration {
         throw "Vous devez d'abord appeler Connect-DSCPullServer."
     }
     $uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/configuration_models"
-    if (-not $IncludeContent) {
-        $uri += '?content=0'
+    if ($IncludeContent) {
+        $uri += '?content=1'
     }
     $headers = @{ Authorization = "$($script:DSCPullServerSession.AuthType) $($script:DSCPullServerSession.Token)" }
     Invoke-RestMethod -Uri $uri -Method Get -Headers $headers

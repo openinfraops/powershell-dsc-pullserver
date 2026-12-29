@@ -30,7 +30,7 @@ func setupConfigurationList(t *testing.T) *sql.DB {
 func TestListConfigurations(t *testing.T) {
 	db := setupConfigurationList(t)
 
-	// Without a parameter, the answer is what encoding the whole list gave.
+	// With content=1, the answer is what encoding the whole list gives.
 	list, err := store.ListConfigurationVersions(db, store.ConfigurationListFilter{})
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestListConfigurations(t *testing.T) {
 	if err := json.NewEncoder(&want).Encode(list); err != nil {
 		t.Fatal(err)
 	}
-	w := listConfigurations(db, "")
+	w := listConfigurations(db, "?content=1")
 	if w.Code != http.StatusOK || w.Body.String() != want.String() || w.Header().Get("Content-Type") != "application/json" {
 		t.Errorf("%d %q:\n got %s\nwant %s", w.Code, w.Header().Get("Content-Type"), w.Body, want.String())
 	}
@@ -53,8 +53,11 @@ func TestListConfigurations(t *testing.T) {
 		"?content=0":                           {"web<01>", "dc01"},
 		"?content=0&current=1":                 {"dc01", "web<01>"},
 		"?content=0&limit=1&offset=1":          {"dc01"},
+		"":                                     {"web<01>", "dc01"},
+		"?content=x":                           {"web<01>", "dc01"},
+		"?current=1":                           {"dc01", "web<01>"},
 		"?limit=1":                             {"web<01>"},
-		"?offset=2":                            {},
+		"?content=1&offset=2":                  {},
 		"?content=0&offset=2":                  {},
 		"?content=1&current=1&limit=1":         {"dc01"},
 		"?content=0&current=1&limit=5&offset=": {"dc01", "web<01>"},
@@ -69,7 +72,7 @@ func TestListConfigurations(t *testing.T) {
 		}
 		for i, row := range rows {
 			_, hasMof := row["mof_file"]
-			if row["name"] != names[i] || hasMof == strings.Contains(query, "content=0") || row["mof_sha256"] == nil {
+			if row["name"] != names[i] || hasMof != strings.Contains(query, "content=1") || row["mof_sha256"] == nil {
 				t.Errorf("%s, row %d: %v", query, i, row)
 			}
 		}
@@ -82,14 +85,14 @@ func TestListConfigurations(t *testing.T) {
 	}
 }
 
-// content=0 must not read the MOFs: here, reading one is an error.
+// Without content=1, no MOF is read: here, reading one is an error.
 func TestListConfigurationsWithoutContentReadsNoMOF(t *testing.T) {
 	db := setupConfigurationList(t)
 	testutil.MustExec(t, db, `ALTER TABLE configuration_model RENAME COLUMN mof_file TO gone`)
-	if w := listConfigurations(db, "?content=0"); w.Code != http.StatusOK {
-		t.Errorf("content=0: %d %s", w.Code, w.Body)
+	if w := listConfigurations(db, ""); w.Code != http.StatusOK {
+		t.Errorf("without content: %d %s", w.Code, w.Body)
 	}
-	if w := listConfigurations(db, ""); w.Code != http.StatusInternalServerError {
+	if w := listConfigurations(db, "?content=1"); w.Code != http.StatusInternalServerError {
 		t.Errorf("first MOF not readable: %d, want 500", w.Code)
 	}
 }
@@ -113,6 +116,6 @@ func TestListConfigurationsCutsAnAnswerThatFails(t *testing.T) {
 			t.Errorf("recovered %v, want http.ErrAbortHandler", p)
 		}
 	}()
-	ListConfigurationModelsHandler(db)(brokenAfterFirst{httptest.NewRecorder(), db}, httptest.NewRequest(http.MethodGet, "/api/v1/configuration_models", nil))
+	ListConfigurationModelsHandler(db)(brokenAfterFirst{httptest.NewRecorder(), db}, httptest.NewRequest(http.MethodGet, "/api/v1/configuration_models?content=1", nil))
 	t.Error("the answer looks complete")
 }

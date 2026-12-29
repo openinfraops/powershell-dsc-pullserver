@@ -788,11 +788,11 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 
 ### GET `/api/v1/configuration_models`
 - List all models. Each model object includes `mof_sha256` (2.0.0-rc3), the uppercase SHA-256 of the stored MOF, computed once at publication so the rollout gate and `GetDscAction` do not re-read and re-hash the blob on every evaluation/node poll.
-- **The answer holds the MOF of every version**, in base64 in `mof_file`. It can be very large: use `content=0` when you do not need the MOFs. In the next major version, they will no longer be returned by default.
+- **The MOFs are not returned by default since 2.0.1**: the field `mof_file` is absent. To get one MOF, use `/{id}` or `/{id}/download`.
 - Query params, all optional:
-	- `content=0`: leave `mof_file` out. Everything else is returned. To get one MOF, use `/{id}` or `/{id}/download`.
+	- `content=1`: also return the MOF of each version, in base64 in `mof_file`. The answer can be very large, and every MOF is read from the database: add `current=1` or `limit`.
 	- `current=1`: only the current version of each configuration, in the order of their `id`.
-	- `limit=<n>` (greater than 0) and `offset=<n>`: pagination. Without `limit`, everything is returned.
+	- `limit=<n>` (greater than 0) and `offset=<n>`: pagination. Without `limit`, every version is returned.
 	- `count=1`: only the number of versions, as `{"count": n}`.
 - Without `current=1`, the newest version comes first.
 - If the server fails while it sends the MOFs, it closes the connection before the end: the JSON is then incomplete and cannot be read.

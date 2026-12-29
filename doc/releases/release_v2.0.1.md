@@ -27,10 +27,10 @@ Fixes for 2.0.0.
   version, even an old one, or has its name and no link.
 - *Additive:* the `deployment` object of the nodes has `target_commit`, `served_commit` and
   `applied_commit`.
-- *Additive:* `GET /api/v1/configuration_models` accepts `content=0`, which leaves the MOFs out,
-  `limit` and `offset`. With `current=1`, each configuration also has `mof_sha256`. Without a new
-  parameter, the MOFs are still returned. **This will change in the next major version**: use
-  `content=0`, or read one MOF with `/{id}` or `/{id}/download`.
+- **`GET /api/v1/configuration_models` no longer returns the MOFs by default**: the field `mof_file`
+  is absent, with `current=1` too. Add `content=1` to get it, or read one MOF with `/{id}` or
+  `/{id}/download`. The route also accepts `limit` and `offset`, and `current=1` now gives
+  `mof_sha256`.
 - `POST /api/v1/agents/{id}/recompile` answers `409` when no configuration repository is set. It
   answered `202` and compiled nothing. The bulk route counts these nodes as failed.
 - *Additive:* `POST /api/v1/scheduler/configuration-repo/stop` stops the synchronisation that is
@@ -70,8 +70,10 @@ See "Windows Deployment Best Practices" in `doc/installation.md`.
 is still served by 2.0.0. It will really be frozen after the update: unfreeze it before if you do
 not want that. The page Deployment rings shows the frozen rings.
 
-**The PowerShell command `Get-DSCPullServerConfiguration` no longer returns the MOFs.** Add
-`-IncludeContent` to a script that reads `mof_file`.
+**Check your scripts that list the configurations** (#84). The API answers `200` as before, but
+without the MOFs: a script that reads `mof_file` in the list, for a backup for example, finds
+nothing and gets no error. Add `content=1` to its request, or `-IncludeContent` to the PowerShell
+command `Get-DSCPullServerConfiguration`.
 
 **The first start can take longer on a large database**: migration `0008_v2_0_1_status_indexes`
 creates indexes on the reports. Do not stop the server while it runs.
@@ -254,8 +256,9 @@ because nobody signs in with a service account. "Do not show again" is remembere
   all the reports, and on SQLite all the MOFs too. On a test database with 200 nodes, 40,000 reports
   and 4,000 versions of 100 KB, the time went from about 160 ms to 16 ms. The page of a node no
   longer computes the status of the others. Not measured on SQL Server.
-- **The list of the configurations no longer fills the memory of the server** (#84). The API loaded
-  every MOF before it answered. It now sends them one by one, and `content=0` leaves them out.
+- **The list of the configurations no longer overloads the server** (#84). The API read every version
+  of every MOF, and loaded them all in memory before it answered. Any signed-in user could ask for
+  it. The MOFs are now left out, unless `content=1` asks for them: they are then sent one by one.
 - **Every version of a configuration can be deleted.** `DELETE` answered `500` when another
   version pointed to this one, for example after a synchronisation.
 - **A MOF that a node uses can no longer be deleted**, neither by hand nor by the cleanup of the old
