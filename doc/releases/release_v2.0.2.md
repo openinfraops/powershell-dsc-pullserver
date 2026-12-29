@@ -21,7 +21,7 @@ Fixes for 2.0.1. This note is completed as the changes are merged in the branch 
 
 ### Health of the server
 
-`/health` always answered `200`, even without a database, so a load balancer kept sending requests to a server that could not work. The code now follows the status. The answer also showed the raw error of the database, which can name the server, the database or the account, to anyone. This detail is now only in the log, once a minute at most (#79).
+`/health` always answered `200`, even without a database, so a load balancer kept sending requests to a server that could not work. The code now follows the status, and a database that does not answer within 2 seconds counts as unreachable. The answer also showed the raw error of the database, which can name the server, the database or the account, to anyone. This detail is now only in the log, once a minute at most (#79).
 
 ### User activation
 
@@ -81,6 +81,7 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/testutil/testutil.go`
 - `internal/api/health_api.go`
 - `internal/api/monitoring_test.go`
+- `internal/store/monitoring.go`
 - `contrib/zabbix/zabbix_template.yml`
 - `doc/dscpull/configuration.md`
 - `doc/releases/release_v2.0.2.md`

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -33,6 +34,10 @@ type healthResponse struct {
 	} `json:"workers"`
 }
 
+// healthTimeout is the time given to the database. A database that hangs must give a 503, and
+// not a probe without an answer. Zabbix waits for 3 seconds by default.
+const healthTimeout = 2 * time.Second
+
 // shuttingDown is monitor.ShuttingDown. A variable, because a test cannot reset the state of
 // the process.
 var shuttingDown = monitor.ShuttingDown
@@ -56,7 +61,9 @@ func HealthHandler(dbConn *sql.DB) http.HandlerFunc {
 		resp := healthResponse{Status: "ok", Version: buildinfo.Version}
 		code := http.StatusOK
 
-		running, err := store.CountRunningSchedulerTasks(dbConn)
+		ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
+		defer cancel()
+		running, err := store.CountRunningSchedulerTasks(ctx, dbConn)
 		resp.DB.Reachable = err == nil
 		resp.Workers.RunningTasks = running
 		if err != nil {

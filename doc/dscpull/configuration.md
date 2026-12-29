@@ -209,7 +209,7 @@ Unauthenticated (for load balancers, Zabbix and container health checks). Return
 }
 ```
 
-- `status` is `ok`, `degraded` (database unreachable) or `unavailable` (process shutting down).
+- `status` is `ok`, `degraded` (database unreachable, or no answer from it within 2 seconds) or `unavailable` (process shutting down).
 - The HTTP code is `200` when `status` is `ok`, and `503` otherwise (since 2.0.2; before, it was always `200`). When the server stops, it closes its ports at once: a new probe is usually refused, and does not get a `503`.
 - `db.error` is only there when the database cannot be read, with a fixed text. The log of the server has the detail.
 - `workers.alive` is `false` when the process is shutting down **or** the database is unreachable (single-process model).
