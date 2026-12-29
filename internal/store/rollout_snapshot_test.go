@@ -131,7 +131,9 @@ func checkSnapshotReadError(t *testing.T, db *sql.DB, driver string) {
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
-	cache.checksum("cfg-ok")
+	if _, err := cache.checksum("cfg-ok"); err != nil {
+		t.Fatalf("checksum: %v", err)
+	}
 	closed, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)

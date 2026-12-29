@@ -1507,11 +1507,11 @@ func evaluateGroupGateBodyWithCache(database *sql.DB, driver string, groupID int
 	// A version-scoped force keeps the gate open for the current version, and
 	// also skips the observation soak (F10) so an administrator can expedite.
 	if cur.State == GateStateForcedOpen && cur.ForcedVersion != "" {
-		v := currentGroupVersionWithCache(database, groupID, cache)
-		if v == "" {
-			return gateErrorDecision(groupName, "ring version", errRingVersion), nil
+		var holds bool
+		if holds, cache, err = forceHolds(database, groupID, cur.ForcedVersion, cache); err != nil {
+			return gateErrorDecision(groupName, "ring version", err), nil
 		}
-		if cur.ForcedVersion == v {
+		if holds {
 			return GateDecision{Blocked: false, State: GateStateForcedOpen, GroupName: groupName}, nil
 		}
 	}
@@ -1601,6 +1601,25 @@ func evaluateGroupGateBodyWithCache(database *sql.DB, driver string, groupID int
 		return withoutApprovalWithCache(database, groupID, groupName, cache), nil
 	}
 	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}, nil
+}
+
+// forceHolds reports whether a forced version is still the version of the ring. The version
+// can be published and forced after the snapshot of the pass: the snapshot is taken again
+// before the force is said to be over, and returned for the rest of the evaluation.
+func forceHolds(database *sql.DB, groupID int64, forced string, cache *rolloutTickCache) (bool, *rolloutTickCache, error) {
+	version := currentGroupVersionWithCache(database, groupID, cache)
+	if version != forced && cache != nil {
+		fresh, err := cache.reload()
+		if err != nil {
+			return false, cache, err
+		}
+		cache = fresh
+		version = currentGroupVersionWithCache(database, groupID, cache)
+	}
+	if version == "" {
+		return false, cache, errRingVersion
+	}
+	return version == forced, cache, nil
 }
 
 // approvalDecision returns the decision of a ring that has a manual approval, and
@@ -2501,6 +2520,13 @@ func ensureGroupGateRefreshed(database *sql.DB, driver string, groupID int64, gr
 func ensureGroupGateRefreshedWithCache(database *sql.DB, driver string, groupID int64, groupName, version string, revision int64, cache *rolloutTickCache) (GateDecision, error) {
 	var dec GateDecision
 	for attempt := 0; attempt < gateRefreshAttempts; attempt++ {
+		if attempt > 0 { // an administrator acted during the evaluation: read the fleet again
+			fresh, err := cache.reload()
+			if err != nil {
+				return gateErrorDecision(groupName, "nodes of the ring", err), err
+			}
+			cache = fresh
+		}
 		seen, err := GetGroupGate(database, groupID)
 		if err != nil {
 			return gateErrorDecision(groupName, "group gate", err), err
