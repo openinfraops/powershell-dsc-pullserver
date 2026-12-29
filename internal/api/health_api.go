@@ -30,6 +30,10 @@ type healthResponse struct {
 	} `json:"workers"`
 }
 
+// shuttingDown is monitor.ShuttingDown. A variable, because a test cannot reset the state of
+// the process.
+var shuttingDown = monitor.ShuttingDown
+
 // HealthHandler returns the unauthenticated GET /health endpoint.
 func HealthHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -46,9 +50,9 @@ func HealthHandler(dbConn *sql.DB) http.HandlerFunc {
 		}
 
 		// "Alive" = process not shutting down AND the database is reachable.
-		resp.Workers.Alive = !monitor.ShuttingDown() && resp.DB.Reachable
+		resp.Workers.Alive = !shuttingDown() && resp.DB.Reachable
 		switch {
-		case monitor.ShuttingDown():
+		case shuttingDown():
 			resp.Status = "unavailable"
 		case !resp.DB.Reachable:
 			resp.Status = "degraded"
