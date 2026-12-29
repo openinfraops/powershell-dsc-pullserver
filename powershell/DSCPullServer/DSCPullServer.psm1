@@ -80,20 +80,22 @@ function Get-DSCPullServerConfiguration {
     if (-not $IncludeContent) {
         return Invoke-RestMethod -Uri $uri -Method Get -Headers $headers
     }
-    # The server returns 50 MOFs at most per request.
-    $pageSize = 50
-    $offset = 0
-    $seen = @{}
-    do {
-        $answer = Invoke-RestMethod -Uri "${uri}?content=1&limit=$pageSize&offset=$offset" -Method Get -Headers $headers
-        $page = @($answer | Where-Object { $null -ne $_ })
-        # A version published meanwhile shifts the pages. A server older than 2.0.1 returns
-        # everything each time: the second answer then has nothing new.
-        $new = @($page | Where-Object { -not $seen.ContainsKey([string]$_.id) })
-        foreach ($item in $new) { $seen[[string]$item.id] = $true }
-        $new
-        $offset += $pageSize
-    } while ($page.Count -eq $pageSize -and $new.Count -gt 0)
+    # The list is read once, then each version by its id: pages would shift, and hide some
+    # versions, when the server publishes or deletes others meanwhile.
+    $versions = Invoke-RestMethod -Uri $uri -Method Get -Headers $headers
+    foreach ($version in $versions) {
+        if ($version.PSObject.Properties['mof_file']) {
+            $version # a server older than 2.0.1 returns the MOFs in the list
+            continue
+        }
+        try {
+            Invoke-RestMethod -Uri "$uri/$($version.id)" -Method Get -Headers $headers
+        } catch {
+            # Deleted since the list was read. Any other error stops: a part of the MOFs must
+            # not be taken for all of them.
+            if (-not $_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 404) { throw }
+        }
+    }
 }
 
 function Add-DSCPullServerConfiguration {

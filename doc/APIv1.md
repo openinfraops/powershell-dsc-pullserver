@@ -797,7 +797,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - List all models. Each model object includes `mof_sha256` (2.0.0-rc3), the uppercase SHA-256 of the stored MOF, computed once at publication so the rollout gate and `GetDscAction` do not re-read and re-hash the blob on every evaluation/node poll.
 - **The MOFs are not returned by default since 2.0.1**: the field `mof_file` is absent. To get one MOF, use `/{id}` or `/{id}/download`.
 - Query params, all optional:
-	- `content=1`: also return the MOF of each version, in base64 in `mof_file`. `limit` is then required, **50 at most** (otherwise `400`): read the next versions with `offset`. A version published or deleted between two pages shifts them: compare the `id`.
+	- `content=1`: also return the MOF of each version, in base64 in `mof_file`. `limit` is then required, **50 at most** (otherwise `400`): read the next versions with `offset`. A version published or deleted between two pages shifts them: a page can then repeat versions, or skip some after a deletion. For a complete backup, read the list without `content=1`, then each version with `/{id}`.
 	- `current=1`: only the current version of each configuration, in the order of their name.
 	- `limit=<n>` (greater than 0) and `offset=<n>`: pagination. Without `limit`, every version is returned.
 	- `count=1`: only the number of versions, as `{"count": n}`.

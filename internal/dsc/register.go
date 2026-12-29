@@ -220,8 +220,7 @@ func (f *registerFlow) resolveRegistration() bool {
 	f.certDER = clientCertificateDER(f.r)
 
 	// Check whether NodeName exists with a TEMP AgentId
-	var tempAgentId string
-	err := f.database.QueryRow(`SELECT agent_id FROM agents WHERE LOWER(node_name) = LOWER(?) AND agent_id LIKE 'TEMP-%' AND deleted_at IS NULL`, f.nodeName).Scan(&tempAgentId)
+	tempAgentId, err := store.FindPreEnrolment(f.database, f.nodeName)
 	if !f.isNewNode {
 		// A pre-enrolled entry waits for a node that is not known yet.
 		tempAgentId = ""

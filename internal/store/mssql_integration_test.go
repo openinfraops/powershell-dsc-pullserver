@@ -1301,6 +1301,8 @@ func TestMSSQL_DeploymentStatuses(t *testing.T) {
 	checkDeploymentStatuses(t, mssqlRolloutTestDB(t), "mssql")
 }
 
+func TestMSSQL_FindPreEnrolment(t *testing.T) { checkFindPreEnrolment(t, mssqlRolloutTestDB(t)) }
+
 func TestMSSQL_NodeIdentity(t *testing.T) { checkNodeIdentity(t, mssqlRolloutTestDB(t)) }
 
 func TestMSSQL_RolloutConsoleOnly(t *testing.T) { checkRolloutConsoleOnly(t, mssqlRolloutTestDB(t)) }

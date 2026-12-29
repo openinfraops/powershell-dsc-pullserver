@@ -79,7 +79,7 @@ not want that. The page Deployment rings shows the frozen rings.
 without the MOFs: a script that reads `mof_file` in the list, for a backup for example, finds
 nothing and gets no error. Add `content=1&limit=50` to its request and read the pages with
 `offset`, or add `-IncludeContent` to the PowerShell command `Get-DSCPullServerConfiguration`,
-which reads every page.
+which reads the versions one by one.
 
 **The first start can take longer on a large database**: migration `0008_v2_0_1_status_indexes`
 creates indexes on the reports. Do not stop the server while it runs.
@@ -284,7 +284,8 @@ because nobody signs in with a service account. "Do not show again" is remembere
   longer computes the status of the others. Not measured on SQL Server.
 - **The list of the configurations no longer overloads the server** (#84). The API read every version
   of every MOF, and loaded them all in memory before it answered. Any signed-in user could ask for
-  it. The MOFs are now left out, unless `content=1` asks for them, 50 at most per request.
+  it. The MOFs are now left out, unless `content=1` asks for them, 50 at most per request. A read error
+  on `/{id}` gives `500` instead of `404`.
 - **Every version of a configuration can be deleted.** `DELETE` answered `500` when another
   version pointed to this one, for example after a synchronisation.
 - **A MOF that a node uses can no longer be deleted**, neither by hand nor by the cleanup of the old
@@ -473,3 +474,6 @@ Thank you to the contributors of this version:
 - `scripts/install-windows.ps1`
 - `scripts/update-windows.ps1`
 - `internal/routes/node_lifecycle_test.go`
+- `internal/api/powershell_module_test.go`
+- `internal/store/pre_enrolment.go`
+- `internal/store/pre_enrolment_test.go`

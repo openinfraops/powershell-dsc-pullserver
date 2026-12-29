@@ -403,3 +403,50 @@ func TestRegistration_InternalIDNeverChanges(t *testing.T) {
 	ask("POST", "/api/v1/agents/"+intruderID+"/approve-reregistration", intruderID, "", api.ApproveReregistrationHandler(db))
 	check("registered again with another id", newID, "NEW01", enrolled.Internal)
 }
+
+// With a live node of the same name, the re-registration policy applies, unless the
+// pre-enrolment has the very same name.
+func TestRegistration_PreEnrolmentAndLiveNode(t *testing.T) {
+	const newID = "cccccccc-0000-0000-0000-000000000003"
+	for _, c := range []struct {
+		enrolled, presented string
+		trashed             bool // the live node is in the trash
+		want                int
+	}{
+		{"dc01", "DC01", false, http.StatusForbidden},
+		{"dc01", "dc01", false, http.StatusForbidden},
+		{"dc01", "Dc01", false, http.StatusForbidden},
+		{"DC01", "dc01", false, http.StatusForbidden},
+		{"DC01", "DC01", false, http.StatusOK},
+		{"dc01", "DC01", true, http.StatusOK},
+	} {
+		t.Run(fmt.Sprintf("%s_%s_%v", c.enrolled, c.presented, c.trashed), func(t *testing.T) {
+			db, _, _ := identityLab(t)
+			testutil.MustExec(t, db, `UPDATE dsc_settings SET reregistration_mode = 'deny', ephemeral_reregistration_mode = 'deny' WHERE id = 1`)
+			testutil.MustExec(t, db, `INSERT INTO agents (agent_id, node_name, state) VALUES ('TEMP-old', ?, 'waiting_for_registration')`, c.enrolled)
+			if c.trashed {
+				testutil.MustExec(t, db, `UPDATE agents SET deleted_at = '2026-01-01 00:00:00' WHERE agent_id = ?`, victimID)
+			}
+			if code := (machine{t, db, testutil.GenDSCClientCert(t)}).register(newID, c.presented); code != c.want {
+				t.Errorf("registration = %d, want %d", code, c.want)
+			}
+			var waiting int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = 'TEMP-old'`).Scan(&waiting); err != nil || (waiting == 0) != (c.want == http.StatusOK) {
+				t.Errorf("%d pre-enrolment left (%v)", waiting, err)
+			}
+		})
+	}
+}
+
+// Two pre-enrolments that differ by case: the one with the name presented is used.
+func TestRegistration_ExactPreEnrolmentFirst(t *testing.T) {
+	db, _, first := identityLab(t)
+	testutil.MustExec(t, db, `INSERT INTO agents (agent_id, node_name, state) VALUES ('TEMP-1', 'new01', 'x'), ('TEMP-2', 'NEW01', 'x'), ('TEMP-3', 'New01', 'x')`)
+	if code := first.register(intruderID, "NEW01"); code != http.StatusOK {
+		t.Fatalf("registration = %d", code)
+	}
+	var left string
+	if err := db.QueryRow(`SELECT GROUP_CONCAT(agent_id) FROM (SELECT agent_id FROM agents WHERE agent_id LIKE 'TEMP-%' ORDER BY agent_id)`).Scan(&left); err != nil || left != "TEMP-1,TEMP-3" {
+		t.Errorf("left %q (%v), want TEMP-1,TEMP-3", left, err)
+	}
+}

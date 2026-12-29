@@ -356,6 +356,11 @@ jobs:
         if: runner.os == 'Windows'
         run: go test ./internal/service -run TestProcessTree -v
 
+      # With PowerShell 7 and Windows PowerShell 5.1.
+      - name: Run the PowerShell module test
+        if: runner.os == 'Windows'
+        run: go test ./internal/api -run TestPowerShellModule -v
+
       # Installs, updates and removes a real (never started) service.
       - name: Run install, update and uninstall tests
         if: runner.os == 'Windows'
