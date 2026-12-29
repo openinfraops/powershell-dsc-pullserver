@@ -74,6 +74,46 @@ func checkSnapshotKeepsAForce(t *testing.T, db *sql.DB, driver string) {
 	}
 }
 
+func TestSnapshot_KeepsAnApprovalOfTheSamePass(t *testing.T) {
+	checkSnapshotKeepsAnApproval(t, setupRolloutDB(t), "sqlite")
+}
+
+func TestMSSQL_Snapshot_KeepsAnApprovalOfTheSamePass(t *testing.T) {
+	checkSnapshotKeepsAnApproval(t, mssqlRolloutTestDB(t), "mssql")
+}
+
+// The same for a version published and approved during a pass, on a ring that already had
+// an approval: the ring stays open, and the approval covers the nodes of the new version.
+func checkSnapshotKeepsAnApproval(t *testing.T, db *sql.DB, driver string) {
+	t.Helper()
+	gid := snapshotManualRing(t, db, driver)
+	seedConfig(t, db, "cfg", "v1")
+	rolloutSeedAgent(t, db, "a1", "N1", "cfg", "OLD", "Success")
+	assignAgent(t, db, "a1", gid)
+	approve := func() {
+		if err := ApproveGroupGate(db, driver, gid, "admin", "go"); err != nil {
+			t.Fatalf("approve: %v", err)
+		}
+	}
+	if gate := monitorRing(t, db, driver, gid, approve); gate.State != GateStateOpen {
+		t.Fatalf("state after the approval = %s (%s), want %s", gate.State, gate.BlockingReason, GateStateOpen)
+	}
+
+	gate := monitorRing(t, db, driver, gid, func() {
+		seedConfig(t, db, "cfg", "v2")
+		approve()
+	})
+	if gate.State != GateStateOpen || gate.ApprovedVersion != currentGroupVersion(db, gid) {
+		t.Errorf("state = %s (%s), approved version = %s; want an open ring, approved for its current version", gate.State, gate.BlockingReason, gate.ApprovedVersion)
+	}
+
+	// The approval is only for its version.
+	seedConfig(t, db, "cfg", "v3")
+	if gate := monitorRing(t, db, driver, gid, func() {}); gate.State != GateStateManualWait {
+		t.Errorf("state after a newer version = %s, want %s", gate.State, GateStateManualWait)
+	}
+}
+
 func TestSnapshot_SameVersionAsALiveRead(t *testing.T) {
 	checkSnapshotVersion(t, setupRolloutDB(t), "sqlite")
 }

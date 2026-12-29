@@ -130,6 +130,10 @@ schema shape; to confirm that shape is byte-for-byte what a real v1.16.0
 install writes, run the [recipe](#3-release-candidate-rc-procedure-major--minor)
 on a copy of a production database before cutting the release.
 
+The workflow `load.yml` runs the load tests of the rollout monitor every week, on
+demand, and on the pull requests that change the rollout. Check that its last run is
+green before a release.
+
 A database whose recorded schema version is older than the minimum supported
 source version (v1.16.0) is refused with an explicit "upgrade to the most recent
 v1.16.x release first" message.

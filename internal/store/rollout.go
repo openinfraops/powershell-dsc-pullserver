@@ -656,6 +656,9 @@ func QuarantineEnabled(database *sql.DB) bool {
 	return on
 }
 
+// The batch has no effect since 2.0.2: the monitor refreshes every node at each pass. The
+// setting is kept for the clients of the API.
+//
 // defaultMembershipRefreshBatch is the per-tick membership cache batch used when
 // dsc_settings.rollout_membership_refresh_batch is NULL (legacy database) or
 // invalid. Stored in the database so an operator can tune it live without a
@@ -1579,9 +1582,11 @@ func evaluateGroupGateBodyWithCache(database *sql.DB, driver string, groupID int
 	// that joins the ring does not start the window again.
 	manual := policy.PromotionMode == "manual"
 	if manual && cur.ApprovedVersion != "" {
-		if dec, settled := approvalDecision(database, cur, groupName); settled {
+		dec, settled, fresh := approvalDecision(database, cur, groupName, cache)
+		if settled {
 			return dec, nil
 		}
+		cache = fresh
 	}
 	// FN2/F10 — observation window: a ring with dependencies opens only once they
 	// have continuously satisfied the threshold for observation_minutes. A ring
@@ -1624,12 +1629,12 @@ func forceHolds(database *sql.DB, groupID int64, forced string, cache *rolloutTi
 
 // approvalDecision returns the decision of a ring that has a manual approval, and
 // whether it settles the evaluation: it does not when the approval no longer holds.
-func approvalDecision(database *sql.DB, cur GroupGate, groupName string) (GateDecision, bool) {
-	approval, err := readApproval(database, cur.GroupID, cur.ApprovedVersion)
+func approvalDecision(database *sql.DB, cur GroupGate, groupName string, cache *rolloutTickCache) (GateDecision, bool, *rolloutTickCache) {
+	approval, cache, err := readApprovalWithCache(database, cur.GroupID, cur.ApprovedVersion, cache)
 	if err != nil {
-		return gateErrorDecision(groupName, "approval", err), true
+		return gateErrorDecision(groupName, "approval", err), true, cache
 	}
-	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName, approval: approval}, approval.holds
+	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName, approval: approval}, approval.holds, cache
 }
 
 // observationDecision returns the refusal of a ring that is still in its
@@ -1951,6 +1956,33 @@ func readApproval(database *sql.DB, groupID int64, approvedVersion string) (ring
 	if err != nil {
 		return ringApproval{}, err
 	}
+	return compareApproval(database, groupID, approvedVersion, version, nodes)
+}
+
+// readApprovalWithCache is readApproval on the snapshot of a pass. The ring can change and
+// be approved after the snapshot: when the approval and the snapshot differ, the snapshot is
+// taken again, and returned for the rest of the evaluation.
+func readApprovalWithCache(database *sql.DB, groupID int64, approvedVersion string, cache *rolloutTickCache) (ringApproval, *rolloutTickCache, error) {
+	if cache == nil {
+		a, err := readApproval(database, groupID, approvedVersion)
+		return a, nil, err
+	}
+	version, nodes := cache.ringSnapshot(groupID)
+	a, err := compareApproval(database, groupID, approvedVersion, version, nodes)
+	if err != nil || !a.changed {
+		return a, cache, err
+	}
+	fresh, err := cache.reload()
+	if err != nil {
+		return ringApproval{}, cache, err
+	}
+	version, nodes = fresh.ringSnapshot(groupID)
+	a, err = compareApproval(database, groupID, approvedVersion, version, nodes)
+	return a, fresh, err
+}
+
+// compareApproval compares the stored approval of a ring with its version and its nodes.
+func compareApproval(database *sql.DB, groupID int64, approvedVersion, version string, nodes map[string]string) (ringApproval, error) {
 	var stored string
 	if err := database.QueryRow(`SELECT COALESCE(approved_members, '') FROM group_gate WHERE group_id = ?`, groupID).Scan(&stored); err != nil {
 		return ringApproval{}, err

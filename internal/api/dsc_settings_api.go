@@ -55,7 +55,8 @@ type DscSettingsDTO struct {
 	// the gate.
 	GroupDeploymentPaused *bool `json:"group_deployment_paused"`
 	// RolloutMembershipRefreshBatch is the per-tick membership cache batch the
-	// rollout monitor re-resolves (Partie B.2 config, stored in the database).
+	// rollout monitor re-resolves (Partie B.2 config, stored in the database). It
+	// has no effect since 2.0.2.
 	RolloutMembershipRefreshBatch *int `json:"rollout_membership_refresh_batch"`
 	// RolloutConsoleOnly refuses to release a ring with an API token (#103).
 	RolloutConsoleOnly *bool `json:"rollout_console_only"`
