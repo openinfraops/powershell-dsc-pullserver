@@ -6,9 +6,13 @@ Fixes for 2.0.1. This note is completed as the changes are merged in the branch 
 
 ## API changes
 
-**No API changes** so far.
+- **Breaking** (#146). `POST /api/v1/users/{id}/active` now returns `400` when the `active` query parameter is missing, empty, or unrecognized. Send `true` or `1` to activate, or `false` or `0` to deactivate. The words are case-insensitive. Success returns `204`. Attempting to deactivate the last active administrator returns `409`.
 
 ## Changes
+
+### User activation
+
+Previously, an omitted or mistyped `active` value could deactivate a user and end their console sessions. The server now rejects these requests before changing the account.
 
 ### Tests of the DSC protocol
 
@@ -36,6 +40,9 @@ This snapshot must give the same decisions as a live read (#165):
 
 ## Impacted files
 
+- `internal/api/user_api.go`
+- `internal/api/user_api_active_test.go`
+- `doc/APIv1.md`
 - `.github/workflows/load.yml`
 - `internal/api/dsc_settings_api.go`
 - `internal/store/rollout_load_test.go`
