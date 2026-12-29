@@ -297,6 +297,14 @@ func SetupReregDB(t *testing.T) *sql.DB {
 func SetupReregServerDB(t *testing.T) *sql.DB {
 	t.Helper()
 	database := SetupMigratedDB(t)
+	injectReregServer(t, database, "sqlite")
+	return database
+}
+
+// injectReregServer writes the settings of SetupReregServerDB in a migrated database, and
+// injects it as the shared DB with a minimal app config.
+func injectReregServer(t *testing.T, database *sql.DB, driver string) {
+	t.Helper()
 	t.Cleanup(func() { store.SetShared(nil) })
 	if _, err := database.Exec(`UPDATE dsc_settings SET certificate_rotation_enabled = 0, certificate_renewal_days = 30, legacy_imported = 1, reregistration_mode = 'deny', ephemeral_reregistration_mode = 'allow', registration_validation_mode = 'lax', quarantine_enabled = 0 WHERE id = 1`); err != nil {
 		t.Fatalf("seed dsc_settings: %v", err)
@@ -304,7 +312,7 @@ func SetupReregServerDB(t *testing.T) *sql.DB {
 
 	old := config.Current
 	config.Current = &config.AppConfig{
-		Database:      config.DBConfig{Driver: "sqlite"},
+		Database:      config.DBConfig{Driver: driver},
 		DSCPullServer: config.HTTPConfig{RegistrationKey: "test-registration-key", EnableClientCertValidation: config.Ptr(false)},
 		WebUI:         config.HTTPConfig{TrustedProxies: []string{}},
 	}
@@ -315,7 +323,6 @@ func SetupReregServerDB(t *testing.T) *sql.DB {
 		config.Current = old
 	})
 	store.SetShared(database)
-	return database
 }
 
 // SeedMembershipForTagTest creates the membership/group tables used by the tag

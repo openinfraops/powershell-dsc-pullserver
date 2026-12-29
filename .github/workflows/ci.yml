@@ -425,6 +425,13 @@ jobs:
           MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
         run: go test -v -timeout 300s -run 'TestMSSQL_' ./internal/store/
 
+      # The DSC protocol through the real routes. The job "test" runs the same tests on
+      # SQLite; here they also run on SQL Server.
+      - name: Test the DSC protocol on SQL Server
+        env:
+          MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
+        run: go test -v -timeout 300s -run 'TestDSC(Protocol|Server)_' ./internal/routes/
+
   upgrade-matrix:
     # F32 upgrade matrix. Proves that upgrading a pre-2.0 (v1.16.0 baseline)
     # database to 2.0.0 yields the same schema as a fresh 2.0.0 install, preserves
