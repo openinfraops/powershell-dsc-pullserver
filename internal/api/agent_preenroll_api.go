@@ -20,6 +20,24 @@ import (
 // ptr returns a pointer to a string (utility)
 func ptr(s string) *string { return &s }
 
+// purgeTrashedPreEnrollment deletes the previous pre-enrolment of a node when it is in the
+// trash. The new one has the same agent_id: it would stay in the trash, and the node would
+// register without its tags. It never registered, so there is no history to keep. It writes
+// a response and returns false on an error.
+func purgeTrashedPreEnrollment(w http.ResponseWriter, r *http.Request, database *sql.DB, tempAgentID, nodeName string) bool {
+	driver := config.Current.Database.Driver
+	purged, err := store.PurgeAgent(database, driver, tempAgentID)
+	if err != nil {
+		internalError(w, r, "pre-enrolment: purge the previous one", err)
+		return false
+	}
+	if purged {
+		_ = store.InsertAudit(database, driver, currentUserEmail(r, database), "purge", "agent",
+			"Purged from the trash by a new pre-enrolment: "+tempAgentID+" ("+nodeName+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
+	}
+	return true
+}
+
 // PreEnrollAgentHandler allows pre-registration of an agent with only NodeName
 func PreEnrollAgentHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +83,10 @@ func PreEnrollAgentHandler(dbConn *sql.DB) http.HandlerFunc {
 		h := sha1.New()
 		h.Write([]byte(req.NodeName + "TEMP"))
 		tempAgentId := fmt.Sprintf("TEMP-%x", h.Sum(nil)[:8])
+
+		if !purgeTrashedPreEnrollment(w, r, database, tempAgentId, req.NodeName) {
+			return
+		}
 
 		var err error
 

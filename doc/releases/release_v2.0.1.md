@@ -265,6 +265,9 @@ because nobody signs in with a service account. "Do not show again" is remembere
   the API wrote back every setting, with the value that they had read.
 - **A pre-enrolled node is found whatever the case of its name.** On SQLite, `srv01` pre-enrolled and
   registered as `SRV01` gave two nodes, and the tags stayed on the first one.
+- **A pre-enrolled node that was deleted can be created again.** The API answered `200`, but the node
+  stayed in the trash, and registered later without its tags. A `terraform destroy` followed by an
+  `apply` did this.
 - **The script of `migrate --out` works with `sqlcmd`.** `sqlcmd` turns off `QUOTED_IDENTIFIER`, and SQL
   Server then refuses an index of 2.0.0. The script now turns it on.
 - **The Windows scripts no longer depend on the language of Windows.** They named the group
@@ -469,3 +472,4 @@ Thank you to the contributors of this version:
 - `internal/store/migrate_out.go`
 - `scripts/install-windows.ps1`
 - `scripts/update-windows.ps1`
+- `internal/routes/node_lifecycle_test.go`
