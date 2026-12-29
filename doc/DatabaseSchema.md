@@ -441,7 +441,7 @@ Single-row table (id = 1) holding the DSC server's hot-adjustable settings, modi
 | drift_alert_repeat_minutes | INTEGER | Drift alert repeat delay (nullable). |
 | drift_max_resources_per_report | INTEGER | Per-report resource cap (nullable). |
 | updated_at         | TIMESTAMP | Last update timestamp. |
-| rollout_membership_refresh_batch | INTEGER | Nodes whose cached ring is refreshed per monitor tick (v2.0.0; default 1000). |
+| rollout_membership_refresh_batch | INTEGER | No effect since 2.0.2: the monitor refreshes every node at each pass (v2.0.0; default 1000). |
 | group_deployment_paused | BOOLEAN | Global rollout pause (v2.0.0; default 0). |
 | registration_validation_mode | TEXT | `strict` (fresh install) / `lax` (upgrade) at registration (v2.0.0; default `strict`). |
 | quarantine_enabled  | BOOLEAN   | Master switch for the built-in Quarantine ring (v2.0.0; `1` fresh install, `0` upgrade). |

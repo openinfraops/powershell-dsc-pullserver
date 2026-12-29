@@ -18,11 +18,49 @@ Previously, an omitted or mistyped `active` value could deactivate a user and en
 
 New tests send the requests of a node through the real DSC routes, with a client certificate, and check the whole answer: code, headers and body. They run on SQLite and on SQL Server at each pull request (#151). The registration is the first operation covered. The server itself does not change.
 
+### SQL Server: dates of the certificates with a French login
+
+SQL Server reads a date written as text with the language of the login. With a login whose date format is `dmy`, such as French, the end date of a node certificate was read wrong, without an error: a day after the 12th was ignored, and for the other days the day and the month were swapped. The counters of expired and expiring certificates, the filter "certificates at risk" of the Nodes page and the CSV export were wrong. They no longer depend on the language of the login. The stored dates were right: there is nothing to correct in the database.
+
+`migrate --check` never showed its warning about the date format, because its query failed. It now warns when the login puts the day before the month.
+
+The CI also runs the SQL Server tests with a French login.
+
+### Rollout monitor: one read of the fleet per pass
+
+A pass of the rollout monitor reads the fleet once, with a fixed number of queries, instead of reading each node again for each ring (#163, for #15). Every node is now refreshed at each pass, so the setting `rollout_membership_refresh_batch` has no effect any more. The API still accepts it.
+
+The cost of a pass no longer depends on the number of nodes, also for the rings with an approval. The new workflow `load.yml` checks it on SQLite and SQL Server every week, on demand, and on the pull requests that change the rollout (#15).
+
+This snapshot must give the same decisions as a live read (#165):
+
+- a ring forced open during a pass, for a version published during the same pass, stays open;
+- on SQL Server, the monitor and the API compute the same version for a ring whose nodes have several configurations;
+- a checksum that cannot be read once no longer makes its node look like a node without a configuration.
+
 ## Impacted files
 
 - `internal/api/user_api.go`
 - `internal/api/user_api_active_test.go`
 - `doc/APIv1.md`
+- `.github/workflows/load.yml`
+- `internal/api/dsc_settings_api.go`
+- `internal/store/rollout_load_test.go`
+- `doc/APIv1.md`
+- `doc/DatabaseSchema.md`
+- `doc/RELEASING.md`
+- `doc/dscpull/rollout.md`
+- `internal/api/agent_datatable.go`
+- `internal/api/certificate_dates_test.go`
+- `internal/store/migrate_check.go`
+- `internal/store/mssql_integration_test.go`
+- `internal/store/mssql_login_language_test.go`
+- `doc/installation.md`
+- `internal/store/groups.go`
+- `internal/store/rollout.go`
+- `internal/store/rollout_membership_snapshot.go`
+- `internal/store/rollout_issue15_load_test.go`
+- `internal/store/rollout_snapshot_test.go`
 - `.github/workflows/ci.yml`
 - `internal/routes/dsc_protocol_test.go`
 - `internal/routes/dsc_protocol_register_test.go`

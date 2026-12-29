@@ -656,6 +656,9 @@ func QuarantineEnabled(database *sql.DB) bool {
 	return on
 }
 
+// The batch has no effect since 2.0.2: the monitor refreshes every node at each pass. The
+// setting is kept for the clients of the API.
+//
 // defaultMembershipRefreshBatch is the per-tick membership cache batch used when
 // dsc_settings.rollout_membership_refresh_batch is NULL (legacy database) or
 // invalid. Stored in the database so an operator can tune it live without a
@@ -1443,11 +1446,15 @@ func pullOrphanGate(database *sql.DB) (GateDecision, error) {
 // ring is open only when every upstream ring is also open (not merely satisfied
 // at promotion_percent).
 func evaluateGroupGate(database *sql.DB, groupID int64, groupName string) (GateDecision, error) {
+	return evaluateGroupGateWithCache(database, groupID, groupName, nil)
+}
+
+func evaluateGroupGateWithCache(database *sql.DB, groupID int64, groupName string, cache *rolloutTickCache) (GateDecision, error) {
 	driver := ""
 	if config.Current != nil {
 		driver = config.Current.Database.Driver
 	}
-	return evaluateGroupGateMemo(database, driver, groupID, groupName, map[int64]GateDecision{})
+	return evaluateGroupGateMemoWithCache(database, driver, groupID, groupName, map[int64]GateDecision{}, cache)
 }
 
 // evaluateGroupGateMemo evaluates a ring's gate, recursing on its dependencies
@@ -1457,12 +1464,16 @@ func evaluateGroupGate(database *sql.DB, groupID int64, groupName string) (GateD
 // of rings. The pull path reads the persisted decision, so the extra work
 // is in the monitor only.
 func evaluateGroupGateMemo(database *sql.DB, driver string, groupID int64, groupName string, memo map[int64]GateDecision) (GateDecision, error) {
+	return evaluateGroupGateMemoWithCache(database, driver, groupID, groupName, memo, nil)
+}
+
+func evaluateGroupGateMemoWithCache(database *sql.DB, driver string, groupID int64, groupName string, memo map[int64]GateDecision, cache *rolloutTickCache) (GateDecision, error) {
 	if d, ok := memo[groupID]; ok {
 		return d, nil
 	}
 	memo[groupID] = GateDecision{Blocked: true, State: GateStateError, GroupName: groupName,
 		Reason: fmt.Sprintf("group %q depends on itself through a dependency cycle: remove one of the dependencies", groupName)}
-	d, err := evaluateGroupGateBody(database, driver, groupID, groupName, memo)
+	d, err := evaluateGroupGateBodyWithCache(database, driver, groupID, groupName, memo, cache)
 	if err == nil {
 		memo[groupID] = d
 	}
@@ -1474,6 +1485,10 @@ func evaluateGroupGateMemo(database *sql.DB, driver string, groupID int64, group
 // reason string (e.g. `blocked by upstream "val": blocked by upstream "rec":
 // blocked by "dev": 60 % validated`).
 func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, groupName string, memo map[int64]GateDecision) (GateDecision, error) {
+	return evaluateGroupGateBodyWithCache(database, driver, groupID, groupName, memo, nil)
+}
+
+func evaluateGroupGateBodyWithCache(database *sql.DB, driver string, groupID int64, groupName string, memo map[int64]GateDecision, cache *rolloutTickCache) (GateDecision, error) {
 	policy, err := GetRolloutPolicy(database, groupID)
 	if err != nil {
 		return gateErrorDecision(groupName, "rollout policy", err), nil
@@ -1495,11 +1510,11 @@ func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, group
 	// A version-scoped force keeps the gate open for the current version, and
 	// also skips the observation soak (F10) so an administrator can expedite.
 	if cur.State == GateStateForcedOpen && cur.ForcedVersion != "" {
-		v := currentGroupVersion(database, groupID)
-		if v == "" {
-			return gateErrorDecision(groupName, "ring version", errRingVersion), nil
+		var holds bool
+		if holds, cache, err = forceHolds(database, groupID, cur.ForcedVersion, cache); err != nil {
+			return gateErrorDecision(groupName, "ring version", err), nil
 		}
-		if cur.ForcedVersion == v {
+		if holds {
 			return GateDecision{Blocked: false, State: GateStateForcedOpen, GroupName: groupName}, nil
 		}
 	}
@@ -1553,7 +1568,7 @@ func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, group
 			return GateDecision{Blocked: true, State: GateStateClosed, GroupName: groupName, Reason: reason, Percent: percent}, nil
 		}
 		// FN2/F3: the upstream ring's OWN gate must not be blocked/frozen.
-		upstream, err := evaluateGroupGateMemo(database, driver, depID, depName, memo)
+		upstream, err := evaluateGroupGateMemoWithCache(database, driver, depID, depName, memo, cache)
 		if err != nil {
 			return gateErrorDecision(groupName, "upstream gate "+depName, err), nil
 		}
@@ -1567,9 +1582,11 @@ func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, group
 	// that joins the ring does not start the window again.
 	manual := policy.PromotionMode == "manual"
 	if manual && cur.ApprovedVersion != "" {
-		if dec, settled := approvalDecision(database, cur, groupName); settled {
+		dec, settled, fresh := approvalDecision(database, cur, groupName, cache)
+		if settled {
 			return dec, nil
 		}
+		cache = fresh
 	}
 	// FN2/F10 — observation window: a ring with dependencies opens only once they
 	// have continuously satisfied the threshold for observation_minutes. A ring
@@ -1586,19 +1603,38 @@ func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, group
 	// dependencies are satisfied and not frozen/paused, so an approval never
 	// overrides an unmet dependency, a manual freeze or the global pause (F10).
 	if manual {
-		return withoutApproval(database, groupID, groupName), nil
+		return withoutApprovalWithCache(database, groupID, groupName, cache), nil
 	}
 	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}, nil
 }
 
+// forceHolds reports whether a forced version is still the version of the ring. The version
+// can be published and forced after the snapshot of the pass: the snapshot is taken again
+// before the force is said to be over, and returned for the rest of the evaluation.
+func forceHolds(database *sql.DB, groupID int64, forced string, cache *rolloutTickCache) (bool, *rolloutTickCache, error) {
+	version := currentGroupVersionWithCache(database, groupID, cache)
+	if version != forced && cache != nil {
+		fresh, err := cache.reload()
+		if err != nil {
+			return false, cache, err
+		}
+		cache = fresh
+		version = currentGroupVersionWithCache(database, groupID, cache)
+	}
+	if version == "" {
+		return false, cache, errRingVersion
+	}
+	return version == forced, cache, nil
+}
+
 // approvalDecision returns the decision of a ring that has a manual approval, and
 // whether it settles the evaluation: it does not when the approval no longer holds.
-func approvalDecision(database *sql.DB, cur GroupGate, groupName string) (GateDecision, bool) {
-	approval, err := readApproval(database, cur.GroupID, cur.ApprovedVersion)
+func approvalDecision(database *sql.DB, cur GroupGate, groupName string, cache *rolloutTickCache) (GateDecision, bool, *rolloutTickCache) {
+	approval, cache, err := readApprovalWithCache(database, cur.GroupID, cur.ApprovedVersion, cache)
 	if err != nil {
-		return gateErrorDecision(groupName, "approval", err), true
+		return gateErrorDecision(groupName, "approval", err), true, cache
 	}
-	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName, approval: approval}, approval.holds
+	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName, approval: approval}, approval.holds, cache
 }
 
 // observationDecision returns the refusal of a ring that is still in its
@@ -1736,6 +1772,14 @@ func evaluateOrphanGate(database *sql.DB) (GateDecision, error) {
 // the order in which the members are read. It is empty when the members cannot be
 // read.
 func currentGroupVersion(database *sql.DB, groupID int64) string {
+	return currentGroupVersionWithCache(database, groupID, nil)
+}
+
+func currentGroupVersionWithCache(database *sql.DB, groupID int64, cache *rolloutTickCache) string {
+	if cache != nil {
+		version, _ := cache.ringSnapshot(groupID)
+		return version
+	}
 	version, _, err := ringSnapshot(database, groupID)
 	if err != nil {
 		return ""
@@ -1783,7 +1827,11 @@ const reasonNothingToDeploy = "nothing to deploy: every node already runs this v
 // withoutApproval is the decision of a ready manual ring that no approval covers: it
 // waits for one, unless it has nothing to deploy.
 func withoutApproval(database *sql.DB, groupID int64, groupName string) GateDecision {
-	approval, done, err := nothingToDeploy(database, groupID)
+	return withoutApprovalWithCache(database, groupID, groupName, nil)
+}
+
+func withoutApprovalWithCache(database *sql.DB, groupID int64, groupName string, cache *rolloutTickCache) GateDecision {
+	approval, done, err := nothingToDeployWithCache(database, groupID, cache)
 	if err != nil {
 		return gateErrorDecision(groupName, "nodes of the ring", err)
 	}
@@ -1800,6 +1848,35 @@ func withoutApproval(database *sql.DB, groupID int64, groupName string) GateDeci
 // at its return. A node that never registered, or without a configuration, does not. A
 // node that cannot be read is an error: the ring stays closed.
 func nothingToDeploy(database *sql.DB, groupID int64) (ringApproval, bool, error) {
+	return nothingToDeployWithCache(database, groupID, nil)
+}
+
+func nothingToDeployWithCache(database *sql.DB, groupID int64, cache *rolloutTickCache) (ringApproval, bool, error) {
+	if cache != nil {
+		// The snapshot is taken first: a publication in between makes the nodes late.
+		version, nodes := cache.ringSnapshot(groupID)
+		upToDate := 0
+		for agentID := range nodes {
+			a := cache.agents[agentID]
+			if !agentEnrolled(a.state) {
+				continue
+			}
+			current, err := cache.targetChecksum(agentID)
+			if err != nil {
+				return ringApproval{}, false, err
+			}
+			if current == "" {
+				continue // no configuration
+			}
+			if a.hasErrorLastReport || !strings.EqualFold(a.appliedChecksum, current) ||
+				strings.EqualFold(a.state, "Failure") || strings.EqualFold(a.state, "pending_reregistration") {
+				return ringApproval{}, false, nil
+			}
+			upToDate++
+		}
+		a := ringApproval{holds: true, version: version, members: encodeApprovedMembers(nodes), changed: true, system: true}
+		return a, upToDate > 0, nil
+	}
 	// The snapshot is taken first: a publication in between makes the nodes late.
 	version, nodes, err := ringSnapshot(database, groupID)
 	if err != nil {
@@ -1879,6 +1956,33 @@ func readApproval(database *sql.DB, groupID int64, approvedVersion string) (ring
 	if err != nil {
 		return ringApproval{}, err
 	}
+	return compareApproval(database, groupID, approvedVersion, version, nodes)
+}
+
+// readApprovalWithCache is readApproval on the snapshot of a pass. The ring can change and
+// be approved after the snapshot: when the approval and the snapshot differ, the snapshot is
+// taken again, and returned for the rest of the evaluation.
+func readApprovalWithCache(database *sql.DB, groupID int64, approvedVersion string, cache *rolloutTickCache) (ringApproval, *rolloutTickCache, error) {
+	if cache == nil {
+		a, err := readApproval(database, groupID, approvedVersion)
+		return a, nil, err
+	}
+	version, nodes := cache.ringSnapshot(groupID)
+	a, err := compareApproval(database, groupID, approvedVersion, version, nodes)
+	if err != nil || !a.changed {
+		return a, cache, err
+	}
+	fresh, err := cache.reload()
+	if err != nil {
+		return ringApproval{}, cache, err
+	}
+	version, nodes = fresh.ringSnapshot(groupID)
+	a, err = compareApproval(database, groupID, approvedVersion, version, nodes)
+	return a, fresh, err
+}
+
+// compareApproval compares the stored approval of a ring with its version and its nodes.
+func compareApproval(database *sql.DB, groupID int64, approvedVersion, version string, nodes map[string]string) (ringApproval, error) {
 	var stored string
 	if err := database.QueryRow(`SELECT COALESCE(approved_members, '') FROM group_gate WHERE group_id = ?`, groupID).Scan(&stored); err != nil {
 		return ringApproval{}, err
@@ -1981,8 +2085,24 @@ func snapshotDeploymentWindow(database *sql.DB, driver string, groupID int64, ve
 		_, err = database.Exec(`UPDATE group_gate SET deploying_version = NULL WHERE group_id = ?`, groupID)
 		return err
 	}
-	for _, id := range ids {
-		if _, err := database.Exec(`INSERT INTO ring_deployment_members (group_id, version, agent_id) VALUES (?, ?, ?)`, groupID, version, id); err != nil {
+	// Insert the pinned members in batches: one statement per node makes a
+	// version change cost O(nodes) round-trips, which is what hurts on SQL
+	// Server at fleet scale (issue #15).
+	const windowInsertBatch = 100
+	for start := 0; start < len(ids); start += windowInsertBatch {
+		end := start + windowInsertBatch
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		placeholders := make([]string, 0, len(chunk))
+		args := make([]interface{}, 0, len(chunk)*3)
+		for _, id := range chunk {
+			placeholders = append(placeholders, "(?, ?, ?)")
+			args = append(args, groupID, version, id)
+		}
+		if _, err := database.Exec(`INSERT INTO ring_deployment_members (group_id, version, agent_id) VALUES `+
+			strings.Join(placeholders, ", "), args...); err != nil {
 			return err
 		}
 	}
@@ -2426,13 +2546,24 @@ const gateRefreshAttempts = 3
 // released the ring since the gate was read. Otherwise the ring is evaluated
 // again, so an action taken during a pass is never overwritten.
 func ensureGroupGateRefreshed(database *sql.DB, driver string, groupID int64, groupName, version string, revision int64) (GateDecision, error) {
+	return ensureGroupGateRefreshedWithCache(database, driver, groupID, groupName, version, revision, nil)
+}
+
+func ensureGroupGateRefreshedWithCache(database *sql.DB, driver string, groupID int64, groupName, version string, revision int64, cache *rolloutTickCache) (GateDecision, error) {
 	var dec GateDecision
 	for attempt := 0; attempt < gateRefreshAttempts; attempt++ {
+		if attempt > 0 { // an administrator acted during the evaluation: read the fleet again
+			fresh, err := cache.reload()
+			if err != nil {
+				return gateErrorDecision(groupName, "nodes of the ring", err), err
+			}
+			cache = fresh
+		}
 		seen, err := GetGroupGate(database, groupID)
 		if err != nil {
 			return gateErrorDecision(groupName, "group gate", err), err
 		}
-		dec, err = evaluateGroupGate(database, groupID, groupName)
+		dec, err = evaluateGroupGateWithCache(database, groupID, groupName, cache)
 		if err != nil {
 			return dec, err
 		}
@@ -2683,10 +2814,15 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	if !enabled {
 		return "Rollout monitor: global deploy-by-group switch is off, skipping", nil
 	}
-	// Keep the cached membership (used by the pull path) in sync with the live
-	// rules, bounded to a batch per tick (tunable via the database settings).
-	_, _ = refreshMembershipCache(database, RolloutMembershipRefreshBatch(database))
-	groups, err := ListGroups(database)
+	// Resolve membership and node state ONCE for the whole fleet with a constant
+	// number of queries (issue #15), then reuse it for the cache refresh, group
+	// counts, ring versions and gate evaluations of this tick.
+	cache, err := loadRolloutTickCache(database)
+	if err != nil {
+		return "", err
+	}
+	_, _ = cache.refreshMembershipWrites(database)
+	groups, err := listGroupsWithTickCache(database, cache)
 	if err != nil {
 		return "", err
 	}
@@ -2716,14 +2852,13 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 		prev, _ := GetGroupGate(database, g.ID)
 		// Partie B.1: reconcile the version-scoped deployment window (open on a
 		// version change, close on target/freeze) so the promotion denominator is
-		// stable for the whole roll. currentGroupVersion is O(ring), computed once
-		// per ring per tick (the monitor is allowed to be O(ring); the pull path
-		// must not be).
-		curVersion := currentGroupVersion(database, g.ID)
+		// stable for the whole roll. The ring version is computed from the single
+		// per-tick membership snapshot and memoized per ring.
+		curVersion := currentGroupVersionWithCache(database, g.ID, cache)
 		_ = reconcileDeploymentWindow(database, driver, g.ID, curVersion, prev)
 		// Persist the live decision so the tracking screen / API are consistent
 		// even when no node is currently pulling.
-		dec, err := ensureGroupGateRefreshed(database, driver, g.ID, g.Name, curVersion, revision)
+		dec, err := ensureGroupGateRefreshedWithCache(database, driver, g.ID, g.Name, curVersion, revision, cache)
 		if err != nil {
 			// A single ring failing must not leave the rest of the fleet stale
 			// (R10): record the error and keep refreshing the other rings.
