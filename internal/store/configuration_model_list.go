@@ -16,11 +16,12 @@ type ConfigurationListFilter struct {
 
 // ListConfigurationVersions returns the versions of the configurations without their
 // MOF, which is not read: MofFile is nil. The newest comes first; with CurrentOnly, they
-// are in the order of their id.
+// are in the order of their name: a publication between two pages moves nothing, while it
+// would give a new id to the configuration and hide another one.
 func ListConfigurationVersions(db *sql.DB, f ConfigurationListFilter) ([]schema.ConfigurationModel, error) {
 	query := `SELECT id, name, original_name, previous_id, uploaded_by, mof_sha256, upload_date, last_usage FROM configuration_model`
 	if f.CurrentOnly {
-		query += ` WHERE original_name = name ORDER BY id`
+		query += ` WHERE original_name = name ORDER BY name, id`
 	} else {
 		// Two versions can have the same date: the id keeps the pages stable.
 		query += ` ORDER BY upload_date DESC, id DESC`

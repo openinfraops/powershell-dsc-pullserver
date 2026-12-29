@@ -173,7 +173,13 @@ func RolloutPauseHandler(s *store.RolloutStore) http.HandlerFunc {
 			http.Error(w, "Invalid payload", http.StatusBadRequest)
 			return
 		}
-		if err := s.SetGroupDeploymentPaused(req.Paused); err != nil {
+		if !req.Paused && refuseOutsideConsole(w, r, database) {
+			return
+		}
+		rolloutSwitchesMu.Lock()
+		err := s.SetGroupDeploymentPaused(req.Paused)
+		rolloutSwitchesMu.Unlock()
+		if err != nil {
 			internalError(w, r, "rollout: set pause", err)
 			return
 		}

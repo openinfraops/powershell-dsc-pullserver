@@ -243,6 +243,38 @@ dev ──► rec ──► val ──► prod
 | **Maintenance** | one node | `PUT /api/v1/agents/{id}/maintenance` with `{"maintenance": true, "reason": "..."}` | the node is told that nothing changed, so it keeps what it has, and it is excluded from gate counts. When it asks for its MOF, it gets the version that it runs, never a new one (2.0.1); see [Maintenance of a node](../webui/nodes.md#maintenance-of-a-node) | `agent.maintenance.enter`, `.exit` |
 | **Force assignment** | one node | `PUT /api/v1/agents/{id}/group` | puts the node in a chosen ring (reason required); `group_id: null` returns it to rule-based membership | `group.force.set`, `group.force.clear` |
 
+### Release from the console only (2.0.1)
+
+An API token of an administrator can release a ring like the console. To limit what a leaked token
+can do, turn on **Release the rings from the console only** in the DSC settings page, tab "Deployment
+group management" (`rollout_console_only`). It is **off by default**.
+
+When it is on, a request that comes with an API token, or with a session in an `Authorization`
+header, gets a `403` when it would:
+
+- force, approve or unfreeze a ring, or end the global pause;
+- change the policy of a ring, or remove a dependency;
+- create, change or delete a group or one of its rules;
+- turn off the deployment by group, the quarantine, or this setting;
+- create, change or delete an account, change the SAML settings, or accept a SAML identifier that can
+  change (`saml_allow_mutable_nameid`): with these, a token could open its own session on the console.
+
+Each refusal is written in the audit (`rollout.console_only.refused`). A token can still read, and
+stop a deployment: freeze a ring, start the pause, cancel an approval. An alerting tool can then
+stop a rollout.
+
+> **What it does not prevent.** Scripts and Terraform need to manage the nodes, so a token can still:
+>
+> - change the tags of nodes, or force a node into a ring. **It can move nodes to a ring that is open,
+>   one by one or many at once**, and they then get the version;
+> - put a late node in maintenance or in the trash. The node no longer counts, and the next ring can
+>   open.
+>
+> **To stop everything, use the global pause**: a token cannot end it. Only a ring that was forced open
+> is still served.
+>
+> The setting does not stop a **stolen console session** either: it is a session of the console.
+
 **Precedence at pull time:** force-open and manual freeze win over the global pause; the pause wins over the computed gate state. On a ring whose gate is disabled there is nothing to force: the global pause stops it in every case.
 
 ### Manual promotion approval (2.0.0-rc3)
@@ -324,7 +356,7 @@ detail the "Approve promotion" button is shown only in `manual_wait`, and
 - it must be newer than **twice the monitor interval** (minimum 2 minutes, maximum 120 minutes);
 - a release decision (`open`, `forced_open`) must carry the current **configuration revision**, a global counter increased by every publish, assignment change, deletion or cleanup.
 
-Otherwise the node is treated as blocked until the monitor refreshes the decision. Since 2.0.0-rc4 the gates are also evaluated **as soon as a node registers**, and when a node asks for its configuration while the stored decision, open or closed, carries an older revision or does not exist yet: the request waits for an up-to-date evaluation (5 seconds at most) instead of being refused. Simultaneous requests share one evaluation. If the configuration revision cannot be read, nothing is released. A monitor that stops (crash, long interval) can therefore delay deployments, but cannot release a version.
+Otherwise the node is treated as blocked until the monitor refreshes the decision. Since 2.0.0-rc4 the gates are also evaluated **as soon as a node registers**, enters or leaves maintenance (2.0.1), and when a node asks for its configuration while the stored decision, open or closed, carries an older revision or does not exist yet: the request waits for an up-to-date evaluation (5 seconds at most) instead of being refused. Simultaneous requests share one evaluation. If the configuration revision cannot be read, nothing is released. A monitor that stops (crash, long interval) can therefore delay deployments, but cannot release a version.
 
 ## 8. Settings
 
@@ -332,6 +364,7 @@ Otherwise the node is treated as blocked until the monitor refreshes the decisio
 | --- | --- | --- | --- |
 | `group_deployment_enabled` | database (`dsc_settings`), `GET/PUT /api/v1/dsc/settings` | `false` | Master switch for rings and gates. |
 | `quarantine_enabled` | database (`dsc_settings`) | `1` on fresh install, `0` on upgrade | Master switch for quarantine (see §3). |
+| `rollout_console_only` | database (`dsc_settings`), `GET/PUT /api/v1/dsc/settings` | `false` | Refuses to release a ring with an API token (see §6). |
 | `rollout_monitor_interval_mins` | `config.json`, `dsc_pullserver` | `1` | How often gates are re-evaluated. Also sets the freshness bound (2×, capped at 120). |
 | `rollout_membership_refresh_batch` | database (`dsc_settings`) | `1000` | Nodes whose cached ring is refreshed per monitor tick. |
 | `registration_validation_mode` | database (`dsc_settings`) | `strict` on fresh install, `lax` on upgrade | Related: rejects malformed `AgentId` / empty `NodeName` at registration. |
@@ -365,7 +398,7 @@ The requests and responses are described in the [API v1 reference](../APIv1.md#p
 
 ## 10. Audit, alerts, metrics
 
-- **Audit actions:** `group.create`, `group.update`, `group.delete`, `group.rule.create|update|delete`, `group.force.set|clear`, `group.move`, `group.node.moved`, `group.sync`, `rollout.policy.update`, `rollout.dependency.add|remove`, `rollout.gate.force`, `rollout.gate.manual_freeze`, `rollout.gate.unfreeze`, `rollout.gate.auto_frozen`, `rollout.gate.blocked`, `rollout.gate.approve`, `rollout.gate.unapprove`, `rollout.pause`, `rollout.resume`, `agent.maintenance.enter|exit`.
+- **Audit actions:** `group.create`, `group.update`, `group.delete`, `group.rule.create|update|delete`, `group.force.set|clear`, `group.move`, `group.node.moved`, `group.sync`, `rollout.policy.update`, `rollout.dependency.add|remove`, `rollout.gate.force`, `rollout.gate.manual_freeze`, `rollout.gate.unfreeze`, `rollout.gate.auto_frozen`, `rollout.gate.blocked`, `rollout.gate.approve`, `rollout.gate.unapprove`, `rollout.pause`, `rollout.resume`, `rollout.console_only.refused`, `agent.maintenance.enter|exit`.
 - **Alerts (notification tray):** one alert on the transition of a ring into *blocked* (`rollout.gate.blocked`, medium), an auto-freeze (`rollout.gate.auto_frozen`, high) and a force (`rollout.gate.force`, medium). They are raised on the transition, not on every pull or monitor tick.
 - **Gate history (2.0.0-rc4):** besides the actions of administrators, the history of a ring records `open`, `closed` and `auto_frozen`, with the reason and the actor `system`. A ring that waits for an approval, or whose evaluation failed, is recorded as `closed`. The global pause is only in the audit.
 - **Metrics (`/metrics`):** `dsc_rollout_enabled`, `dsc_rollout_gates` (by state), `dsc_rollout_nodes_total`, `dsc_rollout_nodes_validated`.

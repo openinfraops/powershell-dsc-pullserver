@@ -218,8 +218,13 @@ func GetConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 			return
 		}
 		cm, err := store.GetConfigurationModel(dbConn, id)
-		if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			// Not a 404: a script would take the version for a deleted one, and skip it.
+			internalError(w, r, "configuration_model: read", err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

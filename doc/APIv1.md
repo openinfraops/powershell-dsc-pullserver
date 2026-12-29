@@ -65,6 +65,10 @@ Every route that needs a sign-in can answer `401`, `500` and, with a console ses
 Every route reserved to the administrators answers `403` to the other users. The tables below do
 not repeat them.
 
+When `rollout_console_only` is on (2.0.1, off by default), the routes that release a ring or change
+the groups, their rules, the accounts and the SAML settings answer `403` to an API token and to `Authorization: Bearer`. The
+list is in [Release from the console only](dscpull/rollout.md#release-from-the-console-only-201).
+
 ### `409`: conflict or confirmation
 
 | Route | Reason | How to continue |
@@ -130,7 +134,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `POST /agents/bulk/recompile`, `/bulk/trash`, `/bulk/restore` | `200` | `400` |
 | `PUT /agents/bulk/tags` | `200` | `400`, `409` |
 | **Configurations** | | |
-| `GET /configuration_models` | `200` | `400` when `limit` or `offset` is not valid |
+| `GET /configuration_models` | `200` | `400` when `limit` or `offset` is not valid, or for `content=1` without a `limit` of 50 at most |
 | `GET /configuration_models/{id}`, `/{id}/download` | `200` | `400`, `404` |
 | `GET /configuration_models/{id}/detail` | `200` | `404` |
 | `GET /configuration_models/{id}/diff` | `200` | `400`, `404` |
@@ -279,6 +283,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 	- `tag=key:value`: filter by tag.
 	- Repeat `tag` multiple times to require all tags with `AND` semantics, for example: `/api/v1/agents?tag=env:prod&tag=role:web`.
 - Response objects may include `tags`, returned as a map of tag keys to arrays of values.
+- Response objects include `internal_dsc_id` (string, 2.0.1): a random UUID that identifies the node. It never changes, while `agent_id` does when a pre-enrolled node registers or when a node registers again with another id.
 - Response objects include the derived reboot state of the node:
 	- `reboot_pending` (boolean): whether the node has requested a reboot in its last report.
 	- `reboot_pending_since` (string, optional): timestamp of the first report of the current pending streak.
@@ -302,11 +307,13 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 ### POST `/api/v1/agents/preenroll`
 - **Admin only.** Pre-enroll an agent before its first registration, giving it a temporary `TEMP-*` id and optionally applying initial tags (e.g. `environment`) that the first configuration compile needs.
 - Request body: `{ "node_name": "...", "tags": [ { "key": "...", "value": "..." } ] }`.
+- If a previous pre-enrolment of this node is in the trash, it is purged and the node starts again, with only the tags of the request and a new `internal_dsc_id` (2.0.1).
+- The answer gives the temporary `agent_id` and the `internal_dsc_id` (2.0.1), which the node keeps after its registration.
 - The tags supplied here are audited (actor, source IP, applied tags) with the `preenroll` action.
 - **Nodes cannot self-tag:** the DSC registration endpoint (`RegisterHandler`, `PUT /PSDSCPullServer.svc/{node}`) never parses or stores tags. Only admins, pre-enrollment, and token/policy rules can set tags.
 
 ### GET `/api/v1/agents/{id}`
-- Get agent details.
+- Get agent details, with `internal_dsc_id` (2.0.1) as under `GET /api/v1/agents`.
 - Response may include `tags`, returned as a map of tag keys to arrays of values.
 - Response includes the `deployment` object (2.0.0-rc3); same fields as under `GET /api/v1/agents`.
 - Response also includes `force_cert_rotation` (boolean) — set when an admin has requested an ASAP certificate renewal.
@@ -518,7 +525,7 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 ### PUT `/api/v1/dsc/settings`
 - **Admin only.** Update the DSC settings.
 - Body: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "ephemeral_reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string, "non_persistent_name_regex": string, "drift_enabled": boolean|null, "drift_detection_interval_mins": int|null, "drift_transition_threshold": int|null, "drift_period_hours": int|null, "drift_alert_repeat_minutes": int|null, "drift_max_resources_per_report": int|null, "registration_validation_mode": string, "group_deployment_enabled": boolean }`.
-- Four more fields are accepted: `quarantine_enabled` (boolean), `saml_allow_mutable_nameid` (boolean), `group_deployment_paused` (boolean) and `rollout_membership_refresh_batch` (integer). **When one of them is absent from the body, its current value is kept** (2.0.0-rc3), so a client that does not know them cannot turn quarantine off or lift the global pause by saving other settings.
+- Five more fields are accepted: `quarantine_enabled` (boolean), `saml_allow_mutable_nameid` (boolean), `group_deployment_paused` (boolean), `rollout_membership_refresh_batch` (integer) and `rollout_console_only` (boolean, 2.0.1). **When one of them is absent from the body, its current value is kept** (2.0.0-rc3), so a client that does not know them cannot turn quarantine off or lift the global pause by saving other settings.
 - `certificate_renewal_days` must be `> 0` (otherwise `400`).
 - `reregistration_mode` and `ephemeral_reregistration_mode` must each be one of `deny`, `approval`, `proof`, `window`, `allow` (otherwise `400`).
 - `registration_validation_mode` must be one of `lax`, `strict` (otherwise `400`).
@@ -790,8 +797,8 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - List all models. Each model object includes `mof_sha256` (2.0.0-rc3), the uppercase SHA-256 of the stored MOF, computed once at publication so the rollout gate and `GetDscAction` do not re-read and re-hash the blob on every evaluation/node poll.
 - **The MOFs are not returned by default since 2.0.1**: the field `mof_file` is absent. To get one MOF, use `/{id}` or `/{id}/download`.
 - Query params, all optional:
-	- `content=1`: also return the MOF of each version, in base64 in `mof_file`. The answer can be very large, and every MOF is read from the database: add `current=1` or `limit`.
-	- `current=1`: only the current version of each configuration, in the order of their `id`.
+	- `content=1`: also return the MOF of each version, in base64 in `mof_file`. `limit` is then required, **50 at most** (otherwise `400`): read the next versions with `offset`. A version published or deleted between two pages shifts them: a page can then repeat versions, or skip some after a deletion. For a complete backup, read the list without `content=1`, then each version with `/{id}`.
+	- `current=1`: only the current version of each configuration, in the order of their name.
 	- `limit=<n>` (greater than 0) and `offset=<n>`: pagination. Without `limit`, every version is returned.
 	- `count=1`: only the number of versions, as `{"count": n}`.
 - Without `current=1`, the newest version comes first.

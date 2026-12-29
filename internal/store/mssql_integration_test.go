@@ -266,8 +266,8 @@ func TestMSSQL_0001_0002MigrationsAndAgentIDUniqueIndex(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("rows: %v", err)
 	}
-	if len(versions) != 8 || versions[0] != 1 || versions[1] != 2 || versions[2] != 3 || versions[3] != 4 || versions[4] != 5 || versions[5] != 6 || versions[6] != 7 || versions[7] != 8 {
-		t.Fatalf("schema_migrations versions = %v, want [1 2 3 4 5 6 7 8]", versions)
+	if len(versions) != 10 || versions[0] != 1 || versions[1] != 2 || versions[2] != 3 || versions[3] != 4 || versions[4] != 5 || versions[5] != 6 || versions[6] != 7 || versions[7] != 8 || versions[8] != 9 || versions[9] != 10 {
+		t.Fatalf("schema_migrations versions = %v, want [1 2 3 4 5 6 7 8 9 10]", versions)
 	}
 
 	// The unique index must exist.
@@ -604,16 +604,22 @@ func TestMSSQL_MigrateOutMatchesNormal(t *testing.T) {
 		t.Fatalf("BuildMigrationScript: %v", err)
 	}
 	// A legacy DB is stamped at the baseline (v1) and has v2 (2.0.0), v3
-	// (rc3), v4 (rc4), v5 (rc5) and v6 to v8 (2.0.1) pending.
-	if len(script.Migrations) != 7 || script.Migrations[0].Version != 2 || script.Migrations[1].Version != 3 || script.Migrations[2].Version != 4 || script.Migrations[3].Version != 5 || script.Migrations[4].Version != 6 || script.Migrations[5].Version != 7 || script.Migrations[6].Version != 8 {
-		t.Fatalf("expected migrations 0002 to 0008 to be pending for a legacy DB, got %+v", script.Migrations)
+	// (rc3), v4 (rc4), v5 (rc5) and v6 to v10 (2.0.1) pending.
+	if len(script.Migrations) != 9 || script.Migrations[0].Version != 2 || script.Migrations[1].Version != 3 || script.Migrations[2].Version != 4 || script.Migrations[3].Version != 5 || script.Migrations[4].Version != 6 || script.Migrations[5].Version != 7 || script.Migrations[6].Version != 8 || script.Migrations[7].Version != 9 || script.Migrations[8].Version != 10 {
+		t.Fatalf("expected migrations 0002 to 0010 to be pending for a legacy DB, got %+v", script.Migrations)
 	}
 	// The migration's own SQL relies on a single transaction spanning its GO
 	// batches (an ALTER in an earlier batch is visible to an UPDATE in a later
 	// batch). That is exactly what the runner's execMigration provides — and what
 	// a DBA gets by running the generated script's BEGIN/COMMIT under one sqlcmd
 	// session — so apply the script the way the runner would.
-	if err := execMigration(scripted, "mssql", script.Body); err != nil {
+	// sqlcmd starts its session with QUOTED_IDENTIFIER off: the script must turn it on.
+	const turnOn = "SET QUOTED_IDENTIFIER ON;\nGO\n"
+	refused := execMigration(scripted, "mssql", "SET QUOTED_IDENTIFIER OFF;\nGO\n"+strings.Replace(script.Body, turnOn, "", 1))
+	if refused == nil || !strings.Contains(refused.Error(), "QUOTED_IDENTIFIER") {
+		t.Fatalf("without %q: %v, want a refusal of SQL Server", turnOn, refused)
+	}
+	if err := execMigration(scripted, "mssql", "SET QUOTED_IDENTIFIER OFF;\nGO\n"+script.Body); err != nil {
 		t.Fatalf("play generated script: %v", err)
 	}
 
@@ -1294,6 +1300,12 @@ func TestMSSQL_UsedVersionIsNeverDeleted(t *testing.T) {
 func TestMSSQL_DeploymentStatuses(t *testing.T) {
 	checkDeploymentStatuses(t, mssqlRolloutTestDB(t), "mssql")
 }
+
+func TestMSSQL_FindPreEnrolment(t *testing.T) { checkFindPreEnrolment(t, mssqlRolloutTestDB(t)) }
+
+func TestMSSQL_NodeIdentity(t *testing.T) { checkNodeIdentity(t, mssqlRolloutTestDB(t)) }
+
+func TestMSSQL_RolloutConsoleOnly(t *testing.T) { checkRolloutConsoleOnly(t, mssqlRolloutTestDB(t)) }
 
 func TestMSSQL_ConfigurationList(t *testing.T) {
 	checkConfigurationList(t, mssqlRolloutTestDB(t))

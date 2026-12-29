@@ -166,14 +166,21 @@ func (m samlMetadata) nextCheck(retry time.Duration, failed bool) time.Duration 
 var samlCopyMu sync.Mutex
 
 // keepCopy keeps what was downloaded for the next start, in the hybrid mode, unless
-// something else was installed since the given count.
+// something else was installed since the given count. The other modes delete the copy: the
+// IdP can change while nobody renews it.
 func (m samlMetadata) keepCopy(mode string, installs uint64) {
-	if m.source != SamlSourceURL || mode != config.SAMLMetadataHybrid {
+	if m.source == SamlSourceCopy {
 		return
 	}
 	samlCopyMu.Lock()
 	defer samlCopyMu.Unlock()
 	if samlInstalls() != installs {
+		return
+	}
+	if mode != config.SAMLMetadataHybrid {
+		if err := removeSamlMetadataCopy(); err != nil {
+			slog.Warn("[SAML] The local copy of the IdP metadata could not be deleted: delete it before you use the hybrid mode again", "file", samlMetadataCopyName, "error", err)
+		}
 		return
 	}
 	if err := writeSamlMetadataCopy(samlMetadataCopy{URL: m.url, FetchedAt: m.at, Metadata: string(m.raw)}); err != nil {
@@ -442,6 +449,17 @@ func readSamlMetadataCopy(idpURL string) (*saml.EntityDescriptor, time.Time, err
 	}
 	entity, err := samlsp.ParseMetadata([]byte(c.Metadata))
 	return entity, c.FetchedAt, err
+}
+
+func removeSamlMetadataCopy() error {
+	dir, err := samlConfigDir()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(dir, samlMetadataCopyName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // writeSamlMetadataCopy replaces the file in one step, so a crash never leaves half of it.

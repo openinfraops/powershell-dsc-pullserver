@@ -1,8 +1,11 @@
 package schema
 
 type Agent struct {
-	AgentId  string `json:"agent_id"`
-	NodeName string `json:"node_name"`
+	AgentId string `json:"agent_id"`
+	// InternalDscID never changes, while AgentId does when a pre-enrolled node
+	// registers or when a node registers again with another identity.
+	InternalDscID *string `json:"internal_dsc_id,omitempty"`
+	NodeName      string  `json:"node_name"`
 	// Group is the node's effective deployment group (forced or rule-derived),
 	// nil when the node is not in any group.
 	Group                 *ResolvedGroup      `json:"group,omitempty"`

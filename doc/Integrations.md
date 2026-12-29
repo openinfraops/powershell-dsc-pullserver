@@ -45,19 +45,18 @@ The API is versioned by its URL prefix (`/api/v1/`) — see [API versioning](#ap
 
 | DSC Pull Server | Provider version | API prefix | Compatibility |
 | --- | --- | --- | --- |
-| **v2.0.x** (current: v2.0.1) | **v0.1.0** (planned, not yet released) | `/api/v1` | Compatible with a caveat (see below) |
+| **v2.0.x** (current: v2.0.1) | **v0.1.0** (planned, not yet released) | `/api/v1` | Compatible (see below) |
 
 > **Provider status.** The Terraform provider (`openinfraops/terraform-provider-dscpull`) is still in development: it currently has **no tagged release**. The mapping above references its intended `v0.1.0`. Once the provider is released, this table is the place to pin the tested server ↔ provider pair, and to record any API change that required a coordinated provider update.
 
-### `internal_dsc_id` contract (caveat)
+### `internal_dsc_id` contract
 
 The provider is built around an **immutable node identity**, `internal_dsc_id`, as the Terraform resource ID. `agent_id` is treated as a runtime-only identifier that may change (for example `TEMP-*` → GUID after registration).
 
-- The provider reads `internal_dsc_id` from the agent payloads (`GET /api/v1/agents`, `GET /api/v1/agents/{id}`).
-- **The current server (v2.0.1) does not emit `internal_dsc_id`** in those payloads. Until it does, the provider **falls back to `agent_id`** and emits an explicit warning about this contractual debt.
-- The required server-side change is **additive and non-breaking**: add `internal_dsc_id` to the agent JSON in `GET /api/v1/agents`, `GET /api/v1/agents/{id}`, and ideally `POST /api/v1/agents/preenroll`. See the provider's README for the expected payload shape.
-
-Adding this field restores the stable-identity guarantee without breaking any existing client.
+- **The server gives `internal_dsc_id` since v2.0.1** (#13), in `GET /api/v1/agents`, `GET /api/v1/agents/{id}` and `POST /api/v1/agents/preenroll`. It is a random UUID.
+- It stays the same when a pre-enrolled node registers, and when a node registers again under the same name with another `agent_id`. A node that is purged, then enrolled again, gets a new one.
+- The nodes that existed before the update got theirs during the migration.
+- With an older server, the provider **falls back to `agent_id`** and emits a warning. A resource that was created with `agent_id` keeps it in the Terraform state: check how your version of the provider handles the change before you update the server.
 
 ---
 
@@ -67,7 +66,11 @@ Adding this field restores the stable-identity guarantee without breaking any ex
 - **Additive** changes (new endpoints, new optional JSON fields, new query parameters) are allowed within a major version and do not require a provider change.
 - **Breaking** changes (renaming/removing a field or endpoint, changing a field type or semantics, tightening auth on an endpoint) **must not** be introduced silently within `/api/v1/`.
 
-When a breaking change is unavoidable, it must:
+**Security exception.** A behaviour that puts the server at risk can change within `/api/v1/`, without a new major version. The release note must say it in `API changes` and in `Upgrade`, and a parameter must give the former answer back when that is safe. Used once so far:
+
+- **v2.0.1**, `GET /api/v1/configuration_models` no longer returns `mof_file` by default (#84). One request of any signed-in user made the server read every version of every MOF and load them all in memory. `content=1` returns them, 50 at most per request.
+
+When any other breaking change is unavoidable, it must:
 
 1. Be recorded in the release note's **`API changes`** section (see the [release-note template](release-notes-template.md)).
 2. Bump the API path to a new major version (for example `/api/v2/`) or ship in lockstep with a coordinated provider release.

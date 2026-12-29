@@ -16,8 +16,8 @@ import (
 
 // DscSettingsDTO is the JSON body exchanged with the admin API /api/v1/dsc/settings.
 //
-// The four pointer fields that no single page edits (quarantine, mutable SAML
-// NameID, global pause, refresh batch) keep their current value when a PUT omits
+// The pointer fields from quarantine_enabled on (quarantine, mutable SAML NameID,
+// global pause, refresh batch, console only) keep their current value when a PUT omits
 // them: a client that does not know a field must never reset it.
 type DscSettingsDTO struct {
 	CertificateRotationEnabled  bool    `json:"certificate_rotation_enabled"`
@@ -57,6 +57,8 @@ type DscSettingsDTO struct {
 	// RolloutMembershipRefreshBatch is the per-tick membership cache batch the
 	// rollout monitor re-resolves (Partie B.2 config, stored in the database).
 	RolloutMembershipRefreshBatch *int `json:"rollout_membership_refresh_batch"`
+	// RolloutConsoleOnly refuses to release a ring with an API token (#103).
+	RolloutConsoleOnly *bool `json:"rollout_console_only"`
 }
 
 // normalizePersistentRegex validates the "persistent" name rule (#2). Returns the
@@ -109,6 +111,11 @@ func (f *dscSettingsFlow) handleGet() {
 		http.Error(f.w, "Failed to load DSC settings", http.StatusInternalServerError)
 		return
 	}
+	consoleOnly, err := store.RolloutConsoleOnly(f.db)
+	if err != nil {
+		http.Error(f.w, "Failed to load DSC settings", http.StatusInternalServerError)
+		return
+	}
 	_ = json.NewEncoder(f.w).Encode(DscSettingsDTO{
 		CertificateRotationEnabled:    settings.CertificateRotationEnabled,
 		CertificateRenewalDays:        settings.CertificateRenewalDays,
@@ -129,6 +136,7 @@ func (f *dscSettingsFlow) handleGet() {
 		SamlAllowMutableNameID:        &settings.SamlAllowMutableNameID,
 		GroupDeploymentPaused:         config.Ptr(store.GroupDeploymentPaused(f.db)),
 		RolloutMembershipRefreshBatch: config.Ptr(store.RolloutMembershipRefreshBatch(f.db)),
+		RolloutConsoleOnly:            &consoleOnly,
 	})
 }
 
@@ -142,17 +150,63 @@ func (f *dscSettingsFlow) handlePut() {
 	if !ok {
 		return
 	}
+	// A PUT writes back what it read: another change in between would be lost, and a pause
+	// or a switch turned on by an administrator with it.
+	rolloutSwitchesMu.Lock()
+	defer rolloutSwitchesMu.Unlock()
 	current, err := store.GetDscSettings(f.db)
 	if err != nil {
 		http.Error(f.w, "Failed to load current DSC settings", http.StatusInternalServerError)
 		return
 	}
+	wasPaused, err := store.RolloutPauseSwitch(f.db)
+	if err != nil {
+		http.Error(f.w, "Failed to load current DSC settings", http.StatusInternalServerError)
+		return
+	}
+	wasConsoleOnly, err := store.RolloutConsoleOnly(f.db)
+	if err != nil {
+		http.Error(f.w, "Failed to load current DSC settings", http.StatusInternalServerError)
+		return
+	}
+	if req.GroupDeploymentPaused == nil {
+		req.GroupDeploymentPaused = &wasPaused
+	}
 	f.keepOmitted(&req, current)
+	if req.RolloutConsoleOnly == nil {
+		req.RolloutConsoleOnly = &wasConsoleOnly
+	}
+	// These changes can release a ring, or let a token do it afterwards.
+	releases := (current.GroupDeploymentEnabled && !req.GroupDeploymentEnabled) ||
+		(wasPaused && !*req.GroupDeploymentPaused) || (wasConsoleOnly && !*req.RolloutConsoleOnly) ||
+		(current.QuarantineEnabled && !*req.QuarantineEnabled) ||
+		(!current.SamlAllowMutableNameID && *req.SamlAllowMutableNameID)
+	if releases && refuseOutsideConsole(f.w, f.r, f.db) {
+		return
+	}
 	enabling, ok := f.applyConfirmChecks(&req, current)
 	if !ok {
 		return
 	}
-	f.savePut(&req, current, regexVal, nonPersistRegexVal, enabling)
+	if !f.saveConsoleOnly(wasConsoleOnly, *req.RolloutConsoleOnly) {
+		return
+	}
+	f.savePut(&req, current, wasPaused, regexVal, nonPersistRegexVal, enabling)
+}
+
+// saveConsoleOnly writes and audits the setting rollout_console_only when it changes. It
+// writes a response and returns false on an error.
+func (f *dscSettingsFlow) saveConsoleOnly(was, on bool) bool {
+	if was == on {
+		return true
+	}
+	if err := store.SetRolloutConsoleOnly(f.db, on); err != nil {
+		http.Error(f.w, "Failed to save DSC settings", http.StatusInternalServerError)
+		return false
+	}
+	_ = store.InsertAudit(f.db, config.Current.Database.Driver, currentUserEmail(f.r, f.db), "settings.update", "dsc_settings",
+		fmt.Sprintf("rollout_console_only set to %v", on), auth.ClientIP(f.r, config.Current.WebUI.TrustedProxies))
+	return true
 }
 
 // keepOmitted fills the fields absent from the request with their current value.
@@ -162,9 +216,6 @@ func (f *dscSettingsFlow) keepOmitted(req *DscSettingsDTO, current store.DscSett
 	}
 	if req.SamlAllowMutableNameID == nil {
 		req.SamlAllowMutableNameID = &current.SamlAllowMutableNameID
-	}
-	if req.GroupDeploymentPaused == nil {
-		req.GroupDeploymentPaused = config.Ptr(store.GroupDeploymentPaused(f.db))
 	}
 	if req.RolloutMembershipRefreshBatch == nil {
 		req.RolloutMembershipRefreshBatch = config.Ptr(store.RolloutMembershipRefreshBatch(f.db))
@@ -300,7 +351,7 @@ func (f *dscSettingsFlow) applyConfirmChecks(req *DscSettingsDTO, current store.
 // savePut persists the settings, recomputes membership when the quarantine
 // switch was just enabled, writes the audit entries and the global rollout
 // pause/refresh-batch, then encodes the echoed request.
-func (f *dscSettingsFlow) savePut(req *DscSettingsDTO, current store.DscSettings, regexVal, nonPersistRegexVal *string, enabling bool) {
+func (f *dscSettingsFlow) savePut(req *DscSettingsDTO, current store.DscSettings, wasPaused bool, regexVal, nonPersistRegexVal *string, enabling bool) {
 	database := f.db
 	driver := config.Current.Database.Driver
 	if err := store.SaveDscSettings(database, driver, store.DscSettings{
@@ -356,9 +407,11 @@ func (f *dscSettingsFlow) savePut(req *DscSettingsDTO, current store.DscSettings
 	// Partie B.2: persist the global pause and the membership refresh batch
 	// directly (they are NOT part of the DscSettings struct/column list, so
 	// they are updated via their own dedicated setters).
-	if err := store.SetGroupDeploymentPaused(database, driver, *req.GroupDeploymentPaused); err != nil {
-		http.Error(f.w, "Failed to save rollout pause", http.StatusInternalServerError)
-		return
+	if *req.GroupDeploymentPaused != wasPaused {
+		if err := store.SetGroupDeploymentPaused(database, driver, *req.GroupDeploymentPaused); err != nil {
+			http.Error(f.w, "Failed to save rollout pause", http.StatusInternalServerError)
+			return
+		}
 	}
 	if err := store.SetRolloutMembershipRefreshBatch(database, driver, *req.RolloutMembershipRefreshBatch); err != nil {
 		http.Error(f.w, "Failed to save membership refresh batch", http.StatusInternalServerError)

@@ -103,6 +103,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Rollout gate unfrozen (admin)                       | `rollout.gate.unfreeze`                | `group`              |
 | Rollout policy or dependency changed (admin)        | `rollout.policy.update` / `rollout.dependency.add` / `rollout.dependency.remove` | `group` |
 | Global rollout pause (admin)                        | `rollout.pause` / `rollout.resume`     | `deployment`         |
+| Request refused, reserved to the console (2.0.1)    | `rollout.console_only.refused`         | `deployment`         |
 | Ring created, updated, deleted or synchronised (admin) | `group.create` / `group.update` / `group.delete` / `group.sync` | `group` |
 | Membership rule created, updated or deleted (admin) | `group.rule.create` / `group.rule.update` / `group.rule.delete` | `group` |
 | Node forced into a ring, or released (admin)        | `group.force.set` / `group.force.clear` | `agent`             |

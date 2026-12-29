@@ -342,3 +342,111 @@ func TestRegistration_UnsetPersistenceIsEphemeral(t *testing.T) {
 	}
 	assertUntouched(t, victim, intruder)
 }
+
+// internal_dsc_id follows the node when its agent_id changes: at the registration of a
+// pre-enrolled node, even with another case of its name, then at an approved registration with another id. The API gives it
+// at each step.
+func TestRegistration_InternalIDNeverChanges(t *testing.T) {
+	db, _, first := identityLab(t)
+	admin := testutil.SeedAPIToken(t, db, "admin")
+	ask := func(method, path, id, body string, handler http.HandlerFunc) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.SetPathValue("id", id)
+		req.Header.Set("Authorization", "Token "+admin)
+		w := httptest.NewRecorder()
+		handler(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	type node struct {
+		AgentID  string `json:"agent_id"`
+		Internal string `json:"internal_dsc_id"`
+	}
+	check := func(when, agentID, name, want string) {
+		t.Helper()
+		var one node
+		if err := json.Unmarshal([]byte(ask("GET", "/api/v1/agents/"+agentID, agentID, "", api.AgentByIdAPIHandler(store.NewNodeStore(db, "sqlite")))), &one); err != nil {
+			t.Fatal(err)
+		}
+		var list []node
+		if err := json.Unmarshal([]byte(ask("GET", "/api/v1/agents?node_name="+name, "", "", api.GetAgentsHandler(db))), &list); err != nil {
+			t.Fatal(err)
+		}
+		if one.AgentID != agentID || one.Internal != want || len(list) != 1 || list[0] != one {
+			t.Errorf("%s: node %+v, list %+v, want internal_dsc_id %s", when, one, list, want)
+		}
+	}
+
+	var enrolled node
+	if err := json.Unmarshal([]byte(ask("POST", "/api/v1/agents/preenroll", "", `{"node_name":"new01"}`, api.PreEnrollAgentHandler(db))), &enrolled); err != nil {
+		t.Fatal(err)
+	}
+	if enrolled.Internal == "" {
+		t.Fatal("the pre-enrolment gives no internal_dsc_id")
+	}
+	check("pre-enrolled", enrolled.AgentID, "new01", enrolled.Internal)
+
+	if code := first.register(intruderID, "NEW01"); code != http.StatusOK {
+		t.Fatalf("registration = %d", code)
+	}
+	check("registered", intruderID, "NEW01", enrolled.Internal)
+
+	testutil.MustExec(t, db, `UPDATE agents SET persistent = 1 WHERE agent_id = ?`, intruderID)
+	testutil.MustExec(t, db, `UPDATE dsc_settings SET reregistration_mode = 'approval' WHERE id = 1`)
+	const newID = "cccccccc-0000-0000-0000-000000000003"
+	if code := (machine{t, db, testutil.GenDSCClientCert(t)}).register(newID, "NEW01"); code != http.StatusOK {
+		t.Fatalf("second registration = %d", code)
+	}
+	ask("POST", "/api/v1/agents/"+intruderID+"/approve-reregistration", intruderID, "", api.ApproveReregistrationHandler(db))
+	check("registered again with another id", newID, "NEW01", enrolled.Internal)
+}
+
+// With a live node of the same name, the re-registration policy applies, unless the
+// pre-enrolment has the very same name.
+func TestRegistration_PreEnrolmentAndLiveNode(t *testing.T) {
+	const newID = "cccccccc-0000-0000-0000-000000000003"
+	for _, c := range []struct {
+		enrolled, presented string
+		trashed             bool // the live node is in the trash
+		want                int
+	}{
+		{"dc01", "DC01", false, http.StatusForbidden},
+		{"dc01", "dc01", false, http.StatusForbidden},
+		{"dc01", "Dc01", false, http.StatusForbidden},
+		{"DC01", "dc01", false, http.StatusForbidden},
+		{"DC01", "DC01", false, http.StatusOK},
+		{"dc01", "DC01", true, http.StatusOK},
+	} {
+		t.Run(fmt.Sprintf("%s_%s_%v", c.enrolled, c.presented, c.trashed), func(t *testing.T) {
+			db, _, _ := identityLab(t)
+			testutil.MustExec(t, db, `UPDATE dsc_settings SET reregistration_mode = 'deny', ephemeral_reregistration_mode = 'deny' WHERE id = 1`)
+			testutil.MustExec(t, db, `INSERT INTO agents (agent_id, node_name, state) VALUES ('TEMP-old', ?, 'waiting_for_registration')`, c.enrolled)
+			if c.trashed {
+				testutil.MustExec(t, db, `UPDATE agents SET deleted_at = '2026-01-01 00:00:00' WHERE agent_id = ?`, victimID)
+			}
+			if code := (machine{t, db, testutil.GenDSCClientCert(t)}).register(newID, c.presented); code != c.want {
+				t.Errorf("registration = %d, want %d", code, c.want)
+			}
+			var waiting int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = 'TEMP-old'`).Scan(&waiting); err != nil || (waiting == 0) != (c.want == http.StatusOK) {
+				t.Errorf("%d pre-enrolment left (%v)", waiting, err)
+			}
+		})
+	}
+}
+
+// Two pre-enrolments that differ by case: the one with the name presented is used.
+func TestRegistration_ExactPreEnrolmentFirst(t *testing.T) {
+	db, _, first := identityLab(t)
+	testutil.MustExec(t, db, `INSERT INTO agents (agent_id, node_name, state) VALUES ('TEMP-1', 'new01', 'x'), ('TEMP-2', 'NEW01', 'x'), ('TEMP-3', 'New01', 'x')`)
+	if code := first.register(intruderID, "NEW01"); code != http.StatusOK {
+		t.Fatalf("registration = %d", code)
+	}
+	var left string
+	if err := db.QueryRow(`SELECT GROUP_CONCAT(agent_id) FROM (SELECT agent_id FROM agents WHERE agent_id LIKE 'TEMP-%' ORDER BY agent_id)`).Scan(&left); err != nil || left != "TEMP-1,TEMP-3" {
+		t.Errorf("left %q (%v), want TEMP-1,TEMP-3", left, err)
+	}
+}

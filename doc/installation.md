@@ -148,8 +148,7 @@ The three scripts are in `scripts\` of the release. Run them as Administrator in
 > **Up to 2.0.0-rc4, uninstalling deletes a SQLite database that is in the installation folder**, which is where a relative path such as `dsc.db` puts it. The installed script is the one that runs, so update to 2.0.0-rc5 first, or copy the database by hand.
 
 - The SQLite database is copied to `%ProgramData%\go-dsc-pull\database-<date>`, which only Administrators and SYSTEM can read. If the copy fails, nothing is deleted. `-DeleteDatabase` skips the copy.
-- **Copy `config.json` by hand before you use `-KeepConfig`**: the script may stop halfway with this option ([#60](https://github.com/openinfraops/powershell-dsc-pullserver/issues/60)).
-- `-KeepConfig` saves `config.json` to `%ProgramData%\go-dsc-pull`. Use it if you plan to install again: it holds the key that decrypts the password of the configuration repository.
+- `-KeepConfig` saves `config.json` to `%ProgramData%\go-dsc-pull`. Use it if you plan to install again: it holds the key that decrypts the password of the configuration repository. With a version older than 2.0.1, the script stops halfway with this option: update first.
 - `-BackupOperator "DOMAIN\account"` gives that account a read access to these copies.
 - **Not saved:** the logs, the certificates and keys stored in the folder, and the Git checkout. Copy the certificates first if you need them.
 - A database outside the folder, or on SQL Server, is not touched.
