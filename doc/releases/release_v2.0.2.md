@@ -16,7 +16,7 @@ Previously, an omitted or mistyped `active` value could deactivate a user and en
 
 ### Pre-enrolment with the name of an active node
 
-A pre-enrolment could wait with the name of a node that is already active, for example when a script pre-enrols its whole inventory at each run. Both were compiled under the same name, and the active node could get the MOF of the pre-enrolment, without its credentials. On Linux, two names that differ by case stopped the whole import. Now only the active node is compiled, in a complete synchronisation and when the pre-enrolment is created or gets other tags. The log names the pre-enrolment that was left out (#139).
+A pre-enrolment could wait with the name of a node that is already active, for example when a script pre-enrols its whole inventory at each run. Both were compiled under the same name, and the active node could get the MOF of the pre-enrolment, without its credentials. On Linux, two names that differ by case stopped the whole import. Now only the active node is compiled, in a complete synchronisation and when the pre-enrolment is created or gets other tags. A complete synchronisation says it in one line of the log, with the number of pre-enrolments left out and the first names (#139).
 
 ### Tests of the DSC protocol
 

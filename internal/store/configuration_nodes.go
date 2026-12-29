@@ -49,6 +49,7 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([
 
 	contexts := make([]service.NodeCompilationContext, 0)
 	agentIDs := make(map[string]string)
+	var leftOut []string // names of the pre-enrolments that are not compiled
 	for _, agent := range agents {
 		// SEC2/F5 (R7): a node name becomes a filesystem path and is handed to
 		// the compiler, so a name that is not safe (path separators, traversal,
@@ -64,7 +65,7 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([
 		}
 		key := strings.ToLower(strings.TrimSpace(agent.nodeName))
 		if IsPreEnrolment(agent.agentID) && active[key] {
-			logs.Warnf("[CONFIGURATION REPO] Pre-enrolment not compiled: an active node has its name; agent_id=%q node_name=%q", agent.agentID, agent.nodeName)
+			leftOut = append(leftOut, agent.nodeName)
 			continue
 		}
 		tags, err := GetLegacyCompilationTags(database, agent.agentID)
@@ -78,7 +79,25 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([
 		contexts = append(contexts, context)
 		agentIDs[key] = agent.agentID
 	}
+	logPreEnrolmentsLeftOut(leftOut)
 	return contexts, agentIDs, nil
+}
+
+// logPreEnrolmentsLeftOut writes one line, with the first names only: a script can pre-enrol
+// its whole inventory again at each run.
+func logPreEnrolmentsLeftOut(names []string) {
+	if len(names) == 0 {
+		return
+	}
+	first := make([]string, 0, 10)
+	for _, name := range names[:min(len(names), cap(first))] {
+		first = append(first, sanitizeNodeName(name))
+	}
+	more := ""
+	if len(names) > len(first) {
+		more = ", ..."
+	}
+	logs.Warnf("[CONFIGURATION REPO] %d pre-enrolment(s) not compiled, because an active node has the same name: %s%s", len(names), strings.Join(first, ", "), more)
 }
 
 // sanitizeNodeName makes a node name safe for a free-text audit detail: it strips

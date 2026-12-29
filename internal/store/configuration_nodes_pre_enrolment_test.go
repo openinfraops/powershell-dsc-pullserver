@@ -1,9 +1,15 @@
 package store
 
 import (
+	"bytes"
 	"database/sql"
+	"fmt"
+	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
 )
 
 func TestCompilation_ActiveNodeBeforePreEnrolment(t *testing.T) {
@@ -12,6 +18,32 @@ func TestCompilation_ActiveNodeBeforePreEnrolment(t *testing.T) {
 
 func TestMSSQL_Compilation_ActiveNodeBeforePreEnrolment(t *testing.T) {
 	checkActiveNodeBeforePreEnrolment(t, mssqlRolloutTestDB(t), "mssql")
+}
+
+// A script can pre-enrol thousands of nodes: they must not fill the log.
+func TestCompilation_OneLineForThePreEnrolmentsLeftOut(t *testing.T) {
+	db := setupRolloutDB(t)
+	for i := range 12 {
+		name := fmt.Sprintf("SRV%02d", i)
+		rc3Exec(t, db, `INSERT INTO agents (agent_id, node_name) VALUES (?, ?), (?, ?)`, "a-"+name, name, "TEMP-"+name, name)
+	}
+	var log bytes.Buffer
+	previous := logs.CurrentSlog()
+	logs.SetSlog(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { logs.SetSlog(previous) })
+
+	if _, _, err := ListNodeCompilationContextsWithAgentIDs(db, "sqlite"); err != nil {
+		t.Fatalf("list the nodes to compile: %v", err)
+	}
+	out := log.String()
+	if n := strings.Count(out, "\n"); n != 1 {
+		t.Errorf("%d lines in the log, want 1:\n%s", n, out)
+	}
+	for text, want := range map[string]bool{"12 pre-enrolment(s) not compiled": true, "SRV00": true, "SRV09, ...": true, "SRV10": false} {
+		if strings.Contains(out, text) != want {
+			t.Errorf("%q in the log = %v, want %v:\n%s", text, !want, want, out)
+		}
+	}
 }
 
 // checkActiveNodeBeforePreEnrolment verifies that a complete compilation gives each name to
