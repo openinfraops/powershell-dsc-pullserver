@@ -7,12 +7,21 @@ Fixes for 2.0.1. This note is completed as the changes are merged in the branch 
 ## API changes
 
 - **Breaking** (#146). `POST /api/v1/users/{id}/active` now returns `400` when the `active` query parameter is missing, empty, or unrecognized. Send `true` or `1` to activate, or `false` or `0` to deactivate. The words are case-insensitive. Success returns `204`. Attempting to deactivate the last active administrator returns `409`.
+- **Breaking** (#79). `GET /health` returns `503` when `status` is `degraded` or `unavailable`. It always returned `200`. The JSON has the same fields, but `db.error` is now a fixed text.
 
 ## Upgrade
+
+**Import the Zabbix template again before you update the server** (#79). The former one does not accept the code `503` of `/health`: its trigger on the health of the server would not fire when the database is down.
+
+**Check what reads `GET /health`** (#79). A load balancer now takes the server out when its database cannot be read. If a container or a supervisor restarts the server on a bad code, it will now restart it during a failure of the database.
 
 **Check your scripts that call `POST /api/v1/users/{id}/active`** (#146). A script that left `active` out to deactivate an account must now send `active=0`. Without it, the server answers `400` and the account stays active. The console already sends the right value.
 
 ## Changes
+
+### Health of the server
+
+`/health` always answered `200`, even without a database, so a load balancer kept sending requests to a server that could not work. The code now follows the status. The answer also showed the raw error of the database, which can name the server, the database or the account, to anyone. This detail is now only in the log, once a minute at most (#79).
 
 ### User activation
 
@@ -70,5 +79,9 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/routes/dsc_protocol_register_test.go`
 - `internal/testutil/mssql.go`
 - `internal/testutil/testutil.go`
+- `internal/api/health_api.go`
+- `internal/api/monitoring_test.go`
+- `contrib/zabbix/zabbix_template.yml`
+- `doc/dscpull/configuration.md`
 - `doc/releases/release_v2.0.2.md`
 - `doc/README.md`

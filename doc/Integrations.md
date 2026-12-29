@@ -142,6 +142,12 @@ These lines are always there. Without a certificate, for example when SAML is di
 
 > These items also need a server **2.0.1** or later, and the template to be imported again.
 
+### Health (`/health`)
+
+Since 2.0.2, `/health` answers `503` when the database cannot be read. The item `dsc.console.health` of the template accepts `200` and `503`, so the trigger on the status still fires.
+
+> **Import the template again before you update the server to 2.0.2.** The former one only accepts `200`: the item becomes "Not supported" when the database is down, and the trigger on the status does not fire. The new template also works with an older server.
+
 ### Host macros
 
 The template declares two empty host macros that **must** be set on the host (or host group) where the template is linked:
@@ -171,7 +177,7 @@ The template ships triggers for console health, nodes stuck in a reboot loop, ex
 - `WARNING - DSC SAML SP certificate cannot be loaded` — fires when a certificate is configured but not usable in the last three readings: a file is missing or not valid. SAML sign-in is closed.
 - `WARNING - DSC SAML IdP metadata not renewed` — fires when SAML is open with metadata older than 48h: the IdP does not answer, or the server refuses what it gives. The log has the reason.
 - `INFO - DSC SAML assertions cannot be encrypted (no SP certificate)` — SAML works without encryption, over HTTPS. Set the macro `{$SAML_ENCRYPTION_INFO}` to `0` on the host to stop it.
-- `HIGH - DSC server unavailable for requests (HTTP 503)` — fires when the server answered `503` in the last 15m. Check the database.
+- `HIGH - DSC server unavailable for requests (HTTP 503)` — fires when the server answered `503` in the last 15m. Check the database. Since 2.0.2, the `503` of `/health` counts too.
 
 The two triggers on the HTTP errors resolve by themselves after 15m without a new error. A restart of the server, which puts the counters back to 0, does not fire them.
 
