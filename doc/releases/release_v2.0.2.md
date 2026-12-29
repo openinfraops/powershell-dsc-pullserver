@@ -22,6 +22,16 @@ SQL Server reads a date written as text with the language of the login. With a l
 
 The CI also runs the SQL Server tests with a French login.
 
+### Rollout monitor: one read of the fleet per pass
+
+A pass of the rollout monitor reads the fleet once, with a fixed number of queries, instead of reading each node again for each ring (#163, for #15). Every node is now refreshed at each pass.
+
+This snapshot must give the same decisions as a live read (#165):
+
+- a ring forced open during a pass, for a version published during the same pass, stays open;
+- on SQL Server, the monitor and the API compute the same version for a ring whose nodes have several configurations;
+- a checksum that cannot be read once no longer makes its node look like a node without a configuration.
+
 ## Impacted files
 
 - `internal/api/agent_datatable.go`
@@ -31,6 +41,11 @@ The CI also runs the SQL Server tests with a French login.
 - `internal/store/mssql_login_language_test.go`
 - `doc/RELEASING.md`
 - `doc/installation.md`
+- `internal/store/groups.go`
+- `internal/store/rollout.go`
+- `internal/store/rollout_membership_snapshot.go`
+- `internal/store/rollout_issue15_load_test.go`
+- `internal/store/rollout_snapshot_test.go`
 - `.github/workflows/ci.yml`
 - `internal/routes/dsc_protocol_test.go`
 - `internal/routes/dsc_protocol_register_test.go`

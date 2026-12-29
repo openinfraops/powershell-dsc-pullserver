@@ -89,6 +89,15 @@ func loadRolloutTickCache(database *sql.DB) (*rolloutTickCache, error) {
 	return c, nil
 }
 
+// reload takes the snapshot again, for a decision that could rest on a change made since
+// the start of the pass. Without a snapshot, every read is already live.
+func (c *rolloutTickCache) reload() (*rolloutTickCache, error) {
+	if c == nil {
+		return nil, nil
+	}
+	return loadRolloutTickCache(c.db)
+}
+
 // loadForcedAssignments reads the nodes pinned to a group.
 func (c *rolloutTickCache) loadForcedAssignments() error {
 	rows, err := c.db.Query(`SELECT agent_id, group_id FROM agent_group_assignments`)
@@ -184,9 +193,10 @@ func (c *rolloutTickCache) loadRules() error {
 	return rows.Err()
 }
 
-// loadConfigNames reads the first configuration linked to each node.
+// loadConfigNames reads the first configuration linked to each node. The database sorts the
+// names, as in agentConfigName: SQL Server ignores the case and Go does not.
 func (c *rolloutTickCache) loadConfigNames() error {
-	rows, err := c.db.Query(`SELECT agent_id, configuration_name FROM agent_configurations`)
+	rows, err := c.db.Query(`SELECT agent_id, configuration_name FROM agent_configurations ORDER BY agent_id, configuration_name`)
 	if err != nil {
 		return err
 	}
@@ -196,7 +206,7 @@ func (c *rolloutTickCache) loadConfigNames() error {
 		if err := rows.Scan(&id, &name); err != nil {
 			return err
 		}
-		if prev, ok := c.configNames[id]; !ok || name < prev {
+		if _, ok := c.configNames[id]; !ok {
 			c.configNames[id] = name
 		}
 	}
@@ -352,22 +362,9 @@ func (c *rolloutTickCache) configName(agentID string) string {
 	return c.agents[agentID].nodeName
 }
 
-func (c *rolloutTickCache) checksum(configName string) string {
-	if strings.TrimSpace(configName) == "" {
-		return ""
-	}
-	key := strings.ToLower(configName)
-	if got, ok := c.checksums[key]; ok {
-		return got
-	}
-	got := currentChecksumForConfig(c.db, configName)
-	c.checksums[key] = got
-	return got
-}
-
-// checksumStrict mirrors configurationChecksum (errors are returned) while
-// sharing the per-tick cache with checksum.
-func (c *rolloutTickCache) checksumStrict(configName string) (string, error) {
+// checksum mirrors configurationChecksum, with one read per configuration. An error is
+// returned and not kept: an empty checksum means that the configuration does not exist.
+func (c *rolloutTickCache) checksum(configName string) (string, error) {
 	if strings.TrimSpace(configName) == "" {
 		return "", nil
 	}
@@ -384,11 +381,12 @@ func (c *rolloutTickCache) checksumStrict(configName string) (string, error) {
 }
 
 func (c *rolloutTickCache) targetChecksum(agentID string) (string, error) {
-	return c.checksumStrict(c.configName(agentID))
+	return c.checksum(c.configName(agentID))
 }
 
 // ringSnapshot mirrors ringSnapshot using cached membership, config links and
-// current checksums (one lookup per distinct configuration, memoized per ring).
+// current checksums (one lookup per distinct configuration, memoized per ring). As there, a
+// checksum that cannot be read counts as empty; that version is not memoized.
 func (c *rolloutTickCache) ringSnapshot(groupID int64) (string, map[string]string) {
 	if got, ok := c.ringCache[groupID]; ok {
 		return got.version, got.nodes
@@ -400,14 +398,24 @@ func (c *rolloutTickCache) ringSnapshot(groupID int64) (string, map[string]strin
 	}
 	parts := make([]string, 0, len(members))
 	nodes := make(map[string]string, len(members))
+	unreadable := map[string]bool{} // read once per ring, not once per node
 	for _, m := range members {
 		cfg := c.configName(m.AgentID)
-		part := cfg + ":" + c.checksum(cfg)
+		checksum := ""
+		if !unreadable[cfg] {
+			var err error
+			if checksum, err = c.checksum(cfg); err != nil {
+				unreadable[cfg] = true
+			}
+		}
+		part := cfg + ":" + checksum
 		parts = append(parts, part)
 		nodes[m.AgentID] = digest(part)[:32]
 	}
 	sort.Strings(parts)
 	version := digest(strings.Join(parts, "|"))
-	c.ringCache[groupID] = ringSnapshotValue{version: version, nodes: nodes}
+	if len(unreadable) == 0 {
+		c.ringCache[groupID] = ringSnapshotValue{version: version, nodes: nodes}
+	}
 	return version, nodes
 }
