@@ -398,12 +398,15 @@ func (c *rolloutTickCache) ringSnapshot(groupID int64) (string, map[string]strin
 	}
 	parts := make([]string, 0, len(members))
 	nodes := make(map[string]string, len(members))
-	complete := true
+	unreadable := map[string]bool{} // read once per ring, not once per node
 	for _, m := range members {
 		cfg := c.configName(m.AgentID)
-		checksum, err := c.checksum(cfg)
-		if err != nil {
-			complete = false
+		checksum := ""
+		if !unreadable[cfg] {
+			var err error
+			if checksum, err = c.checksum(cfg); err != nil {
+				unreadable[cfg] = true
+			}
 		}
 		part := cfg + ":" + checksum
 		parts = append(parts, part)
@@ -411,7 +414,7 @@ func (c *rolloutTickCache) ringSnapshot(groupID int64) (string, map[string]strin
 	}
 	sort.Strings(parts)
 	version := digest(strings.Join(parts, "|"))
-	if complete {
+	if len(unreadable) == 0 {
 		c.ringCache[groupID] = ringSnapshotValue{version: version, nodes: nodes}
 	}
 	return version, nodes
