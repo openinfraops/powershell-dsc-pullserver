@@ -167,7 +167,7 @@ func issue15MSSQLDB(t *testing.T, ctr *queryCounter) *sql.DB {
 	return db
 }
 
-func issue15Seed(t *testing.T, db *sql.DB, driverName string, nodes, rings int) {
+func issue15Seed(t *testing.T, db *sql.DB, driverName string, nodes, rings int) []int64 {
 	t.Helper()
 	prev := config.Current
 	config.Current = &config.AppConfig{Database: config.DBConfig{Driver: driverName}}
@@ -208,8 +208,63 @@ func issue15Seed(t *testing.T, db *sql.DB, driverName string, nodes, rings int) 
 			t.Fatalf("seed config link: %v", err)
 		}
 	}
+	return groupIDs
 }
 
+// issue15Approve makes every ring manual, puts one of its nodes behind and approves it, so
+// each pass checks an approval.
+func issue15Approve(t *testing.T, db *sql.DB, driverName string, groupIDs []int64) {
+	t.Helper()
+	for i, id := range groupIDs {
+		if err := SaveRolloutPolicy(db, driverName, RolloutPolicy{GroupID: id, GateEnabled: true, PromotionMode: "manual", PromotionPercent: 100, FailureTolerancePct: 10}); err != nil {
+			t.Fatalf("policy: %v", err)
+		}
+		if _, err := db.Exec(`UPDATE agents SET applied_config_checksum = 'OLD' WHERE agent_id = ?`, fmt.Sprintf("agent-%05d", i)); err != nil {
+			t.Fatalf("late node: %v", err)
+		}
+		if err := ApproveGroupGate(db, driverName, id, "admin", "load test"); err != nil {
+			t.Fatalf("approve: %v", err)
+		}
+	}
+}
+
+// issue15Pass seeds a fleet and returns the number of SQL statements of one monitor pass.
+func issue15Pass(t *testing.T, open func(*testing.T, *queryCounter) *sql.DB, driverName string, nodes, rings int, approved bool) int64 {
+	t.Helper()
+	ctr := &queryCounter{}
+	db := open(t, ctr)
+	groupIDs := issue15Seed(t, db, driverName, nodes, rings)
+	if approved {
+		issue15Approve(t, db, driverName, groupIDs)
+	}
+	ctr.reset()
+	issue15SQL.mu.Lock()
+	issue15SQL.m = map[string]int64{}
+	issue15SQL.mu.Unlock()
+
+	start := time.Now()
+	msg, err := RunRolloutMonitor(db, driverName)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("RunRolloutMonitor: %v", err)
+	}
+	queries := ctr.total()
+	t.Logf("%s | nodes=%d rings=%d | queries=%d (%.1f/node) | elapsed=%s (%.3f ms/query) | %s%s",
+		driverName, nodes, rings, queries, float64(queries)/float64(nodes),
+		elapsed, float64(elapsed.Microseconds())/1000/float64(max(queries, 1)), msg, issue15TopSQL())
+	for _, id := range groupIDs {
+		gate, err := GetGroupGate(db, id)
+		if err != nil {
+			t.Fatalf("read gate %d: %v", id, err)
+		}
+		if gate.State != GateStateOpen || (approved && gate.ApprovedBy != "admin") {
+			t.Fatalf("ring %d is %s (approved by %q), want an open ring", id, gate.State, gate.ApprovedBy)
+		}
+	}
+	return queries
+}
+
+// One monitor pass must not cost more SQL statements as the fleet grows.
 func TestIssue15_RolloutMonitorCost(t *testing.T) {
 	const rings = 4
 	sizes := []int{26, 100, 300}
@@ -222,46 +277,29 @@ func TestIssue15_RolloutMonitorCost(t *testing.T) {
 		{"SQLite", "sqlite", issue15SQLiteDB},
 		{"MSSQL", "mssql", issue15MSSQLDB},
 	}
-
 	for _, eng := range engines {
-		t.Run(eng.name, func(t *testing.T) {
-			perSize := map[int]int64{}
-			t.Cleanup(func() {
-				// Issue #15 "done when": one monitor pass must not cost more SQL
-				// statements as the fleet grows (membership resolved once per tick).
+		for _, approved := range []bool{false, true} {
+			name := eng.name + "/automatic"
+			if approved {
+				name = eng.name + "/approved"
+			}
+			t.Run(name, func(t *testing.T) {
+				perSize := map[int]int64{}
+				for _, n := range sizes {
+					t.Run(fmt.Sprintf("%dnodes_%drings", n, rings), func(t *testing.T) {
+						perSize[n] = issue15Pass(t, eng.open, eng.driver, n, rings, approved)
+					})
+				}
 				first, last := perSize[sizes[0]], perSize[sizes[len(sizes)-1]]
 				if first == 0 || last == 0 {
-					return
+					return // skipped or failed
 				}
 				slope := float64(last-first) / float64(sizes[len(sizes)-1]-sizes[0])
 				if slope > 0.5 {
-					t.Errorf("%s: monitor cost still grows with the fleet: %+.2f query/node (%d -> %d queries for %d -> %d nodes)",
-						eng.name, slope, first, last, sizes[0], sizes[len(sizes)-1])
+					t.Errorf("monitor cost grows with the fleet: %+.2f query/node (%d -> %d queries for %d -> %d nodes)",
+						slope, first, last, sizes[0], sizes[len(sizes)-1])
 				}
 			})
-			for _, n := range sizes {
-				t.Run(fmt.Sprintf("%dnodes_%drings", n, rings), func(t *testing.T) {
-					ctr := &queryCounter{}
-					db := eng.open(t, ctr)
-					issue15Seed(t, db, eng.driver, n, rings)
-					ctr.reset()
-					issue15SQL.mu.Lock()
-					issue15SQL.m = map[string]int64{}
-					issue15SQL.mu.Unlock()
-
-					start := time.Now()
-					msg, err := RunRolloutMonitor(db, eng.driver)
-					elapsed := time.Since(start)
-					if err != nil {
-						t.Fatalf("RunRolloutMonitor: %v", err)
-					}
-					queries := ctr.total()
-					perSize[n] = queries
-					t.Logf("%s | nodes=%d rings=%d | queries=%d (%.1f/node) | elapsed=%s (%.3f ms/query) | %s%s",
-						eng.name, n, rings, queries, float64(queries)/float64(n),
-						elapsed, float64(elapsed.Microseconds())/1000/float64(max(queries, 1)), msg, issue15TopSQL())
-				})
-			}
-		})
+		}
 	}
 }

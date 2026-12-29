@@ -30,11 +30,11 @@ const loadRings = 20
 // exercises the pull path, asserting the monitor stays cheap and the pull is
 // read-only (constant number of queries regardless of ring size).
 func TestLoadRollout_LargeFleet(t *testing.T) {
-	database, err := sql.Open("sqlite", ":memory:")
+	database, err := sql.Open("sqlite", uniqueMemoryDBDSN(t))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	database.SetMaxOpenConns(8)
+	database.SetMaxOpenConns(1)
 	t.Cleanup(func() { database.Close() })
 	if err := ensureLoadSchema(database); err != nil {
 		t.Fatalf("schema: %v", err)
@@ -74,6 +74,10 @@ func TestLoadRollout_LargeFleet(t *testing.T) {
 		if _, err := database.Exec(`INSERT INTO agents (agent_id, node_name, state, needs_recompile, effective_group_id) VALUES (?, ?, ?, 0, ?)`,
 			agentID, "NODE-"+agentID, state, groupID); err != nil {
 			t.Fatalf("seed agent: %v", err)
+		}
+		// Without it, the monitor would take the node out of its ring.
+		if _, err := database.Exec(`INSERT INTO agent_group_assignments (agent_id, group_id) VALUES (?, ?)`, agentID, groupID); err != nil {
+			t.Fatalf("assign agent: %v", err)
 		}
 		if applied != "" {
 			if _, err := database.Exec(`UPDATE agents SET applied_config_checksum = ? WHERE agent_id = ?`, applied, agentID); err != nil {

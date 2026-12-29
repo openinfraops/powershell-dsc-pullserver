@@ -366,7 +366,7 @@ Otherwise the node is treated as blocked until the monitor refreshes the decisio
 | `quarantine_enabled` | database (`dsc_settings`) | `1` on fresh install, `0` on upgrade | Master switch for quarantine (see §3). |
 | `rollout_console_only` | database (`dsc_settings`), `GET/PUT /api/v1/dsc/settings` | `false` | Refuses to release a ring with an API token (see §6). |
 | `rollout_monitor_interval_mins` | `config.json`, `dsc_pullserver` | `1` | How often gates are re-evaluated. Also sets the freshness bound (2×, capped at 120). |
-| `rollout_membership_refresh_batch` | database (`dsc_settings`) | `1000` | Nodes whose cached ring is refreshed per monitor tick. |
+| `rollout_membership_refresh_batch` | database (`dsc_settings`) | `1000` | No effect since 2.0.2: the monitor refreshes every node at each pass. Kept for the clients of the API. |
 | `registration_validation_mode` | database (`dsc_settings`) | `strict` on fresh install, `lax` on upgrade | Related: rejects malformed `AgentId` / empty `NodeName` at registration. |
 
 Per-ring policy (`gate_enabled`, `promotion_*`, `failure_tolerance_percent`, `observation_minutes`, `empty_dependency`) is stored in `group_rollout_policy`.

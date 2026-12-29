@@ -24,7 +24,9 @@ The CI also runs the SQL Server tests with a French login.
 
 ### Rollout monitor: one read of the fleet per pass
 
-A pass of the rollout monitor reads the fleet once, with a fixed number of queries, instead of reading each node again for each ring (#163, for #15). Every node is now refreshed at each pass.
+A pass of the rollout monitor reads the fleet once, with a fixed number of queries, instead of reading each node again for each ring (#163, for #15). Every node is now refreshed at each pass, so the setting `rollout_membership_refresh_batch` has no effect any more. The API still accepts it.
+
+The cost of a pass no longer depends on the number of nodes, also for the rings with an approval. The new workflow `load.yml` checks it on SQLite and SQL Server every week, on demand, and on the pull requests that change the rollout (#15).
 
 This snapshot must give the same decisions as a live read (#165):
 
@@ -34,12 +36,18 @@ This snapshot must give the same decisions as a live read (#165):
 
 ## Impacted files
 
+- `.github/workflows/load.yml`
+- `internal/api/dsc_settings_api.go`
+- `internal/store/rollout_load_test.go`
+- `doc/APIv1.md`
+- `doc/DatabaseSchema.md`
+- `doc/RELEASING.md`
+- `doc/dscpull/rollout.md`
 - `internal/api/agent_datatable.go`
 - `internal/api/certificate_dates_test.go`
 - `internal/store/migrate_check.go`
 - `internal/store/mssql_integration_test.go`
 - `internal/store/mssql_login_language_test.go`
-- `doc/RELEASING.md`
 - `doc/installation.md`
 - `internal/store/groups.go`
 - `internal/store/rollout.go`
