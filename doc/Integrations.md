@@ -66,7 +66,11 @@ The provider is built around an **immutable node identity**, `internal_dsc_id`, 
 - **Additive** changes (new endpoints, new optional JSON fields, new query parameters) are allowed within a major version and do not require a provider change.
 - **Breaking** changes (renaming/removing a field or endpoint, changing a field type or semantics, tightening auth on an endpoint) **must not** be introduced silently within `/api/v1/`.
 
-When a breaking change is unavoidable, it must:
+**Security exception.** A behaviour that puts the server at risk can change within `/api/v1/`, without a new major version. The release note must say it in `API changes` and in `Upgrade`, and a parameter must give the former answer back when that is safe. Used once so far:
+
+- **v2.0.1**, `GET /api/v1/configuration_models` no longer returns `mof_file` by default (#84). One request of any signed-in user made the server read every version of every MOF and load them all in memory. `content=1` returns them, one by one.
+
+When any other breaking change is unavoidable, it must:
 
 1. Be recorded in the release note's **`API changes`** section (see the [release-note template](release-notes-template.md)).
 2. Bump the API path to a new major version (for example `/api/v2/`) or ship in lockstep with a coordinated provider release.

@@ -27,8 +27,8 @@ Fixes for 2.0.0.
   version, even an old one, or has its name and no link.
 - *Additive:* the `deployment` object of the nodes has `target_commit`, `served_commit` and
   `applied_commit`.
-- **`GET /api/v1/configuration_models` no longer returns the MOFs by default**: the field `mof_file`
-  is absent, with `current=1` too. Add `content=1` to get it, or read one MOF with `/{id}` or
+- **Security: `GET /api/v1/configuration_models` no longer returns the MOFs by default.** One request
+  of any signed-in user could overload the server and its database. The field `mof_file` is absent, with `current=1` too. Add `content=1` to get it, or read one MOF with `/{id}` or
   `/{id}/download`. The route also accepts `limit` and `offset`, and `current=1` now gives
   `mof_sha256`.
 - `POST /api/v1/agents/{id}/recompile` answers `409` when no configuration repository is set. It
