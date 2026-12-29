@@ -225,19 +225,18 @@ func taglessNodeCount(database *sql.DB, drv string) int {
 	return n
 }
 
-// mssqlDateFormatWarnings reports the login's DATEFORMAT and language. A
-// DATEFORMAT other than ymd is a warning: the migration literals use ymd.
+// mssqlDateFormatWarnings warns when the language of the login puts the day before the
+// month (dmy, as in French). SQL Server then reads '2026-03-05' as 3 May in a DATETIME. The
+// server and its migrations do not depend on it, but the scripts of a DBA can.
 func mssqlDateFormatWarnings(database *sql.DB) []string {
-	var df, lang string
-	if err := database.QueryRow(`SELECT @@DATEFORMAT, @@LANGUAGE`).Scan(&df, &lang); err != nil {
+	var format, language string
+	if err := database.QueryRow(`SELECT date_format, language FROM sys.dm_exec_sessions WHERE session_id = @@SPID`).Scan(&format, &language); err != nil {
+		return []string{"the date format of the login could not be read: " + err.Error()}
+	}
+	if strings.Index(format, "d") > strings.Index(format, "m") {
 		return nil
 	}
-	var out []string
-	out = append(out, fmt.Sprintf("login language: %s", lang))
-	if !strings.EqualFold(df, "ymd") {
-		out = append(out, fmt.Sprintf("DATEFORMAT is %s; the migration literals use ymd", df))
-	}
-	return out
+	return []string{fmt.Sprintf("the login language is %s (date format %s): in your own SQL scripts, write a date as 'YYYYMMDD', because 'YYYY-MM-DD' is read with the day and the month swapped", language, format)}
 }
 
 // checkWriteAccess probes write/DDL rights with a rolled-back transaction so the

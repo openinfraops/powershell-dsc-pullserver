@@ -432,6 +432,30 @@ jobs:
           MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
         run: go test -v -timeout 300s -run 'TestDSC(Protocol|Server)_' ./internal/routes/
 
+      - name: Test the API on SQL Server
+        env:
+          MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
+        run: go test -v -timeout 300s -run 'TestMSSQL_' ./internal/api/
+
+      # A login has a language, and SQL Server uses it to read a date sent as text: in
+      # French, the day and the month are swapped. The login "sa" is in English and hides
+      # these errors, so the same tests run again with a French login.
+      - name: Create a French login
+        shell: bash
+        run: |
+          set -euo pipefail
+          sql() { docker exec mssql /opt/mssql-tools18/bin/sqlcmd -b -C -S localhost -U "$1" -P "$MSSQL_SA_PASSWORD" -h -1 -W -Q "$2"; }
+          sql sa "CREATE LOGIN dsc_french WITH PASSWORD = '$MSSQL_SA_PASSWORD', DEFAULT_LANGUAGE = [French]; ALTER SERVER ROLE sysadmin ADD MEMBER dsc_french;"
+          FORMAT=$(sql dsc_french "SET NOCOUNT ON; SELECT date_format FROM sys.dm_exec_sessions WHERE session_id = @@SPID")
+          echo "Date format of the French login: ${FORMAT}"
+          [ "$(echo "$FORMAT" | tr -d '[:space:]')" = "dmy" ]
+
+      - name: Test on SQL Server with a French login
+        env:
+          MSSQL_TEST_USER: dsc_french
+          MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
+        run: go test -v -p 1 -timeout 300s -run 'TestMSSQL_|TestDSC(Protocol|Server)_' ./internal/store/ ./internal/api/ ./internal/routes/
+
   upgrade-matrix:
     # F32 upgrade matrix. Proves that upgrading a pre-2.0 (v1.16.0 baseline)
     # database to 2.0.0 yields the same schema as a fresh 2.0.0 install, preserves

@@ -1224,8 +1224,8 @@ func TestMSSQL_BackfillMofSHA256(t *testing.T) {
 // TestMSSQL_WritePathSetsMofSHA256 verifies the store write paths (insert and
 // update) persist mof_sha256 on a real SQL Server (spec §8.4).
 func TestMSSQL_WritePathSetsMofSHA256(t *testing.T) {
-	host, port, user, pass := mssqlTestConfig(t)
-	db := mssqlFreshTestDB(t, user, pass, host, port)
+	// The driver must be set: without it the store sends the dates as text, for SQLite.
+	db := mssqlRolloutTestDB(t)
 
 	name := "cfg"
 	cm := &schema.ConfigurationModel{Name: name, UploadedBy: "admin", OriginalName: &name, MofFile: []byte("v1")}
