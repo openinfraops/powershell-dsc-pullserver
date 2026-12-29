@@ -602,8 +602,8 @@ func (f *registerFlow) linkConfigurations() {
 }
 
 // maybeRecompile triggers a background compilation of a freshly-enrolled node that
-// should compile on enrollment, or of a known node that registered again with another
-// certificate. It does not write a response.
+// should compile on enrollment, of a pre-enrolled node whose certificate is now known, or of
+// a known node that registered again with another certificate. It does not write a response.
 func (f *registerFlow) maybeRecompile() {
 	if f.agentOK && f.mergeTargetID != "" {
 		// Same node, new identity: it keeps the MOF made for its previous certificate.
@@ -612,7 +612,14 @@ func (f *registerFlow) maybeRecompile() {
 			return
 		}
 	}
-	if f.agentOK && f.isNewNode && f.tempAgentId == "" && shouldCompileOnEnrollment(f.database, f.agentId) {
+	if f.agentOK && f.tempAgentId != "" {
+		// Its certificate was not known before: a MOF that is already compiled has no
+		// credentials (#137).
+		markNodeRecompileOnCertificateReplace(f.database, f.agentId, "", f.thumbprint)
+		recompileForCertificate(f.database, f.agentId, certificateReplaced("", f.thumbprint))
+		return
+	}
+	if f.agentOK && f.isNewNode && shouldCompileOnEnrollment(f.database, f.agentId) {
 		TriggerNodeRecompileAsync(f.database, f.agentId, f.nodeName)
 		return
 	}

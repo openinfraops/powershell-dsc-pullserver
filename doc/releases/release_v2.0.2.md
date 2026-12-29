@@ -18,6 +18,12 @@ Previously, an omitted or mistyped `active` value could deactivate a user and en
 
 A pre-enrolment could wait with the name of a node that is already active, for example when a script pre-enrols its whole inventory at each run. Both were compiled under the same name, and the active node could get the MOF of the pre-enrolment, without its credentials. On Linux, two names that differ by case stopped the whole import. Now only the active node is compiled, in a complete synchronisation and when the pre-enrolment is created or gets other tags. A complete synchronisation says it in one line of the log, with the number of pre-enrolments left out and the first names (#139).
 
+### Credentials of a pre-enrolled node
+
+The certificate of a pre-enrolled node is only known when it registers. Its configuration, compiled before, had no credentials, and the node kept it until the next commit. The registration now compiles the node again for its certificate, even when `compile_configuration_on_node_registration` is off. Without a configuration repository, the node stays marked "recompute needed" and the log says it (#137).
+
+**In a ring with a manual approval**, the MOF with its credentials is another version of the configuration of this node: the approval of the ring can be lost, and an administrator has to approve it again. Nothing changes for a node without credentials.
+
 ### Tests of the DSC protocol
 
 New tests send the requests of a node through the real DSC routes, with a client certificate, and check the whole answer: code, headers and body. They run on SQLite and on SQL Server at each pull request (#151). The registration is the first operation covered. The server itself does not change.
@@ -70,6 +76,8 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/routes/dsc_protocol_register_test.go`
 - `internal/dsc/agent_config_compile.go`
 - `internal/dsc/pre_enrolment_compile_test.go`
+- `internal/dsc/pre_enrolment_register_test.go`
+- `internal/dsc/register.go`
 - `internal/store/configuration_nodes.go`
 - `internal/store/configuration_nodes_pre_enrolment_test.go`
 - `internal/store/pre_enrolment.go`

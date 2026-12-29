@@ -23,6 +23,34 @@ var errCompilationOff = errors.New("compile_configuration_on_node_registration i
 // one of the active node that has its name (#139). It is not a failure.
 var errActiveNodeHasName = errors.New("an active node has the name of this pre-enrolment")
 
+// errPreEnrolmentGone means that a pre-enrolment was not compiled, or that its MOF was not
+// published, because the node registered, or was deleted, in the meantime. It is not a
+// failure: the registration compiles the node for its certificate (#137).
+var errPreEnrolmentGone = errors.New("the pre-enrolment no longer waits")
+
+// checkPreEnrolment tells whether the MOF of a node can be published under its name. Only
+// a pre-enrolment can be refused.
+func checkPreEnrolment(database *sql.DB, agentID, nodeName string) error {
+	if !store.IsPreEnrolment(agentID) {
+		return nil
+	}
+	var waiting int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM agents WHERE agent_id = ? AND deleted_at IS NULL`, agentID).Scan(&waiting); err != nil {
+		return fmt.Errorf("look for the pre-enrolment of %s: %w", nodeName, err)
+	}
+	if waiting == 0 {
+		return errPreEnrolmentGone
+	}
+	active, err := store.HasActiveNode(database, nodeName)
+	if err != nil {
+		return fmt.Errorf("look for an active node named %s: %w", nodeName, err)
+	}
+	if active {
+		return errActiveNodeHasName
+	}
+	return nil
+}
+
 // compileNodeConfig compiles a node that nobody asked to compile (enrolment, release
 // from quarantine, return from the trash), when the server is set to do so.
 func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
@@ -79,14 +107,8 @@ func nodeRepoConfig(database *sql.DB, repoSettings store.ConfigurationRepoSettin
 
 // compileNodeFrom compiles the configuration of one node from the repository.
 func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentId, nodeName string) error {
-	if store.IsPreEnrolment(agentId) {
-		active, err := store.HasActiveNode(database, nodeName)
-		if err != nil {
-			return fmt.Errorf("look for an active node named %s: %w", nodeName, err)
-		}
-		if active {
-			return errActiveNodeHasName
-		}
+	if err := checkPreEnrolment(database, agentId, nodeName); err != nil {
+		return err
 	}
 	nodeTags, _ := store.GetLegacyCompilationTags(database, agentId)
 	if nodeTags == nil {
@@ -115,6 +137,10 @@ func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSetti
 	// no encrypted value, without breaking the compilation).
 	certDER, _ := store.GetAgentCurrentCertificateDER(database, agentId)
 	_, compileErr := service.RunConfigurationRepoSyncForNodeContext(repoConfig, configNames, nodeName, nodeTags, certDER, func(compiled []service.CompiledConfiguration) (int, error) {
+		// Again: the node can register during its compilation, which lasts.
+		if err := checkPreEnrolment(database, agentId, nodeName); err != nil {
+			return 0, err
+		}
 		assignments := make(map[string]string, len(compiled)+1)
 		assignments[strings.ToLower(strings.TrimSpace(nodeName))] = agentId
 		for _, configuration := range compiled {
@@ -228,7 +254,7 @@ func compileAndClear(dbConn *sql.DB, agentID, nodeName string, compile func(*sql
 	case err == nil:
 		clearNeedsRecompile(dbConn, agentID)
 		logs.Infof("[RECOMPILE] Compilation completed for %s", nodeName)
-	case errors.Is(err, errCompilationOff), errors.Is(err, ErrNoRepository), errors.Is(err, errActiveNodeHasName):
+	case errors.Is(err, errCompilationOff), errors.Is(err, ErrNoRepository), errors.Is(err, errActiveNodeHasName), errors.Is(err, errPreEnrolmentGone):
 		logs.Infof("[RECOMPILE] %s was not compiled: %v", nodeName, err)
 	default:
 		logs.Errorf("[RECOMPILE] Compilation failed for %s: %v", nodeName, err)
