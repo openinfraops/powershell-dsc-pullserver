@@ -42,4 +42,9 @@ func checkActiveNodeBeforePreEnrolment(t *testing.T, db *sql.DB, driver string) 
 	if want := map[string]string{"web01": "a1", "web02": "a2", "web03": "TEMP-3", "web04": "TEMP-4"}; !reflect.DeepEqual(agentIDs, want) {
 		t.Errorf("node of each configuration = %v, want %v", agentIDs, want)
 	}
+	for name, want := range map[string]bool{"WEB01": true, "WEB02": true, "WEB03": false, "WEB04": false} {
+		if got, err := HasActiveNode(db, name); err != nil || got != want {
+			t.Errorf("HasActiveNode(%s) = %v, %v; want %v", name, got, err, want)
+		}
+	}
 }

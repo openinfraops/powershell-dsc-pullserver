@@ -1,7 +1,7 @@
 package dsc
 
 import (
-	"strings"
+	"errors"
 	"testing"
 
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
@@ -20,8 +20,7 @@ func TestCompileNodeFrom_PreEnrolmentWithTheNameOfAnActiveNode(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: no error without a repository", id)
 		}
-		refused := strings.Contains(err.Error(), "an active node has the name of this pre-enrolment")
-		if want := id == "TEMP-1"; refused != want {
+		if refused, want := errors.Is(err, errActiveNodeHasName), id == "TEMP-1"; refused != want {
 			t.Errorf("%s left out = %v, want %v (%v)", id, refused, want, err)
 		}
 	}

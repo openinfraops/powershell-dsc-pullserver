@@ -12,6 +12,9 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
+// ListNodeCompilationContextsWithAgentIDs returns the nodes of a complete compilation, and the
+// agent_id of each name in lower case. A name gives one MOF: a pre-enrolment is left out
+// when an active node has its name, whatever the case (#139).
 func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([]service.NodeCompilationContext, map[string]string, error) {
 	rows, err := database.Query(`SELECT agent_id, node_name, certificate_der, certificate_thumbprint FROM agents WHERE node_name IS NOT NULL AND node_name <> '' AND deleted_at IS NULL ORDER BY node_name`)
 	if err != nil {
@@ -26,12 +29,16 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([
 		certThumb *string
 	}
 	var agents []nodeAgent
+	active := map[string]bool{} // names of the nodes that registered, in lower case
 	for rows.Next() {
 		var agent nodeAgent
 		if err := rows.Scan(&agent.agentID, &agent.nodeName, &agent.certDER, &agent.certThumb); err != nil {
 			return nil, nil, err
 		}
 		agents = append(agents, agent)
+		if !IsPreEnrolment(agent.agentID) {
+			active[strings.ToLower(strings.TrimSpace(agent.nodeName))] = true
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
@@ -55,6 +62,11 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([
 				fmt.Sprintf("unsafe node_name=%s (agent_id=%s)", sanitizeNodeName(agent.nodeName), agent.agentID), "")
 			continue
 		}
+		key := strings.ToLower(strings.TrimSpace(agent.nodeName))
+		if IsPreEnrolment(agent.agentID) && active[key] {
+			logs.Warnf("[CONFIGURATION REPO] Pre-enrolment not compiled: an active node has its name; agent_id=%q node_name=%q", agent.agentID, agent.nodeName)
+			continue
+		}
 		tags, err := GetLegacyCompilationTags(database, agent.agentID)
 		if err != nil {
 			return nil, nil, err
@@ -64,7 +76,7 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([
 			context.CertificateDER = certDER
 		}
 		contexts = append(contexts, context)
-		agentIDs[strings.ToLower(strings.TrimSpace(agent.nodeName))] = agent.agentID
+		agentIDs[key] = agent.agentID
 	}
 	return contexts, agentIDs, nil
 }
