@@ -613,7 +613,13 @@ func TestMSSQL_MigrateOutMatchesNormal(t *testing.T) {
 	// batch). That is exactly what the runner's execMigration provides — and what
 	// a DBA gets by running the generated script's BEGIN/COMMIT under one sqlcmd
 	// session — so apply the script the way the runner would.
-	if err := execMigration(scripted, "mssql", script.Body); err != nil {
+	// sqlcmd starts its session with QUOTED_IDENTIFIER off: the script must turn it on.
+	const turnOn = "SET QUOTED_IDENTIFIER ON;\nGO\n"
+	refused := execMigration(scripted, "mssql", "SET QUOTED_IDENTIFIER OFF;\nGO\n"+strings.Replace(script.Body, turnOn, "", 1))
+	if refused == nil || !strings.Contains(refused.Error(), "QUOTED_IDENTIFIER") {
+		t.Fatalf("without %q: %v, want a refusal of SQL Server", turnOn, refused)
+	}
+	if err := execMigration(scripted, "mssql", "SET QUOTED_IDENTIFIER OFF;\nGO\n"+script.Body); err != nil {
 		t.Fatalf("play generated script: %v", err)
 	}
 

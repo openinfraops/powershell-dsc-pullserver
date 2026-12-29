@@ -39,8 +39,8 @@ Fixes for 2.0.0.
 - *Additive:* `GET /api/v1/agents`, `GET /api/v1/agents/{id}` and `POST /api/v1/agents/preenroll`
   give `internal_dsc_id`, an identifier of the node that never changes.
 - *Additive:* `GET` and `PUT /api/v1/dsc/settings` have `rollout_console_only`, off by default. When
-  it is on, the routes that release a ring, change an account or change the SAML settings answer
-  `403` to an API token.
+  it is on, the routes that release a ring, or change a group, a rule, an account or the SAML
+  settings, answer `403` to an API token.
 - *Additive:* `GET /api/v1/users` gives the number of active API tokens of each user, in
   `active_api_tokens`.
 - *Additive:* `GET` and `PUT /api/v1/saml/config` have three optional fields:
@@ -258,9 +258,17 @@ because nobody signs in with a service account. "Do not show again" is remembere
   found it: send a new `PUT` to repair such a configuration. The console does not use this route:
   only your own scripts are concerned.
 - **The rings can be released from the console only** (#103). A new setting, off by default, refuses to
-  release a ring with an API token: a leaked token is then not enough to deploy to the whole fleet.
-  A token can still stop a deployment. See "Release from the console only" in
-  `doc/dscpull/rollout.md`.
+  release a ring with an API token, or to change the groups, the accounts and the SAML settings. A
+  token can still stop a deployment. It can also still move nodes to an open ring with their tags: read
+  "Release from the console only" in `doc/dscpull/rollout.md` before you rely on it.
+- **The global pause is no longer lost when the settings are saved at the same moment.** The page and
+  the API wrote back every setting, with the value that they had read.
+- **A pre-enrolled node is found whatever the case of its name.** On SQLite, `srv01` pre-enrolled and
+  registered as `SRV01` gave two nodes, and the tags stayed on the first one.
+- **The script of `migrate --out` works with `sqlcmd`.** `sqlcmd` turns off `QUOTED_IDENTIFIER`, and SQL
+  Server then refuses an index of 2.0.0. The script now turns it on.
+- **The Windows scripts no longer depend on the language of Windows.** They named the group
+  `BUILTIN\Administrators`, which has another name on a French Windows for example.
 - **Each node has an identifier that never changes** (#13), `internal_dsc_id`. `agent_id` changes when a
   pre-enrolled node registers, or when a node registers again. The Terraform provider needs it.
 - **The rings are evaluated at once when a node enters or leaves maintenance** (#52), instead of at the
@@ -457,3 +465,7 @@ Thank you to the contributors of this version:
 - `internal/store/node_identity_test.go`
 - `internal/store/rollout_console_only.go`
 - `internal/store/rollout_console_only_test.go`
+- `.github/workflows/release.yml`
+- `internal/store/migrate_out.go`
+- `scripts/install-windows.ps1`
+- `scripts/update-windows.ps1`

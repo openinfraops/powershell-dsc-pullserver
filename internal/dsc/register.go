@@ -221,7 +221,7 @@ func (f *registerFlow) resolveRegistration() bool {
 
 	// Check whether NodeName exists with a TEMP AgentId
 	var tempAgentId string
-	err := f.database.QueryRow(`SELECT agent_id FROM agents WHERE node_name = ? AND agent_id LIKE 'TEMP-%' AND deleted_at IS NULL`, f.nodeName).Scan(&tempAgentId)
+	err := f.database.QueryRow(`SELECT agent_id FROM agents WHERE LOWER(node_name) = LOWER(?) AND agent_id LIKE 'TEMP-%' AND deleted_at IS NULL`, f.nodeName).Scan(&tempAgentId)
 	if !f.isNewNode {
 		// A pre-enrolled entry waits for a node that is not known yet.
 		tempAgentId = ""

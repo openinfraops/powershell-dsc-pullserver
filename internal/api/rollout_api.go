@@ -176,7 +176,10 @@ func RolloutPauseHandler(s *store.RolloutStore) http.HandlerFunc {
 		if !req.Paused && refuseOutsideConsole(w, r, database) {
 			return
 		}
-		if err := s.SetGroupDeploymentPaused(req.Paused); err != nil {
+		rolloutSwitchesMu.Lock()
+		err := s.SetGroupDeploymentPaused(req.Paused)
+		rolloutSwitchesMu.Unlock()
+		if err != nil {
 			internalError(w, r, "rollout: set pause", err)
 			return
 		}

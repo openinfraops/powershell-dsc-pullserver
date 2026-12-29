@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
@@ -20,7 +21,9 @@ func (l *sessionLab) dump() string {
 		`SELECT group_id || promotion_mode || promotion_percent FROM group_rollout_policy ORDER BY group_id`,
 		`SELECT group_id || '>' || depends_on_group_id FROM group_dependencies ORDER BY 1`,
 		`SELECT email || role || is_active || password_hash FROM users ORDER BY id`,
-		`SELECT group_deployment_enabled || group_deployment_paused || rollout_console_only FROM dsc_settings`,
+		`SELECT group_deployment_enabled || group_deployment_paused || rollout_console_only || quarantine_enabled || saml_allow_mutable_nameid FROM dsc_settings`,
+		`SELECT id || name || position FROM deployment_groups ORDER BY id`,
+		`SELECT id || '>' || group_id || tag_value || enabled FROM group_rules ORDER BY id`,
 	} {
 		rows, err := l.db.Query(q)
 		if err != nil {
@@ -43,9 +46,10 @@ func TestReleaseFromTheConsoleOnly(t *testing.T) {
 	cookie := l.login("admin@matrix.local")
 	token := []string{"Authorization", "Token " + l.tk.adminAPIToken}
 	bearer := []string{"Authorization", "Bearer " + cookie.Value}
-	testutil.MustExec(t, l.db, `INSERT INTO deployment_groups (id, name, position) VALUES (901, 'c-rec', 901), (902, 'c-prod', 902)`)
+	testutil.MustExec(t, l.db, `INSERT INTO deployment_groups (id, name, position) VALUES (901, 'c-rec', 901), (902, 'c-prod', 902), (903, 'c-last', 903)`)
+	testutil.MustExec(t, l.db, `INSERT INTO group_rules (id, group_id, match_on, tag_key, tag_value, name_pattern, priority, enabled) VALUES (903, 903, 'tag', 'env', 'last', '', 0, 1)`)
 	testutil.MustExec(t, l.db, `INSERT INTO group_dependencies (group_id, depends_on_group_id) VALUES (902, 901)`)
-	testutil.MustExec(t, l.db, `UPDATE dsc_settings SET group_deployment_enabled = 1, group_deployment_paused = 1`)
+	testutil.MustExec(t, l.db, `UPDATE dsc_settings SET group_deployment_enabled = 1, group_deployment_paused = 1, quarantine_enabled = 1, saml_allow_mutable_nameid = 0`)
 	settings := func(enabled bool, more string) string { return fmt.Sprintf(settingsBody, enabled, more) }
 	user := fmt.Sprintf("/api/v1/users/%d", l.userID("user@matrix.local"))
 
@@ -58,11 +62,20 @@ func TestReleaseFromTheConsoleOnly(t *testing.T) {
 		{"DELETE", "/api/v1/rollout/groups/902/dependencies/901", ``},
 		{"PUT", "/api/v1/dsc/settings", settings(false, "")},
 		{"PUT", "/api/v1/dsc/settings", settings(true, `,"group_deployment_paused":false`)},
+		{"PUT", "/api/v1/dsc/settings", settings(true, `,"quarantine_enabled":false`)},
+		{"PUT", "/api/v1/dsc/settings", settings(true, `,"saml_allow_mutable_nameid":true`)},
 		{"PUT", "/api/v1/dsc/settings", settings(true, `,"rollout_console_only":false`)},
+		{"POST", "/api/v1/groups", `{"name":"c-new","position":-1}`},
+		{"PUT", "/api/v1/groups/903", `{"name":"c-last","position":-1}`},
+		{"POST", "/api/v1/groups/903/rules", `{"match_on":"tag","tag_key":"env","tag_value":"prod","enabled":true}`},
+		{"PUT", "/api/v1/groups/rules/903", `{"match_on":"tag","tag_key":"env","tag_value":"prod","enabled":true}`},
+		{"DELETE", "/api/v1/groups/rules/903", ``},
+		{"DELETE", "/api/v1/groups/903", ``},
 		{"POST", "/api/v1/users", `{"email":"new@matrix.local","password":"Password-1234","role":"admin"}`},
 		{"PUT", user, `{"role":"admin"}`},
 		{"POST", user + "/password", `{"new_password":"Password-1234"}`},
 		{"POST", user + "/active?active=false", ``},
+		{"DELETE", user, ``},
 		{"PUT", "/api/v1/saml/config", `{}`},
 		{"POST", "/api/v1/saml/upload_sp_keycert", ``},
 	}
@@ -103,6 +116,8 @@ func TestReleaseFromTheConsoleOnly(t *testing.T) {
 		{"POST", "/api/v1/rollout/groups/901/dependencies", `{"depends_on":999999}`},
 		{"POST", "/api/v1/rollout/gates/902/unapprove", `{"reason":"x"}`},
 		{"PUT", "/api/v1/dsc/settings", settings(true, "")},
+		{"POST", "/api/v1/groups/903/sync", ``},
+		{"GET", "/api/v1/groups/903/rules", ``},
 		{"GET", "/api/v1/rollout", ``},
 		{"GET", "/api/v1/users", ``},
 		{"GET", "/api/v1/saml/config", ``},
@@ -126,5 +141,27 @@ func TestReleaseFromTheConsoleOnly(t *testing.T) {
 	}
 	if w := l.do("POST", "/api/v1/rollout/gates/902/unfreeze", `{"reason":"x"}`, nil, token...); w.Code != http.StatusOK {
 		t.Errorf("setting turned off, unfreeze with a token: %d %s", w.Code, w.Body)
+	}
+}
+
+// The settings saved by a script while an administrator pauses the rollout do not end the
+// pause.
+func TestSettingsDoNotUndoAPause(t *testing.T) {
+	l := newSessionLab(t)
+	token := []string{"Authorization", "Token " + l.tk.adminAPIToken}
+	for i := 0; i < 40; i++ {
+		testutil.MustExec(t, l.db, `UPDATE dsc_settings SET group_deployment_paused = 0`)
+		var saves sync.WaitGroup
+		for j := 0; j < 4; j++ {
+			saves.Go(func() { l.do("PUT", "/api/v1/dsc/settings", fmt.Sprintf(settingsBody, true, ""), nil, token...) })
+		}
+		if w := l.do("PUT", "/api/v1/rollout/pause", `{"paused":true}`, nil, token...); w.Code != http.StatusOK {
+			t.Fatalf("pause: %d %s", w.Code, w.Body)
+		}
+		saves.Wait()
+		var paused bool
+		if err := l.db.QueryRow(`SELECT group_deployment_paused FROM dsc_settings`).Scan(&paused); err != nil || !paused {
+			t.Fatalf("round %d: the pause was lost (%v)", i, err)
+		}
 	}
 }

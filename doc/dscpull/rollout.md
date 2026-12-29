@@ -245,27 +245,35 @@ dev ──► rec ──► val ──► prod
 
 ### Release from the console only (2.0.1)
 
-An API token of an administrator can release a ring like the console. If a token leaks, that is
-enough to send a configuration to the whole fleet. To prevent it, turn on **Release the rings from
-the console only** in the DSC settings page, tab "Deployment group management"
-(`rollout_console_only`). It is **off by default**.
+An API token of an administrator can release a ring like the console. To limit what a leaked token
+can do, turn on **Release the rings from the console only** in the DSC settings page, tab "Deployment
+group management" (`rollout_console_only`). It is **off by default**.
 
 When it is on, a request that comes with an API token, or with a session in an `Authorization`
 header, gets a `403` when it would:
 
 - force, approve or unfreeze a ring, or end the global pause;
 - change the policy of a ring, or remove a dependency;
-- turn off the deployment by group, or this setting;
-- create or change an account, or change the SAML settings: with these, a token could open its own
-  session on the console.
+- create, change or delete a group or one of its rules;
+- turn off the deployment by group, the quarantine, or this setting;
+- create, change or delete an account, change the SAML settings, or accept a SAML identifier that can
+  change (`saml_allow_mutable_nameid`): with these, a token could open its own session on the console.
 
 Each refusal is written in the audit (`rollout.console_only.refused`). A token can still read, and
 stop a deployment: freeze a ring, start the pause, cancel an approval. An alerting tool can then
 stop a rollout.
 
-> **What it does not prevent.** A token can still put a node in another ring (tags, rules, forced
-> group) or in maintenance: scripts and Terraform need it. Such a change can let a node take a
-> version, or let the next ring open. A script that knows a password can also open a session.
+> **What it does not prevent.** Scripts and Terraform need to manage the nodes, so a token can still:
+>
+> - change the tags of nodes, or force a node into a ring. **It can move nodes to a ring that is open,
+>   one by one or many at once**, and they then get the version;
+> - put a late node in maintenance or in the trash. The node no longer counts, and the next ring can
+>   open.
+>
+> **To stop everything, use the global pause**: a token cannot end it. Only a ring that was forced open
+> is still served.
+>
+> The setting does not stop a **stolen console session** either: it is a session of the console.
 
 **Precedence at pull time:** force-open and manual freeze win over the global pause; the pause wins over the computed gate state. On a ring whose gate is disabled there is nothing to force: the global pause stops it in every case.
 

@@ -234,6 +234,11 @@ func BuildMigrationScript(database *sql.DB, driver string) (*MigrationScript, er
 	}
 
 	var body strings.Builder
+	if isMSSQL {
+		// sqlcmd turns it off, and SQL Server then refuses the index of 0002 on a computed
+		// column, and every later change of its table.
+		body.WriteString("SET QUOTED_IDENTIFIER ON;\nGO\n")
+	}
 	body.WriteString(precheckSQL(drv, hasAgents))
 	body.WriteString("\n")
 	// The runner creates schema_migrations before applying anything; a DBA-run

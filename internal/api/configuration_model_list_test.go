@@ -119,3 +119,27 @@ func TestListConfigurationsCutsAnAnswerThatFails(t *testing.T) {
 	ListConfigurationModelsHandler(db)(brokenAfterFirst{httptest.NewRecorder(), db}, httptest.NewRequest(http.MethodGet, "/api/v1/configuration_models?content=1&limit=50", nil))
 	t.Error("the answer looks complete")
 }
+
+// deleteAfterFirst deletes the other versions once the first MOF is sent.
+type deleteAfterFirst struct {
+	*httptest.ResponseRecorder
+	db *sql.DB
+}
+
+func (d deleteAfterFirst) Write(p []byte) (int, error) {
+	if _, err := d.db.Exec(`DELETE FROM configuration_model WHERE name = 'dc01'`); err != nil {
+		return 0, err
+	}
+	return d.ResponseRecorder.Write(p)
+}
+
+// A version deleted while the answer is sent is left out, and the answer stays complete.
+func TestListConfigurationsSkipsADeletedVersion(t *testing.T) {
+	db := setupConfigurationList(t)
+	w := deleteAfterFirst{httptest.NewRecorder(), db}
+	ListConfigurationModelsHandler(db)(w, httptest.NewRequest(http.MethodGet, "/api/v1/configuration_models?content=1&limit=50", nil))
+	var rows []map[string]interface{}
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 1 || rows[0]["name"] != "web<01>" {
+		t.Errorf("%v in %s", err, w.Body)
+	}
+}

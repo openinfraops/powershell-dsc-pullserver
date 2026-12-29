@@ -96,7 +96,7 @@ The metadata holds the signing certificates of the IdP, its sign-in address and 
 | | `hybrid` | `online` | `offline` |
 |---|---|---|---|
 | Source | `idp_metadata_url`, and a local copy | `idp_metadata_url` only | `idp_metadata_file` only |
-| Kept on the disk | `saml_idp_metadata.json`, next to `config.json` | Nothing | The file that you give |
+| Kept on the disk | `saml_idp_metadata.json`, next to `config.json` | Nothing: a copy left by the hybrid mode is deleted | The file that you give. A copy left by the hybrid mode is deleted |
 | At startup | The copy is used at once. The IdP is contacted in the background: the start never waits | The IdP is contacted once, 15 seconds at most | The file is read. The IdP is never contacted, and no date is checked |
 | Restart while the IdP is down | SAML works with the copy | SAML stays closed until the IdP answers | Not concerned |
 | New certificate of the IdP | Found by itself, in one day at most | Found by itself, in one day at most | Replace the file |

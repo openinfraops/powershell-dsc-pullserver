@@ -66,7 +66,7 @@ Every route reserved to the administrators answers `403` to the other users. The
 not repeat them.
 
 When `rollout_console_only` is on (2.0.1, off by default), the routes that release a ring or change
-the accounts and the SAML settings answer `403` to an API token and to `Authorization: Bearer`. The
+the groups, their rules, the accounts and the SAML settings answer `403` to an API token and to `Authorization: Bearer`. The
 list is in [Release from the console only](dscpull/rollout.md#release-from-the-console-only-201).
 
 ### `409`: conflict or confirmation
@@ -797,7 +797,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - **The MOFs are not returned by default since 2.0.1**: the field `mof_file` is absent. To get one MOF, use `/{id}` or `/{id}/download`.
 - Query params, all optional:
 	- `content=1`: also return the MOF of each version, in base64 in `mof_file`. `limit` is then required, **50 at most** (otherwise `400`): read the next versions with `offset`. A version published or deleted between two pages shifts them: compare the `id`.
-	- `current=1`: only the current version of each configuration, in the order of their `id`.
+	- `current=1`: only the current version of each configuration, in the order of their name.
 	- `limit=<n>` (greater than 0) and `offset=<n>`: pagination. Without `limit`, every version is returned.
 	- `count=1`: only the number of versions, as `{"count": n}`.
 - Without `current=1`, the newest version comes first.

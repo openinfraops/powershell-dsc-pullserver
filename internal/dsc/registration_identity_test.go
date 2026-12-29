@@ -344,7 +344,7 @@ func TestRegistration_UnsetPersistenceIsEphemeral(t *testing.T) {
 }
 
 // internal_dsc_id follows the node when its agent_id changes: at the registration of a
-// pre-enrolled node, then at an approved registration with another id. The API gives it
+// pre-enrolled node, even with another case of its name, then at an approved registration with another id. The API gives it
 // at each step.
 func TestRegistration_InternalIDNeverChanges(t *testing.T) {
 	db, _, first := identityLab(t)
@@ -365,14 +365,14 @@ func TestRegistration_InternalIDNeverChanges(t *testing.T) {
 		AgentID  string `json:"agent_id"`
 		Internal string `json:"internal_dsc_id"`
 	}
-	check := func(when, agentID, want string) {
+	check := func(when, agentID, name, want string) {
 		t.Helper()
 		var one node
 		if err := json.Unmarshal([]byte(ask("GET", "/api/v1/agents/"+agentID, agentID, "", api.AgentByIdAPIHandler(store.NewNodeStore(db, "sqlite")))), &one); err != nil {
 			t.Fatal(err)
 		}
 		var list []node
-		if err := json.Unmarshal([]byte(ask("GET", "/api/v1/agents?node_name=NEW01", "", "", api.GetAgentsHandler(db))), &list); err != nil {
+		if err := json.Unmarshal([]byte(ask("GET", "/api/v1/agents?node_name="+name, "", "", api.GetAgentsHandler(db))), &list); err != nil {
 			t.Fatal(err)
 		}
 		if one.AgentID != agentID || one.Internal != want || len(list) != 1 || list[0] != one {
@@ -381,18 +381,18 @@ func TestRegistration_InternalIDNeverChanges(t *testing.T) {
 	}
 
 	var enrolled node
-	if err := json.Unmarshal([]byte(ask("POST", "/api/v1/agents/preenroll", "", `{"node_name":"NEW01"}`, api.PreEnrollAgentHandler(db))), &enrolled); err != nil {
+	if err := json.Unmarshal([]byte(ask("POST", "/api/v1/agents/preenroll", "", `{"node_name":"new01"}`, api.PreEnrollAgentHandler(db))), &enrolled); err != nil {
 		t.Fatal(err)
 	}
 	if enrolled.Internal == "" {
 		t.Fatal("the pre-enrolment gives no internal_dsc_id")
 	}
-	check("pre-enrolled", enrolled.AgentID, enrolled.Internal)
+	check("pre-enrolled", enrolled.AgentID, "new01", enrolled.Internal)
 
 	if code := first.register(intruderID, "NEW01"); code != http.StatusOK {
 		t.Fatalf("registration = %d", code)
 	}
-	check("registered", intruderID, enrolled.Internal)
+	check("registered", intruderID, "NEW01", enrolled.Internal)
 
 	testutil.MustExec(t, db, `UPDATE agents SET persistent = 1 WHERE agent_id = ?`, intruderID)
 	testutil.MustExec(t, db, `UPDATE dsc_settings SET reregistration_mode = 'approval' WHERE id = 1`)
@@ -401,5 +401,5 @@ func TestRegistration_InternalIDNeverChanges(t *testing.T) {
 		t.Fatalf("second registration = %d", code)
 	}
 	ask("POST", "/api/v1/agents/"+intruderID+"/approve-reregistration", intruderID, "", api.ApproveReregistrationHandler(db))
-	check("registered again with another id", newID, enrolled.Internal)
+	check("registered again with another id", newID, "NEW01", enrolled.Internal)
 }

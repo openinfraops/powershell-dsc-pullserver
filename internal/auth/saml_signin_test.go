@@ -409,3 +409,25 @@ func TestLoadSamlMetadata_TooLarge(t *testing.T) {
 		}
 	}
 }
+
+// The other modes delete the copy of the hybrid mode: nobody renews it any more, and it
+// would name an IdP that is no longer the right one if the hybrid mode came back.
+func TestSamlCopyIsDeletedOutsideTheHybridMode(t *testing.T) {
+	for mode, source := range map[string]string{config.SAMLMetadataOnline: SamlSourceURL, config.SAMLMetadataOffline: SamlSourceFile} {
+		cfg := startupConfig(t)
+		c := samlMetadataCopy{URL: cfg.SAML.IdpMetadataURL, FetchedAt: time.Now(), Metadata: startupMetadata}
+		if err := writeSamlMetadataCopy(c); err != nil {
+			t.Fatal(err)
+		}
+		m := samlMetadata{source: source}
+		m.keepCopy(mode, samlInstalls()-1)
+		if _, _, err := readSamlMetadataCopy(c.URL); err != nil {
+			t.Errorf("%s: an old configuration deleted the copy: %v", mode, err)
+		}
+		m.keepCopy(mode, samlInstalls())
+		if _, _, err := readSamlMetadataCopy(c.URL); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: the copy is still there: %v", mode, err)
+		}
+		m.keepCopy(mode, samlInstalls()) // nothing to delete
+	}
+}
