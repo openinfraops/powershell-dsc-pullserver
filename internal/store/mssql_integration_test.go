@@ -266,8 +266,8 @@ func TestMSSQL_0001_0002MigrationsAndAgentIDUniqueIndex(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("rows: %v", err)
 	}
-	if len(versions) != 7 || versions[0] != 1 || versions[1] != 2 || versions[2] != 3 || versions[3] != 4 || versions[4] != 5 || versions[5] != 6 || versions[6] != 7 {
-		t.Fatalf("schema_migrations versions = %v, want [1 2 3 4 5 6 7]", versions)
+	if len(versions) != 8 || versions[0] != 1 || versions[1] != 2 || versions[2] != 3 || versions[3] != 4 || versions[4] != 5 || versions[5] != 6 || versions[6] != 7 || versions[7] != 8 {
+		t.Fatalf("schema_migrations versions = %v, want [1 2 3 4 5 6 7 8]", versions)
 	}
 
 	// The unique index must exist.
