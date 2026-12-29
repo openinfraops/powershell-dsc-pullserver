@@ -65,13 +65,20 @@ function Remove-DSCPullServerModule {
 }
 
 # Functions to manage DSC configuration_models
+# Lists all the versions of the configurations. The MOFs are left out, because together
+# they can be very large: use -IncludeContent to get them in mof_file (base64).
 function Get-DSCPullServerConfiguration {
     [CmdletBinding()]
-    param()
+    param(
+        [switch]$IncludeContent
+    )
     if (-not $script:DSCPullServerSession.Token) {
         throw "Vous devez d'abord appeler Connect-DSCPullServer."
     }
     $uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/configuration_models"
+    if ($IncludeContent) {
+        $uri += '?content=1'
+    }
     $headers = @{ Authorization = "$($script:DSCPullServerSession.AuthType) $($script:DSCPullServerSession.Token)" }
     Invoke-RestMethod -Uri $uri -Method Get -Headers $headers
 }

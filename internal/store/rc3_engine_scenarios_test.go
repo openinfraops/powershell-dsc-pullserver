@@ -74,6 +74,7 @@ func checkDeploymentStatuses(t *testing.T, db *sql.DB, driver string) {
 	if err != nil {
 		t.Fatalf("DeploymentStatuses: %v", err)
 	}
+	checkStatusOfEachNode(t, db, got)
 	if len(got) != 4 {
 		t.Fatalf("got %d nodes, want 4: %+v", len(got), got)
 	}

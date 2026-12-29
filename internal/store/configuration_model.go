@@ -70,49 +70,6 @@ func GetConfigurationModel(db *sql.DB, id int64) (*schema.ConfigurationModel, er
 	return &cm, nil
 }
 
-func ListConfigurationModels(db *sql.DB) ([]schema.ConfigurationModel, error) {
-	rows, err := db.Query(`SELECT id, name, original_name, previous_id, uploaded_by, mof_file, mof_sha256, upload_date, last_usage FROM configuration_model ORDER BY upload_date DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var list []schema.ConfigurationModel
-	for rows.Next() {
-		var cm schema.ConfigurationModel
-		var uploadDate string
-		var lastUsage sql.NullString
-		var originalName sql.NullString
-		var previousID sql.NullInt64
-		var mofSHA256 sql.NullString
-		if err := rows.Scan(&cm.ID, &cm.Name, &originalName, &previousID, &cm.UploadedBy, &cm.MofFile, &mofSHA256, &uploadDate, &lastUsage); err != nil {
-			return nil, err
-		}
-		if mofSHA256.Valid {
-			cm.MofSHA256 = mofSHA256.String
-		}
-		if originalName.Valid {
-			cm.OriginalName = &originalName.String
-		} else {
-			cm.OriginalName = nil
-		}
-		if previousID.Valid {
-			cm.PreviousID = &previousID.Int64
-		} else {
-			cm.PreviousID = nil
-		}
-		t := utils.ParseTimeFlexible(uploadDate)
-		cm.UploadDate = t
-		if lastUsage.Valid && lastUsage.String != "" {
-			t2 := utils.ParseTimeFlexible(lastUsage.String)
-			cm.LastUsage = &t2
-		} else {
-			cm.LastUsage = nil
-		}
-		list = append(list, cm)
-	}
-	return list, nil
-}
-
 // Refusals of UpdateConfigurationModel. Nothing is changed.
 var (
 	ErrConfigurationNotFound   = errors.New("configuration not found")

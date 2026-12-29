@@ -45,7 +45,15 @@ func (l *repoLab) ended(done <-chan error) error {
 	l.t.Helper()
 	select {
 	case err := <-done:
-		waitUntil(l.t, "the slot is free", func() bool { return !TaskRunning(l.t.Name()) })
+		// TaskRunning is false a moment before the slot can be taken again.
+		waitUntil(l.t, "the slot is free", func() bool {
+			slot := slotOf(l.t.Name())
+			if !slot.mu.TryLock() {
+				return false
+			}
+			slot.mu.Unlock()
+			return true
+		})
 		return err
 	case <-time.After(testWait):
 		l.t.Fatal("the synchronisation did not end")

@@ -6,8 +6,8 @@ This page documents the database schema for the DSC Pull Server. The same data m
 
 | Backend | Migration files | Notes |
 |---------|-----------------|-------|
-| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql`, `0005_v2_0_0_approved_members.sqlite.sql`, `0006_v2_0_1.sqlite.sql`, `0007_v2_0_1_mof_commit.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
-| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql`, `0005_v2_0_0_approved_members.mssql.sql`, `0006_v2_0_1.mssql.sql`, `0007_v2_0_1_mof_commit.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
+| SQLite  | `internal/store/migrations/0001_initial.sqlite.sql`, `0002_v2_0_0.sqlite.sql`, `0003_v2_0_0_config_apply_state.sqlite.sql`, `0004_v2_0_0_user_sessions.sqlite.sql`, `0005_v2_0_0_approved_members.sqlite.sql`, `0006_v2_0_1.sqlite.sql`, `0007_v2_0_1_mof_commit.sqlite.sql`, `0008_v2_0_1_status_indexes.sqlite.sql` | Uses `TEXT`/`INTEGER`/`TIMESTAMP`/`BLOB`, `AUTOINCREMENT`, `CURRENT_TIMESTAMP`. |
+| MSSQL   | `internal/store/migrations/0001_initial.mssql.sql`, `0002_v2_0_0.mssql.sql`, `0003_v2_0_0_config_apply_state.mssql.sql`, `0004_v2_0_0_user_sessions.mssql.sql`, `0005_v2_0_0_approved_members.mssql.sql`, `0006_v2_0_1.mssql.sql`, `0007_v2_0_1_mof_commit.mssql.sql`, `0008_v2_0_1_status_indexes.mssql.sql` | Uses `NVARCHAR`/`INT IDENTITY`/`BIT`/`DATETIME`/`VARBINARY(MAX)`, `GETDATE()`. |
 
 > Type mapping (SQLite → MSSQL): `TEXT`→`NVARCHAR`, `INTEGER`→`INT`, `BOOLEAN`→`BIT`, `TIMESTAMP`→`DATETIME`, `BLOB`→`VARBINARY(MAX)`, auto-increment `INTEGER PRIMARY KEY AUTOINCREMENT`→`INT IDENTITY(1,1) PRIMARY KEY`.
 
@@ -186,7 +186,7 @@ DSC compliance reports sent by nodes.
 | created_at            | TIMESTAMP | Report timestamp (default now) |
 | raw_json              | TEXT     | Original raw report JSON         |
 
-Indexes: `idx_reports_agent_id` on `agent_id`; (MSSQL) `idx_reports_job_id` on `job_id`.
+Indexes: `idx_reports_agent_applied` on `(agent_id, mof_applied, id)`; `idx_reports_agent_created` on `(agent_id, created_at)`; (MSSQL) `idx_reports_job_id` on `job_id`.
 
 ### `modules`
 Uploaded PowerShell resource modules.
