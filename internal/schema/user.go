@@ -11,4 +11,6 @@ type User struct {
 	CreatedAt     string  `json:"created_at"`
 	LastLogonDate *string `json:"last_logon_date"`
 	Source        string  `json:"source"`
+	// ActiveAPITokens is only filled in the list of the users.
+	ActiveAPITokens *int `json:"active_api_tokens,omitempty"`
 }

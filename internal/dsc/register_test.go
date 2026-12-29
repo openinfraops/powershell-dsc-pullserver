@@ -21,6 +21,7 @@ func setupAgentsDB(t *testing.T) *sql.DB {
 
 	_, err = database.Exec(`CREATE TABLE agents (
 		agent_id TEXT PRIMARY KEY,
+		internal_dsc_id TEXT,
 		node_name TEXT,
 		lcm_version TEXT,
 		registration_type TEXT,

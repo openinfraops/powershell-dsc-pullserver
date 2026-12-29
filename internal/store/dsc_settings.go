@@ -18,7 +18,7 @@ import (
 //     renewal window. Opt-in (default 0).
 //   - CertificateRenewalDays: renewal window, in days before the certificate
 //     expires. Defaults to 30 days.
-//   - ReregistrationMode: re-registration policy for persistent nodes (#87).
+//   - ReregistrationMode: re-registration policy for persistent nodes.
 //     Values: deny (default), approval, proof, window, allow.
 //   - EphemeralReregistrationMode: re-registration policy for ephemeral nodes
 //     (agents.persistent=0). Same values, but default approval: an ephemeral
@@ -294,7 +294,7 @@ func ApplyNonPersistentNameRule(database *sql.DB, re *regexp.Regexp, dryRun bool
 }
 
 // defaultReregistrationMode is the mode applied when dsc_settings does not carry
-// one (a row existing before #87) or when an unknown value is stored.
+// one (a row existing before the re-registration policy) or when an unknown value is stored.
 const defaultReregistrationMode = "deny"
 
 // ephemeralReregistrationModeDefault is the default mode for ephemeral
@@ -306,7 +306,7 @@ const defaultReregistrationMode = "deny"
 const ephemeralReregistrationModeDefault = "approval"
 
 // validReregistrationModeDB restricts the accepted values for the
-// re-registration policy of persistent and ephemeral nodes (#87).
+// re-registration policy of persistent and ephemeral nodes.
 func validReregistrationModeDB(mode string) bool {
 	switch mode {
 	case "deny", "approval", "proof", "window", "allow":
@@ -408,7 +408,7 @@ func InitializeDscSettings(database *sql.DB, driver string) (DscSettings, error)
 		changed = true
 	}
 	if !validReregistrationModeDB(settings.ReregistrationMode) {
-		// Row existing before #87: apply the default (deny), the safest.
+		// Row existing before the re-registration policy: apply the default (deny), the safest.
 		settings.ReregistrationMode = defaultReregistrationMode
 		changed = true
 	}

@@ -279,6 +279,13 @@ zabbix_export:
             - tag: Application
               value: DSC
           triggers:
+            - uuid: 0fb2202d94564ff8907d011b2e026dc0
+              expression: 'nodata(/Template - DSC Console/dsc.console.health.status,5m)=1'
+              name: 'HIGH - DSC server does not answer'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
             - uuid: abcd000111114a2b8c3d000000000001
               expression: 'last(/Template - DSC Console/dsc.console.health.status)<>"ok"'
               name: 'HIGH - DSC Console health degraded/unavailable'
@@ -480,6 +487,14 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
+          triggers:
+            - uuid: 3a748af611084cddba41a4ebc3eba33a
+              expression: 'nodata(/Template - DSC Console/dsc.metrics.db_pool_open,15m)=1 and count(/Template - DSC Console/dsc.console.health.status,10m)>=8'
+              name: 'WARNING - DSC metrics not received'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
         - uuid: 373fa55ad4384cc4b4f53ee94ea19e5e
           name: 'DSC - DB pool in use'
           type: DEPENDENT
@@ -584,6 +599,245 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
+        # --- Errors of the server (needs 2.0.1). rate() accepts the counter going back to 0 at a restart. ---
+        - uuid: 9bff283de1d448108e01111c98d97075
+          name: 'DSC - HTTP 500 responses'
+          type: DEPENDENT
+          key: dsc.metrics.http_responses_500
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_http_responses_total{code="500"}'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 91bb07c16cf1499891766448cb9cac63
+              expression: 'rate(/Template - DSC Console/dsc.metrics.http_responses_500,15m)>0'
+              name: 'WARNING - DSC server errors (HTTP 500)'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 2886c2e5a5e648bd822d68c0d36f777f
+          name: 'DSC - HTTP 503 responses'
+          type: DEPENDENT
+          key: dsc.metrics.http_responses_503
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_http_responses_total{code="503"}'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 54a09e3bc78249fcaae53d382cf066b7
+              expression: 'rate(/Template - DSC Console/dsc.metrics.http_responses_503,15m)>0'
+              name: 'HIGH - DSC server unavailable for requests (HTTP 503)'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: db025366cba84c27be3eb705e94125bb
+          name: 'DSC - SAML enabled'
+          type: DEPENDENT
+          key: dsc.metrics.saml_enabled
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_saml_enabled'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: eea9063baaf44a028b92bed87e049a09
+          name: 'DSC - SAML sign-in open'
+          type: DEPENDENT
+          key: dsc.metrics.saml_signin_open
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_saml_signin_open'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 7d274240ddc74cd79844f78f600583f4
+              expression: 'min(/Template - DSC Console/dsc.metrics.saml_enabled,15m)=1 and max(/Template - DSC Console/dsc.metrics.saml_signin_open,15m)=0 and count(/Template - DSC Console/dsc.metrics.saml_signin_open,15m)>=3'
+              name: 'WARNING - DSC SAML sign-in closed'
+              priority: AVERAGE
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: c68789b418a0499c81ed623b05bcd13a
+          name: 'DSC - SAML IdP certificate in use'
+          type: DEPENDENT
+          key: dsc.metrics.saml_idp_cert_active
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_saml_idp_certificate_active'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: 9f40b30b5cc9427690305ea5f5d0a27b
+          name: 'DSC - SAML IdP certificate days remaining'
+          type: DEPENDENT
+          key: dsc.metrics.saml_idp_cert_days
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_saml_idp_certificate_days_remaining'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 1b46deebffff493f9755b5a8e91a059c
+              expression: 'last(/Template - DSC Console/dsc.metrics.saml_idp_cert_active)=1 and last(/Template - DSC Console/dsc.metrics.saml_idp_cert_days)<30 and last(/Template - DSC Console/dsc.metrics.saml_idp_cert_days)>=7'
+              name: 'WARNING - DSC SAML IdP certificate expiring'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+            - uuid: 3b841d584dca4096a5b952042e1e0447
+              expression: 'last(/Template - DSC Console/dsc.metrics.saml_idp_cert_active)=1 and last(/Template - DSC Console/dsc.metrics.saml_idp_cert_days)<7'
+              name: 'HIGH - DSC SAML IdP certificate expired or expiring in 7 days'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: ec66d0af03b34083bf280f2d836d948d
+          name: 'DSC - SAML SP certificate in use'
+          type: DEPENDENT
+          key: dsc.metrics.saml_sp_cert_active
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_saml_sp_certificate_active'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: a351d6dc1afe48b98c9f19c474535385
+              expression: 'min(/Template - DSC Console/dsc.metrics.saml_enabled,15m)=1 and min(/Template - DSC Console/dsc.metrics.saml_sp_cert_configured,15m)=1 and max(/Template - DSC Console/dsc.metrics.saml_sp_cert_active,15m)=0 and count(/Template - DSC Console/dsc.metrics.saml_sp_cert_active,15m)>=3'
+              name: 'WARNING - DSC SAML SP certificate cannot be loaded'
+              priority: AVERAGE
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 22adcc32e6d6454ab7d429f1fbd18fdd
+          name: 'DSC - SAML SP certificate configured'
+          type: DEPENDENT
+          key: dsc.metrics.saml_sp_cert_configured
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_saml_sp_certificate_configured'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 22fc9b615dba4a95a4a6986df3417e91
+              expression: '{$SAML_ENCRYPTION_INFO}=1 and last(/Template - DSC Console/dsc.metrics.saml_enabled)=1 and last(/Template - DSC Console/dsc.metrics.saml_sp_cert_configured)=0'
+              name: 'INFO - DSC SAML assertions cannot be encrypted (no SP certificate)'
+              priority: INFO
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 43c2a02f3abd4bd2941f06afa93b5377
+          name: 'DSC - SAML IdP metadata age (h)'
+          type: DEPENDENT
+          key: dsc.metrics.saml_metadata_age
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_saml_metadata_age_hours'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 39affdf2fcfa4e72be0bb1400a402d0c
+              expression: 'last(/Template - DSC Console/dsc.metrics.saml_signin_open)=1 and last(/Template - DSC Console/dsc.metrics.saml_metadata_age)>48'
+              name: 'WARNING - DSC SAML IdP metadata not renewed'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 6e2ad88c918b42eea7f66a215923e723
+          name: 'DSC - SAML SP certificate days remaining'
+          type: DEPENDENT
+          key: dsc.metrics.saml_sp_cert_days
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_saml_sp_certificate_days_remaining'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: cd2ffbc6daea445fad1a138d2c11c76d
+              expression: 'last(/Template - DSC Console/dsc.metrics.saml_sp_cert_active)=1 and last(/Template - DSC Console/dsc.metrics.saml_sp_cert_days)<30 and last(/Template - DSC Console/dsc.metrics.saml_sp_cert_days)>=7'
+              name: 'WARNING - DSC SAML encryption certificate expiring'
+              priority: WARNING
+              tags:
+                - tag: Application
+                  value: DSC
+            - uuid: 207a61b439cf4d5d9e441c50b6c1a391
+              expression: 'last(/Template - DSC Console/dsc.metrics.saml_sp_cert_active)=1 and last(/Template - DSC Console/dsc.metrics.saml_sp_cert_days)<7'
+              name: 'HIGH - DSC SAML encryption certificate expired or expiring in 7 days'
+              priority: HIGH
+              tags:
+                - tag: Application
+                  value: DSC
       discovery_rules:
         - uuid: b3c603ee88fb44478805227243d2852b
           name: 'DSC Agent Discovery'
@@ -671,3 +925,6 @@ zabbix_export:
         - macro: '{$TOKEN_API}'
           value: ''
           description: 'API Token to monitor data from DSC'
+        - macro: '{$SAML_ENCRYPTION_INFO}'
+          value: '1'
+          description: 'Set to 0 to stop the information that there is no SAML encryption certificate'

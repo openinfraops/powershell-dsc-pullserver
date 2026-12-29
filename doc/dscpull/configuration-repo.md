@@ -13,6 +13,7 @@ This page describes how the DSC Pull Server syncs a **Git-backed configuration r
 | `GET` | `/api/v1/scheduler/config` | Read the scheduler + configuration-repo settings (admin) |
 | `PUT` | `/api/v1/scheduler/config` | Save the scheduler + configuration-repo settings (admin) |
 | `POST` | `/api/v1/scheduler/configuration-repo/run` | Start a manual sync + compile in the background (admin). Answers `202`, or `409` when a sync is already running |
+| `POST` | `/api/v1/scheduler/configuration-repo/stop` | Stop the sync that is running (admin, 2.0.1). Answers `202`, or `409` when there is nothing to stop |
 | `GET` | `/api/v1/scheduler/tasks` | List scheduled background tasks (read-only, any authenticated user) |
 | `GET` | `/api/v1/scheduler/tasks/{task}/history` | Task execution history (read-only, any authenticated user) |
 | `POST` | `/api/v1/scheduler/index-maintenance/run` | Trigger a manual index optimization (admin). SQLite: `PRAGMA optimize` + `REINDEX` (and `VACUUM` if `index_maintenance_vacuum` is set); MSSQL: online `REORGANIZE`. |
@@ -37,7 +38,7 @@ Web UI: the Scheduler page lives on **`/web/scheduler`** (any authenticated user
 | `configuration_repo_username` | string | `""` | Git username (optional). |
 | `configuration_repo_password` | string | `""` | Git password / personal access token (optional). |
 | `configuration_repo_sync_interval_mins` | int | `60` | Scheduled sync interval, in minutes. |
-| `compile_configuration_on_node_registration` | bool | `false` | Also compile and import when a **new node registers** (in addition to the scheduled sync). |
+| `compile_configuration_on_node_registration` | bool | `false` | Also compile and import when a **new node registers** (in addition to the scheduled sync), leaves the quarantine or comes back from the trash. When it is off, such a node stays marked for recompilation. "Recompute configuration", the synchronisation of a group and a change of certificate always compile (2.0.1). |
 
 > **Credential stored encrypted at rest.** `configuration_repo_password` is never
 > stored in plaintext in the database: it is encrypted (AES-256-GCM) with
@@ -72,15 +73,63 @@ The sync flow:
 > for the others. A node skipped by the compiler script itself (a warning, exit
 > code 0) is not retried.
 >
-> **With deployment rings**, two cases can bypass the validation of an upstream ring:
->
-> - some nodes of an upstream ring fail to compile: the other rings still get the new
->   version ([#56](https://github.com/openinfraops/powershell-dsc-pullserver/issues/56)). Check the warnings of the synchronisation before you approve a ring;
-> - a single node is compiled (certificate change, tag change, "Recompute configuration"):
->   it is compiled from the latest pushed commit ([#53](https://github.com/openinfraops/powershell-dsc-pullserver/issues/53)). Push a commit only when it is
->   ready for every ring, or synchronise right after the push.
+> **With deployment rings**, one case can bypass the validation of an upstream ring: when
+> some of its nodes fail to compile, the other rings still get the new version
+> ([#56](https://github.com/openinfraops/powershell-dsc-pullserver/issues/56)). Check the
+> warnings of the synchronisation before you approve a ring.
 >
 > To match this, the **node compilation context is resolved lazily** on the scheduled worker: each node's properties/tags (`Node properties resolved`) are read **only when the repository has changed and a compilation is about to run**. When the repository is up to date (the common case), the periodic worker makes **no** per-node resolution pass.
+
+### Which commit a single node gets
+
+A node is also compiled alone: when its certificate changes, with "Recompute configuration", or with
+the synchronisation of its group. When `compile_configuration_on_node_registration` is on, it is also
+compiled when it enrols, leaves the quarantine or comes back from the trash.
+
+| Deployment rings | Commit used |
+|---|---|
+| Enabled | The last commit that the synchronisation imported (2.0.1). A commit pushed since then waits for the next synchronisation, so that it goes through the rings |
+| Disabled | The latest commit of the branch |
+
+With the rings enabled:
+
+- To publish a new commit, let the synchronisation run, or press **Run** on the Scheduler page.
+  This is the only way when the periodic synchronisation is off.
+- A node whose configuration only exists in a newer commit is compiled by the next
+  synchronisation, not at once.
+- The Git server is not contacted when the local copy holds the commit. When the local copy is
+  already on a newer commit, after an import that failed, the imported one is written to a
+  temporary directory, without a `.git` directory: a compiler script must not need it.
+- When the compilation is not possible, the node stays marked for recompilation and the reason
+  is in the log. This happens before the first import, or when the history of the branch was
+  rewritten and the local copy deleted. Run the synchronisation.
+
+> **A ring that is closed stays closed.** A MOF encrypted again for a new certificate is a new
+> version. The node only gets it once its ring opens.
+
+### Which commit a node runs
+
+The page of a node shows three versions of its MOF: **Target**, the one it must run, **Served**,
+the last one the server sent, and **Applied**, the last one it reported. Each has the first
+characters of its SHA-256 and, since 2.0.1, the commit that it was compiled from.
+
+- A MOF that a new commit does not change keeps the commit that published it.
+- A MOF sent by hand has no commit.
+- The commit of the MOFs published before 2.0.1 is not known. It is filled in when the
+  synchronisation compiles them again and gives the same MOF.
+
+### Stop a synchronisation
+
+While a synchronisation runs, manual or automatic, **Stop** replaces **Run** on the Scheduler page for
+an administrator (2.0.1).
+
+- The Git step and the compilation are interrupted, with the processes that the compiler started.
+- The import into the database is not: it is one transaction and must end. The button is not shown then.
+- Nothing is published. The run is shown as "Cancelled", and the audit log says who stopped it.
+- **The commit is compiled again by the next synchronisation.** The next automatic one starts after a
+  full interval. To keep a wrong commit from being published, correct it in the repository, or turn
+  the periodic synchronisation off.
+- A node that is compiled alone is not concerned.
 
 ### When the synchronisation stays in error
 
@@ -95,8 +144,8 @@ history of the task, on the Scheduler page:
 | The branch to synchronise was changed | `checkout branch "prod": reference not found` |
 | A file of the local copy was changed by hand | `fast-forward branch "main": worktree contains unstaged changes` |
 
-Until it is fixed, no new commit is imported and no node can be compiled again. The nodes
-keep the configuration that the server already has.
+Until it is fixed, no new commit is imported. Without deployment rings, no node can be compiled
+again either. The nodes keep the configuration that the server already has.
 
 **To fix it**, delete the local copy: the server clones the repository again.
 

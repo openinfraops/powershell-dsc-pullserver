@@ -45,19 +45,18 @@ The API is versioned by its URL prefix (`/api/v1/`) — see [API versioning](#ap
 
 | DSC Pull Server | Provider version | API prefix | Compatibility |
 | --- | --- | --- | --- |
-| **v2.0.0** (current) | **v0.1.0** (planned, not yet released) | `/api/v1` | Compatible with a caveat (see below) |
+| **v2.0.x** (current: v2.0.1) | **v0.1.0** (planned, not yet released) | `/api/v1` | Compatible (see below) |
 
 > **Provider status.** The Terraform provider (`openinfraops/terraform-provider-dscpull`) is still in development: it currently has **no tagged release**. The mapping above references its intended `v0.1.0`. Once the provider is released, this table is the place to pin the tested server ↔ provider pair, and to record any API change that required a coordinated provider update.
 
-### `internal_dsc_id` contract (caveat)
+### `internal_dsc_id` contract
 
 The provider is built around an **immutable node identity**, `internal_dsc_id`, as the Terraform resource ID. `agent_id` is treated as a runtime-only identifier that may change (for example `TEMP-*` → GUID after registration).
 
-- The provider reads `internal_dsc_id` from the agent payloads (`GET /api/v1/agents`, `GET /api/v1/agents/{id}`).
-- **Current server (v2.0.0) does not emit `internal_dsc_id`** in those payloads. Until it does, the provider **falls back to `agent_id`** and emits an explicit warning about this contractual debt.
-- The required server-side change is **additive and non-breaking**: add `internal_dsc_id` to the agent JSON in `GET /api/v1/agents`, `GET /api/v1/agents/{id}`, and ideally `POST /api/v1/agents/preenroll`. See the provider's README for the expected payload shape.
-
-Adding this field restores the stable-identity guarantee without breaking any existing client.
+- **The server gives `internal_dsc_id` since v2.0.1** (#13), in `GET /api/v1/agents`, `GET /api/v1/agents/{id}` and `POST /api/v1/agents/preenroll`. It is a random UUID.
+- It stays the same when a pre-enrolled node registers, and when a node registers again under the same name with another `agent_id`. A node that is purged, then enrolled again, gets a new one.
+- The nodes that existed before the update got theirs during the migration.
+- With an older server, the provider **falls back to `agent_id`** and emits a warning. A resource that was created with `agent_id` keeps it in the Terraform state: check how your version of the provider handles the change before you update the server.
 
 ---
 
@@ -67,7 +66,11 @@ Adding this field restores the stable-identity guarantee without breaking any ex
 - **Additive** changes (new endpoints, new optional JSON fields, new query parameters) are allowed within a major version and do not require a provider change.
 - **Breaking** changes (renaming/removing a field or endpoint, changing a field type or semantics, tightening auth on an endpoint) **must not** be introduced silently within `/api/v1/`.
 
-When a breaking change is unavoidable, it must:
+**Security exception.** A behaviour that puts the server at risk can change within `/api/v1/`, without a new major version. The release note must say it in `API changes` and in `Upgrade`, and a parameter must give the former answer back when that is safe. Used once so far:
+
+- **v2.0.1**, `GET /api/v1/configuration_models` no longer returns `mof_file` by default (#84). One request of any signed-in user made the server read every version of every MOF and load them all in memory. `content=1` returns them, 50 at most per request.
+
+When any other breaking change is unavoidable, it must:
 
 1. Be recorded in the release note's **`API changes`** section (see the [release-note template](release-notes-template.md)).
 2. Bump the API path to a new major version (for example `/api/v2/`) or ship in lockstep with a coordinated provider release.
@@ -110,6 +113,34 @@ The `/metrics` endpoint also exposes process-level database connection-pool gaug
 
 These gauges are emitted whether or not the database is reachable, so they are a reliable signal for pool saturation (idle = 0, in-use = max) and for connection starvation (a growing wait count).
 
+### HTTP responses (`dsc_http_responses_total`)
+
+This metric counts the responses of the console, the API and the DSC port since the start of the server, with one line per HTTP code. The template follows two of them:
+
+| Item (Zabbix key) | Prometheus metric | Description |
+| --- | --- | --- |
+| `dsc.metrics.http_responses_500` | `dsc_http_responses_total{code="500"}` | The server failed, for example a report that could not be stored |
+| `dsc.metrics.http_responses_503` | `dsc_http_responses_total{code="503"}` | The server could not read its database, so a node or a user got no answer |
+
+> These two items need a server **2.0.1** or later. An older server does not give these lines, and Zabbix shows the items as "Not supported". A template that is already imported has to be imported again to get them.
+
+### SAML sign-in and certificates (`dsc_saml_*`)
+
+| Item (Zabbix key) | Prometheus metric | Description |
+| --- | --- | --- |
+| `dsc.metrics.saml_enabled` | `dsc_saml_enabled` | `1` when SAML is enabled |
+| `dsc.metrics.saml_signin_open` | `dsc_saml_signin_open` | `1` when SAML sign-in is open. `0` with SAML enabled: the server has no valid metadata of the IdP, or cannot load its own certificate |
+| `dsc.metrics.saml_metadata_age` | `dsc_saml_metadata_age_hours` | Full hours since the download of the metadata in use, `0` for a file |
+| `dsc.metrics.saml_idp_cert_active` | `dsc_saml_idp_certificate_active` | `1` when the server has a signing certificate of the IdP |
+| `dsc.metrics.saml_idp_cert_days` | `dsc_saml_idp_certificate_days_remaining` | Full days left of the one that ends last |
+| `dsc.metrics.saml_sp_cert_configured` | `dsc_saml_sp_certificate_configured` | `1` when `sp_key_file` or `sp_cert_file` is set |
+| `dsc.metrics.saml_sp_cert_active` | `dsc_saml_sp_certificate_active` | `1` when a SAML certificate of this server is in use |
+| `dsc.metrics.saml_sp_cert_days` | `dsc_saml_sp_certificate_days_remaining` | Full days left of this certificate |
+
+These lines are always there. Without a certificate, for example when SAML is disabled, the days are `0` and the "active" line is `0` too: the triggers only fire when it is `1`. The days are negative after the end of the certificate.
+
+> These items also need a server **2.0.1** or later, and the template to be imported again.
+
 ### Host macros
 
 The template declares two empty host macros that **must** be set on the host (or host group) where the template is linked:
@@ -125,11 +156,23 @@ The template declares two empty host macros that **must** be set on the host (or
 
 ### Triggers
 
-The template ships triggers for console health, nodes stuck in a reboot loop, expired/expiring node certificates, web TLS certificate expiry, stale node reports, and database connection-pool health:
+The template ships triggers for console health, nodes stuck in a reboot loop, expired/expiring node certificates, web TLS certificate expiry, stale node reports, errors of the server, and database connection-pool health:
 
 - `HIGH - DSC DB pool exhausted` — fires when `in_use >= max_open` (pool saturated).
 - `WARNING - DSC DB pool connection wait` — fires when the wait counter changes within 5m.
 - `WARNING - DSC DB pool saturated` — fires when `idle = 0` for 5m while connections are in use.
+- `WARNING - DSC server errors (HTTP 500)` — fires when the server answered `500` in the last 15m. The reason is in its log.
+- `HIGH - DSC server does not answer` — fires when `/health` gave nothing for 5m: the server is stopped or cannot be reached. The other triggers have no data then.
+- `WARNING - DSC metrics not received` — fires when `/health` has answered for about 8m but `/metrics` gave nothing for 15m: check the token. The triggers on the metrics, SAML included, are silent then.
+- `WARNING - DSC SAML sign-in closed` — fires when SAML is enabled but closed in the last three readings of `/metrics`, about 15m. The local accounts still work.
+- `WARNING - DSC SAML IdP certificate expiring` — fires from 30 days before the end, and `HIGH - DSC SAML IdP certificate expired or expiring in 7 days` from 7 days before.
+- `WARNING - DSC SAML encryption certificate expiring` and `HIGH - DSC SAML encryption certificate expired or expiring in 7 days` — the same for the certificate of this server. The server cannot tell whether the IdP uses it: if yours does not encrypt, leave `sp_key_file` and `sp_cert_file` empty.
+- `WARNING - DSC SAML SP certificate cannot be loaded` — fires when a certificate is configured but not usable in the last three readings: a file is missing or not valid. SAML sign-in is closed.
+- `WARNING - DSC SAML IdP metadata not renewed` — fires when SAML is open with metadata older than 48h: the IdP does not answer, or the server refuses what it gives. The log has the reason.
+- `INFO - DSC SAML assertions cannot be encrypted (no SP certificate)` — SAML works without encryption, over HTTPS. Set the macro `{$SAML_ENCRYPTION_INFO}` to `0` on the host to stop it.
+- `HIGH - DSC server unavailable for requests (HTTP 503)` — fires when the server answered `503` in the last 15m. Check the database.
+
+The two triggers on the HTTP errors resolve by themselves after 15m without a new error. A restart of the server, which puts the counters back to 0, does not fire them.
 
 It also ships a per-task trigger prototype, created by `DSC Scheduler Task Discovery`, that fires `HIGH - DSC scheduler task {#TASK_DISPLAY} failed` whenever a task's last status is `error`.
 

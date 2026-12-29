@@ -1,9 +1,10 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
-	"io/ioutil"
+	"log/slog"
 	"net/http"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
@@ -15,12 +16,6 @@ import (
 func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		configPath, err := config.ConfigFilePath("config.json")
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(map[string]string{"error": "Failed to resolve config path"})
-			return
-		}
 		switch r.Method {
 		case http.MethodGet:
 			cfg := config.Current
@@ -29,13 +24,28 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to load config"})
 				return
 			}
-			json.NewEncoder(w).Encode(cfg.SAML)
+			answer := struct {
+				config.SAMLConfig
+				// Read only: a PUT ignores it.
+				MetadataStatus auth.SamlMetadataStatus `json:"idp_metadata_status"`
+			}{cfg.SAML, auth.CurrentSamlMetadataStatus(cfg.SAML)}
+			json.NewEncoder(w).Encode(answer)
 		case http.MethodPut:
 			// Only allow admin (add your own middleware/check here)
-			var newSAML config.SAMLConfig
+			// A client that does not know the fields added in 2.0.1 must not erase them.
+			newSAML := config.SAMLConfig{
+				IdpMetadataMode:       config.Current.SAML.IdpMetadataMode,
+				IdpMetadataFile:       config.Current.SAML.IdpMetadataFile,
+				IdpMetadataMaxAgeDays: config.Current.SAML.IdpMetadataMaxAgeDays,
+			}
 			if err := json.NewDecoder(r.Body).Decode(&newSAML); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				json.NewEncoder(w).Encode(map[string]string{"error": "Invalid JSON"})
+				return
+			}
+			if err := newSAML.ValidateMetadata(); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 				return
 			}
 			// Fail-closed: when SAML is (or is about to be) configured with a
@@ -43,7 +53,8 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			// metadata URL lets an on-path attacker substitute the IdP signing key
 			// and forge an admin assertion. Rejecting it here prevents persisting an
 			// insecure value; the same validation runs at startup.
-			if newSAML.IdpMetadataURL != "" {
+			// The offline mode never uses the URL, and the page hides it.
+			if mode, _ := newSAML.MetadataMode(); newSAML.IdpMetadataURL != "" && mode != config.SAMLMetadataOffline {
 				if err := auth.ValidateSAMLMetadataURL(newSAML.IdpMetadataURL); err != nil {
 					w.WriteHeader(http.StatusBadRequest)
 					json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
@@ -57,35 +68,15 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			// success for a change that did not take effect.
 			candidate := *config.Current
 			candidate.SAML = newSAML
-			newMw, newIssuer, err := auth.BuildSamlMiddleware(&candidate)
+			build, err := auth.BuildSaml(&candidate)
 			if err != nil {
 				w.WriteHeader(http.StatusInternalServerError)
 				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to build SAML middleware from the updated configuration: " + err.Error()})
 				return
 			}
-			// Load the existing config file
-			fileData, err := ioutil.ReadFile(configPath)
+			err = config.UpdateConfigFile(func(fullConfig map[string]interface{}) { fullConfig["saml"] = newSAML })
 			if err != nil {
-				w.WriteHeader(http.StatusInternalServerError)
-				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to read config file"})
-				return
-			}
-			var fullConfig map[string]interface{}
-			if err := json.Unmarshal(fileData, &fullConfig); err != nil {
-				w.WriteHeader(http.StatusInternalServerError)
-				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to decode config"})
-				return
-			}
-			// Overwrite SAML config
-			fullConfig["saml"] = newSAML
-			// Write back to file
-			data, err := json.MarshalIndent(fullConfig, "", "  ")
-			if err != nil {
-				w.WriteHeader(http.StatusInternalServerError)
-				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to marshal config"})
-				return
-			}
-			if err := ioutil.WriteFile(configPath, data, 0644); err != nil {
+				slog.Error("[CONFIG] The SAML settings could not be written to the configuration file", "error", err)
 				w.WriteHeader(http.StatusInternalServerError)
 				json.NewEncoder(w).Encode(map[string]string{"error": "Failed to write config"})
 				return
@@ -97,7 +88,7 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			// change takes effect immediately (disabling SAML removes the live
 			// authentication path; rotating trust swaps the trust configuration),
 			// without a restart.
-			auth.InstallSamlMiddleware(newMw, newIssuer)
+			build.Install(context.Background()) // outlives the request
 
 			// Audit the SAML config modification (opens a temporary DB connection)
 			driverName := config.Current.Database.Driver

@@ -398,7 +398,7 @@ func TestPruneOldConfigurationVersions_BumpsConfigRevision(t *testing.T) {
 	if _, err := database.Exec(`INSERT INTO configuration_model (name, original_name, uploaded_by, mof_file) VALUES ('app', 'app', 'tester', ?)`, []byte("mof-base")); err != nil {
 		t.Fatalf("seed base: %v", err)
 	}
-	if _, err := database.Exec(`INSERT INTO configuration_model (name, original_name, uploaded_by, mof_file) VALUES ('app-1', 'app', 'tester', ?)`, []byte("mof-old")); err != nil {
+	if _, err := database.Exec(`INSERT INTO configuration_model (name, original_name, uploaded_by, mof_file) VALUES ('app-20260101_000000.000', 'app', 'tester', ?)`, []byte("mof-old")); err != nil {
 		t.Fatalf("seed hist: %v", err)
 	}
 	if rev := currentConfigRevision(database); rev != 0 {

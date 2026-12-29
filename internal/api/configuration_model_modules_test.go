@@ -103,6 +103,39 @@ func TestParseModulesFromMOFBytes_UTF16BEWithoutBOM(t *testing.T) {
 	}
 }
 
+// A list ends with a line "};" of its own, like an instance, and PowerShell 7
+// writes the properties in a random order: a list can come between the name and
+// the version of the module.
+func TestParseModulesFromMOFBytes_ListBetweenNameAndVersion(t *testing.T) {
+	const (
+		name    = " ModuleName = \"cChoco\";\n"
+		version = " ModuleVersion = \"2.6.0.0\";\n"
+		list    = " Members = {\n    \"x\",\n    \"y\"\n};\n"
+	)
+	for label, body := range map[string]string{
+		"name, list, version": name + list + version,
+		"version, list, name": version + list + name,
+		"list first":          list + name + version,
+		"list last":           version + name + list,
+	} {
+		t.Run(label, func(t *testing.T) {
+			// The next instance has no version: it must not take the one of cChoco.
+			mof := "instance of cChocoSource as $r1\n{\n" + body + "};\n" +
+				"instance of Other as $r2\n{\n ModuleName = \"NoVersion\";\n};\n"
+			modules := parseModulesFromMOFBytes([]byte(mof))
+			if len(modules) != 2 {
+				t.Fatalf("got %d modules, want 2: %v", len(modules), modules)
+			}
+			if got := findModuleByName(modules, "cChoco"); got == nil || got["version"] != "2.6.0.0" {
+				t.Errorf("cChoco = %v, want version 2.6.0.0", got)
+			}
+			if got := findModuleByName(modules, "NoVersion"); got == nil || got["version"] != nil {
+				t.Errorf("NoVersion = %v, want no version", got)
+			}
+		})
+	}
+}
+
 func utf16LEWithBOM(s string) []byte {
 	u16 := utf16.Encode([]rune(s))
 	out := make([]byte, 2+len(u16)*2)

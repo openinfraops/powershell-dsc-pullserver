@@ -351,13 +351,21 @@ func (c DBConfig) UseEncryptionEnabled() bool {
 }
 
 type SAMLConfig struct {
-	Enabled        bool                 `json:"enabled"`
-	EntityID       string               `json:"entity_id"`
-	IdpMetadataURL string               `json:"idp_metadata_url"`
-	SPKeyFile      string               `json:"sp_key_file"`
-	SPCertFile     string               `json:"sp_cert_file"`
-	UserMapping    SAMLAttributeMapping `json:"user_mapping"`
-	GroupMapping   SAMLGroupMapping     `json:"group_mapping"`
+	Enabled        bool   `json:"enabled"`
+	EntityID       string `json:"entity_id"`
+	IdpMetadataURL string `json:"idp_metadata_url"`
+	// IdpMetadataMode tells how the server gets the metadata of the IdP: "hybrid",
+	// "online" or "offline". When it is empty, see SAMLConfig.MetadataMode.
+	IdpMetadataMode string `json:"idp_metadata_mode,omitempty"`
+	// IdpMetadataFile is the metadata file of the offline mode.
+	IdpMetadataFile string `json:"idp_metadata_file,omitempty"`
+	// IdpMetadataMaxAgeDays limits the use of the local copy of the metadata when the IdP
+	// cannot be reached, in the hybrid mode. 0, the default, sets no limit.
+	IdpMetadataMaxAgeDays int                  `json:"idp_metadata_max_age_days,omitempty"`
+	SPKeyFile             string               `json:"sp_key_file"`
+	SPCertFile            string               `json:"sp_cert_file"`
+	UserMapping           SAMLAttributeMapping `json:"user_mapping"`
+	GroupMapping          SAMLGroupMapping     `json:"group_mapping"`
 	// LaxMode, when true, permits the login handler to auto-bind an ELIGIBLE
 	// legacy SAML account (one not yet bound to a stable identity) to the stable
 	// subject seen on the current assertion, instead of failing closed. It only

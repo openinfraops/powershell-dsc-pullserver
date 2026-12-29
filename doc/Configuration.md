@@ -75,7 +75,7 @@ This page describes all configuration options available in `config.json` for the
 | agent_purge_retention_days | int     | Keep soft-deleted agents for this many days          | `30`                   |
 | agent_purge_interval_mins  | int     | Purge interval in minutes                            | `1440`                 |
 | enable_configuration_version_cleanup | bool | Enable old configuration version cleanup       | `false`                |
-| configuration_version_max_keep | int  | Max configuration versions to keep                   | `10`                   |
+| configuration_version_max_keep | int  | Max configuration versions to keep. A version that a node still runs is kept beyond this number (2.0.1) | `10`                   |
 | configuration_version_cleanup_interval_mins | int | Cleanup interval in minutes                  | `1440`                 |
 | reboot_loop_threshold | int  | Number (`N`) of consecutive reports requesting a reboot before a node is flagged `reboot_loop`. `0`/absent = default `3`. | `3` |
 | reboot_loop_window_mins | int  | Minimum minutes (`M`) the reboot streak must span before the loop flag is raised. `0`/absent = default `60`. | `60` |
@@ -153,7 +153,10 @@ The Git-backed **configuration repository** settings are **stored in the databas
 | enabled         | bool    | Enable SAML authentication              | `true`                 |
 | entity_id       | string  | SAML Service Provider Entity ID         | `"https://dsc-dev.local"` |
 | idp_metadata_url| string  | IdP metadata URL                        | `"https://login.microsoftonline.com/.../FederationMetadata.xml"` |
-| sp_key_file     | string  | Path to SP private key                  | `"sp.key"`             |
+| idp_metadata_mode | string | `hybrid`: local copy, renewed in the background. `online`: no local copy. `offline`: only `idp_metadata_file`. When it is absent: `offline` if `idp_metadata_file` is set, `hybrid` otherwise. See [SAML](SAML.md#metadata-of-the-idp) | `"hybrid"` |
+| idp_metadata_file | string | Path of the metadata file of the offline mode. Empty by default. See [SAML](SAML.md#offline-mode) | `"idp_metadata.xml"` |
+| idp_metadata_max_age_days | int | Number of days during which the local copy of the hybrid mode can replace an IdP that does not answer. `0`, the default: no limit. See [SAML](SAML.md#hybrid-mode) | `30` |
+| sp_key_file     | string  | Path to SP private key. Optional since 2.0.1, with `sp_cert_file` | `"sp.key"`             |
 | sp_cert_file    | string  | Path to SP certificate                  | `"sp.crt.pem"`         |
 | user_mapping    | object  | SAML attribute mapping (see below)      |                        |
 | group_mapping   | object  | SAML group mapping (see below)          |                        |

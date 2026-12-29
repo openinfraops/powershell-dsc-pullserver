@@ -36,6 +36,13 @@ func sessionToken(r *http.Request) (token string, fromCookie bool) {
 	return token, false
 }
 
+// FromConsole tells whether a request that the middleware accepted was authenticated by
+// the cookie of the console, and not by an API token or a session in a header.
+func FromConsole(r *http.Request) bool {
+	_, fromCookie := sessionToken(r)
+	return fromCookie
+}
+
 // ResolveSession is the only validation of a console session: signature, expiry,
 // SAML trust, session still open on the server, account active. On refusal it
 // returns one of the AuthReject* reasons; the session is then nil, except for an

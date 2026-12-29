@@ -56,7 +56,7 @@ func InsertAuditIfAbsent(db *sql.DB, driverName string, userEmail, action, targe
 }
 
 // InsertAuditBeforeAfter inserts an audit entry, optionally with the structured
-// before/after value of the changed field (see audit #95 review gap #7). The
+// before/after value of the changed field (see audit review gap #7). The
 // free-text `details` message is always present; before_value/after_value let a
 // reviewer see the old vs. new value without parsing details.
 func InsertAuditBeforeAfter(db *sql.DB, driverName string, userEmail, action, target, details, before, after, ip string) error {
@@ -92,12 +92,7 @@ func UpdateLastLogon(db *sql.DB, userId interface{}, ip string) error {
 // TouchLastLogon updates last_logon_date without creating an audit entry.
 // Useful for token-based auth where this path may be called frequently.
 func TouchLastLogon(db *sql.DB, userId interface{}) error {
-	appCfg, err := config.LoadAppConfig("config.json")
-	if err != nil {
-		slog.Error(fmt.Sprintf("[ERROR] Could not load app config: %v", err))
-		return err
-	}
-	_, err = db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", NowValue(appCfg.Database.Driver), userId)
+	_, err := db.Exec("UPDATE users SET last_logon_date=? WHERE id=?", NowValue(currentDriver()), userId)
 	return err
 }
 

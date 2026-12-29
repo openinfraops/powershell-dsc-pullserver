@@ -66,8 +66,9 @@ function Protect-InstallTree {
         throw "InstallPath introuvable: $Root"
     }
 
-    $admin = New-Object System.Security.Principal.NTAccount("BUILTIN\Administrators")
-    $system = New-Object System.Security.Principal.NTAccount("NT AUTHORITY\SYSTEM")
+    # By SID: Windows translates the names of these accounts (Administrateurs, Systeme).
+    $admin = New-Object System.Security.Principal.SecurityIdentifier("S-1-5-32-544")
+    $system = New-Object System.Security.Principal.SecurityIdentifier("S-1-5-18")
 
     $acl = (Get-Item -LiteralPath $Root).GetAccessControl()
     # Disable inheritance (do not inherit rules from the parent) and drop every

@@ -4,8 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
@@ -111,10 +111,6 @@ type SchedulerConfigDTO struct {
 	EnableIndexMaintenance                  bool   `json:"enable_index_maintenance"`
 	IndexMaintenanceIntervalMins            int    `json:"index_maintenance_interval_mins"`
 	IndexMaintenanceVacuum                  bool   `json:"index_maintenance_vacuum"`
-}
-
-func resolveConfigPath() (string, error) {
-	return config.ConfigFilePath("config.json")
 }
 
 // schedulerEnabledFromConfig reports whether a scheduled task is enabled under
@@ -350,65 +346,38 @@ func (f *schedulerConfigFlow) validatePut(req *SchedulerConfigDTO) bool {
 }
 
 // writeConfigFile merges the scheduler knobs into the dsc_pullserver section of
-// config.json and writes it back with 0600 permissions.
+// config.json.
 func (f *schedulerConfigFlow) writeConfigFile(req *SchedulerConfigDTO) bool {
-	configPath, err := resolveConfigPath()
+	err := config.UpdateConfigFile(func(fullConfig map[string]interface{}) {
+		dscPullRaw, ok := fullConfig["dsc_pullserver"].(map[string]interface{})
+		if !ok {
+			dscPullRaw = map[string]interface{}{}
+		}
+		dscPullRaw["enable_report_auto_cleanup"] = req.EnableReportAutoCleanup
+		dscPullRaw["report_retention_days"] = req.ReportRetentionDays
+		dscPullRaw["report_cleanup_interval_mins"] = req.ReportCleanupIntervalMins
+		dscPullRaw["enable_release_check"] = req.EnableReleaseCheck
+		dscPullRaw["release_check_interval_mins"] = req.ReleaseCheckIntervalMins
+		dscPullRaw["enable_log_rotation"] = req.EnableLogRotation
+		dscPullRaw["log_rotate_max_size_mb"] = req.LogRotateMaxSizeMB
+		dscPullRaw["log_rotate_max_backups"] = req.LogRotateMaxBackups
+		dscPullRaw["log_rotate_max_age_days"] = req.LogRotateMaxAgeDays
+		dscPullRaw["enable_agent_purge"] = req.EnableAgentPurge
+		dscPullRaw["agent_purge_retention_days"] = req.AgentPurgeRetentionDays
+		dscPullRaw["agent_purge_interval_mins"] = req.AgentPurgeIntervalMins
+		dscPullRaw["enable_configuration_version_cleanup"] = req.EnableConfigurationVersionCleanup
+		dscPullRaw["configuration_version_max_keep"] = req.ConfigurationVersionMaxKeep
+		dscPullRaw["configuration_version_cleanup_interval_mins"] = req.ConfigurationVersionCleanupIntervalMins
+		dscPullRaw["enable_ephemeral_node_cleanup"] = req.EnableEphemeralNodeCleanup
+		dscPullRaw["ephemeral_node_inactive_days"] = req.EphemeralNodeInactiveDays
+		dscPullRaw["ephemeral_node_cleanup_interval_mins"] = req.EphemeralNodeCleanupIntervalMins
+		dscPullRaw["enable_index_maintenance"] = req.EnableIndexMaintenance
+		dscPullRaw["index_maintenance_interval_mins"] = req.IndexMaintenanceIntervalMins
+		dscPullRaw["index_maintenance_vacuum"] = req.IndexMaintenanceVacuum
+		fullConfig["dsc_pullserver"] = dscPullRaw
+	})
 	if err != nil {
-		f.w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(f.w).Encode(map[string]string{"error": "Failed to resolve config path"})
-		return false
-	}
-
-	fileData, err := os.ReadFile(configPath)
-	if err != nil {
-		f.w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(f.w).Encode(map[string]string{"error": "Failed to read config file"})
-		return false
-	}
-
-	var fullConfig map[string]interface{}
-	if err := json.Unmarshal(fileData, &fullConfig); err != nil {
-		f.w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(f.w).Encode(map[string]string{"error": "Failed to decode config"})
-		return false
-	}
-
-	dscPullRaw, ok := fullConfig["dsc_pullserver"].(map[string]interface{})
-	if !ok {
-		dscPullRaw = map[string]interface{}{}
-	}
-	dscPullRaw["enable_report_auto_cleanup"] = req.EnableReportAutoCleanup
-	dscPullRaw["report_retention_days"] = req.ReportRetentionDays
-	dscPullRaw["report_cleanup_interval_mins"] = req.ReportCleanupIntervalMins
-	dscPullRaw["enable_release_check"] = req.EnableReleaseCheck
-	dscPullRaw["release_check_interval_mins"] = req.ReleaseCheckIntervalMins
-	dscPullRaw["enable_log_rotation"] = req.EnableLogRotation
-	dscPullRaw["log_rotate_max_size_mb"] = req.LogRotateMaxSizeMB
-	dscPullRaw["log_rotate_max_backups"] = req.LogRotateMaxBackups
-	dscPullRaw["log_rotate_max_age_days"] = req.LogRotateMaxAgeDays
-	dscPullRaw["enable_agent_purge"] = req.EnableAgentPurge
-	dscPullRaw["agent_purge_retention_days"] = req.AgentPurgeRetentionDays
-	dscPullRaw["agent_purge_interval_mins"] = req.AgentPurgeIntervalMins
-	dscPullRaw["enable_configuration_version_cleanup"] = req.EnableConfigurationVersionCleanup
-	dscPullRaw["configuration_version_max_keep"] = req.ConfigurationVersionMaxKeep
-	dscPullRaw["configuration_version_cleanup_interval_mins"] = req.ConfigurationVersionCleanupIntervalMins
-	dscPullRaw["enable_ephemeral_node_cleanup"] = req.EnableEphemeralNodeCleanup
-	dscPullRaw["ephemeral_node_inactive_days"] = req.EphemeralNodeInactiveDays
-	dscPullRaw["ephemeral_node_cleanup_interval_mins"] = req.EphemeralNodeCleanupIntervalMins
-	dscPullRaw["enable_index_maintenance"] = req.EnableIndexMaintenance
-	dscPullRaw["index_maintenance_interval_mins"] = req.IndexMaintenanceIntervalMins
-	dscPullRaw["index_maintenance_vacuum"] = req.IndexMaintenanceVacuum
-	fullConfig["dsc_pullserver"] = dscPullRaw
-
-	data, err := json.MarshalIndent(fullConfig, "", "  ")
-	if err != nil {
-		f.w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(f.w).Encode(map[string]string{"error": "Failed to marshal config"})
-		return false
-	}
-	// 0600: the config file contains secrets (shared_secret, database
-	// password). We restrict reading to the owner.
-	if err := os.WriteFile(configPath, data, 0600); err != nil {
+		slog.Error("[CONFIG] The scheduler settings could not be written to the configuration file", "error", err)
 		f.w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(f.w).Encode(map[string]string{"error": "Failed to write config"})
 		return false
@@ -548,12 +517,16 @@ func startManualTask(w http.ResponseWriter, r *http.Request, database *sql.DB, t
 		logs.Infof("[SCHEDULER] Manual run of task %q started by %q", taskName, actor)
 	}
 	finish := func(message string, err error) {
-		status, details := "success", fmt.Sprintf("Manual run: %s, %s", taskName, message)
-		if err != nil {
-			status, message = "error", err.Error()
+		status, message := service.TaskOutcome(message, err)
+		details := fmt.Sprintf("Manual run: %s, %s", taskName, message)
+		switch status {
+		case "error":
 			details = fmt.Sprintf("Manual run failed: %s, error=%s", taskName, message)
 			logs.Errorf("[SCHEDULER] Manual run of task %q failed: %v", taskName, err)
-		} else {
+		case "cancelled":
+			details = fmt.Sprintf("Manual run stopped: %s", taskName)
+			logs.Infof("[SCHEDULER] Manual run of task %q stopped", taskName)
+		default:
 			logs.Infof("[SCHEDULER] Manual run of task %q finished: %s", taskName, message)
 		}
 		if err := store.InsertAudit(database, driver, actor, "run", "scheduler_task", details, ip); err != nil {
@@ -721,6 +694,7 @@ func SchedulerRunConfigurationRepoAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 				NodeContexts:                contexts,
 				ImportedCommit:              store.ImportedCommitMarker{DB: dbConn},
 			}
+			repo.StoppableAs(schedulerTaskConfigurationRepoSync)
 			changed, err := service.RunConfigurationRepoSync(repo, func(compiled []service.CompiledConfiguration) (int, error) {
 				return store.ImportCompiledConfigurationsAndAssign(dbConn, compiled, nodeAgentIDs)
 			})
@@ -736,6 +710,33 @@ func SchedulerRunConfigurationRepoAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			}
 			return fmt.Sprintf("Updated configurations: %d", changed), nil
 		})
+	}
+}
+
+// SchedulerStopConfigurationRepoAPIHandler stops the synchronization that is running,
+// manual or automatic, unless it is already importing. It answers before the end of the
+// run, which the task list then shows as cancelled.
+func SchedulerStopConfigurationRepoAPIHandler(dbConn *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		const task = schedulerTaskConfigurationRepoSync
+		switch service.StopTask(task) {
+		case service.StopImpossible:
+			message := "The synchronisation is not running"
+			if service.TaskRunning(task) {
+				message = "The synchronisation cannot be stopped now: it is starting, or it is importing the configurations"
+			}
+			http.Error(w, message, http.StatusConflict)
+			return
+		case service.StopPossible:
+			actor := schedulerActorEmail(r, dbConn)
+			logs.Infof("[SCHEDULER] Task %q stopped by %q", task, actor)
+			if err := store.InsertAudit(dbConn, config.Current.Database.Driver, actor, "stop", "scheduler_task", "Stopped: "+task, r.RemoteAddr); err != nil {
+				logs.Errorf("[SCHEDULER] Failed to audit the stop of task %q: %v", task, err)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "stopping", "task": task})
 	}
 }
 
@@ -770,6 +771,8 @@ func SchedulerTasksAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 		for i := range tasks {
 			tasks[i].Enabled = schedulerEnabledFromConfig(database, tasks[i].TaskName)
 			tasks[i].Running = running[tasks[i].TaskName] || service.TaskRunning(tasks[i].TaskName)
+			stop := service.TaskStopState(tasks[i].TaskName)
+			tasks[i].CanStop, tasks[i].Stopping = stop == service.StopPossible, stop == service.StopAsked
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(tasks)

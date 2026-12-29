@@ -340,6 +340,27 @@ jobs:
           $result = Invoke-Pester -Path ./scripts/tests/Generate-SecureKeys.Tests.ps1 -Output Detailed -PassThru
           if ($result.FailedCount -gt 0) { throw "Pester reported $($result.FailedCount) failed test(s)." }
 
+      - name: Set up Go
+        if: runner.os == 'Windows'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.12'
+
+      # The access rights of config.json (DACL) can only be checked on Windows.
+      - name: Run the configuration file tests
+        if: runner.os == 'Windows'
+        run: go test ./internal/config
+
+      # A stop must end the processes started by the compiler: job objects on Windows.
+      - name: Run the process tree test
+        if: runner.os == 'Windows'
+        run: go test ./internal/service -run TestProcessTree -v
+
+      # With PowerShell 7 and Windows PowerShell 5.1.
+      - name: Run the PowerShell module test
+        if: runner.os == 'Windows'
+        run: go test ./internal/api -run TestPowerShellModule -v
+
       # Installs, updates and removes a real (never started) service.
       - name: Run install, update and uninstall tests
         if: runner.os == 'Windows'

@@ -19,6 +19,7 @@ function settingsBody() {
         '<div id="dsc-settings-form">',
         '  <input type="checkbox" id="quarantine_enabled" name="quarantine_enabled">',
         '  <input type="checkbox" id="group_deployment_enabled" name="group_deployment_enabled">',
+        '  <input type="checkbox" id="rollout_console_only" name="rollout_console_only">',
         '  <input type="checkbox" id="certificate_rotation_enabled">',
         '  <input type="checkbox" id="default_persistent">',
         '  <input type="number" id="certificate_renewal_days" value="30">',
@@ -147,4 +148,14 @@ test('enabling when nothing would be quarantined (N=0): success, no prompt', asy
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(confirmed, false, 'no confirmation prompt when N=0');
     assert.equal(pending.length, 1, 'no second PUT when N=0');
+});
+
+test('"release from the console only" is loaded and sent back', async () => {
+    const { $, pending } = await loadSettings({ initial: { rollout_console_only: true } });
+    assert.equal($('#rollout_console_only').prop('checked'), true);
+    $('#dsc-settings-form').trigger('submit');
+    assert.equal(JSON.parse(pending[0].opts.data).rollout_console_only, true);
+    $('#rollout_console_only').prop('checked', false);
+    $('#dsc-settings-form').trigger('submit');
+    assert.equal(JSON.parse(pending[1].opts.data).rollout_console_only, false);
 });

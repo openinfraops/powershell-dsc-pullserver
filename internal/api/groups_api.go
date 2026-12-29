@@ -115,12 +115,15 @@ func GroupSyncHandler(s *store.GroupStore) http.HandlerFunc {
 			http.Error(w, "DB query error", http.StatusInternalServerError)
 			return
 		}
+		targets := make([]dsc.RecompileTarget, 0, len(members))
 		for _, m := range members {
 			_ = s.MarkAgentNeedsRecompile(m.AgentID)
-			// Trigger the actual compilation in the background (best-effort: the
-			// node may be gone or compilation may be disabled — the flag is kept so
-			// the node re-pulls on its next cycle regardless).
-			dsc.TriggerNodeRecompileAsync(s.DB(), m.AgentID, m.NodeName)
+			targets = append(targets, dsc.RecompileTarget{AgentID: m.AgentID, NodeName: m.NodeName})
+		}
+		// One after the other, in the background. Without a repository the nodes stay
+		// marked.
+		if err := dsc.RecompileNodes(s.DB(), targets); err != nil {
+			logs.Warnf("GroupSyncHandler: the nodes of group %d were not compiled: %v", id, err)
 		}
 		_ = store.InsertAudit(s.DB(), config.Current.Database.Driver, currentUserEmail(r, s.DB()),
 			"group.sync", "group", fmt.Sprintf("Requested configuration refresh for %d member nodes of group id=%d", len(members), id),

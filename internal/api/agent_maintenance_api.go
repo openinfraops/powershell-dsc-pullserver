@@ -80,6 +80,10 @@ func SetAgentMaintenanceHandler(dbConn *sql.DB) http.HandlerFunc {
 			http.Error(w, "DB update error", http.StatusInternalServerError)
 			return
 		}
+		if wasMaintenance != req.Maintenance && store.RolloutEnabled(database) {
+			// The nodes that count in the ring changed: do not wait for the monitor (#52).
+			store.RequestRolloutRefresh(database, driver)
+		}
 
 		actor := currentUserEmail(r, database)
 		ip := auth.ClientIP(r, config.Current.WebUI.TrustedProxies)

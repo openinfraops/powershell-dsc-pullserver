@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -97,4 +98,170 @@ func TestJoinARingWithNothingToDeploy(t *testing.T) {
 	}
 	tick(t, db)
 	wantServed(t, db, "p3", false)
+}
+
+// A failed read of the configuration of a late node must not make the server approve the
+// ring by itself (#55), whatever the read that fails.
+func TestReadErrorGivesNoAutomaticApproval(t *testing.T) {
+	db, hook, v1 := ringLab(t, "manual")
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = ? WHERE agent_id = 'p1'`, v1)
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = 'OLD' WHERE agent_id = 'p2'`)
+	tick(t, db)
+	wantState(t, db, 2, GateStateManualWait)
+
+	for _, read := range []string{"SELECT configuration_name FROM agent_configurations", "mof_sha256"} {
+		for n, failed := 1, true; failed; n++ {
+			seen := 0
+			failed = false
+			hook.set(func(q string) error {
+				if strings.Contains(q, read) {
+					if seen++; seen == n {
+						failed = true
+						return errors.New("injected: i/o timeout")
+					}
+				}
+				return nil
+			})
+			_, _ = RunRolloutMonitor(db, "sqlite")
+			hook.set(nil)
+			if g, err := GetGroupGate(db, 2); err != nil || g.State == GateStateOpen {
+				t.Fatalf("read %d of %q failed: ring %s, approved by %q (%v)", n, read, g.State, g.ApprovedBy, err)
+			}
+			wantServed(t, db, "p2", false)
+		}
+	}
+
+	// The late node catches up: nothing is left to deploy.
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = ? WHERE agent_id = 'p2'`, v1)
+	tick(t, db)
+	wantState(t, db, 2, GateStateOpen)
+}
+
+// An enrolled node without any configuration does not hold the ring.
+func TestNodeWithoutConfigurationNeedsNoApproval(t *testing.T) {
+	db, _ := upToDateLab(t)
+	mustExecStore(t, db, `DELETE FROM agent_configurations WHERE agent_id = 'p2'`)
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = NULL WHERE agent_id = 'p2'`)
+	tick(t, db)
+	if g := wantState(t, db, 2, GateStateOpen); g.ApprovedBy != approvedBySystem {
+		t.Errorf("approved by %q", g.ApprovedBy)
+	}
+}
+
+// A manual freeze and the global pause stop a ring whose gate is disabled too (#38).
+func TestFreezeAndPauseApplyWithoutGate(t *testing.T) {
+	db, _, _ := ringLab(t, "automatic")
+	mustExecStore(t, db, `UPDATE group_rollout_policy SET gate_enabled = 0 WHERE group_id = 2`)
+	publish(t, db, "v2") // not validated by rec: a ring without a gate does not wait for it
+	tick(t, db)
+	wantServed(t, db, "p1", true)
+
+	if err := FreezeGroupGate(db, "sqlite", 2, "admin", "incident"); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, db, "p1", false)
+	tick(t, db)
+	wantServed(t, db, "p1", false)
+	if dec, _ := evaluateGroupGate(db, 2, "prod"); !dec.Blocked || !dec.ManualFreeze {
+		t.Errorf("evaluation of the frozen ring: %+v", dec)
+	}
+	if err := UnfreezeGroupGate(db, "sqlite", 2, "admin", "solved"); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, db, "p1", true)
+
+	if err := SetGroupDeploymentPaused(db, "sqlite", true); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, db, "p1", false)
+	if err := SetGroupDeploymentPaused(db, "sqlite", false); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, db, "p1", true)
+}
+
+// A frozen ring holds the rings that depend on it, and the orphans, without a gate too.
+func TestFreezeWithoutGateHoldsTheNextRings(t *testing.T) {
+	db, _, _ := ringLab(t, "automatic")
+	mustExecStore(t, db, `UPDATE group_rollout_policy SET gate_enabled = 0 WHERE group_id = 1`)
+	expect := func(step string, served bool) {
+		t.Helper()
+		tick(t, db)
+		wantServed(t, db, "p1", served)
+		for name, gate := range map[string]func(*sql.DB) (GateDecision, error){"pull": pullOrphanGate, "evaluation": evaluateOrphanGate} {
+			if dec, err := gate(db); err != nil || dec.Blocked == served {
+				t.Errorf("%s: orphans, %s: %+v (%v)", step, name, dec, err)
+			}
+		}
+	}
+	expect("before", true)
+	if err := FreezeGroupGate(db, "sqlite", 1, "admin", "incident"); err != nil {
+		t.Fatal(err)
+	}
+	expect("frozen", false)
+	if err := UnfreezeGroupGate(db, "sqlite", 1, "admin", "solved"); err != nil {
+		t.Fatal(err)
+	}
+	expect("unfrozen", true)
+}
+
+// The freeze cannot be read: the ring stays closed.
+func TestFreezeReadErrorWithoutGate(t *testing.T) {
+	db, hook, _ := ringLab(t, "automatic")
+	mustExecStore(t, db, `UPDATE group_rollout_policy SET gate_enabled = 0 WHERE group_id = 2`)
+	tick(t, db)
+	hook.failOn("FROM group_gate", 0)
+	wantServed(t, db, "p1", false)
+	hook.set(nil)
+	wantServed(t, db, "p1", true)
+}
+
+// An approval given during the global pause is kept, and only releases at its end.
+func TestApprovalDuringThePause(t *testing.T) {
+	db, _, _ := ringLab(t, "manual")
+	tick(t, db)
+	if err := SetGroupDeploymentPaused(db, "sqlite", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApproveGroupGate(db, "sqlite", 2, "admin", "go"); err != nil {
+		t.Fatalf("approval during the pause: %v", err)
+	}
+	tick(t, db)
+	wantServed(t, db, "p1", false)
+	if err := SetGroupDeploymentPaused(db, "sqlite", false); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, db, "p1", true)
+}
+
+// A failed read must not hide the failures of a ring that froze by itself: it would open,
+// and the nodes that are still healthy would get the faulty version.
+func TestReadErrorKeepsAnAutoFrozenRingClosed(t *testing.T) {
+	db, hook, v1 := ringLab(t, "automatic")
+	mustExecStore(t, db, `UPDATE agents SET state = 'Failure', has_error_last_report = 1, served_config_checksum = ? WHERE agent_id = 'p1'`, v1)
+	mustExecStore(t, db, `UPDATE agents SET applied_config_checksum = 'OLD' WHERE agent_id = 'p2'`)
+	tick(t, db)
+	wantState(t, db, 2, GateStateFrozen)
+
+	for n, failed := 1, true; failed; n++ {
+		seen := 0
+		failed = false
+		hook.set(func(q string) error {
+			if strings.Contains(q, "mof_sha256") {
+				if seen++; seen == n {
+					failed = true
+					return errors.New("injected: i/o timeout")
+				}
+			}
+			return nil
+		})
+		_, _ = RunRolloutMonitor(db, "sqlite")
+		hook.set(nil)
+		if g, err := GetGroupGate(db, 2); err != nil || g.State == GateStateOpen {
+			t.Fatalf("read %d failed: ring %s (%v)", n, g.State, err)
+		}
+		wantServed(t, db, "p2", false)
+	}
+	tick(t, db)
+	wantState(t, db, 2, GateStateFrozen)
 }

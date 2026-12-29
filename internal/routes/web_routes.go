@@ -68,6 +68,7 @@ type webRouteCtx struct {
 	jwtAuthMiddleware func(http.Handler) http.Handler
 	webFS             fs.FS
 	adminOnly         func(http.Handler) http.Handler
+	consoleOnly       func(http.Handler) http.Handler // see api.ConsoleReleaseOnly
 	renderDenied      func(http.ResponseWriter, *http.Request)
 	nodeStore         *store.NodeStore
 	tagStore          *store.TagStore
@@ -112,8 +113,8 @@ func (c *webRouteCtx) registerTokenAndSAMLRoutes() {
 	mux.Handle("GET /api/v1/saml/enabled", http.HandlerFunc(api.SAMLStatusHandler))
 	// SAML config management (admin only)
 	mux.Handle("GET /api/v1/saml/config", c.jwtAuthMiddleware(c.adminOnly(api.SAMLConfigAPIHandler(c.dbConn))))
-	mux.Handle("PUT /api/v1/saml/config", c.jwtAuthMiddleware(c.adminOnly(api.SAMLConfigAPIHandler(c.dbConn))))
-	mux.Handle("POST /api/v1/saml/upload_sp_keycert", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.SAMLUploadSPKeyCertHandler))))
+	mux.Handle("PUT /api/v1/saml/config", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.SAMLConfigAPIHandler(c.dbConn)))))
+	mux.Handle("POST /api/v1/saml/upload_sp_keycert", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.SAMLUploadSPKeyCertHandler)))))
 }
 
 // registerSettingsRoutes registers the scheduler config and DSC settings API
@@ -137,15 +138,15 @@ func (c *webRouteCtx) registerGroupRoutes() {
 	// update, delete, rules, members, sync, forced assignment) stay admin only.
 	mux.Handle("GET /api/v1/groups", c.jwtAuthMiddleware(api.GroupListHandler(c.groupStore)))
 	mux.Handle("GET /api/v1/groups/overlaps", c.jwtAuthMiddleware(c.adminOnly(api.GroupOverlapsHandler(c.groupStore))))
-	mux.Handle("POST /api/v1/groups", c.jwtAuthMiddleware(c.adminOnly(api.GroupCreateHandler(c.groupStore))))
+	mux.Handle("POST /api/v1/groups", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.GroupCreateHandler(c.groupStore)))))
 	mux.Handle("GET /api/v1/groups/{id}", c.jwtAuthMiddleware(c.adminOnly(api.GroupGetHandler(c.groupStore))))
 	mux.Handle("POST /api/v1/groups/{id}/sync", c.jwtAuthMiddleware(c.adminOnly(api.GroupSyncHandler(c.groupStore))))
-	mux.Handle("PUT /api/v1/groups/{id}", c.jwtAuthMiddleware(c.adminOnly(api.GroupUpdateHandler(c.groupStore))))
-	mux.Handle("DELETE /api/v1/groups/{id}", c.jwtAuthMiddleware(c.adminOnly(api.GroupDeleteHandler(c.groupStore))))
+	mux.Handle("PUT /api/v1/groups/{id}", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.GroupUpdateHandler(c.groupStore)))))
+	mux.Handle("DELETE /api/v1/groups/{id}", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.GroupDeleteHandler(c.groupStore)))))
 	mux.Handle("GET /api/v1/groups/{id}/rules", c.jwtAuthMiddleware(c.adminOnly(api.GroupRulesListHandler(c.groupStore))))
-	mux.Handle("POST /api/v1/groups/{id}/rules", c.jwtAuthMiddleware(c.adminOnly(api.GroupRuleCreateHandler(c.groupStore))))
-	mux.Handle("PUT /api/v1/groups/rules/{ruleId}", c.jwtAuthMiddleware(c.adminOnly(api.GroupRuleUpdateHandler(c.groupStore))))
-	mux.Handle("DELETE /api/v1/groups/rules/{ruleId}", c.jwtAuthMiddleware(c.adminOnly(api.GroupRuleDeleteHandler(c.groupStore))))
+	mux.Handle("POST /api/v1/groups/{id}/rules", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.GroupRuleCreateHandler(c.groupStore)))))
+	mux.Handle("PUT /api/v1/groups/rules/{ruleId}", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.GroupRuleUpdateHandler(c.groupStore)))))
+	mux.Handle("DELETE /api/v1/groups/rules/{ruleId}", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.GroupRuleDeleteHandler(c.groupStore)))))
 	mux.Handle("GET /api/v1/groups/{id}/members", c.jwtAuthMiddleware(c.adminOnly(api.GroupMembersListHandler(c.groupStore))))
 	mux.Handle("GET /api/v1/groups/orphaned", c.jwtAuthMiddleware(c.adminOnly(api.OrphanedGroupGetHandler(c.groupStore))))
 	mux.Handle("GET /api/v1/groups/orphaned/members", c.jwtAuthMiddleware(c.adminOnly(api.OrphanedMembersListHandler(c.groupStore))))
@@ -162,15 +163,15 @@ func (c *webRouteCtx) registerRolloutRoutes() {
 	mux.Handle("PUT /api/v1/rollout/pause", c.jwtAuthMiddleware(c.adminOnly(api.RolloutPauseHandler(c.rolloutStore))))
 	mux.Handle("GET /api/v1/rollout", c.jwtAuthMiddleware(api.RolloutOverviewHandler(c.rolloutStore)))
 	mux.Handle("GET /api/v1/rollout/gates/{id}/events", c.jwtAuthMiddleware(api.RolloutGateEventsHandler(c.rolloutStore)))
-	mux.Handle("POST /api/v1/rollout/gates/{id}/force", c.jwtAuthMiddleware(c.adminOnly(api.RolloutGateForceHandler(c.rolloutStore))))
+	mux.Handle("POST /api/v1/rollout/gates/{id}/force", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.RolloutGateForceHandler(c.rolloutStore)))))
 	mux.Handle("POST /api/v1/rollout/gates/{id}/freeze", c.jwtAuthMiddleware(c.adminOnly(api.RolloutGateFreezeHandler(c.rolloutStore))))
-	mux.Handle("POST /api/v1/rollout/gates/{id}/unfreeze", c.jwtAuthMiddleware(c.adminOnly(api.RolloutGateUnfreezeHandler(c.rolloutStore))))
-	mux.Handle("POST /api/v1/rollout/gates/{id}/approve", c.jwtAuthMiddleware(c.adminOnly(api.RolloutGateApproveHandler(c.rolloutStore))))
+	mux.Handle("POST /api/v1/rollout/gates/{id}/unfreeze", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.RolloutGateUnfreezeHandler(c.rolloutStore)))))
+	mux.Handle("POST /api/v1/rollout/gates/{id}/approve", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.RolloutGateApproveHandler(c.rolloutStore)))))
 	mux.Handle("POST /api/v1/rollout/gates/{id}/unapprove", c.jwtAuthMiddleware(c.adminOnly(api.RolloutGateUnapproveHandler(c.rolloutStore))))
-	mux.Handle("PUT /api/v1/rollout/groups/{id}/policy", c.jwtAuthMiddleware(c.adminOnly(api.RolloutPolicyHandler(c.rolloutStore))))
+	mux.Handle("PUT /api/v1/rollout/groups/{id}/policy", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.RolloutPolicyHandler(c.rolloutStore)))))
 	mux.Handle("GET /api/v1/rollout/groups/{id}/dependencies", c.jwtAuthMiddleware(api.RolloutDependenciesHandler(c.rolloutStore)))
 	mux.Handle("POST /api/v1/rollout/groups/{id}/dependencies", c.jwtAuthMiddleware(c.adminOnly(api.RolloutDependencyAddHandler(c.rolloutStore))))
-	mux.Handle("DELETE /api/v1/rollout/groups/{id}/dependencies/{depId}", c.jwtAuthMiddleware(c.adminOnly(api.RolloutDependencyRemoveHandler(c.rolloutStore))))
+	mux.Handle("DELETE /api/v1/rollout/groups/{id}/dependencies/{depId}", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.RolloutDependencyRemoveHandler(c.rolloutStore)))))
 }
 
 // registerSchedulerRoutes registers the scheduler task list/history (readable by
@@ -182,6 +183,7 @@ func (c *webRouteCtx) registerSchedulerRoutes() {
 	mux.Handle("POST /api/v1/scheduler/cleanup/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunCleanupAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/scheduler/release-check/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunReleaseCheckAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/scheduler/configuration-repo/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunConfigurationRepoAPIHandler(c.dbConn))))
+	mux.Handle("POST /api/v1/scheduler/configuration-repo/stop", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerStopConfigurationRepoAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/scheduler/agent-purge/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunAgentPurgeAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/scheduler/configuration-version-cleanup/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunConfigurationVersionCleanupAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/scheduler/ephemeral-node-cleanup/run", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerRunEphemeralNodeCleanupAPIHandler(c.dbConn))))
@@ -340,13 +342,13 @@ func (c *webRouteCtx) registerWebStaticRoutes() {
 func (c *webRouteCtx) registerUserRoutes() {
 	mux := c.mux
 	mux.Handle("GET /api/v1/user_roles", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.UserRolesHandler()))))
-	mux.Handle("POST /api/v1/users/{id}/password", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.ChangeUserPasswordHandler(c.dbConn)))))
+	mux.Handle("POST /api/v1/users/{id}/password", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.ChangeUserPasswordHandler(c.dbConn))))))
 	mux.Handle("GET /api/v1/users", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.ListUsersHandler(c.dbConn)))))
 	mux.Handle("GET /api/v1/users/{id}", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.GetUserHandler(c.dbConn)))))
-	mux.Handle("POST /api/v1/users", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.CreateUserHandler(c.dbConn)))))
-	mux.Handle("PUT /api/v1/users/{id}", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.UpdateUserHandler(c.dbConn)))))
-	mux.Handle("DELETE /api/v1/users/{id}", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.DeleteUserHandler(c.dbConn)))))
-	mux.Handle("POST /api/v1/users/{id}/active", c.jwtAuthMiddleware(c.adminOnly(http.HandlerFunc(api.SetUserActiveHandler(c.dbConn)))))
+	mux.Handle("POST /api/v1/users", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.CreateUserHandler(c.dbConn))))))
+	mux.Handle("PUT /api/v1/users/{id}", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.UpdateUserHandler(c.dbConn))))))
+	mux.Handle("DELETE /api/v1/users/{id}", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.DeleteUserHandler(c.dbConn))))))
+	mux.Handle("POST /api/v1/users/{id}/active", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(http.HandlerFunc(api.SetUserActiveHandler(c.dbConn))))))
 }
 
 // registerAgentDetailRoutes registers the per-agent detail endpoints (tags,
@@ -365,7 +367,7 @@ func (c *webRouteCtx) registerAgentDetailRoutes() {
 	mux.Handle("DELETE /api/v1/agents/{id}/rotate-certificate", c.jwtAuthMiddleware(c.adminOnly(api.AgentRotateCertificateHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/agents/{id}/restore", c.jwtAuthMiddleware(c.adminOnly(api.RestoreNodeHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/agents/{id}/purge", c.jwtAuthMiddleware(c.adminOnly(api.PurgeNodeHandler(c.dbConn))))
-	// Re-registration of persistent nodes (#87)
+	// Re-registration of persistent nodes
 	mux.Handle("PUT /api/v1/agents/{id}/persistent", c.jwtAuthMiddleware(c.adminOnly(api.SetAgentPersistentHandler(c.dbConn))))
 	mux.Handle("PUT /api/v1/agents/{id}/maintenance", c.jwtAuthMiddleware(c.adminOnly(api.SetAgentMaintenanceHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/agents/{id}/approve-reregistration", c.jwtAuthMiddleware(c.adminOnly(api.ApproveReregistrationHandler(c.dbConn))))
@@ -438,6 +440,7 @@ func RegisterWebRoutes(mux *http.ServeMux, dbConn *sql.DB, jwtAuthMiddleware fun
 		jwtAuthMiddleware: jwtAuthMiddleware,
 		webFS:             webFS,
 		adminOnly:         adminOnly,
+		consoleOnly:       func(next http.Handler) http.Handler { return api.ConsoleReleaseOnly(dbConn, next) },
 		renderDenied:      renderDenied,
 		nodeStore:         nodeStore,
 		tagStore:          tagStore,
@@ -478,6 +481,16 @@ func redirectOldRingsPath(oldPrefix, newPrefix string) http.HandlerFunc {
 	}
 }
 
+// refuseSaml answers a SAML request when there is no live middleware: SAML is disabled,
+// or enabled while its IdP has not given its metadata yet.
+func refuseSaml(w http.ResponseWriter, r *http.Request) {
+	reason := "deny"
+	if config.Current != nil && config.Current.SAML.Enabled {
+		reason = "saml_unavailable"
+	}
+	http.Redirect(w, r, "/web/login?error="+reason, http.StatusFound)
+}
+
 // samlServeCurrent dispatches a SAML endpoint through the LIVE runtime
 // middleware (auth.CurrentSamlMiddleware). When SAML is disabled at runtime the
 // live middleware is nil, so the route fails closed (no SAML authentication
@@ -485,7 +498,7 @@ func redirectOldRingsPath(oldPrefix, newPrefix string) http.HandlerFunc {
 func samlServeCurrent(w http.ResponseWriter, r *http.Request) {
 	smw := auth.CurrentSamlMiddleware()
 	if smw == nil {
-		http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+		refuseSaml(w, r)
 		return
 	}
 	smw.ServeHTTP(w, r)
@@ -498,7 +511,7 @@ func samlRequireAccount(handler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		smw := auth.CurrentSamlMiddleware()
 		if smw == nil {
-			http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
+			refuseSaml(w, r)
 			return
 		}
 		smw.RequireAccount(handler).ServeHTTP(w, r)

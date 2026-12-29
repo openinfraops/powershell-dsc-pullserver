@@ -52,6 +52,7 @@ func SetupAgentsDB(t *testing.T) *sql.DB {
 
 	_, err = database.Exec(`CREATE TABLE agents (
 		agent_id TEXT PRIMARY KEY,
+		internal_dsc_id TEXT,
 		node_name TEXT,
 		lcm_version TEXT,
 		registration_type TEXT,
@@ -195,6 +196,7 @@ func SetupReregDB(t *testing.T) *sql.DB {
 	for _, stmt := range []string{
 		`CREATE TABLE agents (
 			agent_id TEXT PRIMARY KEY,
+			internal_dsc_id TEXT,
 			node_name TEXT,
 			lcm_version TEXT,
 			registration_type TEXT,

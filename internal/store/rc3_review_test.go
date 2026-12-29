@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -102,14 +103,14 @@ func TestConfigApplyStateFollowsTargetChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	cm.MofFile = []byte("v1 edited")
-	if err := UpdateConfigurationModel(db, cm); err != nil {
+	if _, err := UpdateConfigurationModel(db, cm); err != nil {
 		t.Fatal(err)
 	}
 	check("configuration edited", ConfigApplyStatePending)
-	if err := DeleteConfigurationModel(db, id); err != nil {
-		t.Fatal(err)
+	if err := DeleteConfigurationModel(db, id); !errors.Is(err, ErrConfigurationInUse) {
+		t.Fatalf("delete a linked configuration: %v, want a refusal", err)
 	}
-	check("configuration deleted", ConfigApplyStateUnknown)
+	check("deletion refused", ConfigApplyStatePending)
 }
 
 // C4

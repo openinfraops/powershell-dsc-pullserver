@@ -7,9 +7,9 @@ This document lists the REST endpoints exposed under `/api/v1/` by the DSC Pull 
 ## Authentication
 
 ### POST `/api/v1/login`
-- Authenticates a user, returns a JWT.
+- Authenticates a user and opens a console session. The session is in the cookie `jwt_token` (`HttpOnly`), not in the body. A script should use an API token instead.
 - Body: `{ "username": "...", "password": "..." }`
-- Response: `{ "token": "..." }`
+- Response: `{ "expires_at": int, "session_expires_at": int, "session_max_expires_at": int, "session_idle_minutes": int }`. Dates are Unix timestamps in seconds.
 - Returns `413` for a body over 8 KiB, `400` for a user name over 255 bytes.
 
 > **Brute-force protection:** this endpoint is rate-limited per client IP. After **5 failed attempts** on the same account, or **20** in all, within a **15-minute window**, further attempts from that IP return **HTTP 429** with `Retry-After: 900`. A successful login clears only the failures of the same account from that IP.
@@ -39,10 +39,180 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 
 ---
 
+## Return codes
+
+### What each code means
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `200` | Done. The body holds the result | – |
+| `201` | Created | – |
+| `202` | Accepted: the work continues in the background | Check the result later |
+| `204` | Done, nothing to return | – |
+| `400` | The request is not valid: field missing, wrong format, unknown value | Correct the request |
+| `401` | You are not signed in: no token, or a token that is wrong, expired or revoked, or an inactive account | Sign in again or change the token |
+| `403` | You are signed in, but **you are not allowed** to do this | Use an account with the right role |
+| `404` | The object does not exist. Also the answer for an address, or a method, that the API does not have | Check the identifier, the address and the method |
+| `409` | You are allowed, but **not right now**: the current state prevents it, or the change needs a confirmation | Read the message, then solve the conflict or confirm |
+| `413` | The body is too large (sign-in only) | – |
+| `429` | Too many failed sign-ins | Wait for the time given in `Retry-After` |
+| `500` | The server failed. The detail is in its log, not in the answer | Read the log of the server |
+| `503` | The server cannot check the session because the database does not answer | Try again later |
+
+An error is a short text, except the `409` that ask for a confirmation: they return JSON.
+
+Every route that needs a sign-in can answer `401`, `500` and, with a console session, `503`.
+Every route reserved to the administrators answers `403` to the other users. The tables below do
+not repeat them.
+
+When `rollout_console_only` is on (2.0.1, off by default), the routes that release a ring or change
+the groups, their rules, the accounts and the SAML settings answer `403` to an API token and to `Authorization: Bearer`. The
+list is in [Release from the console only](dscpull/rollout.md#release-from-the-console-only-201).
+
+### `409`: conflict or confirmation
+
+| Route | Reason | How to continue |
+|---|---|---|
+| `PUT /users/{id}`, `DELETE /users/{id}`, `POST /users/{id}/active` | It would remove the last active administrator | Give the role to another account first |
+| `POST /agents/preenroll`, `PUT /agents/{id}/tags`, `PUT /agents/bulk/tags` | The tag would match the rules of several rings | Send `confirm_overlap: true` |
+| `PUT /groups/{id}`, `PUT /groups/rules/{ruleId}` | Nodes would move to another ring (`would_move` gives how many) | Send `confirm_change: true` |
+| `DELETE /groups/{id}` | Another ring depends on this one | Remove that dependency first |
+| `POST /rollout/gates/{id}/force` | A configuration was published at the same moment | Check the ring, then try again |
+| `POST /rollout/gates/{id}/approve` | The ring is not waiting for an approval, has no node, or a configuration was published at the same moment | Check the state of the ring |
+| `POST /rollout/gates/{id}/unapprove` | There is no approval to cancel, or a node already received the version | – |
+| `POST /agents/{id}/approve-reregistration` | The node presented another certificate since | Read the new certificate and approve again |
+| `PUT /dsc/settings` | The change would quarantine nodes, or concerns SAML accounts with a mutable identifier | Send the confirmation count given in the answer |
+| `POST /modules/upload` | This module and version already exist | Delete it first, or upload another version |
+| `DELETE /modules/delete` | A current configuration still needs the module | Publish these configurations without it first |
+| `PUT /configuration_models/{id}` | The `id` is an old version, or another configuration has the new name | Use the `id` of the current version, or another name |
+| `POST /agents/{id}/recompile` | No configuration repository is set | Set it on the Scheduler page |
+| `POST /scheduler/…/run` | The task is already running | Wait for its end: `GET /scheduler/tasks` |
+| `POST /scheduler/configuration-repo/stop` | No synchronisation runs, or it is starting or already importing | Look at `can_stop` in `GET /scheduler/tasks` |
+
+### Codes of each route
+
+The paths start with `/api/v1`. "OK" is the code of a success.
+
+| Route | OK | Errors |
+|---|---|---|
+| **Sign-in** | | |
+| `POST /login` | `200` | `400`, `401`, `413`, `429` |
+| `POST /logout` | `204` | – |
+| `POST /session/refresh` | `200` | – |
+| **Users and tokens** | | |
+| `GET /users`, `GET /user_roles` | `200` | – |
+| `GET /users/{id}` | `200` | `404` |
+| `POST /users` | `200` | `400` |
+| `PUT /users/{id}` | `200` | `400`, `409` |
+| `DELETE /users/{id}`, `POST /users/{id}/active` | `204` | `409` |
+| `POST /users/{id}/password` | `204` | `400` |
+| `GET /my` | `200` | `404` |
+| `GET /users/{id}/tokens` | `200` | `403` for the tokens of someone else |
+| `POST /users/{id}/tokens` | `200` | `400`, `403` |
+| `POST /users/{id}/tokens/{tokenid}/revoke`, `DELETE /users/{id}/tokens/{tokenid}` | `204` | `403` |
+| **Nodes** | | |
+| `GET /agents`, `GET /agents/export` | `200` | `400` for a filter that is not valid |
+| `GET /agents/{id}` | `200` | `404` |
+| `DELETE /agents/{id}`, `POST /agents/{id}/restore`, `POST /agents/{id}/purge` | `200` | `404` |
+| `POST /agents/preenroll` | `200` | `400`, `409` |
+| `POST /agents/{id}/recompile` | `202` | `404`, `409` when no configuration repository is set |
+| `PUT /agents/{id}/maintenance`, `PUT /agents/{id}/persistent` | `200` | `400`, `404` |
+| `POST`, `DELETE /agents/{id}/rotate-certificate` | `200` | `400`, `404` |
+| `POST /agents/{id}/approve-reregistration` | `200` | `400`, `404`, `409` |
+| `POST /agents/{id}/reject-reregistration` | `200` | `404` |
+| `POST /agents/{id}/reregistration-window` | `200` | `400`, `404` |
+| `GET /agents/{id}/configs` | `200` | – |
+| `POST /agents/{id}/configs` | `201` | `400` |
+| `DELETE /agents/{id}/configs` | `204` | `400` |
+| `GET /agents/{id}/tags`, `GET /agents/tags/options` | `200` | – |
+| `PUT /agents/{id}/tags` | `204` | `400`, `409` |
+| `DELETE /agents/{id}/tags` | `204` | `400` |
+| `GET /agents/{id}/group`, `GET /agents/{id}/audit` | `200` | – |
+| `PUT /agents/{id}/group` | `204` | `400` |
+| `GET /agents/{id}/reports`, `GET /agents/{id}/reports/export` | `200` | – |
+| `GET /agents/{id}/reports/latest`, `GET /agents/{id}/reports/{jobid}` | `200` | `404` |
+| `POST /agents/bulk/recompile`, `/bulk/trash`, `/bulk/restore` | `200` | `400` |
+| `PUT /agents/bulk/tags` | `200` | `400`, `409` |
+| **Configurations** | | |
+| `GET /configuration_models` | `200` | `400` when `limit` or `offset` is not valid, or for `content=1` without a `limit` of 50 at most |
+| `GET /configuration_models/{id}`, `/{id}/download` | `200` | `400`, `404` |
+| `GET /configuration_models/{id}/detail` | `200` | `404` |
+| `GET /configuration_models/{id}/diff` | `200` | `400`, `404` |
+| `POST /configuration_models` | `201`, or `200` when the MOF is the same as the current one | `400` |
+| `PUT /configuration_models/{id}` | `200` | `400`, `404`, `409` for an old version or a name already used |
+| `POST /configuration_models/{id}/revert` | `200` | `400`, `404` |
+| `DELETE /configuration_models?id=` | `200` | `400`, `403` when a node uses the configuration |
+| **Modules** | | |
+| `GET /modules`, `GET /modules/{name}` | `200` | – |
+| `POST /modules/upload` | `200` | `400`, `409` |
+| `DELETE /modules/delete?id=` | `200` | `400`, `409` |
+| **Rings** | | |
+| `GET /groups`, `/groups/overlaps`, `/groups/orphaned`, `/groups/orphaned/members` | `200` | – |
+| `GET /groups/{id}` | `200` | `400`, `404` |
+| `GET /groups/{id}/members`, `GET /groups/{id}/rules`, `POST /groups/{id}/sync` | `200` | `400` |
+| `POST /groups`, `POST /groups/{id}/rules` | `200` | `400` |
+| `PUT /groups/{id}`, `DELETE /groups/{id}` | `204` | `400`, `404`, `409` |
+| `PUT /groups/rules/{ruleId}` | `204` | `400`, `409` |
+| `DELETE /groups/rules/{ruleId}` | `204` | `400` |
+| **Rollout** | | |
+| `GET /rollout` | `200` | – |
+| `GET /rollout/gates/{id}/events`, `GET /rollout/groups/{id}/dependencies` | `200` | `400` |
+| `POST /rollout/gates/{id}/force`, `/approve`, `/unapprove` | `200` | `400`, `409` |
+| `POST /rollout/gates/{id}/freeze`, `/unfreeze` | `200` | `400` |
+| `PUT /rollout/groups/{id}/policy`, `PUT /rollout/pause` | `200` | `400` |
+| `POST /rollout/groups/{id}/dependencies` | `200` | `400` |
+| `DELETE /rollout/groups/{id}/dependencies/{depId}` | `204` | `400` |
+| **Settings and tasks** | | |
+| `GET /dsc/settings`, `GET /scheduler/config`, `GET /saml/config` | `200` | – |
+| `PUT /dsc/settings` | `200` | `400`, `409` |
+| `PUT /scheduler/config` | `204` | `400` |
+| `PUT /saml/config`, `POST /saml/upload_sp_keycert` | `204` | `400` |
+| `POST /dsc/settings/persistent-rule/apply`, `/non-persistent-rule/apply` | `200` | `400` |
+| `GET /saml/enabled` | `200`, without a sign-in | – |
+| `GET /saml/userinfo` | `200` | `401` without a SAML session |
+| `GET /scheduler/tasks`, `GET /scheduler/tasks/{task}/history` | `200` | – |
+| `POST /scheduler/…/run` | `202` | `400` when the setting that the task needs is missing, `409` when the task is already running |
+| `POST /scheduler/configuration-repo/stop` | `202` | `409` when there is nothing to stop |
+| **Monitoring and audit** | | |
+| `GET /audit`, `/audit/export`, `/audit/export/json` | `200` | `400` for a filter that is not valid |
+| `GET /audit/filters`, `GET /drift_events`, `GET /search`, `GET /about` | `200` | – |
+| `GET /notifications`, `/notifications/summary` | `200` | – |
+| `PUT /notifications/{id}` | `200` | `400`, `404` |
+| `GET /error_groups` | `200` | `400` for a filter that is not valid |
+| `GET /error_groups/{fingerprint}` | `200` | `404` |
+| `GET /error_groups/{fingerprint}/nodes` | `200` | – |
+| `PUT /error_groups/{fingerprint}`, `/archive` | `204` | `400`, `404` |
+| **Properties** | | |
+| `GET /properties` | `200` | – |
+| `GET /properties/{id}` | `200` | `404` |
+| `POST /properties` | `200` | `400` |
+| `PUT /properties/{id}`, `DELETE /properties/{id}` | `204` | `400` |
+
+### Answers that can surprise a client
+
+- **A list for an unknown object is empty, not a `404`.** For example, the reports, the tags or the
+  configurations of a node that does not exist.
+- **A deletion or an update of an unknown identifier can be a success.** `DELETE /users/{id}`,
+  `DELETE /groups/rules/{ruleId}`, `DELETE /properties/{id}` and the revocation of a token do not
+  check that the object exists.
+- **Some errors of the request are returned as a `500`:** a user with an e-mail that already
+  exists, a ring with a name that already exists, more than 10 active tokens for a user, and the
+  deletion of a module or a configuration that does not exist.
+- **An action on several nodes answers `200` even if some of them failed.** Read `failed` and
+  `errors` in the answer.
+- **`GET /modules/{name}` answers `200` for an unknown module**, with `"available": false`.
+- **`GET /my` needs a console session.** An API token gets a `401`.
+- **A wrong method answers `404`**, not `405`.
+
+`GET /health` and `GET /metrics` are described in
+[Monitoring endpoints](dscpull/configuration.md#monitoring-endpoints).
+
+---
+
 ## Users
 
 ### GET `/api/v1/users`
-- List all users (admin).
+- List all users (admin). `active_api_tokens` (2.0.1) is the number of API tokens of the user that are not revoked.
 
 ### GET `/api/v1/users/{id}`
 - Get user details.
@@ -109,10 +279,11 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 	- `has_error_last_report=true|false`: filter by last report error status.
 	- `reboot_pending=true|false`: filter by whether the node currently has a reboot pending.
 	- `reboot_loop=true`: filter by whether the node is flagged in a reboot loop.
-	- `persistent=true|false`: filter by whether the node is marked persistent (re-registration policy, #87).
+	- `persistent=true|false`: filter by whether the node is marked persistent (re-registration policy).
 	- `tag=key:value`: filter by tag.
 	- Repeat `tag` multiple times to require all tags with `AND` semantics, for example: `/api/v1/agents?tag=env:prod&tag=role:web`.
 - Response objects may include `tags`, returned as a map of tag keys to arrays of values.
+- Response objects include `internal_dsc_id` (string, 2.0.1): a random UUID that identifies the node. It never changes, while `agent_id` does when a pre-enrolled node registers or when a node registers again with another id.
 - Response objects include the derived reboot state of the node:
 	- `reboot_pending` (boolean): whether the node has requested a reboot in its last report.
 	- `reboot_pending_since` (string, optional): timestamp of the first report of the current pending streak.
@@ -129,22 +300,25 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 	- `target_checksum`, `target_date`: SHA-256 and publication date of the version the node must run.
 	- `served_checksum`, `served_at`: last version sent to the node.
 	- `applied_checksum`, `applied_at`: last version the node reported as applied.
+	- `target_commit`, `served_commit`, `applied_commit` (2.0.1): commit of the configuration repository that each of these versions was compiled from. Omitted for a MOF sent by hand, or when the commit is not known.
 	- `last_report_status`, `last_report_at`: result and date of the last report that carried a configuration result.
 - The `stats` response additionally includes `reboot_pending` (nodes currently pending a reboot), `reboot_loop` (nodes flagged in a reboot loop) and `pending_config` (nodes whose `config_apply_state` is `pending`) counters.
 
 ### POST `/api/v1/agents/preenroll`
 - **Admin only.** Pre-enroll an agent before its first registration, giving it a temporary `TEMP-*` id and optionally applying initial tags (e.g. `environment`) that the first configuration compile needs.
 - Request body: `{ "node_name": "...", "tags": [ { "key": "...", "value": "..." } ] }`.
+- If a previous pre-enrolment of this node is in the trash, it is purged and the node starts again, with only the tags of the request and a new `internal_dsc_id` (2.0.1).
+- The answer gives the temporary `agent_id` and the `internal_dsc_id` (2.0.1), which the node keeps after its registration.
 - The tags supplied here are audited (actor, source IP, applied tags) with the `preenroll` action.
 - **Nodes cannot self-tag:** the DSC registration endpoint (`RegisterHandler`, `PUT /PSDSCPullServer.svc/{node}`) never parses or stores tags. Only admins, pre-enrollment, and token/policy rules can set tags.
 
 ### GET `/api/v1/agents/{id}`
-- Get agent details.
+- Get agent details, with `internal_dsc_id` (2.0.1) as under `GET /api/v1/agents`.
 - Response may include `tags`, returned as a map of tag keys to arrays of values.
 - Response includes the `deployment` object (2.0.0-rc3); same fields as under `GET /api/v1/agents`.
 - Response also includes `force_cert_rotation` (boolean) — set when an admin has requested an ASAP certificate renewal.
 - Response includes the derived reboot state of the node (`reboot_pending`, `reboot_pending_since`, `reboot_requested_by`, `reboot_loop`, `reboot_request_count`) — see the same fields under `GET /api/v1/agents`.
-- Response includes the re-registration policy fields (#87):
+- Response includes the re-registration policy fields:
 	- `persistent` (boolean): whether the node is pinned and subject to the re-registration policy.
 	- `reregistration_window_until` (string, optional): the limit (UTC, RFC3339) of an admin-opened re-registration window (`window` mode).
 
@@ -155,13 +329,13 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - **Admin only.** Cancel a pending ASAP certificate-renewal request (clears `agents.force_cert_rotation`).
 
 ### PUT `/api/v1/agents/{id}/persistent`
-- **Admin only.** Mark / unmark a node as **persistent** (sets `agents.persistent`), which subjects it to the re-registration policy (#87).
+- **Admin only.** Mark / unmark a node as **persistent** (sets `agents.persistent`), which subjects it to the re-registration policy.
 - Request body: `{ "persistent": true|false }`.
 - Unmarking (`false`) also clears any open re-registration window on the node.
 - Audited (actor, source IP) with the `agent.persistent` action.
 
 ### POST `/api/v1/agents/{id}/approve-reregistration`
-- **Admin only.** Approve a node's pending re-registration (#87): the node takes the identity it presented, is marked `needs_recompile` and recompiled.
+- **Admin only.** Approve a node's pending re-registration: the node takes the identity it presented, is marked `needs_recompile` and recompiled.
 - Optional body: `{ "certificate_thumbprint": string }`, the certificate being approved. Answers `409` if another one was presented since.
 - The response carries the `agent_id` of the node, which changes when it registered again under a new one.
 - Returns `404` when no re-registration awaits approval.
@@ -173,7 +347,7 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - Audited (actor, source IP) with the `agent.reject_reregistration` action.
 
 ### POST `/api/v1/agents/{id}/reregistration-window`
-- **Admin only.** Open a temporary re-registration window for a persistent node (`window` mode, #87), used to allow a one-off re-registration without permanently switching the policy to `allow`.
+- **Admin only.** Open a temporary re-registration window for a persistent node (`window` mode), used to allow a one-off re-registration without permanently switching the policy to `allow`.
 - Body: `{ "hours": N }` (from now) **or** `{ "until": "RFC3339" }` (absolute limit). Exactly one is required.
 - Sets `agents.reregistration_window_until`; a re-registration is accepted while `now <=` that limit.
 - Returns `400` when the current `dsc_settings.reregistration_mode` is not `window`: a window is only honored in `window` mode, so opening one under any other mode would silently have no effect (the UI hides the action accordingly).
@@ -223,7 +397,7 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - Response: JSON array of `{ "id", "user_email", "action", "target", "details", "ip_address", "created_at" }`, capped at the last 100 entries.
 
 ### POST `/api/v1/agents/{id}/recompile`
-- **Admin only.** Trigger the compilation of a node in the background. Compiles nothing when `compile_configuration_on_node_registration` is off, although it answers `202` ([#7](https://github.com/openinfraops/powershell-dsc-pullserver/issues/7)).
+- **Admin only.** Trigger the compilation of a node in the background, whatever `compile_configuration_on_node_registration` is (2.0.1). The node has `needs_recompile` until it is compiled: the mark stays when the compilation fails, and the reason is in the log. `409` when no configuration repository is set.
 
 ### POST `/api/v1/agents/{id}/restore`
 - **Admin only.** Restore a trashed node back to the active list.
@@ -233,7 +407,7 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 
 ### PUT `/api/v1/agents/{id}/maintenance`
 - **Admin only.** Enter or exit maintenance for a node.
-- Body: `{ "maintenance": boolean, "reason": string }`. `reason` is required when entering maintenance (else `400`). A node in maintenance is told that nothing changed and keeps its applied configuration.
+- Body: `{ "maintenance": boolean, "reason": string }`. `reason` is required when entering maintenance (else `400`). A node in maintenance keeps the version of its configuration that it runs, and never gets a new one. See [Maintenance of a node](webui/nodes.md#maintenance-of-a-node).
 - Audited (`agent.maintenance.enter` / `agent.maintenance.exit`).
 
 ### GET `/api/v1/agents/export`
@@ -244,7 +418,7 @@ Both JWT and API tokens grant access to the API according to the user's permissi
 - List the distinct tag keys and values, for the tag-filter dropdowns.
 
 ### POST `/api/v1/agents/bulk/recompile`
-- **Admin only.** Trigger recompilation for a list of nodes.
+- **Admin only.** Trigger recompilation for a list of nodes, one after the other. When no configuration repository is set, `processed` is `0` and `errors` gives the reason.
 - Body: `{ "agent_ids": [ "..." ] }`.
 
 ### POST `/api/v1/agents/bulk/trash`
@@ -283,7 +457,7 @@ mutating endpoint is **admin only**.
 
 ### GET `/api/v1/scheduler/tasks`
 - Readable by any authenticated user. Returns the list of registered scheduled tasks with their current configuration.
-- Each item carries the task key/name, the configured next run time, an `enabled` flag (derived from config) and a `running` flag, `true` while the task runs on this server (2.0.0).
+- Each item carries the task key/name, the configured next run time, an `enabled` flag (derived from config) and a `running` flag, `true` while the task runs on this server (2.0.0). `can_stop` is `true` when the run can be stopped now, and `stopping` once somebody asked for it (2.0.1).
 
 ### GET `/api/v1/scheduler/tasks/{task}/history`
 - Readable by any authenticated user. Returns the run history of a scheduled task.
@@ -304,6 +478,11 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 
 ### POST `/api/v1/scheduler/configuration-repo/run`
 - **Admin only.** Run the configuration-repository sync now.
+
+### POST `/api/v1/scheduler/configuration-repo/stop`
+- **Admin only.** Stop the synchronisation that is running, manual or automatic (2.0.1).
+- `202` with `{ "status": "stopping", "task": "configuration_repo_sync" }`: the run ends within seconds, with the status `cancelled`. A second call answers the same.
+- `409`: no synchronisation runs, or it is starting, or it is importing the configurations. The import is not interrupted.
 
 ### POST `/api/v1/scheduler/agent-purge/run`
 - **Admin only.** Run the agent-purge task now.
@@ -346,7 +525,7 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 ### PUT `/api/v1/dsc/settings`
 - **Admin only.** Update the DSC settings.
 - Body: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "ephemeral_reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string, "non_persistent_name_regex": string, "drift_enabled": boolean|null, "drift_detection_interval_mins": int|null, "drift_transition_threshold": int|null, "drift_period_hours": int|null, "drift_alert_repeat_minutes": int|null, "drift_max_resources_per_report": int|null, "registration_validation_mode": string, "group_deployment_enabled": boolean }`.
-- Four more fields are accepted: `quarantine_enabled` (boolean), `saml_allow_mutable_nameid` (boolean), `group_deployment_paused` (boolean) and `rollout_membership_refresh_batch` (integer). **When one of them is absent from the body, its current value is kept** (2.0.0-rc3), so a client that does not know them cannot turn quarantine off or lift the global pause by saving other settings.
+- Five more fields are accepted: `quarantine_enabled` (boolean), `saml_allow_mutable_nameid` (boolean), `group_deployment_paused` (boolean), `rollout_membership_refresh_batch` (integer) and `rollout_console_only` (boolean, 2.0.1). **When one of them is absent from the body, its current value is kept** (2.0.0-rc3), so a client that does not know them cannot turn quarantine off or lift the global pause by saving other settings.
 - `certificate_renewal_days` must be `> 0` (otherwise `400`).
 - `reregistration_mode` and `ephemeral_reregistration_mode` must each be one of `deny`, `approval`, `proof`, `window`, `allow` (otherwise `400`).
 - `registration_validation_mode` must be one of `lax`, `strict` (otherwise `400`).
@@ -355,7 +534,7 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 - `persistent_name_regex` (optional, default `""`/`null`) is a RE2 regex applied to `node_name` that **marks** matching nodes persistent (see below). Empty/`null` disables the rule; a non-empty value must be a valid regex (otherwise `400`). Matching is done in Go (RE2, linear-time — no ReDoS).
 
 ### POST `/api/v1/dsc/settings/persistent-rule/apply`
-- **Admin only.** Apply (or preview) the persistent name rule (#2): mark **persistent** (`agents.persistent = 1`) every **non-persistent** node whose `node_name` matches the rule. The rule only **tightens** — it never un-marks a node.
+- **Admin only.** Apply (or preview) the persistent name rule: mark **persistent** (`agents.persistent = 1`) every **non-persistent** node whose `node_name` matches the rule. The rule only **tightens** — it never un-marks a node.
 - Body: `{ "dry_run": boolean, "regex": string }`. Both optional. `regex` defaults to the stored `persistent_name_regex`; `dry_run` (default `false`) only counts matches without writing.
 - Response: `{ "matched": int, "applied": int, "dry_run": boolean }`.
 - Returns `400` when no rule is configured (neither stored nor provided) or the provided regex is invalid.
@@ -368,7 +547,7 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 - Returns `400` when no rule is configured (neither stored nor provided) or the provided regex is invalid.
 - Audited (actor, source IP) with the `agent.non_persistent_rule_apply` action (only when `dry_run` is `false` and at least one node is applied).
 
-> **Scope:** these settings control server-initiated certificate rotation, the re-registration policy, registration validation and the progressive rollout. `certificate_rotation_enabled` (default `false`) turns on the `DSC-certificateRotation: True` response header for nodes whose certificate is inside the renewal window; `certificate_renewal_days` (default `30`) is that window in days before `certificate_notafter`. `reregistration_mode` (default `deny`) gates re-registration of **persistent** nodes (#87), and `ephemeral_reregistration_mode` (default `approval`) gates re-registration of **non-persistent** (ephemeral) nodes. `default_persistent` (default `true`) makes a **newly registered** node persistent by default, and `persistent_name_regex` (optional) marks matching nodes persistent by name. `registration_validation_mode` (default `strict`) rejects a malformed `AgentId`/empty `NodeName` at registration (`lax` accepts but audits). `group_deployment_enabled` (default `false`) turns on gated deployment by group (progressive rollout). See [Re-registration policy](dscpull/security.md#re-registration-policy) and [Configuration](dscpull/configuration.md).
+> **Scope:** these settings control server-initiated certificate rotation, the re-registration policy, registration validation and the progressive rollout. `certificate_rotation_enabled` (default `false`) turns on the `DSC-certificateRotation: True` response header for nodes whose certificate is inside the renewal window; `certificate_renewal_days` (default `30`) is that window in days before `certificate_notafter`. `reregistration_mode` (default `deny`) gates re-registration of **persistent** nodes, and `ephemeral_reregistration_mode` (default `approval`) gates re-registration of **non-persistent** (ephemeral) nodes. `default_persistent` (default `true`) makes a **newly registered** node persistent by default, and `persistent_name_regex` (optional) marks matching nodes persistent by name. `registration_validation_mode` (default `strict`) rejects a malformed `AgentId`/empty `NodeName` at registration (`lax` accepts but audits). `group_deployment_enabled` (default `false`) turns on gated deployment by group (progressive rollout). See [Re-registration policy](dscpull/security.md#re-registration-policy) and [Configuration](dscpull/configuration.md).
 
 ---
 
@@ -480,11 +659,13 @@ quarantine, dependencies, matching priority) see
 ### `GET` / `POST` `/api/v1/groups`
 - `GET`: list all groups, ordered by `position`.
 - `POST`: create a group. Body: `{ "name": string, "position": int|null }`. The
-  name must be unique; an empty/duplicate name is rejected with `400`.
+  name must be unique. An empty name is rejected with `400`; a name that already
+  exists answers `500`.
 
 ### `GET` / `PUT` / `DELETE` `/api/v1/groups/{id}`
 - `GET`: read a group and its policy.
-- `PUT`: update the group (`name`, `position`).
+- `PUT`: update the group (`name`, `position`). Answers `409` when nodes would move to
+  another ring, until `confirm_change` is `true`.
 - `DELETE`: delete the group with its rules, forced assignments, policy and gate
   history. Its nodes are placed again by the remaining rules. Refused with `409`
   while another ring depends on it.
@@ -560,7 +741,13 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ## Modules
 
 ### POST `/api/v1/modules/upload`
-- **Admin only.** Upload a PowerShell module.
+- **Admin only.** Upload a PowerShell module. Multipart form, with a `.nupkg` or a `.zip` in the field `nupkg`. A `.zip` is stored unchanged.
+- The name and the version come from the manifest (`.psd1`) at the root of the archive. The version must be written as a text of two to four numbers, such as `1.2.3`: PowerShell is never executed. Other `.psd1` files at the root, such as translated messages, are ignored.
+- A `.zip` without a `.psd1` at the root takes them from its file name, cut at the last `_`: `My_Mod_1.0.zip` gives `My_Mod` in version `1.0`.
+- `400` when the version is missing or invalid, when several manifests at the root have a version, or when a path in the archive is absolute, contains `..` or `:`, or is present twice. Nothing is stored.
+- `400` too when the archive has more than 1000 entries, a file of more than 20 MiB, or more than 64 MiB once decompressed.
+- `409` when this module and version already exist.
+- `500` when the database refuses the module. Nothing is stored nor audited, and the reason is in the log of the server.
 
 ### GET `/api/v1/modules`
 - List available modules.
@@ -568,12 +755,16 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ### GET `/api/v1/modules/{name}`
 - Readable by any authenticated user. Returns whether a module version is available.
 - Query params:
-	- `latest=1`: return the most recent version.
-	- `version=<v>`: return that specific version.
+	- `latest=1`: return the highest numeric version (also the default without a version parameter).
+	- `version=<v>`: return that specific version unless `latest=1` is set.
+- Latest lookups skip unparseable versions. If none are valid, the response is `{ "available": false, "version": "" }`.
 - Response: `{ "available": <bool>, "version": "..." }`.
 
 ### DELETE `/api/v1/modules/delete`
 - **Admin only.** Delete a module.
+- Returns `409 Conflict` when a current configuration still needs this name and version: the
+  message lists the configurations. A configuration that names the module without a version
+  blocks every version of it. Old versions of a configuration do not block it.
 
 ---
 
@@ -599,10 +790,19 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ## Configuration Models
 
 ### POST `/api/v1/configuration_models`
-- Create a configuration model (admin only).
+- Create a configuration model (admin only). Multipart form, with the MOF in the field `mof_file`. `201` when a version is created, `200` when the MOF is the same as the current one.
+- Returns `400` when the file is empty or is not a compiled configuration (it must contain `OMI_ConfigurationDocument`). UTF-8 and UTF-16 are both accepted. Nothing is changed.
 
 ### GET `/api/v1/configuration_models`
 - List all models. Each model object includes `mof_sha256` (2.0.0-rc3), the uppercase SHA-256 of the stored MOF, computed once at publication so the rollout gate and `GetDscAction` do not re-read and re-hash the blob on every evaluation/node poll.
+- **The MOFs are not returned by default since 2.0.1**: the field `mof_file` is absent. To get one MOF, use `/{id}` or `/{id}/download`.
+- Query params, all optional:
+	- `content=1`: also return the MOF of each version, in base64 in `mof_file`. `limit` is then required, **50 at most** (otherwise `400`): read the next versions with `offset`. A version published or deleted between two pages shifts them: a page can then repeat versions, or skip some after a deletion. For a complete backup, read the list without `content=1`, then each version with `/{id}`.
+	- `current=1`: only the current version of each configuration, in the order of their name.
+	- `limit=<n>` (greater than 0) and `offset=<n>`: pagination. Without `limit`, every version is returned.
+	- `count=1`: only the number of versions, as `{"count": n}`.
+- Without `current=1`, the newest version comes first.
+- If the server fails while it sends the MOFs, it closes the connection before the end: the JSON is then incomplete and cannot be read.
 
 ### GET `/api/v1/configuration_models/{id}`
 - Get model details. The object includes `mof_sha256` as above.
@@ -625,10 +825,16 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - The change is audited (action `revert`).
 
 ### PUT `/api/v1/configuration_models/{id}`
-- Update a model (admin only).
+- Publish a new MOF for a configuration (admin only). Multipart form, with the MOF in the field `mof_file`.
+- The `id` stays the one of the current version. The previous MOF is kept as an old version, given by `previous_id`, and can be restored with `revert`.
+- `name` is optional. Without it, the configuration keeps its name. A new name is stored in lower case, and the history follows it. The nodes linked to the old name are not linked to the new one.
+- The author is the authenticated user: the field `uploaded_by` is ignored. The change is audited (action `update`).
+- When the MOF and the name are the same as the current ones, the answer is `200` and nothing is changed.
+- `400` when the file is missing, empty, or is not a compiled configuration, `404` when the `id` does not exist, `409` when the `id` is an old version or when another configuration has this name. Nothing is changed.
+- Before 2.0.1, the previous MOF was lost and the change was not audited.
 
 ### DELETE `/api/v1/configuration_models`
-- Delete one or more models (admin only).
+- Delete a model (admin only). Query param: `id=<id>`. `403` when a node uses the configuration: it is linked to it, it has the same name and no link, or (2.0.1) it still runs this version, even an old one.
 
 > **Creating or deleting configuration models is restricted to administrators** (the `admin` role). This prevents low-privileged users from poisoning or removing configuration MOFs that are served to DSC nodes. `PUT` (update) and the model **upload** path are also admin-only.
 
@@ -644,9 +850,24 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 
 ### GET `/api/v1/saml/config`
 - Get SAML config (admin).
+- `idp_metadata_status` (2.0.1, read only) describes the metadata of the IdP in use:
+
+| Field | Meaning |
+| --- | --- |
+| `enabled` | `true` when SAML is enabled in the configuration |
+| `active` | `true` when SAML sign-in is open |
+| `mode` | `hybrid`, `online` or `offline` |
+| `source` | `url` (downloaded), `copy` (local copy, the IdP does not answer), `file` (`idp_metadata_file`), or empty when there is no metadata |
+| `downloaded_at` | Date of the download, `null` for a file |
+| `valid_until` | End date given by the IdP (`validUntil`), `null` when it gives none |
+| `expires_at` | When SAML sign-in closes without new metadata: `valid_until`, or sooner for a copy limited by `idp_metadata_max_age_days`. `null` when there is no limit, and always in the offline mode |
+| `signing_certificates` | Certificates that the IdP signs with: `subject`, `thumbprint` (SHA-1), `not_before`, `not_after`, and `days_remaining`: the number of full days left, negative when it is out of date. A sign-in signed with one that is out of date is refused |
+| `sp_certificate` | Certificate of this server (`sp_cert_file`), with the same fields, `configured` (a file is set) and `active` (it is in use). Without a certificate in use, `active` is `false`, `days_remaining` is `0` and the dates are `null`. The IdP encrypts its answers with it, when it encrypts them |
+
+  The dates are in UTC (RFC 3339). See [SAML](SAML.md#end-dates).
 
 ### PUT `/api/v1/saml/config`
-- Update SAML config (admin).
+- Update SAML config (admin). `idp_metadata_mode` (optional, 2.0.1) is `hybrid`, `online` or `offline`; another value answers `400`, and its value is kept when it is absent. `idp_metadata_file` (optional, 2.0.1) is the path of the metadata file of the offline mode. When the field is absent, its value is kept; an empty string removes it. `idp_metadata_max_age_days` (optional, 2.0.1) limits the use of the local copy of the metadata; when it is absent, its value is kept, `0` removes the limit, and a negative number answers `400`. The metadata is always downloaded again: when the IdP does not answer, the change is refused with a `500`.
 
 ### POST `/api/v1/saml/upload_sp_keycert`
 - Upload SAML SP key/cert (admin).

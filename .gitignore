@@ -10,6 +10,7 @@ dsc-pull-server-*.log*
 *.key
 *.cer
 saml_keycert_archive/*
+saml_idp_metadata.json*
 config.json
 config/*
 examples/*

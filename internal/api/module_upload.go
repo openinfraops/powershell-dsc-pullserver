@@ -18,28 +18,6 @@ import (
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
-// Helper: extract module name/version from .psd1
-func extractModuleInfo(psd1Content string) (name, version string) {
-	name, version = "", ""
-	lines := strings.Split(psd1Content, "\n")
-	for _, line := range lines {
-		l := strings.ToLower(line)
-		if strings.Contains(l, "moduleversion") {
-			parts := strings.SplitN(line, "=", 2)
-			if len(parts) == 2 {
-				version = strings.TrimSpace(parts[1])
-				version = strings.Trim(version, "'\"")
-			}
-		}
-	}
-	// Module name = the .psd1 file name (to be passed as a parameter if needed)
-	// Here, fall back to "Unknown" if not found
-	if name == "" {
-		name = "Unknown"
-	}
-	return name, version
-}
-
 // Decompression bounds for module archives (anti zip-bomb) and entry count. A
 // legitimate archive (DSC module) is a few MB; these values block a compressed
 // archive that decompresses arbitrarily.
@@ -50,10 +28,10 @@ const (
 )
 
 // unsafeZipEntryName reports whether an archive entry name is dangerous
-// (directory traversal `..`, absolute path, backslash), to avoid a zip-slip on
+// (directory traversal `..`, absolute path, drive prefix), to avoid a zip-slip on
 // the client side when the archive is redistributed.
 func unsafeZipEntryName(name string) bool {
-	return strings.Contains(name, "..") || strings.Contains(name, "\\") ||
+	return strings.Contains(name, "..") || strings.ContainsAny(name, "\\:") ||
 		strings.HasPrefix(name, "/") || strings.HasPrefix(name, "./") ||
 		strings.HasPrefix(name, "../")
 }
@@ -97,54 +75,57 @@ func (f *moduleUploadFlow) readUpload() bool {
 	return true
 }
 
-// handleZip stores a native DSC .zip archive as-is, deriving the module name and
-// version from the file name (base[_version].zip). It returns true when the zip
-// was stored (a response has been written); it returns false when the upload is
-// not a zip, or when the INSERT failed (in which case the caller falls back to
-// the nupkg processing path).
-func (f *moduleUploadFlow) handleZip() bool {
-	if !strings.HasSuffix(strings.ToLower(f.r.MultipartForm.File["nupkg"][0].Filename), ".zip") {
-		return false
-	}
-	zipName := f.r.MultipartForm.File["nupkg"][0].Filename
-	base := strings.TrimSuffix(zipName, ".zip")
-	name := base
-	version := ""
-	if strings.Contains(base, "_") {
-		parts := strings.SplitN(base, "_", 2)
-		name = parts[0]
-		version = parts[1]
-	}
-	// (Removed the temporary zip backup)
-	slog.Debug(fmt.Sprintf("[DEBUG] Zip size: %d", len(f.nupkgBytes)))
-	slog.Debug(fmt.Sprintf("[DEBUG] name: %s, version: %s", name, version))
-	slog.Debug("[DEBUG] Checksum...")
-	sha := sha256.Sum256(f.nupkgBytes)
+// storeModule stores the archive of a module and answers the request. The success
+// message and the audit entry are only written once the module is stored.
+func (f *moduleUploadFlow) storeModule(name, version string, archive []byte, isZip bool) {
+	sha := sha256.Sum256(archive)
 	checksum := strings.ToUpper(fmt.Sprintf("%x", sha[:]))
-	slog.Debug("[DEBUG] DB insert...")
-	_, err := f.db.Exec(`INSERT INTO modules (name, version, checksum, zip_blob) VALUES (?, ?, ?, ?)`, name, version, checksum, f.nupkgBytes)
-	// Audit log for zip upload
-	if err == nil {
-		user := currentUserEmail(f.r, f.db)
-		// Try to load driver name for audit
-		driverName := config.Current.Database.Driver
-		if driverName != "" {
-			// Insert audit log (uses the same InsertAudit path as the .nupkg case,
-			// so the entry matches the real `audit` table schema).
-			_ = store.InsertAudit(f.db, driverName, user, "create", "module", fmt.Sprintf("Added module: %s v%s (zip)", name, version), "")
-		}
-		f.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintf(f.w, "Module %s v%s uploaded and processed as zip.\n", name, version)
-		return true
+	slog.Debug("[MODULE] Storing", "name", name, "version", version, "size", len(archive))
+	if _, err := f.db.Exec(`INSERT INTO modules (name, version, checksum, zip_blob) VALUES (?, ?, ?, ?)`, name, version, checksum, archive); err != nil {
+		f.storageError(name, version, err)
+		return
 	}
-	return false
+	format, message := "nupkg", "uploaded and processed."
+	if isZip {
+		format, message = "zip", "uploaded and processed as zip."
+	}
+	if driverName := config.Current.Database.Driver; driverName != "" {
+		_ = store.InsertAudit(f.db, driverName, currentUserEmail(f.r, f.db), "create", "module", fmt.Sprintf("Added module: %s v%s (%s)", name, version, format), "")
+	}
+	f.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	fmt.Fprintf(f.w, "Module %s v%s %s\n", name, version, message)
 }
 
-// readNupkgModuleFiles opens the zip archive, iterates its entries (skipping
+// storageError logs the reason and answers that the module was not stored.
+func (f *moduleUploadFlow) storageError(name, version string, err error) {
+	slog.Error("[MODULE] Could not store the module", "name", name, "version", version, "error", err)
+	http.Error(f.w, "Could not store module", http.StatusInternalServerError)
+}
+
+// repackModule builds the archive that the nodes download from the files of a .nupkg.
+func repackModule(moduleFiles map[string][]byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zipWriter := zip.NewWriter(&buf)
+	for path, data := range moduleFiles {
+		fileW, err := zipWriter.Create(path)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := fileW.Write(data); err != nil {
+			return nil, err
+		}
+	}
+	if err := zipWriter.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// readModuleFiles opens the zip archive, iterates its entries (skipping
 // NuGet metadata, rejecting traversal and bounding the decompression), and
-// returns the extracted files plus the root .psd1 name/content. It writes a
+// returns the extracted files plus the module name and version. It writes a
 // response and returns ok=false on an invalid entry or archive.
-func (f *moduleUploadFlow) readNupkgModuleFiles() (map[string][]byte, string, string, bool) {
+func (f *moduleUploadFlow) readModuleFiles() (map[string][]byte, string, string, bool) {
 	slog.Debug("[DEBUG] zip.NewReader...")
 	zipReader, err := zip.NewReader(bytes.NewReader(f.nupkgBytes), int64(len(f.nupkgBytes)))
 	if err != nil {
@@ -153,8 +134,8 @@ func (f *moduleUploadFlow) readNupkgModuleFiles() (map[string][]byte, string, st
 		return nil, "", "", false
 	}
 	moduleFiles := make(map[string][]byte)
-	psd1Name := ""
-	psd1Content := ""
+	var moduleName, version string
+	var hasRootPSD1 bool
 	slog.Debug("[DEBUG] Loop zip files...")
 	if len(zipReader.File) > maxModuleZipEntries {
 		http.Error(f.w, "Archive contains too many entries", http.StatusBadRequest)
@@ -162,18 +143,24 @@ func (f *moduleUploadFlow) readNupkgModuleFiles() (map[string][]byte, string, st
 	}
 	var totalDecompressed int64
 	for _, file := range zipReader.File {
+		// Windows PowerShell 5.1 uses backslashes in Compress-Archive entries.
+		// "tar -a -c -f module.zip ." starts each name with "./", and adds "./" itself.
+		name := strings.TrimPrefix(strings.ReplaceAll(file.Name, "\\", "/"), "./")
+		if name == "" && file.Name != "" {
+			continue
+		}
+		// Reject dangerous entry names (directory traversal).
+		if unsafeZipEntryName(name) {
+			http.Error(f.w, "Archive contains an unsafe entry name", http.StatusBadRequest)
+			return nil, "", "", false
+		}
 		// Exclude useless NuGet files
-		lower := strings.ToLower(file.Name)
+		lower := strings.ToLower(name)
 		if strings.HasSuffix(lower, ".nuspec") ||
 			lower == "[content_types].xml" ||
 			strings.HasPrefix(lower, "_rels/") ||
 			strings.HasPrefix(lower, "package/") {
 			continue
-		}
-		// Reject dangerous entry names (directory traversal).
-		if unsafeZipEntryName(file.Name) {
-			http.Error(f.w, "Archive contains an unsafe entry name", http.StatusBadRequest)
-			return nil, "", "", false
 		}
 		fileReader, err := file.Open()
 		if err != nil {
@@ -196,93 +183,70 @@ func (f *moduleUploadFlow) readNupkgModuleFiles() (map[string][]byte, string, st
 			http.Error(f.w, "Archive too large after decompression", http.StatusBadRequest)
 			return nil, "", "", false
 		}
-		moduleFiles[file.Name] = fileBytes
-		// Look for the .psd1 at the root
-		if strings.HasSuffix(file.Name, ".psd1") && !strings.Contains(file.Name, "/") {
-			psd1Name = file.Name
-			psd1Content = string(fileBytes)
-			slog.Debug(fmt.Sprintf("[DEBUG] Found root psd1: %s", psd1Name))
+		if _, exists := moduleFiles[name]; exists {
+			http.Error(f.w, "Duplicate archive entry", http.StatusBadRequest)
+			return nil, "", "", false
 		}
-	}
-	return moduleFiles, psd1Name, psd1Content, true
-}
-
-// extractModuleInfoFromPsd1 parses the module name and version from the root
-// .psd1 content.
-func extractModuleInfoFromPsd1(psd1Name, psd1Content string) (name, version string) {
-	if psd1Name != "" {
-		name = strings.TrimSuffix(filepath.Base(psd1Name), ".psd1")
-		version = ""
-		lines := strings.Split(psd1Content, "\n")
-		for _, line := range lines {
-			l := strings.ToLower(line)
-			if strings.Contains(l, "moduleversion") {
-				parts := strings.SplitN(line, "=", 2)
-				if len(parts) == 2 {
-					version = strings.TrimSpace(parts[1])
-					version = strings.Trim(version, "'\"")
-				}
+		moduleFiles[name] = fileBytes
+		if strings.HasSuffix(lower, ".psd1") && !strings.Contains(name, "/") {
+			hasRootPSD1 = true
+			// Resource dictionaries can sit beside the module manifest.
+			candidate, v := extractModuleInfoFromPsd1(name, string(fileBytes))
+			if v == "" {
+				continue
 			}
+			if version != "" {
+				http.Error(f.w, "Multiple root module manifests", http.StatusBadRequest)
+				return nil, "", "", false
+			}
+			moduleName, version = candidate, v
 		}
 	}
-	return name, version
+	if hasRootPSD1 && (moduleName == "" || version == "") {
+		http.Error(f.w, "Missing or invalid module name or version", http.StatusBadRequest)
+		return nil, "", "", false
+	}
+	return moduleFiles, moduleName, version, true
 }
 
-// processNupkg decompresses the uploaded nupkg/zip, extracts the module name and
-// version from the root .psd1, re-packs the module and stores it. (Removed the
-// temporary zip backup.)
-func (f *moduleUploadFlow) processNupkg() {
-	moduleFiles, psd1Name, psd1Content, ok := f.readNupkgModuleFiles()
+// processUpload validates the module identity before writing either archive format.
+func (f *moduleUploadFlow) processUpload() {
+	moduleFiles, name, version, ok := f.readModuleFiles()
 	if !ok {
 		return
 	}
 	slog.Debug("[DEBUG] ExtractModuleInfo...")
-	name, version := extractModuleInfoFromPsd1(psd1Name, psd1Content)
-	if name == "" || version == "" {
-		http.Error(f.w, "Module info not found in root psd1", http.StatusBadRequest)
+	filename := f.r.MultipartForm.File["nupkg"][0].Filename
+	isZip := strings.EqualFold(filepath.Ext(filename), ".zip")
+	if isZip && name == "" {
+		base := strings.TrimSuffix(filename, filepath.Ext(filename))
+		if i := strings.LastIndexByte(base, '_'); i > 0 {
+			name, version = base[:i], base[i+1:]
+		}
+	}
+	if name == "" || !moduleVersionPattern.MatchString(version) {
+		http.Error(f.w, "Missing or invalid module name or version", http.StatusBadRequest)
 		return
 	}
 	// Check whether the module already exists
 	var count int
 	err := f.db.QueryRow(`SELECT COUNT(*) FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&count)
-	if err == nil && count > 0 {
+	if err != nil {
+		f.storageError(name, version, err)
+		return
+	}
+	if count > 0 {
 		http.Error(f.w, "This module and version already exist.", http.StatusConflict)
 		return
 	}
-	// Check whether the module already exists (duplicate guard, original logic)
-	err = f.db.QueryRow(`SELECT COUNT(*) FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&count)
-	if err == nil && count > 0 {
-		http.Error(f.w, "This module and version already exist.", http.StatusConflict)
-		return
+	archive := f.nupkgBytes // a .zip is stored unchanged
+	if !isZip {
+		if archive, err = repackModule(moduleFiles); err != nil {
+			f.storageError(name, version, err)
+			return
+		}
 	}
-	slog.Debug("[DEBUG] Rezip DSC format...")
-	var buf bytes.Buffer
-	zipWriter := zip.NewWriter(&buf)
-	//dscRoot := version
-	for path, data := range moduleFiles {
-		// Put all files in the root folder NomModule_Version/Version/
-		//newPath :=  dscRoot + "/" + path
-		fileW, _ := zipWriter.Create(path)
-		fileW.Write(data)
-	}
-	zipWriter.Close()
-	zipBytes := buf.Bytes()
-	// (Removed the temporary zip backup)
-	slog.Debug(fmt.Sprintf("[DEBUG] Number of extracted files: %d, zipBytes size: %d", len(moduleFiles), len(zipBytes)))
-	slog.Debug("[DEBUG] Checksum...")
-	sha := sha256.Sum256(zipBytes)
-	checksum := strings.ToUpper(fmt.Sprintf("%x", sha[:]))
-	slog.Debug("[DEBUG] DB insert...")
-	_, err = f.db.Exec(`INSERT INTO modules (name, version, checksum, zip_blob) VALUES (?, ?, ?, ?)`, name, version, checksum, zipBytes)
-	f.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	fmt.Fprintf(f.w, "Module %s v%s uploaded and processed.\n", name, version)
-	// Audit log for nupkg upload
-	user := currentUserEmail(f.r, f.db)
-	// Try to load driver name for audit
-	driverName := config.Current.Database.Driver
-	if driverName != "" {
-		_ = store.InsertAudit(f.db, driverName, user, "create", "module", fmt.Sprintf("Added module: %s v%s (nupkg)", name, version), "")
-	}
+	f.storeModule(name, version, archive, isZip)
 }
 
 // ModuleUploadHandler handles the upload of a DSC module (nupkg or native zip),
@@ -306,11 +270,6 @@ func ModuleUploadHandler(db *sql.DB) http.HandlerFunc {
 		if !f.readUpload() {
 			return
 		}
-		// If the uploaded file is a native DSC .zip, store it as-is.
-		if f.handleZip() {
-			return
-		}
-		// Otherwise, process the nupkg as before.
-		f.processNupkg()
+		f.processUpload()
 	}
 }

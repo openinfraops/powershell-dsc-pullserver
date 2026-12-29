@@ -102,7 +102,7 @@ func ModuleDownloadHandler(db *sql.DB) http.HandlerFunc {
 				}
 			}
 		}
-		// Audit the module download (gap #3 of #95): attribute the pull to the
+		// Audit the module download (gap #3): attribute the pull to the
 		// requesting node when its client certificate identifies one, else to the
 		// client IP. Guarded on the config being loaded (it is nil in some unit
 		// test setups, where there is no audit table either).

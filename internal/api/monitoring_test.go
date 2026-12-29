@@ -28,6 +28,7 @@ func setupMonitoringDB(t *testing.T) *sql.DB {
 
 	if _, err := database.Exec(`CREATE TABLE agents (
 		agent_id TEXT PRIMARY KEY,
+		internal_dsc_id TEXT,
 		node_name TEXT,
 		state TEXT,
 		last_communication TIMESTAMP,
@@ -344,6 +345,17 @@ func TestMetricsHandler_Renders(t *testing.T) {
 		`dsc_db_pool_wait_duration_seconds_total `,
 		`dsc_http_responses_total{code="401"} `,
 		`dsc_http_responses_total{code="403"} `,
+		`dsc_http_responses_total{code="500"} `,
+		`dsc_http_responses_total{code="503"} `,
+		// Without SAML every line is there, with 0: Zabbix always gets a number.
+		"\ndsc_saml_enabled 0\n",
+		"\ndsc_saml_signin_open 0\n",
+		"\ndsc_saml_idp_certificate_active 0\n",
+		"\ndsc_saml_idp_certificate_days_remaining 0\n",
+		"\ndsc_saml_metadata_age_hours 0\n",
+		"\ndsc_saml_sp_certificate_configured 0\n",
+		"\ndsc_saml_sp_certificate_active 0\n",
+		"\ndsc_saml_sp_certificate_days_remaining 0\n",
 		`dsc_update_available 1`,
 		`dsc_release_check_ok 1`,
 		`dsc_error_groups{status="open"} 2`,

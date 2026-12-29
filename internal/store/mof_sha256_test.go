@@ -61,7 +61,7 @@ func TestEveryWritePathSetsMofSHA256(t *testing.T) {
 	// from the insert above).
 	cm.Name = name
 	cm.MofFile = []byte("v2")
-	if err := UpdateConfigurationModel(db, cm); err != nil {
+	if _, err := UpdateConfigurationModel(db, cm); err != nil {
 		t.Fatalf("UpdateConfigurationModel: %v", err)
 	}
 	assertStoredSHA256(t, db, name, MofSHA256([]byte("v2")))
@@ -87,7 +87,7 @@ func TestUpdateConfigurationModelRewritesHash(t *testing.T) {
 	assertStoredSHA256(t, db, name, MofSHA256([]byte("old")))
 
 	cm.MofFile = []byte("brand-new")
-	if err := UpdateConfigurationModel(db, cm); err != nil {
+	if _, err := UpdateConfigurationModel(db, cm); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	assertStoredSHA256(t, db, name, MofSHA256([]byte("brand-new")))

@@ -330,12 +330,29 @@ func writePoolMetrics(b *strings.Builder, dbConn *sql.DB) {
 	writeSample(b, "dsc_db_pool_wait_duration_seconds_total", "", st.WaitDuration.Seconds())
 }
 
-// writeHTTPMetrics emits the HTTP response counters (401/403 are the
-// security-relevant ones).
+// writeHTTPMetrics emits the HTTP response counters for every observed status
+// code, always including 401, 403, 500 and 503 so alert rules have stable series.
 func writeHTTPMetrics(b *strings.Builder) {
 	writeMetricHeader(b, "dsc_http_responses_total", "Total HTTP responses by status code.", "counter")
-	writeSample(b, "dsc_http_responses_total", `code="401"`, float64(monitor.StatusCount(http.StatusUnauthorized)))
-	writeSample(b, "dsc_http_responses_total", `code="403"`, float64(monitor.StatusCount(http.StatusForbidden)))
+	counts := monitor.StatusCounts()
+	for _, code := range []int{
+		http.StatusUnauthorized,
+		http.StatusForbidden,
+		http.StatusInternalServerError,
+		http.StatusServiceUnavailable,
+	} {
+		if _, ok := counts[code]; !ok {
+			counts[code] = 0
+		}
+	}
+	codes := make([]int, 0, len(counts))
+	for code := range counts {
+		codes = append(codes, code)
+	}
+	sort.Ints(codes)
+	for _, code := range codes {
+		writeSample(b, "dsc_http_responses_total", fmt.Sprintf(`code="%d"`, code), float64(counts[code]))
+	}
 }
 
 // writeAuthMetrics emits the auth_rejections_total counter, broken down by the
@@ -367,6 +384,40 @@ func writeTLSMetrics(b *strings.Builder) {
 	}
 }
 
+// writeSAMLMetrics emits the state of the SAML sign-in and of its certificates. Every
+// line is always there, with 0 when there is nothing: an "active" line tells a missing
+// certificate from one that ends today.
+func writeSAMLMetrics(b *strings.Builder) {
+	var cfg config.SAMLConfig
+	if config.Current != nil {
+		cfg = config.Current.SAML
+	}
+	status := auth.CurrentSamlMetadataStatus(cfg)
+	idpDays, idpActive := status.IdPDaysRemaining()
+	flag := func(v bool) float64 {
+		if v {
+			return 1
+		}
+		return 0
+	}
+	for _, m := range []struct {
+		name, help string
+		value      float64
+	}{
+		{"dsc_saml_enabled", "Whether SAML is enabled in the configuration (1=yes).", flag(cfg.Enabled)},
+		{"dsc_saml_signin_open", "Whether SAML sign-in is open (1=yes). 0 with SAML enabled: no valid metadata of the IdP, or no usable certificate of this server.", flag(status.Active)},
+		{"dsc_saml_metadata_age_hours", "Full hours since the download of the IdP metadata in use, 0 for a file or without metadata.", float64(status.MetadataAgeHours())},
+		{"dsc_saml_idp_certificate_active", "Whether a signing certificate of the IdP is in use (1=yes).", flag(idpActive)},
+		{"dsc_saml_idp_certificate_days_remaining", "Full days left of the signing certificate of the IdP that ends last, negative after its end, 0 without one.", float64(idpDays)},
+		{"dsc_saml_sp_certificate_configured", "Whether a SAML certificate of this server is set in the configuration (1=yes).", flag(status.SPCertificate.Configured)},
+		{"dsc_saml_sp_certificate_active", "Whether a SAML certificate of this server is in use (1=yes).", flag(status.SPCertificate.Active)},
+		{"dsc_saml_sp_certificate_days_remaining", "Full days left of the SAML certificate of this server, negative after its end, 0 without one.", float64(status.SPCertificate.DaysRemaining)},
+	} {
+		writeMetricHeader(b, m.name, m.help, "gauge")
+		writeSample(b, m.name, "", m.value)
+	}
+}
+
 // renderMetrics writes the Prometheus text exposition for the process.
 func renderMetrics(w http.ResponseWriter, dbConn *sql.DB) {
 	var b strings.Builder
@@ -394,6 +445,9 @@ func renderMetrics(w http.ResponseWriter, dbConn *sql.DB) {
 
 	// TLS certificate expiry (web server certificate).
 	writeTLSMetrics(&b)
+
+	// SAML sign-in and its certificates.
+	writeSAMLMetrics(&b)
 
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	_, _ = w.Write([]byte(b.String()))

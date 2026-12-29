@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+const cleanupNodeTables = `CREATE TABLE agents (agent_id TEXT, node_name TEXT, deleted_at TIMESTAMP, applied_config_checksum TEXT); CREATE TABLE agent_configurations (agent_id TEXT, configuration_name TEXT)`
+
 func TestPruneOldConfigurationVersionsKeepsActiveAndRecentHistory(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -14,6 +16,7 @@ func TestPruneOldConfigurationVersionsKeepsActiveAndRecentHistory(t *testing.T) 
 	database.SetMaxOpenConns(1)
 
 	for _, statement := range []string{
+		cleanupNodeTables,
 		`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, previous_id INTEGER, upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT NOT NULL, mof_file BLOB NOT NULL, mof_sha256 TEXT NULL, last_usage TIMESTAMP NULL)`,
 	} {
 		if _, err := database.Exec(statement); err != nil {
@@ -27,14 +30,14 @@ func TestPruneOldConfigurationVersionsKeepsActiveAndRecentHistory(t *testing.T) 
 		name, original, uploadDate string
 	}{
 		{"app", "app", "2026-01-01 00:00:00"}, // active
-		{"app-1", "app", "2026-01-02 00:00:00"},
-		{"app-2", "app", "2026-01-03 00:00:00"},
-		{"app-3", "app", "2026-01-04 00:00:00"},
-		{"app-4", "app", "2026-01-05 00:00:00"},
-		{"app-5", "app", "2026-01-06 00:00:00"},
+		{"app-20260101_000000.000", "app", "2026-01-02 00:00:00"},
+		{"app-20260102_000000.000", "app", "2026-01-03 00:00:00"},
+		{"app-20260103_000000.000", "app", "2026-01-04 00:00:00"},
+		{"app-20260104_000000.000", "app", "2026-01-05 00:00:00"},
+		{"app-20260105_000000.000", "app", "2026-01-06 00:00:00"},
 		{"web", "web", "2026-02-01 00:00:00"}, // active
-		{"web-1", "web", "2026-02-02 00:00:00"},
-		{"web-2", "web", "2026-02-03 00:00:00"},
+		{"web-20260101_000000.000", "web", "2026-02-02 00:00:00"},
+		{"web-20260102_000000.000", "web", "2026-02-03 00:00:00"},
 	}
 	for _, r := range rows {
 		if _, err := database.Exec(`INSERT INTO configuration_model (name, original_name, upload_date, uploaded_by, mof_file) VALUES (?, ?, ?, 'tester', ?)`, r.name, r.original, r.uploadDate, []byte("mof")); err != nil {
@@ -84,8 +87,8 @@ func TestPruneOldConfigurationVersionsKeepsActiveAndRecentHistory(t *testing.T) 
 		}
 		kept = append(kept, n)
 	}
-	if len(kept) != 2 || kept[0] != "app-5" || kept[1] != "app-4" {
-		t.Fatalf("kept histories = %v, want [app-5 app-4]", kept)
+	if len(kept) != 2 || kept[0] != "app-20260105_000000.000" || kept[1] != "app-20260104_000000.000" {
+		t.Fatalf("kept histories = %v, want the two latest", kept)
 	}
 }
 
@@ -100,6 +103,9 @@ func TestPruneOldConfigurationVersionsUnlinksPreviousIDChain(t *testing.T) {
 	// Enables the self-referencing foreign key constraint (as on MSSQL) to
 	// verify that unlinking previous_id makes the DELETE possible.
 	if _, err := database.Exec(`PRAGMA foreign_keys = ON`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(cleanupNodeTables); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.Exec(`CREATE TABLE configuration_model (
@@ -123,12 +129,12 @@ func TestPruneOldConfigurationVersionsUnlinksPreviousIDChain(t *testing.T) {
 		id                         int
 		name, original, uploadDate string
 	}{
-		{1, "app", "app", "2026-01-01 00:00:00"},   // active, previous_id NULL
-		{2, "app-1", "app", "2026-01-02 00:00:00"}, // previous_id = 1
-		{3, "app-2", "app", "2026-01-03 00:00:00"}, // previous_id = 2
-		{4, "app-3", "app", "2026-01-04 00:00:00"}, // previous_id = 3
-		{5, "app-4", "app", "2026-01-05 00:00:00"}, // previous_id = 4
-		{6, "app-5", "app", "2026-01-06 00:00:00"}, // previous_id = 5
+		{1, "app", "app", "2026-01-01 00:00:00"},                     // active, previous_id NULL
+		{2, "app-20260101_000000.000", "app", "2026-01-02 00:00:00"}, // previous_id = 1
+		{3, "app-20260102_000000.000", "app", "2026-01-03 00:00:00"}, // previous_id = 2
+		{4, "app-20260103_000000.000", "app", "2026-01-04 00:00:00"}, // previous_id = 3
+		{5, "app-20260104_000000.000", "app", "2026-01-05 00:00:00"}, // previous_id = 4
+		{6, "app-20260105_000000.000", "app", "2026-01-06 00:00:00"}, // previous_id = 5
 	}
 	for _, r := range rows {
 		var prev interface{}
@@ -199,14 +205,17 @@ func TestPruneOldConfigurationVersionsMaxKeepOneKeepsOnlyActive(t *testing.T) {
 	defer database.Close()
 	database.SetMaxOpenConns(1)
 
+	if _, err := database.Exec(cleanupNodeTables); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := database.Exec(`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, previous_id INTEGER, upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, uploaded_by TEXT NOT NULL, mof_file BLOB NOT NULL, mof_sha256 TEXT NULL, last_usage TIMESTAMP NULL)`); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, r := range []struct{ name, original, uploadDate string }{
 		{"app", "app", "2026-01-01 00:00:00"},
-		{"app-1", "app", "2026-01-02 00:00:00"},
-		{"app-2", "app", "2026-01-03 00:00:00"},
+		{"app-20260101_000000.000", "app", "2026-01-02 00:00:00"},
+		{"app-20260102_000000.000", "app", "2026-01-03 00:00:00"},
 	} {
 		if _, err := database.Exec(`INSERT INTO configuration_model (name, original_name, upload_date, uploaded_by, mof_file) VALUES (?, ?, ?, 'tester', ?)`, r.name, r.original, r.uploadDate, []byte("mof")); err != nil {
 			t.Fatal(err)

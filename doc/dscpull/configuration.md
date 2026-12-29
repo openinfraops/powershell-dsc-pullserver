@@ -143,16 +143,16 @@ Some DSC behaviour is **not** configured in `config.json` but in the **`dsc_sett
 |---|---|---|
 | `certificate_rotation_enabled` | `0` (`false`) | Enables server-initiated certificate rotation (`DSC-certificateRotation: True` header). **Opt-in.** |
 | `certificate_renewal_days` | `30` | Renewal window in days before certificate expiration at which the server solicits rotation. |
-| `reregistration_mode` | `deny` | Re-registration policy for **persistent** nodes (`#87`): `deny`, `approval`, `proof`, `window`, `allow`. |
+| `reregistration_mode` | `deny` | Re-registration policy for **persistent** nodes: `deny`, `approval`, `proof`, `window`, `allow`. |
 | `ephemeral_reregistration_mode` | `approval` | Re-registration policy for **non-persistent (ephemeral)** nodes: `deny`, `approval`, `proof`, `window`, `allow`. Default `approval` on a new install holds the re-registration until an admin approves it; set `allow` for a free re-registration. See [Re-registration policy](security.md#re-registration-policy). |
 | `default_persistent` | `1` (`true`) | Whether a **newly registered** node is created **persistent** by default (sets `agents.persistent`), i.e. subject to the `reregistration_mode` policy. Existing nodes keep their current value. |
-| `persistent_name_regex` | `null` | Optional RE2 regex applied to `node_name` that marks matching nodes **persistent** (`#2`). Only tightens — never un-marks. Applied to new registrations and, on demand, to existing non-persistent nodes (`POST /api/v1/dsc/settings/persistent-rule/apply`). |
+| `persistent_name_regex` | `null` | Optional RE2 regex applied to `node_name` that marks matching nodes **persistent**. Only tightens — never un-marks. Applied to new registrations and, on demand, to existing non-persistent nodes (`POST /api/v1/dsc/settings/persistent-rule/apply`). |
 
 The other settings of this table are described in [Progressive rollout](rollout.md#8-settings) (quarantine, rings, registration validation), [Drift detection](drift.md#configuration) and [SAML integration](../SAML.md) (`saml_allow_mutable_nameid`).
 
 In addition, a **per-node** override exists regardless of these settings: an admin can request an ASAP renewal for a specific node from the node page (or `POST` / `DELETE /api/v1/agents/{id}/rotate-certificate`), which sets `agents.force_cert_rotation`. See [Security](security.md).
 
-> **Persistent vs non-persistent nodes.** A node is marked **persistent** via the admin API `PUT /api/v1/agents/{id}/persistent` (sets `agents.persistent`), is created persistent by default when `default_persistent` is on, or matches the optional `persistent_name_regex` rule (#2). **Persistent** nodes are subject to the `reregistration_mode` policy; **non-persistent** (ephemeral) nodes are subject to the `ephemeral_reregistration_mode` policy (default `approval`). New enrollments and `TEMP-*` migrations bypass both policies; an existing node that presents an empty name is refused. See [Re-registration policy](security.md#re-registration-policy).
+> **Persistent vs non-persistent nodes.** A node is marked **persistent** via the admin API `PUT /api/v1/agents/{id}/persistent` (sets `agents.persistent`), is created persistent by default when `default_persistent` is on, or matches the optional `persistent_name_regex` rule. **Persistent** nodes are subject to the `reregistration_mode` policy; **non-persistent** (ephemeral) nodes are subject to the `ephemeral_reregistration_mode` policy (default `approval`). New enrollments and `TEMP-*` migrations bypass both policies; an existing node that presents an empty name is refused. See [Re-registration policy](security.md#re-registration-policy).
 
 ### Reading / setting the renewal window
 
@@ -164,7 +164,7 @@ curl -k -H "Authorization: Bearer <jwt>" https://dsc-console:443/api/v1/dsc/sett
 # {"certificate_rotation_enabled":true,"certificate_renewal_days":30,"reregistration_mode":"deny","default_persistent":true,"persistent_name_regex":null}
 
 # Enable rotation, widen the window to 45 days, switch the re-registration policy to "proof",
-# keep the default "new nodes are persistent", and add a name rule (#2) that marks
+# keep the default "new nodes are persistent", and add a name rule that marks
 # any node whose name starts with "prod-" as persistent.
 curl -k -X PUT -H "Authorization: Bearer <jwt>" \
   -H "Content-Type: application/json" \
@@ -223,7 +223,23 @@ Prometheus text format, protected by a token in the `Authorization` header:
 
 Without a valid token, the answer is `401`. The `?token=<token>` query form is not accepted: it would leak the credential into access and proxy logs.
 
-The endpoint reports the build version, database/network health, node counts by compliance state, the number of nodes pending a reboot and flagged in a reboot loop, the stalest node last-report age, the last/next run of each scheduler task, the `401`/`403` HTTP response counters, the web TLS certificate expiry and release-update state. **It exposes no node names or secrets** (only build version, compliance states, scheduler task keys and task statuses).
+The endpoint reports the build version, database/network health, node counts by compliance state, the number of nodes pending a reboot and flagged in a reboot loop, the stalest node last-report age, the last/next run of each scheduler task, the HTTP responses by status code, the web TLS certificate expiry and release-update state. **It exposes no node names or secrets** (only build version, compliance states, scheduler task keys and task statuses).
+
+`dsc_http_responses_total` has one line per HTTP code returned by the console, the API and the DSC port since the start of the server:
+
+```text
+dsc_http_responses_total{code="200"} 15230
+dsc_http_responses_total{code="401"} 3
+dsc_http_responses_total{code="403"} 0
+dsc_http_responses_total{code="500"} 2
+dsc_http_responses_total{code="503"} 0
+```
+
+- `401`, `403`, `500` and `503` are always present, even at 0. Another code appears after its first response.
+- `500` means that the server failed, for example on a report that it could not store. `503` means that it could not read its database.
+- Filter on `code` in your queries: without a filter, the sum counts every response. Before 2.0.1, only `401` and `403` were present.
+
+For example, a Prometheus alert on the errors of the server: `sum(increase(dsc_http_responses_total{code=~"500|503"}[15m])) > 0`.
 
 ```bash
 # Scrape with a dedicated token (set web_ui.metrics_token in config.json)

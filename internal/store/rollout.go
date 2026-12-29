@@ -532,7 +532,11 @@ func computeGroupProgressAggregated(database *sql.DB, groupID int64) (GroupProgr
 		}
 		cs, ok := current[configName]
 		if !ok {
-			cs = currentChecksumForConfig(database, configName)
+			// A read error is not "no configuration": the failures of the ring would not be
+			// counted, and a ring that froze by itself would open.
+			if cs, err = configurationChecksum(database, configName); err != nil {
+				return p, err
+			}
 			current[configName] = cs
 		}
 		if cs == "" {
@@ -607,6 +611,10 @@ func gateErrorDecision(groupName, context string, err error) GateDecision {
 	return GateDecision{Blocked: true, State: GateStateError, GroupName: groupName,
 		Reason: fmt.Sprintf("gate evaluation error (%s): %v", context, err)}
 }
+
+// RolloutSwitch reads the global "deploy by group" master switch. Unlike
+// RolloutEnabled, it returns the error, for a caller that must not take it for "off".
+func RolloutSwitch(database *sql.DB) (bool, error) { return rolloutEnabled(database) }
 
 // RolloutEnabled reports whether the global "deploy by group" master switch is
 // on. Exported wrapper for the handlers. On a real evaluation error it returns
@@ -697,6 +705,10 @@ func groupDeploymentPaused(database *sql.DB) (bool, error) {
 	}
 	return paused, nil
 }
+
+// RolloutPauseSwitch reads the global pause. Unlike GroupDeploymentPaused, it returns the
+// error, for a caller that must not take it for "off".
+func RolloutPauseSwitch(database *sql.DB) (bool, error) { return groupDeploymentPaused(database) }
 
 // GroupDeploymentPaused reports whether the global deploy-by-group pause is on.
 // Exported for the handlers / UI. On a read error it returns false (a transient
@@ -1076,7 +1088,7 @@ func PullGateDecision(database *sql.DB, agentID string) (GateDecision, error) {
 	// A ring whose gate is disabled runs open (legacy behaviour); it must not be
 	// held back by a stale persisted gate state.
 	if !policy.GateEnabled {
-		return GateDecision{Blocked: false, State: GateStateOpen, GroupName: resolved.Name}, nil
+		return ungatedDecision(database, resolved.ID, resolved.Name)
 	}
 	dec, err := readPersistedGate(database, resolved.ID, resolved.Name)
 	if err != nil {
@@ -1109,6 +1121,43 @@ func PullGateDecision(database *sql.DB, agentID string) (GateDecision, error) {
 		}
 	}
 	return dec, nil
+}
+
+// ungatedDecision is the decision of a ring whose gate is disabled. It has no condition
+// to meet, but an administrator can still stop it: a manual freeze and the global pause
+// apply to every ring (#38).
+func ungatedDecision(database *sql.DB, groupID int64, groupName string) (GateDecision, error) {
+	frozen, err := manuallyFrozen(database, groupID)
+	if err != nil {
+		return gateErrorDecision(groupName, "manual freeze", err), nil
+	}
+	if frozen {
+		return frozenByAdministrator(groupName), nil
+	}
+	paused, err := groupDeploymentPaused(database)
+	if err != nil {
+		return gateErrorDecision(groupName, "rollout pause", err), nil
+	}
+	if paused {
+		return GateDecision{Blocked: true, State: GateStatePaused, GroupName: groupName,
+			Reason: fmt.Sprintf("group %q is globally paused", groupName)}, nil
+	}
+	return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}, nil
+}
+
+// manuallyFrozen reports whether an administrator froze the ring.
+func manuallyFrozen(database *sql.DB, groupID int64) (bool, error) {
+	var frozen int
+	_, err := QueryOptional(database.QueryRow(`SELECT CASE WHEN COALESCE(frozen_manually, 0) <> 0 THEN 1 ELSE 0 END FROM group_gate WHERE group_id = ?`, groupID), &frozen)
+	if isMissingTable(err) || isMissingColumn(err) {
+		return false, nil
+	}
+	return frozen == 1, err
+}
+
+func frozenByAdministrator(groupName string) GateDecision {
+	return GateDecision{Blocked: true, State: GateStateFrozen, GroupName: groupName, ManualFreeze: true,
+		Reason: fmt.Sprintf("group %q is frozen by an administrator", groupName)}
 }
 
 // failedOnCurrentVersion reports whether a node failed on the current version of its
@@ -1356,7 +1405,7 @@ func pullOrphanGate(database *sql.DB) (GateDecision, error) {
 		FROM deployment_groups d
 		LEFT JOIN group_rollout_policy p ON p.group_id = d.id
 		LEFT JOIN group_gate g ON g.group_id = d.id
-		WHERE p.group_id IS NULL OR p.gate_enabled = 1`)
+		WHERE p.group_id IS NULL OR p.gate_enabled = 1 OR COALESCE(g.frozen_manually, 0) <> 0`)
 	if err != nil {
 		return gateErrorDecision("Orphaned", "list group gates", err), nil
 	}
@@ -1429,9 +1478,6 @@ func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, group
 	if err != nil {
 		return gateErrorDecision(groupName, "rollout policy", err), nil
 	}
-	if !policy.GateEnabled {
-		return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}, nil
-	}
 	cur, err := GetGroupGate(database, groupID)
 	if err != nil {
 		return gateErrorDecision(groupName, "group gate", err), nil
@@ -1441,8 +1487,10 @@ func evaluateGroupGateBody(database *sql.DB, driver string, groupID int64, group
 	// ratio (recomputed on every evaluation), so a manual freeze is never
 	// silently cleared by the monitor.
 	if cur.FrozenManually {
-		return GateDecision{Blocked: true, State: GateStateFrozen, GroupName: groupName, ManualFreeze: true,
-			Reason: fmt.Sprintf("group %q is frozen by an administrator", groupName)}, nil
+		return frozenByAdministrator(groupName), nil
+	}
+	if !policy.GateEnabled {
+		return GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}, nil
 	}
 	// A version-scoped force keeps the gate open for the current version, and
 	// also skips the observation soak (F10) so an administrator can expedite.
@@ -1650,7 +1698,13 @@ func evaluateOrphanGate(database *sql.DB) (GateDecision, error) {
 			return gateErrorDecision("Orphaned", "rollout policy for group "+g.Name, err), nil
 		}
 		if !policy.GateEnabled {
-			continue
+			frozen, err := manuallyFrozen(database, g.ID)
+			if err != nil {
+				return gateErrorDecision("Orphaned", "manual freeze of group "+g.Name, err), nil
+			}
+			if !frozen {
+				continue
+			}
 		}
 		progress, err := computeGroupProgress(database, g.ID)
 		if err != nil {
@@ -1743,7 +1797,8 @@ func withoutApproval(database *sql.DB, groupID int64, groupName string) GateDeci
 // nothingToDeploy reports whether every node of a ring already runs the current version
 // of its configuration, successfully. An approval would then release nothing, so nobody
 // has to give it. A node in maintenance that is behind counts: it would get the version
-// at its return. A node that never registered, or without a configuration, does not.
+// at its return. A node that never registered, or without a configuration, does not. A
+// node that cannot be read is an error: the ring stays closed.
 func nothingToDeploy(database *sql.DB, groupID int64) (ringApproval, bool, error) {
 	// The snapshot is taken first: a publication in between makes the nodes late.
 	version, nodes, err := ringSnapshot(database, groupID)
@@ -1759,9 +1814,15 @@ func nothingToDeploy(database *sql.DB, groupID int64) (ringApproval, bool, error
 		if err != nil {
 			return ringApproval{}, false, err
 		}
-		current := currentChecksumForConfig(database, agentConfigName(database, agentID))
-		if !agentEnrolled(state) || current == "" {
+		if !agentEnrolled(state) {
 			continue
+		}
+		current, err := targetChecksum(database, agentID)
+		if err != nil {
+			return ringApproval{}, false, err
+		}
+		if current == "" {
+			continue // no configuration
 		}
 		if hasError == 1 || !strings.EqualFold(applied, current) || strings.EqualFold(state, "Failure") || strings.EqualFold(state, "pending_reregistration") {
 			return ringApproval{}, false, nil
@@ -1770,6 +1831,42 @@ func nothingToDeploy(database *sql.DB, groupID int64) (ringApproval, bool, error
 	}
 	a := ringApproval{holds: true, version: version, members: encodeApprovedMembers(nodes), changed: true, system: true}
 	return a, upToDate > 0, nil
+}
+
+// targetChecksum returns the checksum of the MOF that a node must run, "" when it has no
+// configuration. Unlike currentChecksumForConfig, it returns the read errors: the caller
+// must not take a node that it cannot read for a node without a configuration (#55).
+func targetChecksum(database *sql.DB, agentID string) (string, error) {
+	cfgQuery := `SELECT configuration_name FROM agent_configurations WHERE agent_id = ? ORDER BY configuration_name LIMIT 1`
+	if isMSSQL() {
+		cfgQuery = `SELECT TOP 1 configuration_name FROM agent_configurations WHERE agent_id = ? ORDER BY configuration_name`
+	}
+	var name string
+	if _, err := QueryOptional(database.QueryRow(cfgQuery, agentID), &name); err != nil {
+		return "", fmt.Errorf("configuration of node %s: %w", agentID, err)
+	}
+	if name == "" { // same fallback as agentConfigName
+		if _, err := QueryOptional(database.QueryRow(`SELECT COALESCE(node_name, '') FROM agents WHERE agent_id = ?`, agentID), &name); err != nil {
+			return "", fmt.Errorf("name of node %s: %w", agentID, err)
+		}
+	}
+	return configurationChecksum(database, name)
+}
+
+// configurationChecksum returns the checksum of the MOF of a configuration, "" when it
+// does not exist. Unlike currentChecksumForConfig, it returns the read errors.
+func configurationChecksum(database *sql.DB, name string) (string, error) {
+	var checksum string
+	found, err := QueryOptional(database.QueryRow(`SELECT COALESCE(mof_sha256, '') FROM configuration_model WHERE LOWER(name) = LOWER(?)`, name), &checksum)
+	if err != nil {
+		return "", fmt.Errorf("checksum of configuration %s: %w", name, err)
+	}
+	if found && checksum == "" {
+		if checksum = repairMofSHA256(database, name); checksum == "" {
+			return "", fmt.Errorf("checksum of configuration %s: the MOF could not be read", name)
+		}
+	}
+	return checksum, nil
 }
 
 // readApproval tells whether an approval covers the ring as it is now. It does for
@@ -2014,8 +2111,9 @@ ON CONFLICT(group_id) DO UPDATE SET state = excluded.state, version = excluded.v
 // ApproveGroupGate approves a manual-promotion ring (promotion_mode=manual) for
 // the current version, distinct from an emergency force. It only succeeds when a
 // fresh evaluation returns manual_wait (dependencies satisfied, observation
-// window elapsed, not frozen/paused, gate enabled); otherwise it returns
-// ErrGateNotManualWait so the API answers 409. The approval is version-scoped
+// window elapsed, not frozen, gate enabled); otherwise it returns
+// ErrGateNotManualWait so the API answers 409. During the global pause the approval is
+// accepted: it releases nothing until the pause ends. The approval is version-scoped
 // (a newer version resets it in evaluateGroupGateBody) and is recorded in the
 // approved_* columns, never the forced_* columns.
 func ApproveGroupGate(database *sql.DB, driver string, groupID int64, actor, reason string) error {

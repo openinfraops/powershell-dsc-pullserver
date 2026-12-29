@@ -784,6 +784,7 @@ func TestRegisterHandler_NoConfigLink_WhenAgentNotCreated(t *testing.T) {
 	testutil.MustExec(t, database, `DROP TABLE agents`)
 	testutil.MustExec(t, database, `CREATE TABLE agents (
 		agent_id TEXT PRIMARY KEY,
+		internal_dsc_id TEXT,
 		node_name TEXT,
 		lcm_version TEXT,
 		registration_type TEXT,

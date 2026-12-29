@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestAuditExportJSONHandler covers the bulk JSON export (gap #9 of #95): it
+// TestAuditExportJSONHandler covers the bulk JSON export (gap #9): it
 // verifies the endpoint returns a valid JSON array of audit entries, including
 // the structured before/after values (gap #7), and that the `after_id` cursor
 // filters to rows with a greater id (incremental consumption).

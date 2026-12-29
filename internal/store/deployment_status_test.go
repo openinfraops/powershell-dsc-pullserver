@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,7 @@ func TestDeploymentStatuses(t *testing.T) {
 		"republished": {DeployUpToDate, ""}, "drift": {DeployDrift, ""}, "maint": {DeployMaintenance, ""}, "quar": {DeployQuarantined, ""},
 		"pre": {DeployNotEnrolled, ""}, "none": {DeployUnknown, ""},
 	}
+	checkStatusOfEachNode(t, db, got)
 	if len(got) != len(want) {
 		t.Fatalf("%d nodes, want %d", len(got), len(want))
 	}
@@ -72,5 +74,62 @@ func TestDeploymentStatuses(t *testing.T) {
 	}
 	if got["oldfail"].LastReportStatus != "Failure" || got["ok"].LastReportStatus != "Success" {
 		t.Errorf("last report: oldfail=%q ok=%q", got["oldfail"].LastReportStatus, got["ok"].LastReportStatus)
+	}
+}
+
+// checkStatusOfEachNode verifies that DeploymentStatusOf gives the same as the status of
+// the fleet, for each node.
+func checkStatusOfEachNode(t *testing.T, db *sql.DB, fleet map[string]DeploymentInfo) {
+	t.Helper()
+	for id, want := range fleet {
+		got, ok, err := DeploymentStatusOf(db, id, time.Now().UTC(), DefaultSilentAfter)
+		if err != nil || !ok || got != want {
+			t.Errorf("status of %s alone (ok=%v, err=%v):\n got %+v\nwant %+v", id, ok, err, got, want)
+		}
+	}
+	for _, id := range []string{"trash", "nobody", ""} {
+		if d, ok, err := DeploymentStatusOf(db, id, time.Now().UTC(), DefaultSilentAfter); ok || err != nil {
+			t.Errorf("status of %q = %+v (err=%v), want none", id, d, err)
+		}
+	}
+}
+
+// The commit of an old version is found for one node as for the fleet.
+func TestDeploymentStatusOfOldVersion(t *testing.T) {
+	db := setupRolloutDB(t)
+	rc3Exec(t, db, `INSERT INTO configuration_model (name, original_name, uploaded_by, mof_file, mof_sha256, source_commit) VALUES
+		('cfg-20260101_000000.000', 'cfg', 'x', 'v1', 'AAA', 'commit1'), ('cfg', 'cfg', 'x', 'v2', 'BBB', 'commit2'), ('other', 'other', 'x', 'v3', 'AAA', 'commit3')`)
+	rolloutSeedAgent(t, db, "late", "node-late", "CFG", "AAA", "Success")
+	fleet, err := DeploymentStatuses(db, time.Now().UTC(), DefaultSilentAfter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := fleet["late"]; d.AppliedCommit != "commit1" || d.TargetCommit != "commit2" {
+		t.Fatalf("fleet: %+v", d)
+	}
+	checkStatusOfEachNode(t, db, fleet)
+}
+
+func TestDeploymentStatusIndexes(t *testing.T) {
+	db := setupRolloutDB(t)
+	assertIndexSearch(t, db, `EXPLAIN QUERY PLAN SELECT MAX(id) FROM reports WHERE mof_applied = 1 AND agent_id = ? GROUP BY agent_id`, "idx_reports_agent_applied")
+	assertIndexSearch(t, db, `EXPLAIN QUERY PLAN SELECT raw_json FROM reports WHERE agent_id = ? ORDER BY created_at DESC LIMIT 1`, "idx_reports_agent_created")
+
+	rows, err := db.Query(`EXPLAIN QUERY PLAN SELECT name, original_name, mof_sha256, source_commit, upload_date FROM configuration_model ORDER BY +id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if !strings.Contains(strings.Join(plan, "\n"), "COVERING INDEX idx_cfgmodel_versions") {
+		t.Errorf("the versions are not read from the index: %v", plan)
 	}
 }

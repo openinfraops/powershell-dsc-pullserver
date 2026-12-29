@@ -52,3 +52,14 @@ test('safeNext rejects encoded forms the browser would resolve', () => {
     assert.equal(hook.safeNext('%2F%2Fevil.example'), null);
     assert.equal(hook.safeNext('/web/%2e%2e/%2e%2e/etc'), null);
 });
+
+test('the login page explains that the SAML provider is unreachable', async () => {
+    const dom = createWindow({ url: 'https://example.com/web/login?error=saml_unavailable' });
+    installJQuery(dom);
+    dom.window.document.body.innerHTML = '<div id="loginError" style="display:none"></div><form id="loginForm"></form>';
+    evalScript(dom, readWeb('login.js'));
+    await new Promise((r) => setTimeout(r, 5));
+    const box = dom.window.document.getElementById('loginError');
+    assert.match(box.textContent, /SAML sign-in is not available/);
+    assert.notEqual(box.style.display, 'none');
+});

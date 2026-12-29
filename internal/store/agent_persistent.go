@@ -6,7 +6,7 @@ import (
 )
 
 // SetAgentPersistent marks or unmarks an agent as a persistent node subject to
-// the re-registration policy (#87). A persistent node is a server whose
+// the re-registration policy. A persistent node is a server whose
 // identity must not be able to be taken over by an uncontrolled re-registration.
 func SetAgentPersistent(database *sql.DB, driver, agentId string, persistent bool) error {
 	val := 0
@@ -18,7 +18,7 @@ func SetAgentPersistent(database *sql.DB, driver, agentId string, persistent boo
 }
 
 // SetAgentState changes an agent's state. Used to set
-// 'pending_reregistration' (approval mode of #87) then clear it after
+// 'pending_reregistration' (approval mode) then clear it after
 // approval by an admin.
 func SetAgentState(database *sql.DB, driver, agentId, state string) error {
 	_, err := database.Exec(`UPDATE agents SET state = ? WHERE agent_id = ?`, state, agentId)
@@ -26,7 +26,7 @@ func SetAgentState(database *sql.DB, driver, agentId, state string) error {
 }
 
 // OpenAgentReregistrationWindow opens a temporary re-registration window for a
-// persistent node (#87, window mode). `until` is the time bound (UTC) before
+// persistent node (window mode). `until` is the time bound (UTC) before
 // which a re-registration is accepted.
 func OpenAgentReregistrationWindow(database *sql.DB, driver, agentId string, until time.Time) error {
 	var val interface{}

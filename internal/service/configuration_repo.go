@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -28,7 +29,12 @@ import (
 const configurationCompileTimeout = 30 * time.Minute
 const configurationGitSyncTimeout = 5 * time.Minute
 
-var configurationRepoSyncMu sync.Mutex
+// pipeCloseDelay is the time left to the output of a compiler that was killed.
+const pipeCloseDelay = 10 * time.Second
+
+// configurationRepoSlot lets one synchronisation or compilation use the checkout at a
+// time. It is a channel and not a mutex, so that a run that waits can be stopped.
+var configurationRepoSlot = make(chan struct{}, 1)
 
 type ConfigurationRepoConfig struct {
 	URL                  string
@@ -56,6 +62,29 @@ type ConfigurationRepoConfig struct {
 	// ImportedCommit records which commit was fully imported. When nil, a commit
 	// counts as done as soon as it has been fetched.
 	ImportedCommit ImportedCommitStore
+	// NodeFromImportedCommit compiles a single node from ImportedCommit instead of the
+	// latest commit of the branch. It is set when the deployment rings are enabled: a
+	// commit must not reach a node before the rings upstream. A complete
+	// synchronisation ignores it.
+	NodeFromImportedCommit bool
+	// Context stops the Git step and the compilation when it ends. nil: never.
+	Context context.Context
+	// BeforeImport, if non-nil, is called once the MOFs are compiled. The import is one
+	// transaction that must end: it only starts when BeforeImport returns nil.
+	BeforeImport func() error
+}
+
+// StoppableAs lets an administrator stop the synchronisation that the current run of a
+// scheduled task is about to do.
+func (c *ConfigurationRepoConfig) StoppableAs(taskKey string) {
+	c.Context, c.BeforeImport = StoppableRun(taskKey)
+}
+
+func (c *ConfigurationRepoConfig) context() context.Context {
+	if c.Context == nil {
+		return context.Background()
+	}
+	return c.Context
 }
 
 // ImportedCommitStore persists the last commit whose configurations were all
@@ -81,6 +110,16 @@ type CompiledConfiguration struct {
 	Name string
 	Path string
 	Data []byte
+	// Commit is the commit of the repository that the MOF was compiled from.
+	Commit string
+}
+
+// fromCommit records the commit that the MOFs were compiled from.
+func fromCommit(compiled []CompiledConfiguration, commit string) []CompiledConfiguration {
+	for i := range compiled {
+		compiled[i].Commit = commit
+	}
+	return compiled
 }
 
 func RunConfigurationRepoSync(config ConfigurationRepoConfig, process func([]CompiledConfiguration) (int, error)) (int, error) {
@@ -96,11 +135,24 @@ func RunConfigurationRepoSyncForNode(config ConfigurationRepoConfig, names []str
 }
 
 func RunConfigurationRepoSyncForNodeContext(config ConfigurationRepoConfig, names []string, nodeName string, tags map[string][]string, certDER string, process func([]CompiledConfiguration) (int, error)) (int, error) {
-	configurationRepoSyncMu.Lock()
-	defer configurationRepoSyncMu.Unlock()
+	ctx := config.context()
+	select {
+	case configurationRepoSlot <- struct{}{}:
+		defer func() { <-configurationRepoSlot }()
+	case <-ctx.Done():
+		return 0, context.Cause(ctx)
+	}
 	logs.Infof("[CONFIGURATION REPO] Sync and compile started")
 	compiled, commit, err := syncAndCompile(config, names, nodeName, tags, certDER)
+	if err == nil && config.BeforeImport != nil {
+		err = config.BeforeImport()
+	}
 	if err != nil {
+		// The commit is not recorded: the next synchronisation compiles it again.
+		if errors.Is(context.Cause(ctx), ErrTaskStopped) {
+			logs.Infof("[CONFIGURATION REPO] Sync stopped by an administrator; nothing was imported")
+			return 0, ErrTaskStopped
+		}
 		logs.Errorf("[CONFIGURATION REPO] Sync or compilation failed: %v", err)
 		return 0, err
 	}
@@ -211,7 +263,7 @@ func compileNodeContext(config ConfigurationRepoConfig, names []string, nodeName
 	}
 	defer os.RemoveAll(outputDir)
 
-	ctx, cancel := context.WithTimeout(context.Background(), configurationCompileTimeout)
+	ctx, cancel := context.WithTimeout(config.context(), configurationCompileTimeout)
 	defer cancel()
 
 	cmd, cleanup, err := buildPowerShellCommand(ctx, config, names, nodeName, tags, certDER, repoDir, outputDir)
@@ -314,9 +366,11 @@ func runPowerShellCompilation(ctx context.Context, cmd *exec.Cmd) error {
 	if err != nil {
 		return fmt.Errorf("open PowerShell stderr: %w", err)
 	}
-	if err := cmd.Start(); err != nil {
+	release, err := startProcessTree(cmd)
+	if err != nil {
 		return fmt.Errorf("start PowerShell compilation: %w", err)
 	}
+	defer release()
 	var outputMu sync.Mutex
 	var output strings.Builder
 	var outputReaders sync.WaitGroup
@@ -355,11 +409,22 @@ func runPowerShellCompilation(ctx context.Context, cmd *exec.Cmd) error {
 		}
 	}()
 	compileStarted := time.Now()
+	// A process that escaped the kill can keep the output open: do not wait for it.
+	stopClosing := context.AfterFunc(ctx, func() {
+		time.AfterFunc(pipeCloseDelay, func() {
+			_ = stdout.Close()
+			_ = stderr.Close()
+		})
+	})
 	outputReaders.Wait()
+	stopClosing()
 	err = cmd.Wait()
 	close(stopHeartbeat)
 	<-heartbeatDone
 	if err != nil {
+		if cause := context.Cause(ctx); errors.Is(cause, ErrTaskStopped) {
+			return cause
+		}
 		if ctx.Err() != nil {
 			return fmt.Errorf("PowerShell compilation timed out after %s", configurationCompileTimeout)
 		}
@@ -432,22 +497,27 @@ func syncAndCompile(config ConfigurationRepoConfig, names []string, nodeName str
 	if err := initImportedCommit(config.ImportedCommit, repoDir); err != nil {
 		return nil, "", err
 	}
+	singleNode := nodeName != "" || len(tags) > 0
+	if singleNode && config.NodeFromImportedCommit {
+		compiled, err := compileImportedCommit(config, names, nodeName, tags, certDER, repoDir)
+		return compiled, "", err
+	}
 	logs.Infof("[CONFIGURATION REPO] Git sync started; branch=%q directory=%q", config.Branch, repoDir)
-	gitContext, cancelGit := context.WithTimeout(context.Background(), configurationGitSyncTimeout)
+	gitContext, cancelGit := context.WithTimeout(config.context(), configurationGitSyncTimeout)
 	defer cancelGit()
 	gitChanged, err := syncGitRepositoryContext(gitContext, repoDir, config.URL, config.Branch, config.RepositoryUsername, config.RepositoryPassword)
 	if err != nil {
 		return nil, "", err
 	}
 	logs.Infof("[CONFIGURATION REPO] Git sync completed")
+	head, err := checkoutCommit(repoDir)
+	if err != nil {
+		return nil, "", err
+	}
 	commit := ""
-	if nodeName == "" && len(tags) == 0 {
+	if !singleNode {
 		due := gitChanged
 		if config.ImportedCommit != nil {
-			head, headErr := checkoutCommit(repoDir)
-			if headErr != nil {
-				return nil, "", headErr
-			}
 			imported, _, getErr := config.ImportedCommit.Get()
 			if getErr != nil {
 				return nil, "", fmt.Errorf("read the imported commit: %w", getErr)
@@ -464,7 +534,7 @@ func syncAndCompile(config ConfigurationRepoConfig, names []string, nodeName str
 	}
 	logs.Infof("[CONFIGURATION REPO] PowerShell compilation starting")
 	compiled, err := compileNodeContext(config, names, nodeName, tags, certDER, repoDir)
-	return compiled, commit, err
+	return fromCommit(compiled, head), commit, err
 }
 
 // initImportedCommit gives the marker its first value, before anything is

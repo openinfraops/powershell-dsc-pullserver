@@ -37,8 +37,8 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 
 		var existingID int64
 		var existingMof []byte
-		var uploadDate string
-		err = tx.QueryRow(`SELECT id, mof_file, upload_date FROM configuration_model WHERE name = ?`, name).Scan(&existingID, &existingMof, &uploadDate)
+		var existingCommit string
+		err = tx.QueryRow(`SELECT id, mof_file, COALESCE(source_commit, '') FROM configuration_model WHERE name = ?`, name).Scan(&existingID, &existingMof, &existingCommit)
 		if err != nil && err != sql.ErrNoRows {
 			return 0, err
 		}
@@ -52,7 +52,7 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 				}
 				previousID = existingID
 			}
-			if _, err := tx.Exec(`INSERT INTO configuration_model (name, original_name, previous_id, uploaded_by, mof_file, mof_sha256) VALUES (?, ?, ?, ?, ?, ?)`, name, name, previousID, "configuration_repo", config.Data, MofSHA256(config.Data)); err != nil {
+			if _, err := tx.Exec(`INSERT INTO configuration_model (name, original_name, previous_id, uploaded_by, mof_file, mof_sha256, source_commit) VALUES (?, ?, ?, ?, ?, ?, ?)`, name, name, previousID, "configuration_repo", config.Data, MofSHA256(config.Data), nullIfEmpty(config.Commit)); err != nil {
 				return 0, err
 			}
 			// A pre-enrolled node does not move to pending_apply when receiving
@@ -64,6 +64,11 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 				return 0, err
 			}
 			changed++
+		} else if existingCommit == "" && config.Commit != "" {
+			// Published before the commit was recorded: this commit gives the same MOF.
+			if _, err := tx.Exec(`UPDATE configuration_model SET source_commit = ? WHERE id = ?`, config.Commit, existingID); err != nil {
+				return 0, err
+			}
 		}
 		if agentID := newLinks[name]; agentID != "" && !contentChanged {
 			// The node gets a configuration it did not have. Same as above: do not move a pre-enrolled node out of its state

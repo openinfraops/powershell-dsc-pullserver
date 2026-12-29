@@ -38,12 +38,10 @@ func AgentByIdAPIHandler(s *store.NodeStore) http.HandlerFunc {
 		if err == nil && len(tags) > 0 {
 			a.Tags = tags
 		}
-		if statuses, err := store.DeploymentStatuses(s.DB(), time.Now().UTC(), store.DefaultSilentAfter); err == nil {
-			if d, ok := statuses[agentId]; ok {
-				a.Deployment = d
-			}
-		} else {
+		if d, ok, err := store.DeploymentStatusOf(s.DB(), agentId, time.Now().UTC(), store.DefaultSilentAfter); err != nil {
 			slog.Error("node: deployment status", "error", err)
+		} else if ok {
+			a.Deployment = d
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(a)

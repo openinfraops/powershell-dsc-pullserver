@@ -8,58 +8,84 @@ import (
 	"unicode/utf8"
 )
 
-func parseModulesFromMOFBytes(mofBytes []byte) []map[string]interface{} {
-	modules := []map[string]interface{}{}
-	if len(mofBytes) == 0 {
-		return modules
+// mofModule is the module named by one instance of a MOF. The version is empty when
+// the instance gives none.
+type mofModule struct {
+	name    string
+	version string
+	deps    []string
+}
+
+// scanMOFModules returns the module of each instance of a MOF, in the order of the
+// file. The same module comes back once per instance that names it.
+func scanMOFModules(mofBytes []byte) []mofModule {
+	var found []mofModule
+	// An instance is read into pending and only committed when the next one starts:
+	// ModuleName and ModuleVersion may come in either order, which PowerShell 7 can
+	// produce. A line "}" is not the end of an instance: a list ends with it too.
+	var pending mofModule
+	commit := func() {
+		if pending.name != "" {
+			found = append(found, pending)
+		}
+		pending = mofModule{}
 	}
 
-	mofStr := decodeMOFText(mofBytes)
-	if mofStr == "" {
-		return modules
-	}
-
-	modMap := map[string]map[string]interface{}{}
-	currentModuleName := ""
-
-	for _, line := range strings.Split(mofStr, "\n") {
+	for _, line := range strings.Split(decodeMOFText(mofBytes), "\n") {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		line = strings.ReplaceAll(line, ";", "")
 
 		switch {
+		case strings.HasPrefix(line, "instance of "):
+			commit()
+
 		case strings.HasPrefix(line, "ModuleName = "):
-			name := strings.Trim(line[len("ModuleName = "):], " \"'{}[];")
-			currentModuleName = name
-			if name != "" {
-				if _, ok := modMap[name]; !ok {
-					modMap[name] = map[string]interface{}{"name": name}
-				}
-			}
+			pending.name = strings.Trim(line[len("ModuleName = "):], " \"'{}[];")
 
 		case strings.HasPrefix(line, "ModuleVersion = "):
-			version := strings.Trim(line[len("ModuleVersion = "):], " \"'{}[];")
-			if currentModuleName != "" && version != "" {
-				modMap[currentModuleName]["version"] = version
-			}
+			pending.version = strings.Trim(line[len("ModuleVersion = "):], " \"'{}[];")
 
 		case strings.HasPrefix(line, "RequiredModules = "):
-			depsRaw := strings.Trim(line[len("RequiredModules = "):], " {}\"'[];")
-			if currentModuleName == "" || depsRaw == "" {
-				continue
-			}
-			depList := []string{}
-			for _, dep := range strings.Split(depsRaw, ",") {
+			for _, dep := range strings.Split(line[len("RequiredModules = "):], ",") {
 				dep = strings.Trim(dep, " \"'{}[];")
 				if dep != "" {
-					depList = append(depList, dep)
+					pending.deps = append(pending.deps, dep)
 				}
 			}
-			if len(depList) > 0 {
-				modMap[currentModuleName]["dependencies"] = depList
-			}
+		}
+	}
+	commit()
+	return found
+}
 
-		case line == "};":
-			currentModuleName = ""
+// mofNeedsModule reports whether a MOF needs this version of a module. The name is
+// compared without the case. An instance that names the module without a version can
+// use any version, so it counts too.
+func mofNeedsModule(mofBytes []byte, name, version string) bool {
+	for _, m := range scanMOFModules(mofBytes) {
+		if strings.EqualFold(m.name, name) && (m.version == "" || m.version == version) {
+			return true
+		}
+	}
+	return false
+}
+
+// parseModulesFromMOFBytes lists the modules of a MOF for the page of a configuration:
+// one entry per name, with the last version found. Use mofNeedsModule to know whether
+// a version is in use.
+func parseModulesFromMOFBytes(mofBytes []byte) []map[string]interface{} {
+	modMap := map[string]map[string]interface{}{}
+	for _, m := range scanMOFModules(mofBytes) {
+		entry, ok := modMap[m.name]
+		if !ok {
+			entry = map[string]interface{}{"name": m.name}
+			modMap[m.name] = entry
+		}
+		if m.version != "" {
+			entry["version"] = m.version
+		}
+		if len(m.deps) > 0 {
+			entry["dependencies"] = m.deps
 		}
 	}
 
@@ -69,10 +95,10 @@ func parseModulesFromMOFBytes(mofBytes []byte) []map[string]interface{} {
 	}
 	sort.Strings(names)
 
+	modules := make([]map[string]interface{}, 0, len(names))
 	for _, name := range names {
 		modules = append(modules, modMap[name])
 	}
-
 	return modules
 }
 

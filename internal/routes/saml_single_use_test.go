@@ -160,3 +160,42 @@ func TestSAMLSessionTooOldIsRefused(t *testing.T) {
 		t.Fatalf("one minute after the IdP answer: %d %s", w.Code, w.Body.String())
 	}
 }
+
+// Without a live middleware, SAML sign-in is refused, and the page says whether SAML is
+// disabled or its IdP is unreachable.
+func TestSAMLSignInWithoutMiddleware(t *testing.T) {
+	l := newSessionLab(t)
+	auth.InstallSamlMiddleware(nil, "")
+	for _, tc := range []struct {
+		enabled bool
+		want    string
+	}{
+		{true, "/web/login?error=saml_unavailable"},
+		{false, "/web/login?error=deny"},
+	} {
+		config.Current.SAML.Enabled = tc.enabled
+		for _, path := range []string{"/web/login/saml", "/saml/login"} {
+			w := l.do(http.MethodGet, path, "", nil)
+			if loc := w.Header().Get("Location"); w.Code != http.StatusFound || loc != tc.want {
+				t.Errorf("%s enabled=%v: %d %q, want %q", path, tc.enabled, w.Code, loc, tc.want)
+			}
+		}
+	}
+}
+
+// The routes read the live middleware at each request: SAML can open after the startup.
+func TestSAMLSignInOpensAfterTheStartup(t *testing.T) {
+	l := newSessionLab(t)
+	auth.InstallSamlMiddleware(nil, "")
+	config.Current.SAML.Enabled = true
+	if w := l.do(http.MethodGet, "/web/login/saml", "", nil); !strings.Contains(w.Header().Get("Location"), "saml_unavailable") {
+		t.Fatalf("SAML closed: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	answer := installSamlLab(t)
+	if w := l.do(http.MethodGet, "/web/login/saml", "", nil); !strings.HasPrefix(w.Header().Get("Location"), "https://idp.example.test/sso") {
+		t.Fatalf("SAML open: %d %q, want the IdP", w.Code, w.Header().Get("Location"))
+	}
+	if c, w := l.samlLogin(answer(time.Now())); c == nil {
+		t.Fatalf("sign-in: %d %s", w.Code, w.Body.String())
+	}
+}

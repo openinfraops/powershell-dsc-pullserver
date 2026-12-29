@@ -144,3 +144,32 @@ func TestLogoutHandler(t *testing.T) {
 		}
 	}
 }
+
+// The console uses the count to name the accounts with active tokens (#76).
+func TestListUsersCountsActiveTokens(t *testing.T) {
+	db := setupMigratedAPI(t)
+	seedUser(t, db, "one@x.local", "user")
+	revoked, _ := seedUser(t, db, "revoked@x.local", "user")
+	if _, err := db.Exec(`UPDATE user_api_tokens SET is_active = 0, revoked_at = CURRENT_TIMESTAMP WHERE user_id = ?`, revoked); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	ListUsersHandler(db)(w, httptest.NewRequest(http.MethodGet, "/api/v1/users", nil))
+	var users []struct {
+		Email           string `json:"email"`
+		ActiveAPITokens *int   `json:"active_api_tokens"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &users); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, u := range users {
+		if u.ActiveAPITokens == nil {
+			t.Fatalf("%s: no count", u.Email)
+		}
+		got[u.Email] = *u.ActiveAPITokens
+	}
+	if got["one@x.local"] != 1 || got["revoked@x.local"] != 0 || len(got) < 2 {
+		t.Errorf("active tokens: %v", got)
+	}
+}

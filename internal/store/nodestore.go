@@ -2,6 +2,8 @@ package store
 
 import (
 	"database/sql"
+	"errors"
+	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
@@ -76,17 +78,98 @@ func (s *NodeStore) ConfigurationBoundToNode(agentID, configName string) (bool, 
 // configuration to the current time (case-insensitive). It is best-effort: the
 // caller logs a failure and keeps serving the MOF.
 func (s *NodeStore) TouchConfigurationUsage(configName string) error {
-	_, err := s.db.Exec(`UPDATE configuration_model SET last_usage = ? WHERE LOWER(name) = LOWER(?)`, NowValue(s.driver), configName)
+	return MaybeTouchConfigurationUsage(s.db, s.driver, configName)
+}
+
+// configurationUsageRefresh is the minimum age of last_usage before another
+// write is needed. SQLite serialises writes, so refreshing on every node poll
+// creates contention for a date only cleanup in days needs.
+const configurationUsageRefresh = time.Hour
+
+// MaybeTouchConfigurationUsage refreshes last_usage only when it is missing or
+// older than configurationUsageRefresh. It reads before writing so SQLite does
+// not take the write lock when the timestamp is already fresh.
+func MaybeTouchConfigurationUsage(db *sql.DB, driver, configName string) error {
+	var raw interface{}
+	err := db.QueryRow(`SELECT last_usage FROM configuration_model WHERE LOWER(name) = LOWER(?)`, configName).Scan(&raw)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if ts, ok := parseDBTime(raw); ok && time.Since(ts) < configurationUsageRefresh {
+		return nil
+	}
+	_, err = db.Exec(`UPDATE configuration_model SET last_usage = ? WHERE LOWER(name) = LOWER(?)`, NowValue(driver), configName)
 	return err
 }
 
-// GetConfigurationMof returns the MOF payload of the named configuration
-// (§2.2.2.8), without the .mof extension. Returns sql.ErrNoRows when the
-// configuration does not exist.
-func (s *NodeStore) GetConfigurationMof(configName string) ([]byte, error) {
-	var data []byte
-	err := s.db.QueryRow(`SELECT mof_file FROM configuration_model WHERE LOWER(name) = LOWER(?)`, configName).Scan(&data)
-	return data, err
+// ErrConfigurationChanging is returned by ReleasedMof when the configuration is
+// published again at each attempt.
+var ErrConfigurationChanging = errors.New("the configuration is being published")
+
+// releasedMofAttempts bounds the attempts of ReleasedMof.
+const releasedMofAttempts = 3
+
+// ReleasedMof returns the published MOF of a configuration when released allows it.
+//
+// The MOF is read before the decision and must still be the published one after it. A
+// version published in between is not the one that was decided on: serving it could
+// bypass the rings (#54), and the previous one may have been published to be replaced.
+// The decision is then taken again for the new version.
+//
+// ok is false when released refuses. The error is sql.ErrNoRows when the configuration
+// does not exist.
+func (s *NodeStore) ReleasedMof(configName string, released func() bool) (mof []byte, ok bool, err error) {
+	for i := 0; i < releasedMofAttempts; i++ {
+		var version, after string
+		readErr := s.db.QueryRow(`SELECT mof_file, COALESCE(mof_sha256, '') FROM configuration_model WHERE LOWER(name) = LOWER(?)`, configName).Scan(&mof, &version)
+		if !released() {
+			return nil, false, nil
+		}
+		if readErr != nil {
+			return nil, false, readErr
+		}
+		if err := s.db.QueryRow(`SELECT COALESCE(mof_sha256, '') FROM configuration_model WHERE LOWER(name) = LOWER(?)`, configName).Scan(&after); err != nil {
+			return nil, false, err
+		}
+		if after == version {
+			return mof, true, nil
+		}
+	}
+	return nil, false, ErrConfigurationChanging
+}
+
+// MaintenanceVersion is what a node in maintenance may download.
+type MaintenanceVersion struct {
+	InMaintenance bool
+	Mof           []byte // version that the node runs, nil when it is not known
+	Current       bool   // it is also the version that the server publishes
+}
+
+// MaintenanceVersion returns the version that a node in maintenance runs, from its
+// last report: it keeps this one, and gets no other. For any other node, only
+// InMaintenance is set.
+func (s *NodeStore) MaintenanceVersion(agentID, configName string) (MaintenanceVersion, error) {
+	var v MaintenanceVersion
+	var applied string
+	found, err := QueryOptional(s.db.QueryRow(`SELECT COALESCE(maintenance, 0), COALESCE(applied_config_checksum, '') FROM agents WHERE agent_id = ?`, agentID), &v.InMaintenance, &applied)
+	if isMissingColumn(err) {
+		return MaintenanceVersion{}, nil // a database without maintenance
+	}
+	if err != nil || !found || !v.InMaintenance || applied == "" {
+		return v, err
+	}
+	var current int
+	_, err = QueryOptional(s.db.QueryRow(`SELECT mof_file, is_current FROM (
+			SELECT id, mof_file, CASE WHEN LOWER(name) = LOWER(?) THEN 1 ELSE 0 END AS is_current,
+				ROW_NUMBER() OVER (ORDER BY CASE WHEN LOWER(name) = LOWER(?) THEN 1 ELSE 0 END DESC, id DESC) AS rn
+			FROM configuration_model
+			WHERE LOWER(COALESCE(original_name, name)) = LOWER(?) AND UPPER(mof_sha256) = UPPER(?)
+		) versions WHERE rn = 1`, configName, configName, configName, applied), &v.Mof, &current)
+	v.Current = current == 1
+	return v, err
 }
 
 // RotationForceFlag reads the force_cert_rotation flag of a node, reporting
@@ -134,7 +217,7 @@ func (s *NodeStore) AgentConfigNames(agentID string) ([]string, error) {
 // GetAgentByID loads a node's row into a schema.Agent. Returns sql.ErrNoRows when
 // the node does not exist.
 func (s *NodeStore) GetAgentByID(agentID string) (*schema.Agent, error) {
-	row := s.db.QueryRow(`SELECT agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, registered_at, last_communication, has_error_last_report, needs_recompile, force_cert_rotation, state, config_apply_state, config_apply_checked_at, reboot_pending, reboot_pending_since, reboot_requested_by, reboot_loop, reboot_request_count, deleted_at, deleted_by, persistent, reregistration_window_until, maintenance, maintenance_reason, maintenance_since FROM agents WHERE agent_id = ?`, agentID)
+	row := s.db.QueryRow(`SELECT agent_id, internal_dsc_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, registered_at, last_communication, has_error_last_report, needs_recompile, force_cert_rotation, state, config_apply_state, config_apply_checked_at, reboot_pending, reboot_pending_since, reboot_requested_by, reboot_loop, reboot_request_count, deleted_at, deleted_by, persistent, reregistration_window_until, maintenance, maintenance_reason, maintenance_since FROM agents WHERE agent_id = ?`, agentID)
 	a := &schema.Agent{}
 	var hasErrorBool bool
 	var needsRecompileBool bool
@@ -146,7 +229,7 @@ func (s *NodeStore) GetAgentByID(agentID string) (*schema.Agent, error) {
 	var rebootRequestCount int
 	var reregWindowUntil *string
 	var maintenanceReason, maintenanceSince *string
-	err := row.Scan(&a.AgentId, &a.NodeName, &a.LCMVersion, &a.RegistrationType, &a.CertificateThumbprint, &a.CertificateSubject, &a.CertificateIssuer, &a.CertificateNotBefore, &a.CertificateNotAfter, &a.CertificatePublicKey, &a.CertificateKeyAlg, &a.RegisteredAt, &a.LastCommunication, &hasErrorBool, &needsRecompileBool, &forceCertRotation, &state, &configApplyState, &configApplyCheckedAt, &rebootPending, &rebootPendingSince, &rebootRequestedBy, &rebootLoop, &rebootRequestCount, &deletedAt, &deletedBy, &a.Persistent, &reregWindowUntil, &a.Maintenance, &maintenanceReason, &maintenanceSince)
+	err := row.Scan(&a.AgentId, &a.InternalDscID, &a.NodeName, &a.LCMVersion, &a.RegistrationType, &a.CertificateThumbprint, &a.CertificateSubject, &a.CertificateIssuer, &a.CertificateNotBefore, &a.CertificateNotAfter, &a.CertificatePublicKey, &a.CertificateKeyAlg, &a.RegisteredAt, &a.LastCommunication, &hasErrorBool, &needsRecompileBool, &forceCertRotation, &state, &configApplyState, &configApplyCheckedAt, &rebootPending, &rebootPendingSince, &rebootRequestedBy, &rebootLoop, &rebootRequestCount, &deletedAt, &deletedBy, &a.Persistent, &reregWindowUntil, &a.Maintenance, &maintenanceReason, &maintenanceSince)
 	if err != nil {
 		return nil, err
 	}
