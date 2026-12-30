@@ -91,6 +91,13 @@ compiled when it enrols, leaves the quarantine or comes back from the trash.
 | Enabled | The last commit that the synchronisation imported (2.0.1). A commit pushed since then waits for the next synchronisation, so that it goes through the rings |
 | Disabled | The latest commit of the branch |
 
+**When the certificate of a node changes**, the commit is the one of the version that the node must
+run (2.0.2). An old version that an administrator restored stays the target. When this commit is not
+known, or when the node has configurations from several commits, the table above applies.
+
+A restored version still gives way to the next commit, and to "Recompute configuration". To keep it,
+undo the commit in the repository with `git revert` too.
+
 With the rings enabled:
 
 - To publish a new commit, let the synchronisation run, or press **Run** on the Scheduler page.
@@ -128,8 +135,8 @@ The node waits for its ring, as before, and the log says why, when:
 - the compilation fails. It is not started again by itself.
 
 The content is compared without the encrypted credentials, which the server cannot read. This is
-why the commit must be the same: another one can change a password only. The tags of the node are
-not compared. If you change a tag that only selects another password, the renewal of the
+why the commit must be the same: another one can change a password only. The tags and the
+properties of the node are not compared. If you change one that only selects another password, the renewal of the
 certificate can deliver this password while the ring is closed.
 
 A node in maintenance, in quarantine, or whose registration waits for an approval gets nothing

@@ -30,20 +30,20 @@ func (c fixedCommit) Get() (string, bool, error) { return string(c), true, nil }
 
 func (c fixedCommit) Set(string) error { return fmt.Errorf("the commit %s is fixed", string(c)) }
 
-// reencryptRunningVersion encrypts the version that a node runs for its new certificate. The
-// target was compiled just before. Nothing is given when the commit of the version is not
+// reencryptRunningVersion encrypts the version that a node runs for its new certificate.
+// targetCompiled tells whether the target was compiled just before. Nothing is given when the commit of the version is not
 // known, or when its content would not be the same.
-func reencryptRunningVersion(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentID, nodeName string) {
+func reencryptRunningVersion(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentID, nodeName string, targetCompiled bool) {
 	// Without rings, the target is never held back.
 	if rings, err := store.RolloutSwitch(database); err != nil || !rings {
 		return
 	}
-	if err := compileRunningVersion(database, repoSettings, agentID, nodeName); err != nil {
+	if err := compileRunningVersion(database, repoSettings, agentID, nodeName, targetCompiled); err != nil {
 		logs.Warnf("[RECOMPILE] The version that %s runs was not encrypted for its new certificate, the node waits for its ring: %v", nodeName, err)
 	}
 }
 
-func compileRunningVersion(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentID, nodeName string) error {
+func compileRunningVersion(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentID, nodeName string, targetCompiled bool) error {
 	running, found, err := store.GetRunningVersion(database, agentID)
 	if err != nil {
 		return err
@@ -51,15 +51,20 @@ func compileRunningVersion(database *sql.DB, repoSettings store.ConfigurationRep
 	if !found || running.Commit == "" {
 		return fmt.Errorf("the commit of this version is not known")
 	}
-	in := readNodeInputs(database, agentID, nodeName)
+	in, err := readNodeInputs(database, agentID, nodeName)
+	if err != nil {
+		return err
+	}
 	der, err := base64.StdEncoding.DecodeString(in.certificate)
 	if err != nil || len(der) == 0 {
 		return fmt.Errorf("the new certificate is not known")
 	}
 	sum := sha1.Sum(der)
 	thumbprint := hex.EncodeToString(sum[:])
-	if done, err := store.AllowTargetAsRunning(database, agentID, running, thumbprint); done || err != nil {
-		return err
+	if targetCompiled {
+		if done, err := store.AllowTargetAsRunning(database, agentID, running, thumbprint); done || err != nil {
+			return err
+		}
 	}
 	repoConfig, err := nodeRepoConfig(database, repoSettings)
 	if err != nil {

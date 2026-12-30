@@ -46,6 +46,23 @@ func GetRunningVersion(database *sql.DB, agentID string) (v RunningVersion, foun
 	return v, found, err
 }
 
+// TargetCommit returns the commit of the MOFs that a node must run, or "" when one of them
+// has no known commit, or when they come from several commits.
+func TargetCommit(database *sql.DB, configNames []string) (string, error) {
+	commit := ""
+	for _, name := range configNames {
+		var c string
+		if _, err := QueryOptional(database.QueryRow(`SELECT COALESCE(source_commit, '') FROM configuration_model WHERE LOWER(name) = LOWER(?)`, name), &c); err != nil {
+			return "", fmt.Errorf("commit of configuration %s: %w", name, err)
+		}
+		if c == "" || (commit != "" && c != commit) {
+			return "", nil
+		}
+		commit = c
+	}
+	return commit, nil
+}
+
 // AllowTargetAsRunning is for a node that is up to date. Its target was just compiled for
 // its new certificate, and it is still the version that the node runs: the node may get
 // it while its ring is closed. It returns false when the target is another version, and
