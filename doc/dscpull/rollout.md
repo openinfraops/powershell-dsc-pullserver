@@ -313,6 +313,7 @@ covers are recorded with it, so a node that joins or leaves is not a new version
 | A new version is published for the ring | **lost**: the new version needs its own approval |
 | A dependency is no longer satisfied (an upstream node fails or falls back to another version) | **lost**: the gate closes, and the history shows `approval_revoked` with the cause. Once the dependency is satisfied again, the ring returns to `manual_wait` |
 | A pre-enrolled node of the ring registers | kept, also when the registration compiles the node for its certificate (2.0.2). The approval can be **lost** if this compilation fails and is started again later |
+| The certificate of a node of the ring changes | kept since 2.0.2, when only the encrypted credentials of its MOF change and its version comes from the repository |
 | A node of the ring enters or leaves maintenance (2.0.0-rc4) | kept |
 | The gate cannot be evaluated for a moment (database error) | kept |
 | A node joins the ring or leaves it, and the approved nodes that remain keep the same configuration (2.0.0-rc5) | kept, and the new node is served; its **next** version needs an approval |

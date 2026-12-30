@@ -71,6 +71,7 @@ func migrationList() []Migration {
 		{Version: 8, Name: "v2_0_1_status_indexes"},
 		{Version: 9, Name: "v2_0_1_node_identity"},
 		{Version: 10, Name: "v2_0_1_console_release"},
+		{Version: 11, Name: "v2_0_2_reencrypted_version"},
 	}
 }
 

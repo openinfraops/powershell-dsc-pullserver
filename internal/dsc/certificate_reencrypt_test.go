@@ -212,6 +212,10 @@ func checkRenewedCertificate(t *testing.T, setup func(*testing.T) *sql.DB) {
 			l.wantVersion("before", l.renewed, renewedID, v1old, "")
 			before := l.state()
 			l.renew()
+			// The cleanup of the old versions keeps it.
+			if _, err := store.PruneOldConfigurationVersions(l.db, 1); err != nil {
+				t.Fatal(err)
+			}
 			l.wantVersion("renewed node", l.renewed, renewedID, v1old, v1new)
 			l.wantVersion("other node", l.other, otherID, v1old, "")
 			if after := l.state(); after != before {
@@ -270,8 +274,6 @@ func checkRenewedCertificate(t *testing.T, setup func(*testing.T) *sql.DB) {
 
 	t.Run("only the password changes in the target", func(t *testing.T) {
 		l := newRenewalLab(t, setup)
-		l.publish("v1", "c3") // encrypted again: another version
-		l.publish("v2", "c4")
 		mof := secretMof("v1", "another password")
 		if _, err := store.ImportCompiledConfigurations(l.db, []service.CompiledConfiguration{{Name: "srv01", Data: []byte(mof), Commit: "c5"}}); err != nil {
 			t.Fatal(err)

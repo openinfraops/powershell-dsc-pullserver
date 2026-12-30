@@ -104,8 +104,32 @@ With the rings enabled:
   is in the log. This happens before the first import, or when the history of the branch was
   rewritten and the local copy deleted. Run the synchronisation.
 
-> **A ring that is closed stays closed.** A MOF encrypted again for a new certificate is a new
-> version. The node only gets it once its ring opens.
+### A new certificate while the ring is closed
+
+A new certificate encrypts a version again, it does not publish one (2.0.2):
+
+| The node | What it gets |
+| --- | --- |
+| Up to date | the version that it runs, encrypted for its new certificate |
+| Behind, and its ring lets the target through | the target |
+| Behind, and its ring is closed, frozen, paused or waits for an approval | the version that it runs, encrypted for its new certificate, then the target when the ring opens |
+
+In the last case, the server compiles again the commit of the version that the node runs. It
+stores the MOF as an old version of the configuration, sent by `certificate_renewal`: the target,
+the ring and the other nodes do not change. Each download is audited as
+`configuration.download_held`.
+
+The node waits for its ring, as before, and the log says why, when:
+
+- the commit of the version that it runs is not known: a MOF sent by hand, or published before 2.0.1;
+- this commit gives another content now, for example because a tag of the node changed;
+- the node never reported a configuration. This is the case of a server that was reinstalled and
+  registers with another `AgentId`;
+- the compilation fails. It is not started again by itself.
+
+A node in maintenance, in quarantine, or whose registration waits for an approval gets nothing
+more than before. When a node has several configurations, only the one that the rings follow is
+concerned.
 
 ### Which commit a node runs
 

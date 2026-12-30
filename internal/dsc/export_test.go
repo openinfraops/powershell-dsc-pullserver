@@ -10,7 +10,7 @@ import (
 // administrator, and returns the function that puts it back.
 func SetCertificateCompiler(compile func(database *sql.DB, agentID, nodeName string) error) func() {
 	old := compileNow
-	compileNow = func(database *sql.DB, agentID, nodeName string, _ bool) error {
+	compileNow = func(database *sql.DB, agentID, nodeName string, _ compileReason) error {
 		return compile(database, agentID, nodeName)
 	}
 	return func() { compileNow = old }

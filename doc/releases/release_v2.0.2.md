@@ -24,6 +24,19 @@ The certificate of a pre-enrolled node is only known when it registers. Its conf
 
 **In a ring with a manual approval**, this first MOF does not cancel the approval: the node joins the ring with it. Its next version needs an approval, as for the other nodes. If the compilation fails and is started again later, the approval can be lost. A forced opening is for one exact version: it ends when this MOF changes the version of the ring.
 
+### New certificate while the ring is closed
+
+A new certificate encrypts a version again, it does not publish one (#118).
+
+- **The ring is closed**, frozen, paused or waits for an approval: the node now gets the version that it already runs, encrypted for its new certificate. Before, it kept a MOF that it could not read any more. It gets the target when the ring opens. The other nodes get nothing.
+- **The ring was approved**: the new certificate of a node no longer cancels the approval.
+
+This needs a version that comes from the configuration repository, with a known commit and the same content. In the other cases, the node waits for its ring as before, and the log says why. See [Configuration repository](../dscpull/configuration-repo.md#a-new-certificate-while-the-ring-is-closed).
+
+Known limits: a forced opening still ends when a node changes its certificate, and a ring that depends on this one can close until the node has reported its new MOF.
+
+**Migration** `0011_v2_0_2_reencrypted_version` adds three columns to `agents`.
+
 ### Tests of the DSC protocol
 
 New tests send the requests of a node through the real DSC routes, with a client certificate, and check the whole answer: code, headers and body. They run on SQLite and on SQL Server at each pull request (#151). The registration is the first operation covered. The server itself does not change.
@@ -78,6 +91,23 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/dsc/pre_enrolment_compile_test.go`
 - `internal/dsc/pre_enrolment_register_test.go`
 - `internal/dsc/register.go`
+- `internal/dsc/certificate_reencrypt.go`
+- `internal/dsc/certificate_reencrypt_test.go`
+- `internal/dsc/configuration_content.go`
+- `internal/dsc/getdscaction_node.go`
+- `internal/dsc/pre_enrolment_approval_test.go`
+- `internal/store/approval_move.go`
+- `internal/store/approval_move_test.go`
+- `internal/store/configuration_in_use.go`
+- `internal/store/configuration_model_sync.go`
+- `internal/store/migrations/0011_v2_0_2_reencrypted_version.mssql.sql`
+- `internal/store/migrations/0011_v2_0_2_reencrypted_version.sqlite.sql`
+- `internal/store/migrations_runner.go`
+- `internal/store/reencrypted_version.go`
+- `doc/Audit.md`
+- `doc/dscpull/configuration-repo.md`
+- `doc/dscpull/security.md`
+- `doc/webui/storage.md`
 - `internal/store/configuration_nodes.go`
 - `internal/store/configuration_nodes_pre_enrolment_test.go`
 - `internal/store/pre_enrolment.go`
