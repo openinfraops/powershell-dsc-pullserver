@@ -8,6 +8,10 @@ Fixes for 2.0.1. This note is completed as the changes are merged in the branch 
 
 - **Breaking** (#146). `POST /api/v1/users/{id}/active` now returns `400` when the `active` query parameter is missing, empty, or unrecognized. Send `true` or `1` to activate, or `false` or `0` to deactivate. The words are case-insensitive. Success returns `204`. Attempting to deactivate the last active administrator returns `409`.
 - **Breaking** (#79). `GET /health` returns `503` when `status` is `degraded` or `unavailable`. It always returned `200`. The JSON has the same fields, but `db.error` is now a fixed text.
+- **Breaking** (#140). `PUT /api/v1/dsc/settings` no longer ends the global pause. A script that ends it must use `PUT /api/v1/rollout/pause` with `{"paused": false}`, where `paused` is now mandatory (`400` without it).
+- **Breaking.** `POST /api/v1/agents/preenroll` answers `409` when an active node already has this name. A script that pre-enrols its whole inventory at each run must accept this answer. To enrol another machine with the name, move the node to the trash first. The name is now stored without the spaces around it, and a name made of spaces only is refused with `400`.
+- `GET /api/v1/dsc/settings` and `GET /api/v1/rollout` answer `500` when the global pause cannot be read, instead of "not paused" (#140).
+- New DSC setting `reenroll_trashed_nodes`, off by default (#138). A `PUT` without it keeps its value.
 
 ## Upgrade
 
@@ -17,10 +21,7 @@ Fixes for 2.0.1. This note is completed as the changes are merged in the branch 
 
 **Check your scripts that call `POST /api/v1/users/{id}/active`** (#146). A script that left `active` out to deactivate an account must now send `active=0`. Without it, the server answers `400` and the account stays active. The console already sends the right value.
 
-- **Breaking** (#140). `PUT /api/v1/dsc/settings` no longer ends the global pause. A script that ends it must use `PUT /api/v1/rollout/pause` with `{"paused": false}`, where `paused` is now mandatory (`400` without it).
-- **Breaking.** `POST /api/v1/agents/preenroll` answers `409` when an active node already has this name. A script that pre-enrols its whole inventory at each run must accept this answer. To enrol another machine with the name, move the node to the trash first.
-- `GET /api/v1/dsc/settings` and `GET /api/v1/rollout` answer `500` when the global pause cannot be read, instead of "not paused" (#140).
-- New DSC setting `reenroll_trashed_nodes`, off by default (#138). A `PUT` without it keeps its value.
+**Check your scripts that end the global pause or pre-enrol nodes** (#140). See the breaking changes above.
 
 ## Changes
 
@@ -148,6 +149,7 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/store/reenroll_trashed_nodes.go`
 - `internal/routes/dsc_protocol_*_test.go`
 - `doc/dscpull/protocol-implementation.md`
+- `SECURITY.md`
 - `doc/dsc-protocol-spec/README.md`
 - `doc/dsc-protocol-spec/getconfiguration.md`
 - `CONTRIBUTING.md`
