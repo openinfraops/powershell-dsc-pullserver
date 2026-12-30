@@ -33,7 +33,8 @@ func checkPreEnrolmentAndActiveNode(t *testing.T, setup func(*testing.T) *sql.DB
 	}{
 		{"deny", "deny", "SRV01", "SRV01", false, 403, "live:TEMP-x=new live:" + oldID + "=old"},
 		{"deny, other case", "deny", "srv01", "SRV01", false, 403, "live:TEMP-x=new live:" + oldID + "=old"},
-		{"approval", "approval", "SRV01", "SRV01", false, 403, "live:TEMP-x=new live:" + oldID + "=old"},
+		// 200, but the node waits for the administrator and nothing changes.
+		{"approval", "approval", "SRV01", "SRV01", false, 200, "live:TEMP-x=new live:" + oldID + "=old"},
 		{"allow: the node comes back with its own tags", "allow", "SRV01", "SRV01", false, 200, "live:TEMP-x=new live:" + newID + "=old"},
 		{"old node in the trash", "deny", "SRV01", "SRV01", true, 200, "live:" + newID + "=new trash:" + oldID + "=old"},
 	} {

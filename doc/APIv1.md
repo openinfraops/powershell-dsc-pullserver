@@ -75,6 +75,7 @@ list is in [Release from the console only](dscpull/rollout.md#release-from-the-c
 |---|---|---|
 | `PUT /users/{id}`, `DELETE /users/{id}`, `POST /users/{id}/active` | It would remove the last active administrator | Give the role to another account first |
 | `POST /agents/preenroll`, `PUT /agents/{id}/tags`, `PUT /agents/bulk/tags` | The tag would match the rules of several rings | Send `confirm_overlap: true` |
+| `POST /agents/preenroll` | An active node already has this name (2.0.2) | Move the node to the trash first |
 | `PUT /groups/{id}`, `PUT /groups/rules/{ruleId}` | Nodes would move to another ring (`would_move` gives how many) | Send `confirm_change: true` |
 | `DELETE /groups/{id}` | Another ring depends on this one | Remove that dependency first |
 | `POST /rollout/gates/{id}/force` | A configuration was published at the same moment | Check the ring, then try again |
@@ -312,7 +313,8 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 ### POST `/api/v1/agents/preenroll`
 - **Admin only.** Pre-enroll an agent before its first registration, giving it a temporary `TEMP-*` id and optionally applying initial tags (e.g. `environment`) that the first configuration compile needs.
 - Request body: `{ "node_name": "...", "tags": [ { "key": "...", "value": "..." } ] }`.
-- When an active node already has this name, whatever the case, the pre-enrolment is stored but not compiled: the active node keeps its MOF (2.0.2).
+- `409` when an active node already has this name, whatever the case (2.0.2). Move the node to the trash first.
+- A pre-enrolment that an older version accepted for the name of an active node is not compiled, and is ignored when a machine registers: the [re-registration policy](dscpull/security.md#one-live-node-per-name) of the active node decides (2.0.2).
 - If a previous pre-enrolment of this node is in the trash, it is purged and the node starts again, with only the tags of the request and a new `internal_dsc_id` (2.0.1).
 - When the node had already registered and is in the trash, its next registration is refused, unless the setting `reenroll_trashed_nodes` is on (2.0.2). See [the re-registration policy](dscpull/security.md#a-node-in-the-trash-that-is-pre-enrolled-again).
 - The answer gives the temporary `agent_id` and the `internal_dsc_id` (2.0.1), which the node keeps after its registration.
