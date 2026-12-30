@@ -448,6 +448,8 @@ It generates a self-signed **RSA** certificate (`CN=dsc-secret-encryption`, Docu
 
 The private key is **never** placed on the command line. The compiler (`Compile-Configurations.ps1`) resolves the certificate from the thumbprint (`DSC_SECRET_CERT_THUMBPRINT`) or from the public certificate passed via `-PublicKeyPath`, and decrypts `[Encrypted]` values with `Unprotect-CmsMessage`.
 
+**Who can read the private key.** `init-secret-key` runs as an administrator, so only the administrators and `SYSTEM` can use the key. A server that runs with another account cannot decrypt the values: the compilation fails with "Keyset does not exist" ("Le jeu de clés n'existe pas"). Give this account a read access: open `certlm.msc`, *Personal* > *Certificates*, right-click `dsc-secret-encryption` > *All Tasks* > *Manage Private Keys*, then add the account with **Read** only. Do it again after each `init-secret-key`.
+
 **Encrypting a value.** Encrypt a secret with the public certificate and paste the resulting `[Encrypted]<...>` blob into the PSD1 (stored in git):
 
 ```sh

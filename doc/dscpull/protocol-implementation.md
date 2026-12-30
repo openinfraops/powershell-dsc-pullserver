@@ -37,7 +37,7 @@ For an operation that is not implemented (❌), the test proves that the server 
 
 Every implemented operation returns the **`ProtocolVersion: 2.0`** response header and responds with the status codes of the specification (e.g. `200`, `400`, `404`), with one difference:
 
-> **Deviation from the spec: `401` and `403`.** Only the registration answers `401`, when its signature is wrong. For the other operations, a certificate that is missing, or that is not the one of the node, gets `403`. An `AgentId` that is not known gets `403` too, not `404`: the server does not say which nodes exist.
+> **Deviation from the spec: `401` and `403`.** The registration answers `401` when its signature is wrong. For the other operations, a certificate that no node has gets `401`, and the certificate of another node gets `403`. A client without a certificate is refused during the TLS handshake. An `AgentId` that is not known gets `403` too, not `404`: the server does not say which nodes exist.
 
 ---
 

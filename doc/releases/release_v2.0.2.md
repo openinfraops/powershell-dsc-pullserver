@@ -88,7 +88,7 @@ The page [MS-DSCPM Protocol Implementation Status](../dscpull/protocol-implement
 
 - `GetConfiguration` 1.0 / 1.1 is refused; it is not served like 2.0;
 - the server does not read `ConfigurationId`, nor the request headers `AgentId` and `ConfigurationName`;
-- a wrong client certificate gets `403`, not `401`.
+- the certificate of another node gets `403`, not `401`. A certificate that no node has gets `401`.
 
 ### SQL Server: dates of the certificates with a French login
 
@@ -168,6 +168,8 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/store/reenroll_trashed_nodes.go`
 - `internal/routes/dsc_protocol_*_test.go`
 - `doc/dscpull/protocol-implementation.md`
+- `doc/dscpull/security.md`
+- `cmd/go-dsc-pull/dsc_certificate_test.go`
 - `SECURITY.md`
 - `doc/dsc-protocol-spec/README.md`
 - `doc/dsc-protocol-spec/getconfiguration.md`
@@ -181,15 +183,12 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/api/rollout_api.go`
 - `internal/routes/console_release_test.go`
 - `internal/store/rolloutstore.go`
-- `internal/dsc/trashed_reenrol.go`
 - `internal/dsc/trashed_reenrol_test.go`
 - `internal/routes/dsc_settings_trashed_test.go`
 - `internal/assets/templates/dsc_settings.tmpl`
 - `internal/assets/web/dsc_settings.js`
 - `frontend-tests/dsc_settings.test.js`
 - `doc/Audit.md`
-- `doc/dscpull/configuration-repo.md`
-- `doc/dscpull/security.md`
 - `doc/webui/storage.md`
 - `internal/store/configuration_nodes.go`
 - `internal/store/configuration_nodes_pre_enrolment_test.go`
