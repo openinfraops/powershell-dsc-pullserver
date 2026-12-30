@@ -1,6 +1,8 @@
 # Release v2.0.1
 
-Date: 2026-12-29
+Date: 2026-12-29 (not published)
+
+> **2.0.1 was not published.** All its changes are in [2.0.2](release_v2.0.2.md): install that version. Where this note says "2.0.1", read "2.0.2".
 
 Fixes for 2.0.0, mostly in the deployment rings, the modules and the SAML sign-in. It also adds a way
 to stop a synchronisation, an identifier of the nodes that never changes, and an option to release the
