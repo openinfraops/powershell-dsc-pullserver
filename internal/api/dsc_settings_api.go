@@ -17,7 +17,7 @@ import (
 // DscSettingsDTO is the JSON body exchanged with the admin API /api/v1/dsc/settings.
 //
 // The pointer fields from quarantine_enabled on (quarantine, mutable SAML NameID,
-// global pause, refresh batch, console only) keep their current value when a PUT omits
+// global pause, refresh batch, console only, trashed nodes) keep their current value when a PUT omits
 // them: a client that does not know a field must never reset it.
 type DscSettingsDTO struct {
 	CertificateRotationEnabled  bool    `json:"certificate_rotation_enabled"`
@@ -60,6 +60,9 @@ type DscSettingsDTO struct {
 	RolloutMembershipRefreshBatch *int `json:"rollout_membership_refresh_batch"`
 	// RolloutConsoleOnly refuses to release a ring with an API token (#103).
 	RolloutConsoleOnly *bool `json:"rollout_console_only"`
+	// ReenrollTrashedNodes lets a node in the trash that is pre-enrolled again register
+	// again (#138). It is refused when off.
+	ReenrollTrashedNodes *bool `json:"reenroll_trashed_nodes"`
 }
 
 // normalizePersistentRegex validates the "persistent" name rule. Returns the
@@ -117,6 +120,11 @@ func (f *dscSettingsFlow) handleGet() {
 		http.Error(f.w, "Failed to load DSC settings", http.StatusInternalServerError)
 		return
 	}
+	reenroll, err := store.ReenrollTrashedNodes(f.db)
+	if err != nil {
+		http.Error(f.w, "Failed to load DSC settings", http.StatusInternalServerError)
+		return
+	}
 	_ = json.NewEncoder(f.w).Encode(DscSettingsDTO{
 		CertificateRotationEnabled:    settings.CertificateRotationEnabled,
 		CertificateRenewalDays:        settings.CertificateRenewalDays,
@@ -138,6 +146,7 @@ func (f *dscSettingsFlow) handleGet() {
 		GroupDeploymentPaused:         config.Ptr(store.GroupDeploymentPaused(f.db)),
 		RolloutMembershipRefreshBatch: config.Ptr(store.RolloutMembershipRefreshBatch(f.db)),
 		RolloutConsoleOnly:            &consoleOnly,
+		ReenrollTrashedNodes:          &reenroll,
 	})
 }
 
@@ -170,6 +179,14 @@ func (f *dscSettingsFlow) handlePut() {
 		http.Error(f.w, "Failed to load current DSC settings", http.StatusInternalServerError)
 		return
 	}
+	wasReenroll, err := store.ReenrollTrashedNodes(f.db)
+	if err != nil {
+		http.Error(f.w, "Failed to load current DSC settings", http.StatusInternalServerError)
+		return
+	}
+	if req.ReenrollTrashedNodes == nil {
+		req.ReenrollTrashedNodes = &wasReenroll
+	}
 	if req.GroupDeploymentPaused == nil {
 		req.GroupDeploymentPaused = &wasPaused
 	}
@@ -189,24 +206,25 @@ func (f *dscSettingsFlow) handlePut() {
 	if !ok {
 		return
 	}
-	if !f.saveConsoleOnly(wasConsoleOnly, *req.RolloutConsoleOnly) {
+	if !f.saveSwitch("rollout_console_only", wasConsoleOnly, *req.RolloutConsoleOnly, store.SetRolloutConsoleOnly) ||
+		!f.saveSwitch("reenroll_trashed_nodes", wasReenroll, *req.ReenrollTrashedNodes, store.SetReenrollTrashedNodes) {
 		return
 	}
 	f.savePut(&req, current, wasPaused, regexVal, nonPersistRegexVal, enabling)
 }
 
-// saveConsoleOnly writes and audits the setting rollout_console_only when it changes. It
+// saveSwitch writes and audits a setting that is on or off when it changes. It
 // writes a response and returns false on an error.
-func (f *dscSettingsFlow) saveConsoleOnly(was, on bool) bool {
+func (f *dscSettingsFlow) saveSwitch(name string, was, on bool, set func(*sql.DB, bool) error) bool {
 	if was == on {
 		return true
 	}
-	if err := store.SetRolloutConsoleOnly(f.db, on); err != nil {
+	if err := set(f.db, on); err != nil {
 		http.Error(f.w, "Failed to save DSC settings", http.StatusInternalServerError)
 		return false
 	}
 	_ = store.InsertAudit(f.db, config.Current.Database.Driver, currentUserEmail(f.r, f.db), "settings.update", "dsc_settings",
-		fmt.Sprintf("rollout_console_only set to %v", on), auth.ClientIP(f.r, config.Current.WebUI.TrustedProxies))
+		fmt.Sprintf("%s set to %v", name, on), auth.ClientIP(f.r, config.Current.WebUI.TrustedProxies))
 	return true
 }
 

@@ -314,6 +314,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Request body: `{ "node_name": "...", "tags": [ { "key": "...", "value": "..." } ] }`.
 - When an active node already has this name, whatever the case, the pre-enrolment is stored but not compiled: the active node keeps its MOF (2.0.2).
 - If a previous pre-enrolment of this node is in the trash, it is purged and the node starts again, with only the tags of the request and a new `internal_dsc_id` (2.0.1).
+- When the node had already registered and is in the trash, its next registration is refused, unless the setting `reenroll_trashed_nodes` is on (2.0.2). See [the re-registration policy](dscpull/security.md#a-node-in-the-trash-that-is-pre-enrolled-again).
 - The answer gives the temporary `agent_id` and the `internal_dsc_id` (2.0.1), which the node keeps after its registration.
 - The tags supplied here are audited (actor, source IP, applied tags) with the `preenroll` action.
 - **Nodes cannot self-tag:** the DSC registration endpoint (`RegisterHandler`, `PUT /PSDSCPullServer.svc/{node}`) never parses or stores tags. Only admins, pre-enrollment, and token/policy rules can set tags.
@@ -531,7 +532,7 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 ### PUT `/api/v1/dsc/settings`
 - **Admin only.** Update the DSC settings.
 - Body: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "ephemeral_reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string, "non_persistent_name_regex": string, "drift_enabled": boolean|null, "drift_detection_interval_mins": int|null, "drift_transition_threshold": int|null, "drift_period_hours": int|null, "drift_alert_repeat_minutes": int|null, "drift_max_resources_per_report": int|null, "registration_validation_mode": string, "group_deployment_enabled": boolean }`.
-- Five more fields are accepted: `quarantine_enabled` (boolean), `saml_allow_mutable_nameid` (boolean), `group_deployment_paused` (boolean), `rollout_membership_refresh_batch` (integer) and `rollout_console_only` (boolean, 2.0.1). **When one of them is absent from the body, its current value is kept** (2.0.0-rc3), so a client that does not know them cannot turn quarantine off or lift the global pause by saving other settings. `rollout_membership_refresh_batch` is still accepted, but has no effect since 2.0.2.
+- Six more fields are accepted: `quarantine_enabled` (boolean), `saml_allow_mutable_nameid` (boolean), `group_deployment_paused` (boolean), `rollout_membership_refresh_batch` (integer), `rollout_console_only` (boolean, 2.0.1) and `reenroll_trashed_nodes` (boolean, 2.0.2). **When one of them is absent from the body, its current value is kept** (2.0.0-rc3), so a client that does not know them cannot turn quarantine off or lift the global pause by saving other settings. `rollout_membership_refresh_batch` is still accepted, but has no effect since 2.0.2.
 - `certificate_renewal_days` must be `> 0` (otherwise `400`).
 - `reregistration_mode` and `ephemeral_reregistration_mode` must each be one of `deny`, `approval`, `proof`, `window`, `allow` (otherwise `400`).
 - `registration_validation_mode` must be one of `lax`, `strict` (otherwise `400`).

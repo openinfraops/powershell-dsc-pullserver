@@ -45,6 +45,7 @@ $(function() {
             group_deployment_enabled: !!c.group_deployment_enabled,
             quarantine_enabled: !!c.quarantine_enabled,
             rollout_console_only: !!c.rollout_console_only,
+            reenroll_trashed_nodes: !!c.reenroll_trashed_nodes,
             default_persistent: !!c.default_persistent,
             persistent_name_regex: c.persistent_name_regex || '',
             non_persistent_name_regex: c.non_persistent_name_regex || '',
@@ -68,6 +69,7 @@ $(function() {
                 $('#quarantine_enabled').prop('checked', cfg.quarantine_enabled);
                 loadedQuarantine = cfg.quarantine_enabled;
                 $('#rollout_console_only').prop('checked', cfg.rollout_console_only);
+                $('#reenroll_trashed_nodes').prop('checked', cfg.reenroll_trashed_nodes);
                 $('#certificate_rotation_enabled').prop('checked', cfg.certificate_rotation_enabled);
                 $('#certificate_renewal_days').val(cfg.certificate_renewal_days);
                 $('#default_persistent').prop('checked', cfg.default_persistent);
@@ -103,6 +105,7 @@ $(function() {
             group_deployment_enabled: $('#group_deployment_enabled').prop('checked'),
             quarantine_enabled: $('#quarantine_enabled').prop('checked'),
             rollout_console_only: $('#rollout_console_only').prop('checked'),
+            reenroll_trashed_nodes: $('#reenroll_trashed_nodes').prop('checked'),
             default_persistent: $('#default_persistent').prop('checked'),
             persistent_name_regex: $('#persistent_name_regex').val().trim(),
             non_persistent_name_regex: $('#non_persistent_name_regex').val().trim()

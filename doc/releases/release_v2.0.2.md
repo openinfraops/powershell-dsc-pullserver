@@ -17,7 +17,18 @@ Fixes for 2.0.1. This note is completed as the changes are merged in the branch 
 
 **Check your scripts that call `POST /api/v1/users/{id}/active`** (#146). A script that left `active` out to deactivate an account must now send `active=0`. Without it, the server answers `400` and the account stays active. The console already sends the right value.
 
+- New DSC setting `reenroll_trashed_nodes`, off by default (#138). A `PUT` without it keeps its value.
+
 ## Changes
+
+### A node in the trash that is pre-enrolled again
+
+A node was deleted, then pre-enrolled again, for example by `terraform destroy` then `apply`. The machine registered with the `agent_id` that it kept: the server answered `200`, but the node stayed in the trash and its pre-enrolment waited forever. The new setting **Enrol again a node of the trash that is pre-enrolled**, on the page DSC Settings, decides (#138):
+
+- **off** (default): the registration is refused with `403`, and the reason is in the audit and in the log;
+- **on**: the node starts again with the tags of its new pre-enrolment. The re-registration policy still applies to another certificate.
+
+See [Security](../dscpull/security.md#a-node-in-the-trash-that-is-pre-enrolled-again). Migration `0012_v2_0_2_reenroll_trashed` adds the setting.
 
 ### Health of the server
 
@@ -117,6 +128,16 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/store/migrations/0011_v2_0_2_reencrypted_version.sqlite.sql`
 - `internal/store/migrations_runner.go`
 - `internal/store/reencrypted_version.go`
+- `internal/store/migrations/0012_v2_0_2_reenroll_trashed.mssql.sql`
+- `internal/store/migrations/0012_v2_0_2_reenroll_trashed.sqlite.sql`
+- `internal/store/reenroll_trashed_nodes.go`
+- `internal/dsc/trashed_reenrol.go`
+- `internal/dsc/trashed_reenrol_test.go`
+- `internal/routes/dsc_settings_trashed_test.go`
+- `internal/assets/templates/dsc_settings.tmpl`
+- `internal/assets/web/dsc_settings.js`
+- `frontend-tests/dsc_settings.test.js`
+- `doc/Integrations.md`
 - `doc/Audit.md`
 - `doc/dscpull/configuration-repo.md`
 - `doc/dscpull/security.md`

@@ -131,7 +131,7 @@ The gate runs in `RegisterHandler`, **before** the upsert, and reads the node's 
 The following are **never** gated (they pass through and behave as before):
 
 - a **new** enrollment (first registration of an unknown `agent_id`) under a name that no live node holds;
-- a **`TEMP-*` migration**: a new `agent_id` that registers under a pre-enrolled name. An **existing** `agent_id` is always gated, whatever name it presents;
+- a **`TEMP-*` migration**: a new `agent_id` that registers under a pre-enrolled name. An **existing** `agent_id` is always gated, whatever name it presents, also when it is in the trash;
 
 An **existing** `agent_id` that registers with an **empty node name** is always refused, whatever the mode.
 
@@ -143,6 +143,19 @@ A registration under the name of a live node (compared without case) claims the 
 - an **existing** node that presents the name of another one is refused with `403`.
 
 With the default `deny`, a reinstalled persistent server is refused until an administrator opens a window (`window` mode), uses `approval`, pre-enrolls the name, or moves the old node to the trash.
+
+### A node in the trash that is pre-enrolled again
+
+A machine keeps its `agent_id`. When its node is in the trash and its name is pre-enrolled again, for example by `terraform destroy` then `apply`, the setting `reenroll_trashed_nodes` decides (2.0.2, off by default, on the page DSC Settings):
+
+- **off**: the registration is refused with `403`. Restore or purge the node, or turn the setting on;
+- **on**: the node leaves the trash and starts again, with the tags of its new pre-enrolment only. Its former reports, tags and forced ring are deleted.
+
+The re-registration policy still applies. With `deny`, `approval` or `proof`, only the certificate that the node had is accepted: nobody can approve a node of the trash. With `window`, it is refused. The registration is also refused when another active node has the name, or when the pre-enrolment is for another name than the one of the node.
+
+Each refusal is audited (`agent.reregistration`), with its reason. Before 2.0.2, the server answered `200` and the node stayed in the trash.
+
+A node in the trash that nobody pre-enrolled stays there.
 
 ### Modes
 
