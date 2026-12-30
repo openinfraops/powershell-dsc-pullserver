@@ -15,12 +15,18 @@ import (
 // the trash. The node kept this id: without a decision, it would register in the trash and
 // be served nothing (#138). It writes a response and returns false on a database error.
 func (f *registerFlow) findTrashedPreEnrolment(tempAgentID string, tempErr error) bool {
+	unreadable := tempErr != nil && !errors.Is(tempErr, sql.ErrNoRows) && !errors.Is(tempErr, store.ErrPreEnrolmentIgnored)
 	if f.isNewNode {
-		return true
+		if unreadable {
+			// Without its pre-enrolment, the node would register without its tags, for good.
+			logs.Errorf("[REGISTER] Error looking for the pre-enrolment of agentId=%q: %v", f.agentId, tempErr)
+			http.Error(f.w, "Internal server error", http.StatusInternalServerError)
+		}
+		return !unreadable
 	}
 	name := ""
 	trashed, err := store.QueryOptional(f.database.QueryRow(`SELECT COALESCE(node_name, '') FROM agents WHERE agent_id = ? AND deleted_at IS NOT NULL`, f.agentId), &name)
-	if err == nil && trashed && tempErr != nil && !errors.Is(tempErr, sql.ErrNoRows) && !errors.Is(tempErr, store.ErrPreEnrolmentIgnored) {
+	if err == nil && trashed && unreadable {
 		err = tempErr
 	}
 	if err != nil {
