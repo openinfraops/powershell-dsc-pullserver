@@ -45,7 +45,7 @@ The API is versioned by its URL prefix (`/api/v1/`) — see [API versioning](#ap
 
 | DSC Pull Server | Provider version | API prefix | Compatibility |
 | --- | --- | --- | --- |
-| **v2.0.x** (current: v2.0.1) | **v0.1.0** (planned, not yet released) | `/api/v1` | Compatible (see below) |
+| **v2.0.x** (current: v2.0.2) | **v0.1.0** (planned, not yet released) | `/api/v1` | Compatible (see below) |
 
 > **Provider status.** The Terraform provider (`openinfraops/terraform-provider-dscpull`) is still in development: it currently has **no tagged release**. The mapping above references its intended `v0.1.0`. Once the provider is released, this table is the place to pin the tested server ↔ provider pair, and to record any API change that required a coordinated provider update.
 
