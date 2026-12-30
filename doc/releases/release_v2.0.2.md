@@ -54,7 +54,7 @@ A pre-enrolment could wait with the name of a node that is already active, for e
 
 ### Pre-enrolment that cannot be read
 
-When the database failed while the server looked for the pre-enrolment of a new node, the node was accepted without its tags. The server now answers `500`, and the node tries again at its next run.
+When the database failed while the server looked for the pre-enrolment of a new node, the node was accepted without its tags. The server now answers `500` and stores nothing, so the next registration of the node finds its pre-enrolment.
 
 ### Credentials of a pre-enrolled node
 
@@ -137,6 +137,7 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/dsc/pre_enrolment_compile_test.go`
 - `internal/dsc/pre_enrolment_register_test.go`
 - `internal/dsc/pre_enrolment_error_test.go`
+- `internal/dsc/pre_enrolment_unreadable_test.go`
 - `internal/dsc/trashed_reenrol.go`
 - `internal/dsc/register.go`
 - `internal/dsc/certificate_reencrypt.go`
