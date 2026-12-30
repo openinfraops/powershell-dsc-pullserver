@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
@@ -63,7 +64,8 @@ type registerFlow struct {
 	certDER                string
 	tempAgentId            string
 	tempQueryErr           error
-	trashedPreEnrolment    string // pre-enrolment that waits for this node, which is in the trash
+	fromTrash              bool   // the node is in the trash, and its name is pre-enrolled again
+	trashedPreEnrolment    string // the pre-enrolment that waits for it, "" when another node is active
 	trashedName            string // name of the node in the trash
 	isNewNode              bool
 	newNodePersistent      bool
@@ -226,6 +228,9 @@ func (f *registerFlow) resolveRegistration() bool {
 	if !f.findTrashedPreEnrolment(tempAgentId, err) {
 		return false
 	}
+	if errors.Is(err, store.ErrPreEnrolmentIgnored) && f.isNewNode {
+		logs.Warnf("[REGISTER] agent_id=%s node_name=%s: the pre-enrolment of this name is ignored, because another node is active with it. The re-registration policy decides", f.agentId, logs.SanitizeLogMessage(f.nodeName))
+	}
 	if !f.isNewNode {
 		// A pre-enrolled entry waits for a node that is not known yet, or that is in the
 		// trash (see reenrolFromTrash).
@@ -275,7 +280,7 @@ func (f *registerFlow) validateRegistration() bool {
 // ephemeral merge target. It writes a response and returns false when the
 // registration is rejected by policy.
 func (f *registerFlow) applyReregistrationPolicy() bool {
-	if f.trashedPreEnrolment != "" {
+	if f.fromTrash {
 		return f.reenrolFromTrash()
 	}
 	// Re-registration policy: the verdict is computed BEFORE the upsert to

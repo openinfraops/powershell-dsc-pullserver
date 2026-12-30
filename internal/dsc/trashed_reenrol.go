@@ -20,7 +20,7 @@ func (f *registerFlow) findTrashedPreEnrolment(tempAgentID string, tempErr error
 	}
 	name := ""
 	trashed, err := store.QueryOptional(f.database.QueryRow(`SELECT COALESCE(node_name, '') FROM agents WHERE agent_id = ? AND deleted_at IS NOT NULL`, f.agentId), &name)
-	if err == nil && trashed && tempErr != nil && !errors.Is(tempErr, sql.ErrNoRows) {
+	if err == nil && trashed && tempErr != nil && !errors.Is(tempErr, sql.ErrNoRows) && !errors.Is(tempErr, store.ErrPreEnrolmentIgnored) {
 		err = tempErr
 	}
 	if err != nil {
@@ -28,8 +28,8 @@ func (f *registerFlow) findTrashedPreEnrolment(tempAgentID string, tempErr error
 		http.Error(f.w, "Internal server error", http.StatusInternalServerError)
 		return false
 	}
-	if trashed && tempErr == nil {
-		f.trashedPreEnrolment, f.trashedName = tempAgentID, name
+	if trashed && !errors.Is(tempErr, sql.ErrNoRows) {
+		f.fromTrash, f.trashedPreEnrolment, f.trashedName = true, tempAgentID, name
 	}
 	return true
 }

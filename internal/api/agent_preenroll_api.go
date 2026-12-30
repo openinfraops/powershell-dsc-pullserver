@@ -38,6 +38,27 @@ func purgeTrashedPreEnrollment(w http.ResponseWriter, r *http.Request, database 
 	return true
 }
 
+// preEnrolTag is a tag given with a pre-enrolment.
+type preEnrolTag struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// refusePreEnrolmentOfActiveNode refuses the name of a node that is active: a machine that
+// registers with the pre-enrolment would take its place. It writes a response and returns
+// true when the request must stop.
+func refusePreEnrolmentOfActiveNode(w http.ResponseWriter, r *http.Request, database *sql.DB, nodeName string) bool {
+	active, err := store.HasActiveNode(database, nodeName)
+	if err != nil {
+		internalError(w, r, "pre-enrolment: look for an active node", err)
+		return true
+	}
+	if active {
+		http.Error(w, "An active node already has this name. To enrol another machine with it, move the node to the trash first.", http.StatusConflict)
+	}
+	return active
+}
+
 // PreEnrollAgentHandler allows pre-registration of an agent with only NodeName
 func PreEnrollAgentHandler(dbConn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -55,15 +76,16 @@ func PreEnrollAgentHandler(dbConn *sql.DB) http.HandlerFunc {
 			return
 		}
 		var req struct {
-			NodeName       string `json:"node_name"`
-			ConfirmOverlap bool   `json:"confirm_overlap"`
-			Tags           []struct {
-				Key   string `json:"key"`
-				Value string `json:"value"`
-			} `json:"tags"`
+			NodeName       string        `json:"node_name"`
+			ConfirmOverlap bool          `json:"confirm_overlap"`
+			Tags           []preEnrolTag `json:"tags"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.NodeName == "" {
+		err := json.NewDecoder(r.Body).Decode(&req)
+		if req.NodeName = strings.TrimSpace(req.NodeName); err != nil || req.NodeName == "" {
 			http.Error(w, "Invalid or missing node_name", http.StatusBadRequest)
+			return
+		}
+		if refusePreEnrolmentOfActiveNode(w, r, database, req.NodeName) {
 			return
 		}
 		// SEC2/F31 — a pre-enrollment whose tags make the node match rules of two
@@ -87,8 +109,6 @@ func PreEnrollAgentHandler(dbConn *sql.DB) http.HandlerFunc {
 		if !purgeTrashedPreEnrollment(w, r, database, tempAgentId, req.NodeName) {
 			return
 		}
-
-		var err error
 
 		// Insert agent (ignore if already exists), compatible SQLite/MSSQL
 		driver := config.Current.Database.Driver

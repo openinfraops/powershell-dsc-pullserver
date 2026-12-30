@@ -18,6 +18,7 @@ Fixes for 2.0.1. This note is completed as the changes are merged in the branch 
 **Check your scripts that call `POST /api/v1/users/{id}/active`** (#146). A script that left `active` out to deactivate an account must now send `active=0`. Without it, the server answers `400` and the account stays active. The console already sends the right value.
 
 - **Breaking** (#140). `PUT /api/v1/dsc/settings` no longer ends the global pause. A script that ends it must use `PUT /api/v1/rollout/pause` with `{"paused": false}`, where `paused` is now mandatory (`400` without it).
+- **Breaking.** `POST /api/v1/agents/preenroll` answers `409` when an active node already has this name. A script that pre-enrols its whole inventory at each run must accept this answer. To enrol another machine with the name, move the node to the trash first.
 - `GET /api/v1/dsc/settings` and `GET /api/v1/rollout` answer `500` when the global pause cannot be read, instead of "not paused" (#140).
 - New DSC setting `reenroll_trashed_nodes`, off by default (#138). A `PUT` without it keeps its value.
 
@@ -46,7 +47,9 @@ Previously, an omitted or mistyped `active` value could deactivate a user and en
 
 ### Pre-enrolment with the name of an active node
 
-A pre-enrolment could wait with the name of a node that is already active, for example when a script pre-enrols its whole inventory at each run. Both were compiled under the same name, and the active node could get the MOF of the pre-enrolment, without its credentials. On Linux, two names that differ by case stopped the whole import. Now only the active node is compiled, in a complete synchronisation and when the pre-enrolment is created or gets other tags. A complete synchronisation says it in one line of the log, with the number of pre-enrolments left out and the first names (#139).
+**Security.** The name of an active node can no longer be pre-enrolled: the API and the console refuse it. A pre-enrolment that is already stored with such a name is ignored when a machine registers, and the re-registration policy of the active node decides. Before, this machine was accepted whatever the policy. **Check your pre-enrolments before the update**: delete those that have the name of an active node.
+
+A pre-enrolment could wait with the name of a node that is already active, for example when a script pre-enrols its whole inventory at each run. Both were compiled under the same name, and the active node could get the MOF of the pre-enrolment, without its credentials. On Linux, two names that differ by case stopped the whole import. Now only the active node is compiled. A complete synchronisation says it in one line of the log, with the number of pre-enrolments left out and the first names (#139).
 
 ### Credentials of a pre-enrolled node
 
@@ -137,6 +140,11 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/store/migrations/0012_v2_0_2_reenroll_trashed.mssql.sql`
 - `internal/store/migrations/0012_v2_0_2_reenroll_trashed.sqlite.sql`
 - `internal/store/reenroll_trashed_nodes.go`
+- `internal/store/pre_enrolment.go`
+- `internal/api/agent_preenroll_api.go`
+- `internal/api/agent_preenroll_active_test.go`
+- `internal/dsc/pre_enrolment_active_test.go`
+- `doc/dscpull/registration.md`
 - `internal/api/dsc_settings_pause_test.go`
 - `internal/api/rollout_api.go`
 - `internal/routes/console_release_test.go`
@@ -147,14 +155,12 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/assets/templates/dsc_settings.tmpl`
 - `internal/assets/web/dsc_settings.js`
 - `frontend-tests/dsc_settings.test.js`
-- `doc/Integrations.md`
 - `doc/Audit.md`
 - `doc/dscpull/configuration-repo.md`
 - `doc/dscpull/security.md`
 - `doc/webui/storage.md`
 - `internal/store/configuration_nodes.go`
 - `internal/store/configuration_nodes_pre_enrolment_test.go`
-- `internal/store/pre_enrolment.go`
 - `internal/testutil/mssql.go`
 - `internal/testutil/testutil.go`
 - `internal/api/health_api.go`

@@ -131,7 +131,7 @@ The gate runs in `RegisterHandler`, **before** the upsert, and reads the node's 
 The following are **never** gated (they pass through and behave as before):
 
 - a **new** enrollment (first registration of an unknown `agent_id`) under a name that no live node holds;
-- a **`TEMP-*` migration**: a new `agent_id` that registers under a pre-enrolled name. An **existing** `agent_id` is always gated, whatever name it presents, also when it is in the trash;
+- a **`TEMP-*` migration**: a new `agent_id` that registers under a pre-enrolled name that no active node has. An **existing** `agent_id` is always gated, whatever name it presents, also when it is in the trash;
 
 An **existing** `agent_id` that registers with an **empty node name** is always refused, whatever the mode.
 
@@ -142,7 +142,9 @@ A registration under the name of a live node (compared without case) claims the 
 - a **new** `agent_id` replaces the node when the policy accepts it. Tags, ring, maintenance, configurations and the persistent flag are kept. This is how a reinstalled server comes back;
 - an **existing** node that presents the name of another one is refused with `403`.
 
-With the default `deny`, a reinstalled persistent server is refused until an administrator opens a window (`window` mode), uses `approval`, pre-enrolls the name, or moves the old node to the trash.
+With the default `deny`, a reinstalled persistent server is refused until an administrator opens a window (`window` mode), uses `approval`, or moves the old node to the trash.
+
+The name of an active node cannot be pre-enrolled (`409`, 2.0.2). To replace a machine, move its node to the trash, then pre-enrol the name. A pre-enrolment can still have the name of an active node: an older version accepted it, or the node was restored from the trash. It is then ignored when a machine registers, and the policy of the active node decides.
 
 ### A node in the trash that is pre-enrolled again
 

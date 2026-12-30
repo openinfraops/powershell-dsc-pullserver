@@ -57,6 +57,10 @@ The provider is built around an **immutable node identity**, `internal_dsc_id`, 
 - It stays the same when a pre-enrolled node registers, and when a node registers again under the same name with another `agent_id`. A node that is purged, then enrolled again, gets a new one.
 - The nodes that existed before the update got theirs during the migration.
 
+### A name that already exists
+
+`POST /api/v1/agents/preenroll` answers `409` when an active node already has the name (2.0.2). A script that pre-enrols a whole inventory at each run can go on after this answer: the node is already there. To change its tags, use `PUT /api/v1/agents/{id}/tags`.
+
 ### Destroy, then create the same node
 
 `DELETE /api/v1/agents/{id}` moves the node to the trash, and the machine keeps its `agent_id`. When the node is pre-enrolled again, its next registration is refused with `403`, unless the setting `reenroll_trashed_nodes` is on (2.0.2). Turn it on for `terraform destroy` then `apply`: the node starts again with the tags of the new pre-enrolment and its new `internal_dsc_id`. See [A node in the trash that is pre-enrolled again](dscpull/security.md#a-node-in-the-trash-that-is-pre-enrolled-again).
