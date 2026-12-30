@@ -9,9 +9,10 @@ import (
 )
 
 // ringMemberDigest is what an approval records of a node: its configuration and the
-// checksum of its MOF, hashed.
+// checksum of its MOF, hashed. The case of the name does not count: a node registers as
+// NEW01 with a MOF compiled as new01.
 func ringMemberDigest(configName, checksum string) string {
-	h := sha256.Sum256([]byte(configName + ":" + checksum))
+	h := sha256.Sum256([]byte(strings.ToLower(configName) + ":" + checksum))
 	return strings.ToUpper(hex.EncodeToString(h[:]))[:32]
 }
 
