@@ -63,6 +63,8 @@ type registerFlow struct {
 	certDER                string
 	tempAgentId            string
 	tempQueryErr           error
+	trashedPreEnrolment    string // pre-enrolment that waits for this node, which is in the trash
+	trashedName            string // name of the node in the trash
 	isNewNode              bool
 	newNodePersistent      bool
 	defaultPersistent      bool
@@ -221,8 +223,12 @@ func (f *registerFlow) resolveRegistration() bool {
 
 	// Check whether NodeName exists with a TEMP AgentId
 	tempAgentId, err := store.FindPreEnrolment(f.database, f.nodeName)
+	if !f.findTrashedPreEnrolment(tempAgentId, err) {
+		return false
+	}
 	if !f.isNewNode {
-		// A pre-enrolled entry waits for a node that is not known yet.
+		// A pre-enrolled entry waits for a node that is not known yet, or that is in the
+		// trash (see reenrolFromTrash).
 		tempAgentId = ""
 	}
 	f.tempAgentId = tempAgentId
@@ -269,6 +275,9 @@ func (f *registerFlow) validateRegistration() bool {
 // ephemeral merge target. It writes a response and returns false when the
 // registration is rejected by policy.
 func (f *registerFlow) applyReregistrationPolicy() bool {
+	if f.trashedPreEnrolment != "" {
+		return f.reenrolFromTrash()
+	}
 	// Re-registration policy: the verdict is computed BEFORE the upsert to
 	// read the old thumbprint in its pre-modification state. A rejection stops
 	// the registration; a move to 'pending_reregistration' blocks serving the
@@ -778,6 +787,14 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 	preEnrolled := store.IsPreEnrolment(oldAgentID)
 	approved := ""
 	if preEnrolled {
+		// The node was in the trash, and starts again (reenrolFromTrash).
+		purged, err := store.PurgeTrashedAgentTx(tx, newAgentID)
+		if err != nil {
+			return fmt.Errorf("purge %s from the trash: %w", newAgentID, err)
+		}
+		if purged {
+			logs.Infof("[REREGISTRATION] agent_id=%s node_name=%s leaves the trash and starts again with its new pre-enrolment", newAgentID, nodeName)
+		}
 		approved = store.RingMemberDigestTx(tx, oldAgentID)
 	}
 	carried := []string{"maintenance", "maintenance_reason", "maintenance_since", "effective_group_id", "quarantined", "internal_dsc_id"}
@@ -787,7 +804,7 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 	} else if *persistent {
 		persistentVal = 1
 	}
-	// A plain INSERT: the new id must not belong to a node yet.
+	// A plain INSERT: the new id must not belong to a node any more.
 	if driver == "sqlite" {
 		_, err = tx.Exec(`INSERT INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, persistent, state, config_apply_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
 			newAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal, "pending_apply")
