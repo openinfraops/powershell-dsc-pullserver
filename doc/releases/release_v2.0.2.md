@@ -64,9 +64,9 @@ A new certificate encrypts a version again, it does not publish one (#118).
 - **The ring is closed**, frozen, paused or waits for an approval: the node now gets the version that it already runs, encrypted for its new certificate. Before, it kept a MOF that it could not read any more. It gets the target when the ring opens. The other nodes get nothing.
 - **The ring was approved**: the new certificate of a node no longer cancels the approval.
 
-This needs a version that comes from the configuration repository, with a known commit and the same content. In the other cases, the node waits for its ring as before, and the log says why. See [Configuration repository](../dscpull/configuration-repo.md#a-new-certificate-while-the-ring-is-closed).
+This needs a version that comes from the configuration repository, whose target has the same known commit and the same content, or whose commit can be compiled again. In the other cases, the node waits for its ring as before, and the log says why. See [Configuration repository](../dscpull/configuration-repo.md#a-new-certificate-while-the-ring-is-closed).
 
-Known limits: a forced opening still ends when a node changes its certificate, and a ring that depends on this one can close until the node has reported its new MOF.
+Known limits: a forced opening still ends when a node changes its certificate, and a ring that depends on this one can close until the node has reported its new MOF. A tag that only changes a password, in the same commit, is not seen as a change: see the same page.
 
 **Migration** `0011_v2_0_2_reencrypted_version` adds three columns to `agents`.
 
@@ -132,6 +132,9 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/dsc/register.go`
 - `internal/dsc/certificate_reencrypt.go`
 - `internal/dsc/certificate_reencrypt_test.go`
+- `internal/dsc/certificate_reencrypt_gate_test.go`
+- `internal/store/approval_carry_test.go`
+- `doc/dscpull/configuration-repo.md`
 - `internal/dsc/configuration_content.go`
 - `internal/dsc/getdscaction_node.go`
 - `internal/dsc/pre_enrolment_approval_test.go`

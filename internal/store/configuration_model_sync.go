@@ -76,7 +76,8 @@ func importCompiled(database *sql.DB, compiled []service.CompiledConfiguration, 
 			return 0, err
 		}
 		contentChanged := err == sql.ErrNoRows || !sameCompiledMOF(existingMof, config.Data)
-		if contentChanged && (existingCommit == "" || !sameMOFButCredentials(existingMof, config.Data)) {
+		// Another commit can change a password, which the comparison cannot see.
+		if contentChanged && (existingCommit == "" || existingCommit != config.Commit || !sameMOFButCredentials(existingMof, config.Data)) {
 			sameVersion = false
 		}
 		if contentChanged {
