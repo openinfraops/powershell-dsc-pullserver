@@ -272,6 +272,51 @@ func checkRenewedCertificate(t *testing.T, setup func(*testing.T) *sql.DB) {
 		l.wantVersion("renewed node", l.renewed, renewedID, v2old, v2new)
 	})
 
+	// The node was in the trash when c3 was imported: its target is still the one of c2, but
+	// c3 is what a compilation gives now, with another password.
+	t.Run("the imported commit is newer than the target", func(t *testing.T) {
+		l := newRenewalLab(t, setup)
+		l.runs(renewedID, v2old)
+		if err := store.FreezeGroupGate(l.db, l.driver, l.ring, "admin", "stop"); err != nil {
+			t.Fatal(err)
+		}
+		if err := (store.ImportedCommitMarker{DB: l.db}).Set("c3"); err != nil {
+			t.Fatal(err)
+		}
+		l.compiled["c3"] = secretMof("v2", "another password, new")
+		l.renew()
+		l.wantVersion("renewed node", l.renewed, renewedID, v2old, v2new)
+	})
+
+	t.Run("up to date, and the content changed", func(t *testing.T) {
+		l := newRenewalLab(t, setup)
+		l.runs(renewedID, v2old)
+		if err := store.FreezeGroupGate(l.db, l.driver, l.ring, "admin", "stop"); err != nil {
+			t.Fatal(err)
+		}
+		l.compiled["c2"] = secretMof("v2 with a tag", "new")
+		l.renew()
+		l.wantVersion("renewed node", l.renewed, renewedID, v2old, "")
+	})
+
+	t.Run("no longer valid", func(t *testing.T) {
+		l := newRenewalLab(t, setup)
+		l.renew()
+		s := store.NewNodeStore(l.db, l.driver)
+		given := func(step string, want bool) {
+			t.Helper()
+			mof, _, err := s.ReencryptedMof(renewedID, "srv01")
+			if err != nil || (mof != nil) != want {
+				t.Errorf("%s: given = %v (%v), want %v", step, mof != nil, err, want)
+			}
+		}
+		given("reference", true)
+		testutil.MustExec(t, l.db, `UPDATE agents SET deleted_at = ? WHERE agent_id = ?`, store.NowValue(l.driver), renewedID)
+		given("node in the trash", false)
+		testutil.MustExec(t, l.db, `UPDATE agents SET deleted_at = NULL, certificate_thumbprint = 'another' WHERE agent_id = ?`, renewedID)
+		given("another certificate", false)
+	})
+
 	t.Run("only the password changes in the target", func(t *testing.T) {
 		l := newRenewalLab(t, setup)
 		mof := secretMof("v1", "another password")

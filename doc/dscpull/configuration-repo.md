@@ -127,6 +127,11 @@ The node waits for its ring, as before, and the log says why, when:
   registers with another `AgentId`;
 - the compilation fails. It is not started again by itself.
 
+The content is compared without the encrypted credentials, which the server cannot read. This is
+why the commit must be the same: another one can change a password only. The tags of the node are
+not compared. If you change a tag that only selects another password, the renewal of the
+certificate can deliver this password while the ring is closed.
+
 A node in maintenance, in quarantine, or whose registration waits for an approval gets nothing
 more than before. When a node has several configurations, only the one that the rings follow is
 concerned.

@@ -52,16 +52,20 @@ func GetRunningVersion(database *sql.DB, agentID string) (v RunningVersion, foun
 // true with nothing to do when the MOF did not change.
 func AllowTargetAsRunning(database *sql.DB, agentID string, running RunningVersion, thumbprint string) (bool, error) {
 	var mof, previous []byte
-	var checksum, replaced string
-	found, err := QueryOptional(database.QueryRow(`SELECT c.mof_file, COALESCE(c.mof_sha256, ''), p.mof_file, COALESCE(p.mof_sha256, '')
-		FROM configuration_model c LEFT JOIN configuration_model p ON p.id = c.previous_id WHERE LOWER(c.name) = ?`, running.ConfigName), &mof, &checksum, &previous, &replaced)
+	var checksum, commit, replaced string
+	found, err := QueryOptional(database.QueryRow(`SELECT c.mof_file, COALESCE(c.mof_sha256, ''), COALESCE(c.source_commit, ''), p.mof_file, COALESCE(p.mof_sha256, '')
+		FROM configuration_model c LEFT JOIN configuration_model p ON p.id = c.previous_id WHERE LOWER(c.name) = ?`, running.ConfigName), &mof, &checksum, &commit, &previous, &replaced)
 	if err != nil || !found {
 		return false, err
 	}
 	if strings.EqualFold(checksum, running.Checksum) {
 		return true, nil // no credential
 	}
-	// Published right after the version that the node runs, so from the same commit.
+	// Two commits can give the same content with another password: a node that was in the
+	// trash during an import has a target older than the imported commit.
+	if running.Commit == "" || commit != running.Commit {
+		return false, nil
+	}
 	if !strings.EqualFold(replaced, running.Checksum) || !sameMOFButCredentials(previous, mof) {
 		return false, nil
 	}
