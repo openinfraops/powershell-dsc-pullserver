@@ -217,8 +217,9 @@ func checkDecisionOlderThanAChange(t *testing.T, db *sql.DB, driver string) {
 			t.Fatal(err)
 		}
 	}
-	defer func() { afterFleetSnapshot = func() {} }()
-	if _, err := RunRolloutMonitor(db, driver); err != nil {
+	_, err := RunRolloutMonitor(db, driver)
+	afterFleetSnapshot = func() {} // before the pull, which starts another pass
+	if err != nil {
 		t.Fatal(err)
 	}
 	decision, err := PullGateDecisionRefreshed(db, "a1")
