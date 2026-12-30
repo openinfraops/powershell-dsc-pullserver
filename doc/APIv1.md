@@ -532,7 +532,7 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 ### PUT `/api/v1/dsc/settings`
 - **Admin only.** Update the DSC settings.
 - Body: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "ephemeral_reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string, "non_persistent_name_regex": string, "drift_enabled": boolean|null, "drift_detection_interval_mins": int|null, "drift_transition_threshold": int|null, "drift_period_hours": int|null, "drift_alert_repeat_minutes": int|null, "drift_max_resources_per_report": int|null, "registration_validation_mode": string, "group_deployment_enabled": boolean }`.
-- Six more fields are accepted: `quarantine_enabled` (boolean), `saml_allow_mutable_nameid` (boolean), `group_deployment_paused` (boolean), `rollout_membership_refresh_batch` (integer), `rollout_console_only` (boolean, 2.0.1) and `reenroll_trashed_nodes` (boolean, 2.0.2). **When one of them is absent from the body, its current value is kept** (2.0.0-rc3), so a client that does not know them cannot turn quarantine off or lift the global pause by saving other settings. `rollout_membership_refresh_batch` is still accepted, but has no effect since 2.0.2.
+- Six more fields are accepted: `quarantine_enabled` (boolean), `saml_allow_mutable_nameid` (boolean), `group_deployment_paused` (boolean), `rollout_membership_refresh_batch` (integer), `rollout_console_only` (boolean, 2.0.1) and `reenroll_trashed_nodes` (boolean, 2.0.2). `group_deployment_paused` can start the global pause, never end it (2.0.2): with `false` during a pause, the other settings are saved, the pause stays, and the answer says `true`. Only `PUT /api/v1/rollout/pause` ends it. **When one of them is absent from the body, its current value is kept** (2.0.0-rc3), so a client that does not know them cannot turn quarantine off or lift the global pause by saving other settings. `rollout_membership_refresh_batch` is still accepted, but has no effect since 2.0.2.
 - `certificate_renewal_days` must be `> 0` (otherwise `400`).
 - `reregistration_mode` and `ephemeral_reregistration_mode` must each be one of `deny`, `approval`, `proof`, `window`, `allow` (otherwise `400`).
 - `registration_validation_mode` must be one of `lax`, `strict` (otherwise `400`).
@@ -707,7 +707,8 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ### `PUT` `/api/v1/rollout/pause`
 - **Admin only.** Global pause. Body `{ "paused": boolean }`. Stops all rings and
   Orphaned cleanly without opening any gate (audited `rollout.pause` /
-  `rollout.resume`).
+  `rollout.resume`). `paused` is mandatory: `400` without it (2.0.2).
+- This is the only way to end the pause (2.0.2).
 
 ---
 

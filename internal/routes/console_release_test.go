@@ -61,7 +61,6 @@ func TestReleaseFromTheConsoleOnly(t *testing.T) {
 		{"PUT", "/api/v1/rollout/groups/902/policy", `{"gate_enabled":false}`},
 		{"DELETE", "/api/v1/rollout/groups/902/dependencies/901", ``},
 		{"PUT", "/api/v1/dsc/settings", settings(false, "")},
-		{"PUT", "/api/v1/dsc/settings", settings(true, `,"group_deployment_paused":false`)},
 		{"PUT", "/api/v1/dsc/settings", settings(true, `,"quarantine_enabled":false`)},
 		{"PUT", "/api/v1/dsc/settings", settings(true, `,"saml_allow_mutable_nameid":true`)},
 		{"PUT", "/api/v1/dsc/settings", settings(true, `,"rollout_console_only":false`)},
@@ -116,6 +115,7 @@ func TestReleaseFromTheConsoleOnly(t *testing.T) {
 		{"POST", "/api/v1/rollout/groups/901/dependencies", `{"depends_on":999999}`},
 		{"POST", "/api/v1/rollout/gates/902/unapprove", `{"reason":"x"}`},
 		{"PUT", "/api/v1/dsc/settings", settings(true, "")},
+		{"PUT", "/api/v1/dsc/settings", settings(true, `,"group_deployment_paused":false`)}, // the pause stays
 		{"POST", "/api/v1/groups/903/sync", ``},
 		{"GET", "/api/v1/groups/903/rules", ``},
 		{"GET", "/api/v1/rollout", ``},
@@ -149,11 +149,12 @@ func TestReleaseFromTheConsoleOnly(t *testing.T) {
 func TestSettingsDoNotUndoAPause(t *testing.T) {
 	l := newSessionLab(t)
 	token := []string{"Authorization", "Token " + l.tk.adminAPIToken}
+	sent := fmt.Sprintf(settingsBody, true, `,"group_deployment_paused":false`)
 	for i := 0; i < 40; i++ {
 		testutil.MustExec(t, l.db, `UPDATE dsc_settings SET group_deployment_paused = 0`)
 		var saves sync.WaitGroup
 		for j := 0; j < 4; j++ {
-			saves.Go(func() { l.do("PUT", "/api/v1/dsc/settings", fmt.Sprintf(settingsBody, true, ""), nil, token...) })
+			saves.Go(func() { l.do("PUT", "/api/v1/dsc/settings", sent, nil, token...) })
 		}
 		if w := l.do("PUT", "/api/v1/rollout/pause", `{"paused":true}`, nil, token...); w.Code != http.StatusOK {
 			t.Fatalf("pause: %d %s", w.Code, w.Body)
@@ -162,6 +163,32 @@ func TestSettingsDoNotUndoAPause(t *testing.T) {
 		var paused bool
 		if err := l.db.QueryRow(`SELECT group_deployment_paused FROM dsc_settings`).Scan(&paused); err != nil || !paused {
 			t.Fatalf("round %d: the pause was lost (%v)", i, err)
+		}
+	}
+}
+
+// Only an explicit false ends the pause: a body without the field is a mistake (#140).
+func TestPauseNeedsAnExplicitValue(t *testing.T) {
+	l := newSessionLab(t)
+	token := []string{"Authorization", "Token " + l.tk.adminAPIToken}
+	testutil.MustExec(t, l.db, `UPDATE dsc_settings SET group_deployment_paused = 1`)
+	for _, step := range []struct {
+		body   string
+		code   int
+		paused bool
+	}{
+		{`{}`, http.StatusBadRequest, true},
+		{`{"paused":null}`, http.StatusBadRequest, true},
+		{`{"pause":true}`, http.StatusBadRequest, true},
+		{`{"paused":false}`, http.StatusOK, false},
+		{`{"paused":true}`, http.StatusOK, true},
+	} {
+		if w := l.do("PUT", "/api/v1/rollout/pause", step.body, nil, token...); w.Code != step.code {
+			t.Errorf("%s: %d %s, want %d", step.body, w.Code, w.Body, step.code)
+		}
+		var paused bool
+		if err := l.db.QueryRow(`SELECT group_deployment_paused FROM dsc_settings`).Scan(&paused); err != nil || paused != step.paused {
+			t.Errorf("%s: paused = %v, want %v (%v)", step.body, paused, step.paused, err)
 		}
 	}
 }
