@@ -2827,10 +2827,6 @@ func failureAlreadyReported(database *sql.DB, prev GroupGate, dec GateDecision, 
 	return reported
 }
 
-// afterFleetSnapshot runs once a pass has read the fleet. A test uses it to change the fleet
-// during a pass.
-var afterFleetSnapshot = func() {}
-
 func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	// One pass at a time: a pass can also be requested between two ticks.
 	rolloutPassMu.Lock()
@@ -2857,7 +2853,6 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	afterFleetSnapshot()
 	_, _ = cache.refreshMembershipWrites(database)
 	groups, err := listGroupsWithTickCache(database, cache)
 	if err != nil {
