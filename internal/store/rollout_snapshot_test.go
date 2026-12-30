@@ -190,3 +190,131 @@ func checkSnapshotReadError(t *testing.T, db *sql.DB, driver string) {
 		t.Errorf("ring version after the error: snapshot = %s, live = %s", got, want)
 	}
 }
+
+func TestSnapshot_DecisionOlderThanAChange(t *testing.T) {
+	checkDecisionOlderThanAChange(t, setupRolloutDB(t), "sqlite")
+}
+
+func TestMSSQL_Snapshot_DecisionOlderThanAChange(t *testing.T) {
+	checkDecisionOlderThanAChange(t, mssqlRolloutTestDB(t), "mssql")
+}
+
+// A node gets another configuration while a pass runs. The decision of the pass comes from
+// the fleet as it was before: it must not carry the new revision, or the pull would trust it.
+func checkDecisionOlderThanAChange(t *testing.T, db *sql.DB, driver string) {
+	t.Helper()
+	gid := snapshotManualRing(t, db, driver)
+	seedConfig(t, db, "cfg", "v1")
+	seedConfig(t, db, "other", "never approved")
+	rolloutSeedAgent(t, db, "a1", "N1", "cfg", "OLD", "Success")
+	assignAgent(t, db, "a1", gid)
+	if err := ApproveGroupGate(db, driver, gid, "admin", "go"); err != nil {
+		t.Fatal(err)
+	}
+	afterFleetSnapshot = func() {
+		rc3Exec(t, db, `UPDATE agent_configurations SET configuration_name = 'other' WHERE agent_id = 'a1'`)
+		if _, err := BumpConfigRevision(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() { afterFleetSnapshot = func() {} }()
+	if _, err := RunRolloutMonitor(db, driver); err != nil {
+		t.Fatal(err)
+	}
+	decision, err := PullGateDecisionRefreshed(db, "a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !decision.Blocked {
+		t.Errorf("the node can download a configuration that nobody approved: %+v", decision)
+	}
+}
+
+func TestSnapshot_KeepsANodeForcedDuringThePass(t *testing.T) {
+	checkSnapshotKeepsAForcedNode(t, setupRolloutDB(t))
+}
+
+func TestMSSQL_Snapshot_KeepsANodeForcedDuringThePass(t *testing.T) {
+	checkSnapshotKeepsAForcedNode(t, mssqlRolloutTestDB(t))
+}
+
+// An administrator puts a node in another ring while a pass runs: the pass must not write
+// back the ring of its snapshot.
+func checkSnapshotKeepsAForcedNode(t *testing.T, db *sql.DB) {
+	t.Helper()
+	setRolloutMaster(t, db, true)
+	before, after := scenarioGroup(t, db, "before", 1), scenarioGroup(t, db, "after", 2)
+	rolloutSeedAgent(t, db, "a1", "N1", "cfg", "", "Success")
+	assignAgent(t, db, "a1", before)
+	rc3Exec(t, db, `UPDATE agents SET effective_group_id = NULL WHERE agent_id = 'a1'`) // the pass has a write to do
+	cache, err := loadRolloutTickCache(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc3Exec(t, db, `UPDATE agent_group_assignments SET group_id = ? WHERE agent_id = 'a1'`, after)
+	if err := setAgentEffectiveGroup(db, "a1", &after, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.refreshMembershipWrites(db); err != nil {
+		t.Fatal(err)
+	}
+	var got int64
+	if err := db.QueryRow(`SELECT COALESCE(effective_group_id, 0) FROM agents WHERE agent_id = 'a1'`).Scan(&got); err != nil || got != after {
+		t.Errorf("ring of the node = %d (%v), want %d", got, err, after)
+	}
+}
+
+func TestSnapshot_SameRingsAsALiveRead(t *testing.T) { checkSnapshotRings(t, setupRolloutDB(t)) }
+
+func TestMSSQL_Snapshot_SameRingsAsALiveRead(t *testing.T) {
+	checkSnapshotRings(t, mssqlRolloutTestDB(t))
+}
+
+// A node that matches two rules, a node of the trash, and a node whose last report failed:
+// the snapshot gives the ring, the version and the decision that a live read gives.
+func checkSnapshotRings(t *testing.T, db *sql.DB) {
+	t.Helper()
+	setRolloutMaster(t, db, true)
+	first, second := scenarioGroup(t, db, "first", 1), scenarioGroup(t, db, "second", 2)
+	for i, gid := range []int64{first, second} {
+		rc3Exec(t, db, `INSERT INTO group_rules (group_id, match_on, tag_key, tag_value, name_pattern, priority, enabled) VALUES (?, 'tag', 'env', 'prod', '', ?, 1)`, gid, i)
+	}
+	applied := seedConfig(t, db, "cfg", "v1")
+	for _, id := range []string{"good", "failed", "trashed"} {
+		rolloutSeedAgent(t, db, id, "N-"+id, "cfg", applied, "Success")
+		rc3Exec(t, db, `INSERT INTO agent_tags (agent_id, tag_key, tag_value) VALUES (?, 'env', 'prod')`, id)
+	}
+	rc3Exec(t, db, `UPDATE agents SET has_error_last_report = 1 WHERE agent_id = 'failed'`)
+	rc3Exec(t, db, `UPDATE agents SET deleted_at = ? WHERE agent_id = 'trashed'`, NowValue(currentDBDriver()))
+
+	cache, err := loadRolloutTickCache(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.memberGroupID("good"); got != first {
+		t.Errorf("ring of a node that matches two rules = %d, want the first rule (%d)", got, first)
+	}
+	for _, gid := range []int64{first, second} {
+		if got, want := currentGroupVersionWithCache(db, gid, cache), currentGroupVersion(db, gid); got != want {
+			t.Errorf("ring %d: version of the snapshot = %s, live = %s", gid, got, want)
+		}
+	}
+	wantNothingToDeploy := func(step string, want bool) {
+		t.Helper()
+		cache, err := loadRolloutTickCache(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, live, err := nothingToDeploy(db, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, snapshot, err := nothingToDeployWithCache(db, first, cache)
+		if err != nil || snapshot != want || live != want {
+			t.Errorf("%s: nothing to deploy: snapshot = %v (%v), live = %v, want %v", step, snapshot, err, live, want)
+		}
+	}
+	wantNothingToDeploy("a node whose last report failed", false)
+	rc3Exec(t, db, `UPDATE agents SET has_error_last_report = 0 WHERE agent_id = 'failed'`)
+	wantNothingToDeploy("every node is up to date", true)
+}
