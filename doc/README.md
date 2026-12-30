@@ -50,8 +50,8 @@ Dates per the Microsoft lifecycle pages for [Windows Server 2019](https://learn.
 The process for cutting a release (including the release-candidate procedure and
 the upgrade matrix) is documented in [Releasing](RELEASING.md).
 
-- [v2.0.2](releases/release_v2.0.2.md) (in progress)
-- [v2.0.1](releases/release_v2.0.1.md)
+- [v2.0.2](releases/release_v2.0.2.md)
+- [v2.0.1](releases/release_v2.0.1.md) (not published, included in 2.0.2)
 - [v2.0.0](releases/release_v2.0.0.md)
 - [v1.17.0](releases/release_v1.17.0.md)
 - [v1.16.0](releases/release_v1.16.0.md)

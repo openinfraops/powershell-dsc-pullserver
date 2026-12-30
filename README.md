@@ -105,6 +105,7 @@ Thank you to everyone who has contributed to the project:
 - [@ayamzbalie](https://github.com/ayamzbalie)
 - [@kaz004](https://github.com/kaz004)
 - [@MohitXCode](https://github.com/MohitXCode)
+- [@Phoenix0531-sudo](https://github.com/Phoenix0531-sudo)
 - [@sarthakshetty94](https://github.com/sarthakshetty94)
 
 ## Security

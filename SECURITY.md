@@ -17,7 +17,7 @@ updates.
 | Version | Supported |
 |---|---|
 | `v2.0.2` (latest) | ✅ |
-| `v2.0.1` and earlier | ❌ (please upgrade) |
+| `v2.0.0` and earlier | ❌ (please upgrade) |
 
 ## Reporting a vulnerability
 

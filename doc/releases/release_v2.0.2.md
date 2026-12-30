@@ -1,8 +1,25 @@
 # Release v2.0.2
 
-Date: not released yet
+Date: 2026-12-30
 
-Fixes for 2.0.1. This note is completed as the changes are merged in the branch `v2.0.2`.
+This version follows 2.0.0. **2.0.1 was not published: 2.0.2 contains all its changes**, which are in [its own note](https://github.com/openinfraops/powershell-dsc-pullserver/blob/main/doc/releases/release_v2.0.1.md). They correct mostly the deployment rings, the modules and the SAML sign-in.
+
+2.0.2 adds corrections for the pre-enrolment, the nodes whose certificate changes, the global pause and `/health`, a rollout monitor whose cost no longer depends on the size of the fleet, and tests of the whole DSC protocol. **Read "Coming from 2.0.0", "API changes" and "Upgrade" before you update.**
+
+## Coming from 2.0.0
+
+These changes of 2.0.1 need your attention. The [note of 2.0.1](https://github.com/openinfraops/powershell-dsc-pullserver/blob/main/doc/releases/release_v2.0.1.md) gives the details, the other API changes and the known issues.
+
+- **Back up the database first.** 2.0.0 refuses to start on a database that 2.0.2 has migrated. The first start can take longer on a large database, because it creates indexes: do not stop the server.
+- **SAML**: expired metadata of the identity provider is now refused. Look for `validUntil` in the metadata before the update, and keep a local administrator account. SAML sessions are refused at the first start until the metadata is downloaded.
+- **Frozen rings**: a ring that was frozen while its gate was disabled is really frozen after the update. Unfreeze it before if you do not want that.
+- **Breaking.** `GET /api/v1/configuration_models` no longer returns the MOFs by default. A backup script that reads `mof_file` in the list finds nothing, without an error.
+- **Breaking.** `POST /api/v1/agents/{id}/recompile` answers `409` when no configuration repository is set, instead of `202`.
+- **Breaking.** Uploads of modules and configurations are checked, and answer `400` for a file that is not valid. A module that a current configuration needs can no longer be deleted (`409`).
+- **Modules already stored**: some can have a wrong version, which the update does not correct. Compare the Modules page with the original manifests.
+- **`GET /metrics`**: `dsc_http_responses_total` has one line for each HTTP code. A query without a filter on `code` now counts every response.
+
+Four known issues of the note of 2.0.1 are corrected here: #15, #79, #118 and #138.
 
 ## API changes
 
@@ -104,13 +121,26 @@ A pass of the rollout monitor reads the fleet once, with a fixed number of queri
 
 The cost of a pass no longer depends on the number of nodes, also for the rings with an approval. The new workflow `load.yml` checks it on SQLite and SQL Server every week, on demand, and on the pull requests that change the rollout (#15).
 
-This snapshot must give the same decisions as a live read (#165):
+This snapshot gives the same decisions as a live read (#165):
 
 - a ring forced open during a pass, for a version published during the same pass, stays open;
 - on SQL Server, the monitor and the API compute the same version for a ring whose nodes have several configurations;
 - a checksum that cannot be read once no longer makes its node look like a node without a configuration;
 - a change made during a pass makes its decisions outdated: the next request of a node evaluates its ring again;
 - a node that an administrator puts in another ring or in quarantine during a pass stays there, whatever the moment.
+
+## Contributors
+
+Thank you to [@Phoenix0531-sudo](https://github.com/Phoenix0531-sudo), who corrected the activation of the users in this version (#162).
+
+2.0.2 is also the first published version with the work of the contributors of 2.0.1. Thank you to:
+
+- [@Anshieee](https://github.com/Anshieee): #87, #88, #89, #91, #92
+- [@kaz004](https://github.com/kaz004): #96
+- [@MohitXCode](https://github.com/MohitXCode): #73
+- [@sarthakshetty94](https://github.com/sarthakshetty94): #135
+
+And thank you to everyone who opened an issue or tested a candidate.
 
 ## Impacted files
 
