@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/dsc"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
@@ -74,7 +75,7 @@ func (m machine) rotate(agentID string, to machine) int {
 	sum := sha1.Sum(to.cert.Raw)
 	body := fmt.Sprintf(`{"RotationInformation":{"CertificateInformation":{"Thumbprint":%q}}}`, hex.EncodeToString(sum[:]))
 	return m.do(http.MethodPost, agentID, "", body, func(w http.ResponseWriter, r *http.Request) {
-		dsc.CertificateRotationHandler(store.NewNodeStore(m.db, "sqlite"), w, r)
+		dsc.CertificateRotationHandler(store.NewNodeStore(m.db, config.Current.Database.Driver), w, r)
 	}).Code
 }
 
