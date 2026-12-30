@@ -51,6 +51,10 @@ Previously, an omitted or mistyped `active` value could deactivate a user and en
 
 A pre-enrolment could wait with the name of a node that is already active, for example when a script pre-enrols its whole inventory at each run. Both were compiled under the same name, and the active node could get the MOF of the pre-enrolment, without its credentials. On Linux, two names that differ by case stopped the whole import. Now only the active node is compiled. A complete synchronisation says it in one line of the log, with the number of pre-enrolments left out and the first names (#139).
 
+### Pre-enrolment that cannot be read
+
+When the database failed while the server looked for the pre-enrolment of a new node, the node was accepted without its tags. The server now answers `500`, and the node tries again at its next run.
+
 ### Credentials of a pre-enrolled node
 
 The certificate of a pre-enrolled node is only known when it registers. Its configuration, compiled before, had no credentials, and the node kept it until the next commit. The registration now compiles the node again for its certificate, even when `compile_configuration_on_node_registration` is off. Without a configuration repository, the node stays marked "recompute needed" and the log says it (#137).
@@ -129,6 +133,8 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/dsc/agent_config_compile.go`
 - `internal/dsc/pre_enrolment_compile_test.go`
 - `internal/dsc/pre_enrolment_register_test.go`
+- `internal/dsc/pre_enrolment_error_test.go`
+- `internal/dsc/trashed_reenrol.go`
 - `internal/dsc/register.go`
 - `internal/dsc/certificate_reencrypt.go`
 - `internal/dsc/certificate_reencrypt_test.go`
