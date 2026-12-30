@@ -71,7 +71,7 @@ The planned direction of the project — the delivered releases and the roadmap 
 
 The server ships as a single self-contained **Go** executable — no Go runtime is needed on the target host, and the web UI assets (templates and static files) plus the database schema are embedded in the binary, so no companion `web/`, `templates/` or `db/` directories are required. Grab the latest pre-built binary from the [GitHub Releases page](https://github.com/openinfraops/powershell-dsc-pullserver/releases).
 
-To install or update on Windows, use the provided scripts (run as Administrator):
+To install or update on Windows, use the provided scripts. Run them as Administrator in **Windows PowerShell 5.1** (`powershell.exe`): they do not work in PowerShell 7. See [Install, update and uninstall on Windows](doc/installation.md#install-update-and-uninstall-on-windows).
 
 ```powershell
 # install from the extracted release folder; -CreateService registers the Windows service
