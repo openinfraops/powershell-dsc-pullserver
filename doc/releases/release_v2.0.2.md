@@ -72,7 +72,13 @@ Known limits: a forced opening still ends when a node changes its certificate, a
 
 ### Tests of the DSC protocol
 
-New tests send the requests of a node through the real DSC routes, with a client certificate, and check the whole answer: code, headers and body. They run on SQLite and on SQL Server at each pull request (#151). The registration is the first operation covered. The server itself does not change.
+New tests send the requests of a node through the real DSC routes, with a client certificate, and check the whole answer: code, headers and body. They run on SQLite and on SQL Server at each pull request, and cover every operation, the whole cycle of a node, and the refusal of the versions 1.0 and 1.1 (#151 to #159). The server itself does not change.
+
+The page [MS-DSCPM Protocol Implementation Status](../dscpull/protocol-implementation.md) now names the tests of each part of the protocol, and the CI checks it (#152, #160). The page was wrong on some points:
+
+- `GetConfiguration` 1.0 / 1.1 is refused; it is not served like 2.0;
+- the server does not read `ConfigurationId`, nor the request headers `AgentId` and `ConfigurationName`;
+- a wrong client certificate gets `403`, not `401`.
 
 ### SQL Server: dates of the certificates with a French login
 
@@ -140,6 +146,11 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/store/migrations/0012_v2_0_2_reenroll_trashed.mssql.sql`
 - `internal/store/migrations/0012_v2_0_2_reenroll_trashed.sqlite.sql`
 - `internal/store/reenroll_trashed_nodes.go`
+- `internal/routes/dsc_protocol_*_test.go`
+- `doc/dscpull/protocol-implementation.md`
+- `doc/dsc-protocol-spec/README.md`
+- `doc/dsc-protocol-spec/getconfiguration.md`
+- `CONTRIBUTING.md`
 - `internal/store/pre_enrolment.go`
 - `internal/api/agent_preenroll_api.go`
 - `internal/api/agent_preenroll_active_test.go`
