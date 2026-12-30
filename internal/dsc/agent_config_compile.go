@@ -105,6 +105,10 @@ func nodeRepoConfig(database *sql.DB, repoSettings store.ConfigurationRepoSettin
 	}, nil
 }
 
+// syncNode compiles one node from the repository. A variable, so that a test can give the
+// MOF without a repository nor PowerShell.
+var syncNode = service.RunConfigurationRepoSyncForNodeContext
+
 // compileNodeFrom compiles the configuration of one node from the repository.
 func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentId, nodeName string) error {
 	if err := checkPreEnrolment(database, agentId, nodeName); err != nil {
@@ -136,7 +140,7 @@ func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSetti
 	// credentials. Empty if unavailable/stale (the compiler will then inject
 	// no encrypted value, without breaking the compilation).
 	certDER, _ := store.GetAgentCurrentCertificateDER(database, agentId)
-	_, compileErr := service.RunConfigurationRepoSyncForNodeContext(repoConfig, configNames, nodeName, nodeTags, certDER, func(compiled []service.CompiledConfiguration) (int, error) {
+	_, compileErr := syncNode(repoConfig, configNames, nodeName, nodeTags, certDER, func(compiled []service.CompiledConfiguration) (int, error) {
 		// Again: the node can register during its compilation, which lasts.
 		if err := checkPreEnrolment(database, agentId, nodeName); err != nil {
 			return 0, err
