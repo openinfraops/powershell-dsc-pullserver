@@ -103,7 +103,9 @@ This snapshot must give the same decisions as a live read (#165):
 
 - a ring forced open during a pass, for a version published during the same pass, stays open;
 - on SQL Server, the monitor and the API compute the same version for a ring whose nodes have several configurations;
-- a checksum that cannot be read once no longer makes its node look like a node without a configuration.
+- a checksum that cannot be read once no longer makes its node look like a node without a configuration;
+- a change made during a pass makes its decisions outdated: the next request of a node evaluates its ring again;
+- a node that an administrator puts in another ring during a pass stays there.
 
 ## Impacted files
 

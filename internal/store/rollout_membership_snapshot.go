@@ -310,13 +310,17 @@ func (c *rolloutTickCache) refreshMembershipWrites(database *sql.DB) (int, error
 			quarantined = c.quarantine
 		}
 		wantGID := int64(0)
+		var ringValue interface{}
 		if wantGroup != nil {
-			wantGID = *wantGroup
+			wantGID, ringValue = *wantGroup, *wantGroup
 		}
 		if wantGID == a.effectiveGroupID && quarantined == a.quarantined {
 			continue
 		}
-		if err := setAgentEffectiveGroup(database, id, wantGroup, quarantined); err != nil {
+		// Only if nobody moved the node since the snapshot.
+		if _, err := database.Exec(`UPDATE agents SET effective_group_id = ?, quarantined = ?
+			WHERE agent_id = ? AND COALESCE(effective_group_id, 0) = ? AND COALESCE(quarantined, 0) = ?`,
+			ringValue, boolInt(quarantined), id, a.effectiveGroupID, boolInt(a.quarantined)); err != nil {
 			return processed, err
 		}
 		processed++

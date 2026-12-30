@@ -2827,6 +2827,10 @@ func failureAlreadyReported(database *sql.DB, prev GroupGate, dec GateDecision, 
 	return reported
 }
 
+// afterFleetSnapshot runs once a pass has read the fleet. A test uses it to change the fleet
+// during a pass.
+var afterFleetSnapshot = func() {}
+
 func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	// One pass at a time: a pass can also be requested between two ticks.
 	rolloutPassMu.Lock()
@@ -2838,6 +2842,14 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	if !enabled {
 		return "Rollout monitor: global deploy-by-group switch is off, skipping", nil
 	}
+	// The global configuration revision is read once per tick (O(1)) and stamped
+	// on every ring's persisted decision, so a later publish invalidates them all
+	// (R10) at O(1) cost on the pull path. It is read BEFORE the fleet: a change made
+	// in between makes the decisions of this pass outdated, never wrongly current.
+	revision := currentConfigRevision(database)
+	if revision == revisionUnknown {
+		return "", errors.New("the configuration revision could not be read")
+	}
 	// Resolve membership and node state ONCE for the whole fleet with a constant
 	// number of queries (issue #15), then reuse it for the cache refresh, group
 	// counts, ring versions and gate evaluations of this tick.
@@ -2845,17 +2857,11 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	afterFleetSnapshot()
 	_, _ = cache.refreshMembershipWrites(database)
 	groups, err := listGroupsWithTickCache(database, cache)
 	if err != nil {
 		return "", err
-	}
-	// The global configuration revision is read once per tick (O(1)) and stamped
-	// on every ring's persisted decision, so a later publish invalidates them all
-	// (R10) at O(1) cost on the pull path.
-	revision := currentConfigRevision(database)
-	if revision == revisionUnknown {
-		return "", errors.New("the configuration revision could not be read")
 	}
 	blocked := 0
 	autoFrozen := 0
