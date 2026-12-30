@@ -709,20 +709,8 @@ func groupDeploymentPaused(database *sql.DB) (bool, error) {
 	return paused, nil
 }
 
-// RolloutPauseSwitch reads the global pause. Unlike GroupDeploymentPaused, it returns the
-// error, for a caller that must not take it for "off".
+// RolloutPauseSwitch reads the global pause. An error must not be taken for "not paused".
 func RolloutPauseSwitch(database *sql.DB) (bool, error) { return groupDeploymentPaused(database) }
-
-// GroupDeploymentPaused reports whether the global deploy-by-group pause is on.
-// Exported for the handlers / UI. On a read error it returns false (a transient
-// failure must not silently pause the rollout).
-func GroupDeploymentPaused(database *sql.DB) bool {
-	paused, err := groupDeploymentPaused(database)
-	if err != nil {
-		return false
-	}
-	return paused
-}
 
 // SetGroupDeploymentPaused sets the global deploy-by-group pause flag. When
 // paused, the rollout is suspended for every ring (a clean stop) without opening

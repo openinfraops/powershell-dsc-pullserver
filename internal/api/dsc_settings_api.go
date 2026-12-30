@@ -52,7 +52,7 @@ type DscSettingsDTO struct {
 	SamlAllowMutableConfirmCount int `json:"saml_allow_mutable_confirm_count"`
 	// GroupDeploymentPaused is the global deploy-by-group pause (Partie B.2): when
 	// true the rollout is suspended for every ring (a clean stop) without opening
-	// the gate.
+	// the gate. A PUT can start it, never end it.
 	GroupDeploymentPaused *bool `json:"group_deployment_paused"`
 	// RolloutMembershipRefreshBatch is the per-tick membership cache batch the
 	// rollout monitor re-resolves (Partie B.2 config, stored in the database). It
@@ -125,6 +125,11 @@ func (f *dscSettingsFlow) handleGet() {
 		http.Error(f.w, "Failed to load DSC settings", http.StatusInternalServerError)
 		return
 	}
+	paused, err := store.RolloutPauseSwitch(f.db)
+	if err != nil {
+		http.Error(f.w, "Failed to load DSC settings", http.StatusInternalServerError)
+		return
+	}
 	_ = json.NewEncoder(f.w).Encode(DscSettingsDTO{
 		CertificateRotationEnabled:    settings.CertificateRotationEnabled,
 		CertificateRenewalDays:        settings.CertificateRenewalDays,
@@ -143,7 +148,7 @@ func (f *dscSettingsFlow) handleGet() {
 		GroupDeploymentEnabled:        settings.GroupDeploymentEnabled,
 		QuarantineEnabled:             &settings.QuarantineEnabled,
 		SamlAllowMutableNameID:        &settings.SamlAllowMutableNameID,
-		GroupDeploymentPaused:         config.Ptr(store.GroupDeploymentPaused(f.db)),
+		GroupDeploymentPaused:         &paused,
 		RolloutMembershipRefreshBatch: config.Ptr(store.RolloutMembershipRefreshBatch(f.db)),
 		RolloutConsoleOnly:            &consoleOnly,
 		ReenrollTrashedNodes:          &reenroll,
@@ -187,7 +192,9 @@ func (f *dscSettingsFlow) handlePut() {
 	if req.ReenrollTrashedNodes == nil {
 		req.ReenrollTrashedNodes = &wasReenroll
 	}
-	if req.GroupDeploymentPaused == nil {
+	if req.GroupDeploymentPaused == nil || wasPaused {
+		// A script that sends back what it read must not end a pause that started in the
+		// meantime (#140). Only PUT /api/v1/rollout/pause ends it.
 		req.GroupDeploymentPaused = &wasPaused
 	}
 	f.keepOmitted(&req, current)
@@ -196,7 +203,7 @@ func (f *dscSettingsFlow) handlePut() {
 	}
 	// These changes can release a ring, or let a token do it afterwards.
 	releases := (current.GroupDeploymentEnabled && !req.GroupDeploymentEnabled) ||
-		(wasPaused && !*req.GroupDeploymentPaused) || (wasConsoleOnly && !*req.RolloutConsoleOnly) ||
+		(wasConsoleOnly && !*req.RolloutConsoleOnly) ||
 		(current.QuarantineEnabled && !*req.QuarantineEnabled) ||
 		(!current.SamlAllowMutableNameID && *req.SamlAllowMutableNameID)
 	if releases && refuseOutsideConsole(f.w, f.r, f.db) {
@@ -431,6 +438,8 @@ func (f *dscSettingsFlow) savePut(req *DscSettingsDTO, current store.DscSettings
 			http.Error(f.w, "Failed to save rollout pause", http.StatusInternalServerError)
 			return
 		}
+		_ = store.InsertAudit(database, driver, currentUserEmail(f.r, database), "rollout.pause", "deployment",
+			"Global rollout pause set to true from the DSC settings", auth.ClientIP(f.r, config.Current.WebUI.TrustedProxies))
 	}
 	if err := store.SetRolloutMembershipRefreshBatch(database, driver, *req.RolloutMembershipRefreshBatch); err != nil {
 		http.Error(f.w, "Failed to save membership refresh batch", http.StatusInternalServerError)

@@ -17,9 +17,15 @@ Fixes for 2.0.1. This note is completed as the changes are merged in the branch 
 
 **Check your scripts that call `POST /api/v1/users/{id}/active`** (#146). A script that left `active` out to deactivate an account must now send `active=0`. Without it, the server answers `400` and the account stays active. The console already sends the right value.
 
+- **Breaking** (#140). `PUT /api/v1/dsc/settings` no longer ends the global pause. A script that ends it must use `PUT /api/v1/rollout/pause` with `{"paused": false}`, where `paused` is now mandatory (`400` without it).
+- `GET /api/v1/dsc/settings` and `GET /api/v1/rollout` answer `500` when the global pause cannot be read, instead of "not paused" (#140).
 - New DSC setting `reenroll_trashed_nodes`, off by default (#138). A `PUT` without it keeps its value.
 
 ## Changes
+
+### Global pause
+
+A script that read the DSC settings, then saved them back, ended a global pause that an administrator had started in between. Saving the settings can now start the pause, never end it: the other settings are saved and the pause stays. The button of the console does not change. A pause started from the settings is now in the audit (#140).
 
 ### A node in the trash that is pre-enrolled again
 
@@ -131,6 +137,10 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/store/migrations/0012_v2_0_2_reenroll_trashed.mssql.sql`
 - `internal/store/migrations/0012_v2_0_2_reenroll_trashed.sqlite.sql`
 - `internal/store/reenroll_trashed_nodes.go`
+- `internal/api/dsc_settings_pause_test.go`
+- `internal/api/rollout_api.go`
+- `internal/routes/console_release_test.go`
+- `internal/store/rolloutstore.go`
 - `internal/dsc/trashed_reenrol.go`
 - `internal/dsc/trashed_reenrol_test.go`
 - `internal/routes/dsc_settings_trashed_test.go`

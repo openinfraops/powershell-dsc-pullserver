@@ -303,8 +303,8 @@ func TestPullGateDecision_Paused(t *testing.T) {
 		if !dec.Blocked || dec.State != GateStatePaused {
 			t.Fatalf("expected paused/blocked, got blocked=%v state=%s", dec.Blocked, dec.State)
 		}
-		if !GroupDeploymentPaused(database) {
-			t.Fatalf("GroupDeploymentPaused = false, want true")
+		if on, err := RolloutPauseSwitch(database); err != nil || !on {
+			t.Fatalf("RolloutPauseSwitch = false, want true")
 		}
 	})
 

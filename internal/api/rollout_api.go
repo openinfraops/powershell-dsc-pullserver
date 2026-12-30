@@ -61,7 +61,11 @@ func RolloutOverviewHandler(s *store.RolloutStore) http.HandlerFunc {
 			return
 		}
 		enabled := s.RolloutEnabled()
-		paused := s.GroupDeploymentPaused()
+		paused, err := store.RolloutPauseSwitch(database)
+		if err != nil {
+			internalError(w, r, "rollout: read the pause", err)
+			return
+		}
 		out := []map[string]interface{}{}
 		for _, g := range groups {
 			// Quarantine (id=-1) holds untagged nodes (R3): it is a membership /
@@ -167,17 +171,22 @@ func RolloutPauseHandler(s *store.RolloutStore) http.HandlerFunc {
 			return
 		}
 		var req struct {
-			Paused bool `json:"paused"`
+			Paused *bool `json:"paused"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid payload", http.StatusBadRequest)
 			return
 		}
-		if !req.Paused && refuseOutsideConsole(w, r, database) {
+		if req.Paused == nil { // never taken for "false": this would end the pause (#140)
+			http.Error(w, "paused is required: true or false", http.StatusBadRequest)
+			return
+		}
+		paused := *req.Paused
+		if !paused && refuseOutsideConsole(w, r, database) {
 			return
 		}
 		rolloutSwitchesMu.Lock()
-		err := s.SetGroupDeploymentPaused(req.Paused)
+		err := s.SetGroupDeploymentPaused(paused)
 		rolloutSwitchesMu.Unlock()
 		if err != nil {
 			internalError(w, r, "rollout: set pause", err)
@@ -185,13 +194,13 @@ func RolloutPauseHandler(s *store.RolloutStore) http.HandlerFunc {
 		}
 		actor := currentUserEmail(r, database)
 		action := "rollout.pause"
-		if !req.Paused {
+		if !paused {
 			action = "rollout.resume"
 		}
 		_ = store.InsertAudit(database, config.Current.Database.Driver, actor, action, "deployment",
-			fmt.Sprintf("Global rollout pause set to %v", req.Paused),
+			fmt.Sprintf("Global rollout pause set to %v", paused),
 			auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
-		writeJSON(w, map[string]interface{}{"paused": req.Paused})
+		writeJSON(w, map[string]interface{}{"paused": paused})
 	}
 }
 
