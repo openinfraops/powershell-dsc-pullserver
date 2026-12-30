@@ -170,3 +170,5 @@ This snapshot must give the same decisions as a live read (#165):
 - `doc/dscpull/configuration.md`
 - `doc/releases/release_v2.0.2.md`
 - `doc/README.md`
+- `README.md`
+- `ROADMAP.md`
