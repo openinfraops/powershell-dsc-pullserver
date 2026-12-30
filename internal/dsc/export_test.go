@@ -2,6 +2,7 @@ package dsc
 
 import (
 	"database/sql"
+	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
@@ -13,7 +14,10 @@ func SetCertificateCompiler(compile func(database *sql.DB, agentID, nodeName str
 	compileNow = func(database *sql.DB, agentID, nodeName string, _ compileReason) error {
 		return compile(database, agentID, nodeName)
 	}
-	return func() { compileNow = old }
+	return func() {
+		service.WaitForCompiles(5 * time.Second) // one can still run at the end of a test
+		compileNow = old
+	}
 }
 
 // SetRepositoryCompiler replaces the repository and PowerShell only: the MOF that compile
@@ -27,5 +31,8 @@ func SetRepositoryCompiler(compile func(commit string) []service.CompiledConfigu
 		}
 		return process(compile(commit))
 	}
-	return func() { syncNode = old }
+	return func() {
+		service.WaitForCompiles(5 * time.Second)
+		syncNode = old
+	}
 }
