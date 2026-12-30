@@ -259,6 +259,7 @@ zabbix_export:
           value_type: TEXT
           trends: '0'
           url: '{$HOST_URL}/health'
+          status_codes: '200,503'
           tags:
             - tag: Application
               value: DSC

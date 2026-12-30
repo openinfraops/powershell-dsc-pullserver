@@ -12,6 +12,9 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
 )
 
+// ListNodeCompilationContextsWithAgentIDs returns the nodes of a complete compilation, and the
+// agent_id of each name in lower case. A name gives one MOF: a pre-enrolment is left out
+// when an active node has its name, whatever the case (#139).
 func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([]service.NodeCompilationContext, map[string]string, error) {
 	rows, err := database.Query(`SELECT agent_id, node_name, certificate_der, certificate_thumbprint FROM agents WHERE node_name IS NOT NULL AND node_name <> '' AND deleted_at IS NULL ORDER BY node_name`)
 	if err != nil {
@@ -26,12 +29,16 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([
 		certThumb *string
 	}
 	var agents []nodeAgent
+	active := map[string]bool{} // names of the nodes that registered, in lower case
 	for rows.Next() {
 		var agent nodeAgent
 		if err := rows.Scan(&agent.agentID, &agent.nodeName, &agent.certDER, &agent.certThumb); err != nil {
 			return nil, nil, err
 		}
 		agents = append(agents, agent)
+		if !IsPreEnrolment(agent.agentID) {
+			active[strings.ToLower(strings.TrimSpace(agent.nodeName))] = true
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
@@ -42,6 +49,7 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([
 
 	contexts := make([]service.NodeCompilationContext, 0)
 	agentIDs := make(map[string]string)
+	var leftOut []string // names of the pre-enrolments that are not compiled
 	for _, agent := range agents {
 		// SEC2/F5 (R7): a node name becomes a filesystem path and is handed to
 		// the compiler, so a name that is not safe (path separators, traversal,
@@ -55,6 +63,11 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([
 				fmt.Sprintf("unsafe node_name=%s (agent_id=%s)", sanitizeNodeName(agent.nodeName), agent.agentID), "")
 			continue
 		}
+		key := strings.ToLower(strings.TrimSpace(agent.nodeName))
+		if IsPreEnrolment(agent.agentID) && active[key] {
+			leftOut = append(leftOut, agent.nodeName)
+			continue
+		}
 		tags, err := GetLegacyCompilationTags(database, agent.agentID)
 		if err != nil {
 			return nil, nil, err
@@ -64,9 +77,27 @@ func ListNodeCompilationContextsWithAgentIDs(database *sql.DB, driver string) ([
 			context.CertificateDER = certDER
 		}
 		contexts = append(contexts, context)
-		agentIDs[strings.ToLower(strings.TrimSpace(agent.nodeName))] = agent.agentID
+		agentIDs[key] = agent.agentID
 	}
+	logPreEnrolmentsLeftOut(leftOut)
 	return contexts, agentIDs, nil
+}
+
+// logPreEnrolmentsLeftOut writes one line, with the first names only: a script can pre-enrol
+// its whole inventory again at each run.
+func logPreEnrolmentsLeftOut(names []string) {
+	if len(names) == 0 {
+		return
+	}
+	first := make([]string, 0, 10)
+	for _, name := range names[:min(len(names), cap(first))] {
+		first = append(first, sanitizeNodeName(name))
+	}
+	more := ""
+	if len(names) > len(first) {
+		more = ", ..."
+	}
+	logs.Warnf("[CONFIGURATION REPO] %d pre-enrolment(s) not compiled, because an active node has the same name: %s%s", len(names), strings.Join(first, ", "), more)
 }
 
 // sanitizeNodeName makes a node name safe for a free-text audit detail: it strips

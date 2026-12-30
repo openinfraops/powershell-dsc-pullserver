@@ -16,46 +16,57 @@ The **DSC Pull Server Protocol** lets a DSC node (LCM) register with a pull serv
 
 ## Operations matrix
 
-| Operation | Version | HTTP request | MS-DSCPM section (v20240423) | Status |
-|---|---|---|---|---|
-| **RegisterDscAgent** | 2.0 | `PUT` `/PSDSCPullServer.svc/{node}` (§3.9) | §3.9 | ✅ |
-| **GetDscAction** | 2.0 | `POST` `/PSDSCPullServer.svc/{id}/GetDscAction` (§3.8) | §3.8 | ✅ |
-| **GetConfiguration** | 2.0 | `GET` `/PSDSCPullServer.svc/{node}/{config}/ConfigurationContent` (§3.6) | §3.6 | ✅ |
-| **GetConfiguration** | 1.0 / 1.1 | `GET` `/PSDSCPullServer.svc/{node}/{config}/ConfigurationContent` (§3.1) | §3.1 | ⚠️ Served the same as 2.0 (the 2.0 request/response is produced regardless of the client's declared version) |
-| **GetModule** | 2.0 | `GET` `/PSDSCPullServer.svc/{module}/ModuleContent` (§3.7) | §3.7 | ✅ |
-| **GetModule** | 1.0 / 1.1 | `GET` `/PSDSCPullServer.svc/{module}/ModuleContent` | §3.2 (legacy) | ❌ |
-| **SendReport** | 2.0 | `POST` `/PSDSCPullServer.svc/{node}/SendReport` (§3.10) | §3.10 | ✅ |
-| **GetReports** | 2.0 | `GET` `/PSDSCPullServer.svc/{node}/Reports(JobId=…)` (§3.11) | §3.11 | ✅ |
-| **CertificateRotation** | 2.0 | `POST` `/PSDSCPullServer.svc/{node}/CertificateRotation` (§3.12) | §3.12 | ✅ |
-| **SendStatusReport** | 1.0 / 1.1 | `POST` `/PSDSCPullServer.svc/{node}/SendStatusReport` (§3.4) | §3.4 | ❌ |
-| **GetStatusReport** | 1.0 / 1.1 | `GET` `/PSDSCPullServer.svc/{node}/StatusReport` (§3.5) | §3.5 | ❌ |
+The column "Tests" names the Go tests that prove each line; they send the requests through the real routes, on SQLite and on SQL Server. `TestDSCProtocol_FullCycle` chains the operations as a node does. The CI fails when a line that is implemented has no test, or when a name does not exist.
 
-Every implemented operation returns the **`ProtocolVersion: 2.0`** response header (where applicable) and responds with the status codes required by the spec (e.g. `200`, `400`, `401`, `404`, `409`).
+| Operation | Version | HTTP request | MS-DSCPM section (v20240423) | Status | Tests |
+|---|---|---|---|---|---|
+| **RegisterDscAgent** | 2.0 | `PUT` `/PSDSCPullServer.svc/{node}` | §3.9 | ✅ | `TestDSCProtocol_Register_OK`, `TestDSCProtocol_Register_BadSignature`, `TestDSCProtocol_Register_BracedAgentId`, `TestDSCProtocol_Register_SameCertificate`, `TestDSCProtocol_Register_WrongMethod` |
+| **GetDscAction** | 2.0 | `POST` `/PSDSCPullServer.svc/{id}/GetDscAction` | §3.8 | ✅ | `TestDSCProtocol_GetDscAction_FirstPull`, `TestDSCProtocol_GetDscAction_UpToDate`, `TestDSCProtocol_GetDscAction_Outdated`, `TestDSCProtocol_GetDscAction_TwoConfigurations`, `TestDSCProtocol_GetDscAction_WrongCertificate`, `TestDSCProtocol_GetDscAction_UnknownNode` |
+| **GetConfiguration** | 2.0 | `GET` `/PSDSCPullServer.svc/{node}/{config}/ConfigurationContent` | §3.6 | ✅ | `TestDSCProtocol_GetConfiguration_OK`, `TestDSCProtocol_GetConfiguration_ExactBytes`, `TestDSCProtocol_GetConfiguration_NotLinked`, `TestDSCProtocol_GetConfiguration_Unknown`, `TestDSCProtocol_GetConfiguration_WrongCertificate` |
+| **GetConfiguration** | 1.0 / 1.1 | `GET` `/PSDSCPullServer.svc/Action(ConfigurationId=…)/ConfigurationContent` | §3.1 | ❌ | `TestDSCProtocol_V1_GetConfiguration` |
+| **GetModule** | 2.0 | `GET` `/PSDSCPullServer.svc/{module}/ModuleContent` | §3.7 | ✅ | `TestDSCProtocol_GetModule_OK`, `TestDSCProtocol_GetModule_SpaceAfterComma`, `TestDSCProtocol_GetModule_Unknown` |
+| **GetModule** | 1.0 / 1.1 | `GET` `/PSDSCPullServer.svc/Module(ConfigurationId=…,ModuleName=…,ModuleVersion=…)/ModuleContent` | §3.2 | ❌ | `TestDSCProtocol_V1_GetModule` |
+| **GetAction** | 1.0 / 1.1 | `POST` `/PSDSCPullServer.svc/Action(ConfigurationId=…)/GetAction` | §3.3 | ❌ | `TestDSCProtocol_V1_GetAction` |
+| **SendReport** | 2.0 | `POST` `/PSDSCPullServer.svc/{node}/SendReport` | §3.10 | ✅ | `TestDSCProtocol_SendReport_OK`, `TestDSCProtocol_SendReport_InvalidJSON`, `TestDSCProtocol_SendReport_WrongCertificate` |
+| **GetReports** | 2.0 | `GET` `/PSDSCPullServer.svc/{node}/Reports(JobId=…)` | §3.11 | ✅ | `TestDSCProtocol_GetReports_ExactBytes`, `TestDSCProtocol_GetReports_SentAgain`, `TestDSCProtocol_GetReports_Unknown`, `TestDSCProtocol_GetReports_MissingJobId`, `TestDSCProtocol_GetReports_WrongCertificate` |
+| **CertificateRotation** | 2.0 | `POST` `/PSDSCPullServer.svc/{node}/CertificateRotation` | §3.12 | ✅ | `TestDSCProtocol_Rotation_OK`, `TestDSCProtocol_Rotation_NotEnabled`, `TestDSCProtocol_Rotation_BadRequest`, `TestDSCProtocol_Rotation_ThumbprintInUse`, `TestDSCProtocol_Rotation_WrongCertificate` |
+| **SendStatusReport** | 1.0 / 1.1 | `POST` `/PSDSCPullServer.svc/Node(ConfigurationId=…)/SendStatusReport` | §3.4 | ❌ | `TestDSCProtocol_V1_SendStatusReport` |
+| **GetStatusReport** | 1.0 / 1.1 | `GET` `/PSDSCPullServer.svc/Node(ConfigurationId=…)/StatusReports` | §3.5 | ❌ | `TestDSCProtocol_V1_GetStatusReport` |
+
+For an operation that is not implemented (❌), the test proves that the server refuses it and gives nothing.
+
+Every implemented operation returns the **`ProtocolVersion: 2.0`** response header and responds with the status codes of the specification (e.g. `200`, `400`, `404`), with one difference:
+
+> **Deviation from the spec: `401` and `403`.** The registration answers `401` when its signature is wrong. For the other operations, a certificate that no node has gets `401`, and the certificate of another node gets `403`. A client without a certificate is refused during the TLS handshake. An `AgentId` that is not known gets `403` too, not `404`: the server does not say which nodes exist.
 
 ---
 
 ## Message headers
 
-| Header | Section | Status |
-|---|---|---|
-| `ProtocolVersion` (response) | §2.2.2.5 | ✅ emitted on DSC responses |
-| `AgentId` (request) | §2.2.2.6 | ✅ parsed from the request path (and, where present, used for cert binding) |
-| `Authorization` (request, `Shared`) | §2.2.2.7 | ✅ validated for registration (HMAC-SHA256 of the body with the registration key) |
+| Header | Section | Status | Tests |
+|---|---|---|---|
+| `Content-Type` | §2.2.2.1 | ✅ `application/octet-stream` for a configuration and a module, `application/json` for the other answers | `TestDSCProtocol_GetConfiguration_OK`, `TestDSCProtocol_GetModule_OK`, `TestDSCProtocol_Register_OK`, `TestDSCProtocol_GetDscAction_FirstPull`, `TestDSCProtocol_SendReport_OK`, `TestDSCProtocol_GetReports_ExactBytes` |
+| `Checksum` (response) | §2.2.2.2 | ✅ sent with a configuration and with a module | `TestDSCProtocol_GetConfiguration_OK`, `TestDSCProtocol_GetModule_OK` |
+| `ChecksumAlgorithm` (response) | §2.2.2.3 | ✅ `SHA-256`, sent with a configuration and with a module | `TestDSCProtocol_GetConfiguration_OK`, `TestDSCProtocol_GetModule_OK` |
+| `ConfigurationName` (request) | §2.2.2.4 | ❌ not read: the name of the address is used | — |
+| `ProtocolVersion` (response) | §2.2.2.5 | ✅ `2.0`. The one of the request is not read | `TestDSCProtocol_Register_OK`, `TestDSCProtocol_GetDscAction_FirstPull`, `TestDSCProtocol_GetConfiguration_OK`, `TestDSCProtocol_GetModule_OK`, `TestDSCProtocol_SendReport_OK`, `TestDSCProtocol_GetReports_ExactBytes`, `TestDSCProtocol_Rotation_OK` |
+| `AgentId` (request) | §2.2.2.6 | ❌ not read: the `AgentId` of the address is used, and checked with the client certificate | — |
+| `Authorization` (request, `Shared`) | §2.2.2.7 | ✅ validated for registration (HMAC-SHA256 of the body with the registration key) | `TestDSCProtocol_Register_OK`, `TestDSCProtocol_Register_BadSignature` |
+| `DSC-certificateRotation` (response) | §2.2.2.8 | ✅ emitted to nodes inside the renewal window (see below) | `TestDSCProtocol_Rotation_HeaderSent`, `TestDSCProtocol_Rotation_HeaderNotSent` |
 
 > **Soft vs. strict validation of `AgentId` / `NodeName`.** Per §3.9 (`RegisterDscAgent`) the registration URI is `Nodes(AgentId='<AgentID>')` with `AgentID = UUID` (RFC 4122), and §2.2.2.6 describes the `AgentId` as a unique GUID (the §2.2.3.4 URI example renders it braced `{…}`, the §2.2.2.6 header example unbraced). By contrast `RegisterDscAgent.AgentInformation.NodeName` is `["string","null"]`: the schema does **not** require a node name. Whether the server rejects a malformed `AgentId` (not a well-formed UUID) or an empty/unsafe `NodeName` depends on `registration_validation_mode`: a **fresh 2.0.0 install validates strictly** (reject `400`, audited), while an **upgraded install keeps lax mode** (accept, write a `agent.register_validation` audit entry, mark the name unsafe and never compile it) until the administrator switches the mode. See [registration.md](registration.md#registration-process) and [security.md](security.md#re-registration-policy).
-| `Content-Type` | §2.2.2.1.2 | ✅ `application/json` |
-| `DSC-certificateRotation` (response) | §2.2.2.8 | ✅ emitted to nodes inside the renewal window (see below) |
 
 ---
 
 ## Common URI parameters
 
-| Parameter | Section | Status |
-|---|---|---|
-| `ConfigurationId` | §2.2.3.1 | ⚠️ Accepted in the query string and mapped to the configuration name where relevant |
-| `ModuleName` | §2.2.3.2 | ✅ used for module downloads |
-| `ModuleVersion` | §2.2.3.3 | ✅ used for module downloads |
-| `Checksum` | §2.2.3.4 | ✅ verified for module downloads |
+| Parameter | Section | Status | Tests |
+|---|---|---|---|
+| `ConfigurationId` | §2.2.3.1 | ❌ only used by the versions 1.0 and 1.1 | `TestDSCProtocol_V1_GetAction`, `TestDSCProtocol_V1_GetConfiguration`, `TestDSCProtocol_V1_GetModule` |
+| `ModuleName` | §2.2.3.2 | ✅ used for module downloads | `TestDSCProtocol_GetModule_OK`, `TestDSCProtocol_GetModule_Unknown` |
+| `ModuleVersion` | §2.2.3.3 | ⚠️ used for module downloads. The specification accepts an empty version, this server answers `400` | `TestDSCProtocol_GetModule_OK`, `TestDSCProtocol_GetModule_Unknown`, `TestDSCProtocol_GetModule_MissingVersion` |
+| `AgentId` | §2.2.3.4 | ✅ with or without braces, whatever the case | `TestDSCProtocol_Register_BracedAgentId`, `TestDSCProtocol_GetDscAction_UnknownNode` |
+| `Checksum` | option of this server | ✅ `?Checksum=` on a module download: `400` when it is not the one of the module | `TestDSCProtocol_GetModule_Checksum` |
 
 ---
 
@@ -69,7 +80,7 @@ GET /PSDSCPullServer.svc/Nodes(AgentId='<agentId>')/Reports(JobId='<jobId>')
 
 - **Request:** no body (§3.11.5.1.1.1).
 - **Response:** the **full report JSON** exactly as the client originally sent it via `SendReport` (the server stores the raw body in `reports.raw_json`). `Content-Type: application/json`, `ProtocolVersion: 2.0`. Status `200 OK`.
-- **Authentication:** the node is bound to the `agentId` in the path (`verifyNodeCertBinding`) — the presented client certificate must match the stored thumbprint. Status codes `400`, `401`, `403`, `404` are returned as appropriate.
+- **Authentication:** the node is bound to the `agentId` in the path (`verifyNodeCertBinding`) — the presented client certificate must match the stored thumbprint. Status codes `400`, `403`, `404` are returned as appropriate.
 
 > **Deviation from the spec:** §3.11.5.1.1.2 describes the response as `ReportContent` (a blob). This server returns the stored `raw_json` byte-for-byte, which is the report `ReportContent` as sent by the client.
 
@@ -146,9 +157,9 @@ Lines are prefixed `[CERTROTATION]`, e.g.:
 
 ## Not implemented (known gaps)
 
-- **`SendStatusReport` / `GetStatusReport` (v1.0 / 1.1):** these legacy report endpoints are not exposed. The LMS should use `SendReport` / `GetReports` (v2.0).
-- **`GetModule` (v1.0 / 1.1):** only the v2.0 module format is served.
-- **Version negotiation:** the server always answers with the v2.0 wire format; a client that only speaks v1.x `GetConfiguration`/`GetModule` is served the v2.0 response.
+- **`SendStatusReport` / `GetStatusReport` (v1.0 / 1.1):** these legacy report endpoints are not exposed. The LCM should use `SendReport` / `GetReports` (v2.0).
+- **`GetConfiguration`, `GetModule` and `GetAction` (v1.0 / 1.1):** their addresses have a `ConfigurationId`, and the server has no route for them. A node that only speaks v1.x is refused.
+- **Version negotiation:** the specification has none. The server does not read the `ProtocolVersion` of the request, and always answers in the v2.0 format.
 
 ---
 

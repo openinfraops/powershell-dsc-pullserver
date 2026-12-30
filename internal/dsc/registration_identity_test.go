@@ -57,14 +57,14 @@ func (m machine) register(agentID, nodeName string) int {
 func (m machine) download(agentID, config string) int {
 	m.t.Helper()
 	return m.do(http.MethodGet, agentID, config, "", func(w http.ResponseWriter, r *http.Request) {
-		dsc.ConfigurationContentHandler(store.NewNodeStore(m.db, "sqlite"), w, r)
+		dsc.ConfigurationContentHandler(store.NewNodeStore(m.db, ""), w, r)
 	}).Code
 }
 
 func (m machine) action(agentID string) int {
 	m.t.Helper()
 	return m.do(http.MethodPost, agentID, "", `{"ClientStatus":[{"Checksum":"","ConfigurationName":"","ChecksumAlgorithm":"SHA-256"}]}`, func(w http.ResponseWriter, r *http.Request) {
-		dsc.GetDscActionNodeHandlerWithId(store.NewNodeStore(m.db, "sqlite"), w, r, agentID)
+		dsc.GetDscActionNodeHandlerWithId(store.NewNodeStore(m.db, ""), w, r, agentID)
 	}).Code
 }
 
@@ -417,7 +417,7 @@ func TestRegistration_PreEnrolmentAndLiveNode(t *testing.T) {
 		{"dc01", "dc01", false, http.StatusForbidden},
 		{"dc01", "Dc01", false, http.StatusForbidden},
 		{"DC01", "dc01", false, http.StatusForbidden},
-		{"DC01", "DC01", false, http.StatusOK},
+		{"DC01", "DC01", false, http.StatusForbidden},
 		{"dc01", "DC01", true, http.StatusOK},
 	} {
 		t.Run(fmt.Sprintf("%s_%s_%v", c.enrolled, c.presented, c.trashed), func(t *testing.T) {

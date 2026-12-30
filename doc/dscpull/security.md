@@ -61,7 +61,7 @@ There are **two** ways to renew a node certificate, both supported:
 
 2. **Client-driven re-registration (classic)**. If the [re-registration policy](#re-registration-policy) accepts it, the node re-registers on the same endpoint (`PUT /PSDSCPullServer.svc/{node}`) with the same registration key. The server refreshes the stored certificate fields; the new thumbprint becomes the one checked by the middleware. `state`, `last_communication`, `has_error_last_report` and `registered_at` are preserved; `needs_recompile` is preserved when the certificate is unchanged, and set to `1` when the thumbprint is actually **replaced**. This works on both SQLite and MSSQL.
 
-**The MOF follows the certificate (2.0.0-rc5).** The credentials of a MOF are encrypted for the certificate of its node. Once the certificate was replaced **and** the node has presented the new one, the server compiles its configuration again in the background, even when `compile_configuration_on_node_registration` is off. The compilation is not retried when it fails: the node stays marked `needs_recompile` until a manual recompile or a new commit. Without a configuration repository, publish the MOF again by hand. A MOF with encrypted credentials is then a new version for the [gates](rollout.md).
+**The MOF follows the certificate (2.0.0-rc5).** The credentials of a MOF are encrypted for the certificate of its node. Once the certificate was replaced **and** the node has presented the new one, the server compiles its configuration again in the background, even when `compile_configuration_on_node_registration` is off. The compilation is not retried when it fails: the node stays marked `needs_recompile` until a manual recompile or a new commit. Without a configuration repository, publish the MOF again by hand. While its ring is closed, the node gets the version that it already runs, encrypted for its new certificate, and nothing newer (2.0.2, see [A new certificate while the ring is closed](configuration-repo.md#a-new-certificate-while-the-ring-is-closed)).
 
 > **Windows LCM caveat (important).** On Windows, `CertificateRotation` is **not** supported on older releases (Product Behavior `<17>`: Windows 7 / Server 2008 R2 / 2012 / 8.1 / 2012 R2 / Windows 10). Where it **is** supported, the LCM still does **not** mint a fresh certificate by itself — it publishes the certificate it already has, so `CertificateRotation` mainly **syncs the node's current thumbprint to the server**. A real rollover is driven by the certificate lifecycle on the node (auto-enrolment / GPO / manual install) and is completed on the server by **re-registration** (`Set-DscLocalConfigurationManager -Path <LCMConfig>`). Treat `CertificateRotation` as "sync the thumbprint", not as a self-service renewal.
 
@@ -131,7 +131,7 @@ The gate runs in `RegisterHandler`, **before** the upsert, and reads the node's 
 The following are **never** gated (they pass through and behave as before):
 
 - a **new** enrollment (first registration of an unknown `agent_id`) under a name that no live node holds;
-- a **`TEMP-*` migration**: a new `agent_id` that registers under a pre-enrolled name. An **existing** `agent_id` is always gated, whatever name it presents;
+- a **`TEMP-*` migration**: a new `agent_id` that registers under a pre-enrolled name that no active node has. An **existing** `agent_id` is always gated, whatever name it presents, also when it is in the trash;
 
 An **existing** `agent_id` that registers with an **empty node name** is always refused, whatever the mode.
 
@@ -142,7 +142,22 @@ A registration under the name of a live node (compared without case) claims the 
 - a **new** `agent_id` replaces the node when the policy accepts it. Tags, ring, maintenance, configurations and the persistent flag are kept. This is how a reinstalled server comes back;
 - an **existing** node that presents the name of another one is refused with `403`.
 
-With the default `deny`, a reinstalled persistent server is refused until an administrator opens a window (`window` mode), uses `approval`, pre-enrolls the name, or moves the old node to the trash.
+With the default `deny`, a reinstalled persistent server is refused until an administrator opens a window (`window` mode), uses `approval`, or moves the old node to the trash.
+
+The name of an active node cannot be pre-enrolled (`409`, 2.0.2). To replace a machine, move its node to the trash, then pre-enrol the name. A pre-enrolment can still have the name of an active node: an older version accepted it, or the node was restored from the trash. It is then ignored when a machine registers, and the policy of the active node decides.
+
+### A node in the trash that is pre-enrolled again
+
+A machine keeps its `agent_id`. When its node is in the trash and its name is pre-enrolled again, for example by `terraform destroy` then `apply`, the setting `reenroll_trashed_nodes` decides (2.0.2, off by default, on the page DSC Settings):
+
+- **off**: the registration is refused with `403`. Restore or purge the node, or turn the setting on;
+- **on**: the node leaves the trash and starts again, with the tags of its new pre-enrolment only. Its former reports, tags and forced ring are deleted.
+
+The re-registration policy still applies. With `deny`, `approval` or `proof`, only the certificate that the node had is accepted: nobody can approve a node of the trash. With `window`, it is refused. The registration is also refused when another active node has the name, or when the pre-enrolment is for another name than the one of the node.
+
+Each refusal is audited (`agent.reregistration`), with its reason. Before 2.0.2, the server answered `200` and the node stayed in the trash.
+
+A node in the trash that nobody pre-enrolled stays there.
 
 ### Modes
 
@@ -432,6 +447,8 @@ It generates a self-signed **RSA** certificate (`CN=dsc-secret-encryption`, Docu
 - `secret_certificate_thumbprint` — SHA1 thumbprint of the installed certificate.
 
 The private key is **never** placed on the command line. The compiler (`Compile-Configurations.ps1`) resolves the certificate from the thumbprint (`DSC_SECRET_CERT_THUMBPRINT`) or from the public certificate passed via `-PublicKeyPath`, and decrypts `[Encrypted]` values with `Unprotect-CmsMessage`.
+
+**Who can read the private key.** `init-secret-key` runs as an administrator, so only the administrators and `SYSTEM` can use the key. A server that runs with another account cannot decrypt the values: the compilation fails with "Keyset does not exist" ("Le jeu de clés n'existe pas"). Give this account a read access: open `certlm.msc`, *Personal* > *Certificates*, right-click `dsc-secret-encryption` > *All Tasks* > *Manage Private Keys*, then add the account with **Read** only. Do it again after each `init-secret-key`.
 
 **Encrypting a value.** Encrypt a secret with the public certificate and paste the resulting `[Encrypted]<...>` blob into the PSD1 (stored in git):
 

@@ -39,9 +39,6 @@ func (s *RolloutStore) RolloutEnabled() bool { return RolloutEnabled(s.db) }
 // rings and their gate/progress state).
 func (s *RolloutStore) ListGroups() ([]schema.Group, error) { return ListGroups(s.db) }
 
-// GroupDeploymentPaused reports whether the global deploy-by-group pause is on.
-func (s *RolloutStore) GroupDeploymentPaused() bool { return GroupDeploymentPaused(s.db) }
-
 // SetGroupDeploymentPaused sets or clears the global deploy-by-group pause.
 func (s *RolloutStore) SetGroupDeploymentPaused(paused bool) error {
 	return SetGroupDeploymentPaused(s.db, s.driver, paused)

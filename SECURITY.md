@@ -10,13 +10,13 @@ startup warnings) are documented in
 ## Supported versions
 
 Security fixes are applied to the **latest release** of the project. The
-currently supported release is **`v2.0.1`**. Older releases are **not**
+currently supported release is **`v2.0.2`**. Older releases are **not**
 actively patched — please upgrade to the latest release to receive security
 updates.
 
 | Version | Supported |
 |---|---|
-| `v2.0.1` (latest) | ✅ |
+| `v2.0.2` (latest) | ✅ |
 | `v2.0.0` and earlier | ❌ (please upgrade) |
 
 ## Reporting a vulnerability

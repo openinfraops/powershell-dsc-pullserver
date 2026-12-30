@@ -28,14 +28,14 @@ func TestRolloutStore_PauseAndDependencies(t *testing.T) {
 	if err := s.SetGroupDeploymentPaused(true); err != nil {
 		t.Fatalf("SetGroupDeploymentPaused: %v", err)
 	}
-	if !s.GroupDeploymentPaused() {
-		t.Fatal("expected GroupDeploymentPaused=true after set")
+	if on, err := store.RolloutPauseSwitch(database); err != nil || !on {
+		t.Fatal("expected the pause = true after set")
 	}
 	if err := s.SetGroupDeploymentPaused(false); err != nil {
 		t.Fatalf("SetGroupDeploymentPaused false: %v", err)
 	}
-	if s.GroupDeploymentPaused() {
-		t.Fatal("expected GroupDeploymentPaused=false after clear")
+	if on, err := store.RolloutPauseSwitch(database); err != nil || on {
+		t.Fatal("expected the pause = false after clear")
 	}
 
 	if err := s.AddGroupDependency(1, 2); err != nil {

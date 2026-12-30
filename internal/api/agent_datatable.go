@@ -58,10 +58,12 @@ func staleCutoff(days int) time.Time {
 }
 
 // certNotAfterExpr returns the normalized SQL expression for certificate_notafter
-// (text "YYYY-MM-DD HH:MM:SS" or RFC3339 -> comparable date type). Driver-aware.
+// (text "YYYY-MM-DD HH:MM:SS" or RFC3339 -> comparable date type). Driver-aware. On SQL
+// Server the type must be datetime2: a conversion to datetime follows the language of the
+// login, and in French it swaps the day and the month or gives NULL.
 func certNotAfterExpr(driver string) string {
 	if store.IsMSSQL(driver) {
-		return "TRY_CONVERT(datetime, REPLACE(REPLACE(certificate_notafter,'T',' '),'Z',''))"
+		return "TRY_CONVERT(datetime2, REPLACE(REPLACE(certificate_notafter,'T',' '),'Z',''))"
 	}
 	return "julianday(REPLACE(REPLACE(certificate_notafter,'T',' '),'Z',''))"
 }

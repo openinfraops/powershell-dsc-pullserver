@@ -100,9 +100,11 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 		http.Error(w, "Configuration not found", http.StatusNotFound)
 		return
 	}
-	data, ok := mofToServe(w, s, agentId, configName, kept)
-	if !ok {
-		return
+	data, held := reencryptedMof(s, agentId, configName, kept)
+	if data == nil {
+		if data, ok = mofToServe(w, s, agentId, configName, kept); !ok {
+			return
+		}
 	}
 	// After the MOF is chosen: on SQLite, this write waits for a running import.
 	if err := s.TouchConfigurationUsage(configName); err != nil {
@@ -111,11 +113,17 @@ func ConfigurationContentHandler(s *store.NodeStore, w http.ResponseWriter, r *h
 	// Compute the SHA256 checksum
 	hash := sha256.Sum256(data)
 	checksum := hex.EncodeToString(hash[:])
-	recordServed(dbConn, agentId, configName, checksum)
 	// Audit the MOF download by the node (gap #3): record who pulled
 	// what configuration and when.
-	_ = store.InsertAudit(dbConn, config.Current.Database.Driver, NodeActor(agentId), "configuration.download", "configuration_model",
-		fmt.Sprintf("Configuration (MOF) downloaded by node: config_name=%s checksum=%s", configName, checksum),
+	action, detail := "configuration.download", "Configuration (MOF) downloaded by node"
+	if held != "" {
+		action, detail = "configuration.download_held", fmt.Sprintf("Version that the node runs, encrypted for its new certificate, downloaded while its ring is closed (%s)", held)
+	} else {
+		// The target only: the version that the node already runs is not a deployment.
+		recordServed(dbConn, agentId, configName, checksum)
+	}
+	_ = store.InsertAudit(dbConn, config.Current.Database.Driver, NodeActor(agentId), action, "configuration_model",
+		fmt.Sprintf("%s: config_name=%s checksum=%s", detail, configName, checksum),
 		auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 	// Notify the node, if applicable, that its certificate is within the renewal
 	// window (DSC-certificateRotation header, §2.2.2.8).

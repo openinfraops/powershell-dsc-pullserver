@@ -255,7 +255,9 @@ of truth for the schema:
 1. **Back up** the database (and the configuration-repository checkout if used).
 2. **Check readiness** — read-only, prints a report and exits non-zero when a
    blocker is present (for example `agent_id` values that differ only by case, or
-   a source version older than the minimum supported version):
+   a source version older than the minimum supported version). On SQL Server it
+   also warns when the language of the login puts the day before the month, as in
+   French: this does not affect the server, only your own SQL scripts:
    ```sh
    .\DSC-Admin-Console.exe migrate --check
    ```
@@ -284,6 +286,7 @@ of truth for the schema:
 
 - **Run as a least-privilege service account**, not `LocalSystem`. Grant only the permissions the server needs:
   - read: the executable, `config.json`, the TLS certificate/key, the SAML SP key/cert, and the optional `ui_dir` overlay folder (if used);
+  - read on the **private key** of the secret-encryption certificate, if your configurations have `[Encrypted]` values: see [who can read the private key](dscpull/security.md);
   - write: a **separate data directory** (for the SQLite `dsc.db` file) and the configuration-repository checkout directory (if used). **Do not grant the service account write access to the installation (code) tree**: it contains the service binary and the uninstall script, and a writable tree would let a low-privilege principal replace them for later privileged execution. The server keeps two things in the folder of `config.json`: the settings saved on the **Scheduler** and **SAML** pages, and the local copy of the SAML metadata (2.0.1). To allow them without opening the code tree, put `config.json` in a folder of its own, give its path in the system environment variable `DSC_CONFIG` (`install-windows.ps1` writes the command line of the service again, so it would drop a `--config`), restart the service, and grant the write access on that folder only. Without this right the server works, but in the `hybrid` mode SAML stays closed after a restart while the identity provider does not answer.
   - **Not possible yet for such an account** ([#19](https://github.com/openinfraops/powershell-dsc-pullserver/issues/19)): the log files are written next to the executable and the console saves some settings in `config.json`. Both are in the installation tree, so there are no log files and those settings cannot be saved. Use `LocalSystem` if you need them.
   - If the account does not have rights to `C:\Windows\System32\...` etc., that is expected — do not widen permissions.

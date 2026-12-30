@@ -239,7 +239,7 @@ dev ──► rec ──► val ──► prod
 | --- | --- | --- | --- | --- |
 | **Force open** | one ring, **current version only** | `POST /api/v1/rollout/gates/{id}/force`, reason required | the ring is served now; the force expires when the ring moves to a newer version, or when a node that was not pre-enrolled joins or leaves the ring. Answers `409` if a configuration is published at the same moment | `rollout.gate.force` |
 | **Freeze / unfreeze** | one ring | `POST .../freeze`, `POST .../unfreeze` | the ring is held until explicitly unfrozen; the monitor never clears a manual freeze. Unfreezing re-evaluates the gate: the ring opens only if its conditions are met | `rollout.gate.manual_freeze`, `rollout.gate.unfreeze` |
-| **Global pause** | all rings and Orphaned | `PUT /api/v1/rollout/pause` with `{"paused": true}` | stops everything cleanly without opening any gate | `rollout.pause`, `rollout.resume` |
+| **Global pause** | all rings and Orphaned | `PUT /api/v1/rollout/pause` with `{"paused": true}` | stops everything cleanly without opening any gate. Only this route, or the button of the console, ends the pause: saving the DSC settings no longer does (2.0.2) | `rollout.pause`, `rollout.resume` |
 | **Maintenance** | one node | `PUT /api/v1/agents/{id}/maintenance` with `{"maintenance": true, "reason": "..."}` | the node is told that nothing changed, so it keeps what it has, and it is excluded from gate counts. When it asks for its MOF, it gets the version that it runs, never a new one (2.0.1); see [Maintenance of a node](../webui/nodes.md#maintenance-of-a-node) | `agent.maintenance.enter`, `.exit` |
 | **Force assignment** | one node | `PUT /api/v1/agents/{id}/group` | puts the node in a chosen ring (reason required); `group_id: null` returns it to rule-based membership | `group.force.set`, `group.force.clear` |
 
@@ -312,7 +312,8 @@ covers are recorded with it, so a node that joins or leaves is not a new version
 | --- | --- |
 | A new version is published for the ring | **lost**: the new version needs its own approval |
 | A dependency is no longer satisfied (an upstream node fails or falls back to another version) | **lost**: the gate closes, and the history shows `approval_revoked` with the cause. Once the dependency is satisfied again, the ring returns to `manual_wait` |
-| A pre-enrolled node of the ring registers | kept |
+| A pre-enrolled node of the ring registers | kept, also when the registration compiles the node for its certificate (2.0.2). The approval can be **lost** if this compilation fails and is started again later |
+| The certificate of a node of the ring changes | kept since 2.0.2, when only the encrypted credentials of its MOF change and its version comes from the repository |
 | A node of the ring enters or leaves maintenance (2.0.0-rc4) | kept |
 | The gate cannot be evaluated for a moment (database error) | kept |
 | A node joins the ring or leaves it, and the approved nodes that remain keep the same configuration (2.0.0-rc5) | kept, and the new node is served; its **next** version needs an approval |
@@ -366,7 +367,7 @@ Otherwise the node is treated as blocked until the monitor refreshes the decisio
 | `quarantine_enabled` | database (`dsc_settings`) | `1` on fresh install, `0` on upgrade | Master switch for quarantine (see §3). |
 | `rollout_console_only` | database (`dsc_settings`), `GET/PUT /api/v1/dsc/settings` | `false` | Refuses to release a ring with an API token (see §6). |
 | `rollout_monitor_interval_mins` | `config.json`, `dsc_pullserver` | `1` | How often gates are re-evaluated. Also sets the freshness bound (2×, capped at 120). |
-| `rollout_membership_refresh_batch` | database (`dsc_settings`) | `1000` | Nodes whose cached ring is refreshed per monitor tick. |
+| `rollout_membership_refresh_batch` | database (`dsc_settings`) | `1000` | No effect since 2.0.2: the monitor refreshes every node at each pass. Kept for the clients of the API. |
 | `registration_validation_mode` | database (`dsc_settings`) | `strict` on fresh install, `lax` on upgrade | Related: rejects malformed `AgentId` / empty `NodeName` at registration. |
 
 Per-ring policy (`gate_enabled`, `promotion_*`, `failure_tolerance_percent`, `observation_minutes`, `empty_dependency`) is stored in `group_rollout_policy`.

@@ -90,6 +90,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Failed user login                                  | `login.failed`                         | `users`              |
 | Node enrollment / re-registration (certificate renewal) | `agent.register`                 | `agent`              |
 | Configuration (MOF) download by node               | `configuration.download`               | `configuration_model`|
+| Version that a node runs, encrypted for its new certificate, downloaded while its ring is closed (2.0.2) | `configuration.download_held` | `configuration_model`|
 | Module download by node                            | `module.download`                      | `module`             |
 | Forced certificate rotation (admin)                | `agent.cert_rotation`                  | `agent`              |
 | Node-initiated certificate rotation (node)          | `agent.certificate_rotation`           | `agent`              |

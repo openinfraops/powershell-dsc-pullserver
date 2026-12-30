@@ -91,6 +91,13 @@ compiled when it enrols, leaves the quarantine or comes back from the trash.
 | Enabled | The last commit that the synchronisation imported (2.0.1). A commit pushed since then waits for the next synchronisation, so that it goes through the rings |
 | Disabled | The latest commit of the branch |
 
+**When the certificate of a node changes**, the commit is the one of the version that the node must
+run (2.0.2). An old version that an administrator restored stays the target. When this commit is not
+known, or when the node has configurations from several commits, the table above applies.
+
+A restored version still gives way to the next commit, and to "Recompute configuration". To keep it,
+undo the commit in the repository with `git revert` too.
+
 With the rings enabled:
 
 - To publish a new commit, let the synchronisation run, or press **Run** on the Scheduler page.
@@ -104,8 +111,37 @@ With the rings enabled:
   is in the log. This happens before the first import, or when the history of the branch was
   rewritten and the local copy deleted. Run the synchronisation.
 
-> **A ring that is closed stays closed.** A MOF encrypted again for a new certificate is a new
-> version. The node only gets it once its ring opens.
+### A new certificate while the ring is closed
+
+A new certificate encrypts a version again, it does not publish one (2.0.2):
+
+| The node | What it gets |
+| --- | --- |
+| Up to date | the version that it runs, encrypted for its new certificate |
+| Behind, and its ring lets the target through | the target |
+| Behind, and its ring is closed, frozen, paused or waits for an approval | the version that it runs, encrypted for its new certificate, then the target when the ring opens |
+
+In the last case, the server compiles again the commit of the version that the node runs. It
+stores the MOF as an old version of the configuration, sent by `certificate_renewal`: the target,
+the ring and the other nodes do not change. Each download is audited as
+`configuration.download_held`.
+
+The node waits for its ring, as before, and the log says why, when:
+
+- the commit of the version that it runs is not known: a MOF sent by hand, or published before 2.0.1;
+- this commit gives another content now, for example because a tag of the node changed;
+- the node never reported a configuration. This is the case of a server that was reinstalled and
+  registers with another `AgentId`;
+- the compilation fails. It is not started again by itself.
+
+The content is compared without the encrypted credentials, which the server cannot read. This is
+why the commit must be the same: another one can change a password only. The tags and the
+properties of the node are not compared. If you change one that only selects another password, the renewal of the
+certificate can deliver this password while the ring is closed.
+
+A node in maintenance, in quarantine, or whose registration waits for an approval gets nothing
+more than before. When a node has several configurations, only the one that the rings follow is
+concerned.
 
 ### Which commit a node runs
 

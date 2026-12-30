@@ -53,6 +53,9 @@ func GetDscActionNodeHandlerWithId(s *store.NodeStore, w http.ResponseWriter, r 
 	// assigned a new/updated one. We answer OK so the LCM stops pulling. The
 	// heartbeat is still refreshed so the node does not appear stale.
 	if decision, err := store.PullGateDecisionRefreshed(database, agentId); err == nil && decision.Blocked {
+		if writeReencryptedAction(w, s, agentId, in, decision) {
+			return
+		}
 		slog.Warn(fmt.Sprintf("[GETDSCACTION-NODE] agentId=%q gated by rollout (group=%q, state=%s): %s", agentId, decision.GroupName, decision.State, decision.Reason))
 		writeFrozenOK(w, database, agentId, in.configNames, false)
 		return

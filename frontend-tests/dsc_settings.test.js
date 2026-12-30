@@ -20,6 +20,7 @@ function settingsBody() {
         '  <input type="checkbox" id="quarantine_enabled" name="quarantine_enabled">',
         '  <input type="checkbox" id="group_deployment_enabled" name="group_deployment_enabled">',
         '  <input type="checkbox" id="rollout_console_only" name="rollout_console_only">',
+        '  <input type="checkbox" id="reenroll_trashed_nodes" name="reenroll_trashed_nodes">',
         '  <input type="checkbox" id="certificate_rotation_enabled">',
         '  <input type="checkbox" id="default_persistent">',
         '  <input type="number" id="certificate_renewal_days" value="30">',
@@ -158,4 +159,14 @@ test('"release from the console only" is loaded and sent back', async () => {
     $('#rollout_console_only').prop('checked', false);
     $('#dsc-settings-form').trigger('submit');
     assert.equal(JSON.parse(pending[1].opts.data).rollout_console_only, false);
+});
+
+test('"enrol again a node of the trash" is loaded and sent back', async () => {
+    const { $, pending } = await loadSettings({ initial: { reenroll_trashed_nodes: true } });
+    assert.equal($('#reenroll_trashed_nodes').prop('checked'), true);
+    $('#dsc-settings-form').trigger('submit');
+    assert.equal(JSON.parse(pending[0].opts.data).reenroll_trashed_nodes, true);
+    $('#reenroll_trashed_nodes').prop('checked', false);
+    $('#dsc-settings-form').trigger('submit');
+    assert.equal(JSON.parse(pending[1].opts.data).reenroll_trashed_nodes, false);
 });
