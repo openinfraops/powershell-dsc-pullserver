@@ -62,6 +62,10 @@ type rolloutTickCache struct {
 	ringCache   map[int64]ringSnapshotValue
 }
 
+// afterFleetRead runs after each read of a snapshot, with the number of reads left. A test
+// uses it to change the fleet during a pass.
+var afterFleetRead = func(left int) {}
+
 // loadRolloutTickCache reads the whole fleet and all membership rules in a fixed
 // number of queries, then resolves each agent's effective group in memory.
 func loadRolloutTickCache(database *sql.DB) (*rolloutTickCache, error) {
@@ -76,14 +80,14 @@ func loadRolloutTickCache(database *sql.DB) (*rolloutTickCache, error) {
 		checksums:   map[string]string{},
 		ringCache:   map[int64]ringSnapshotValue{},
 	}
-	var err error
-	if c.quarantine, err = quarantineEnabled(database); err != nil {
-		return nil, err
-	}
-	for _, load := range []func() error{c.loadForcedAssignments, c.loadAgents, c.loadTags, c.loadRules, c.loadConfigNames} {
-		if err := load(); err != nil {
+	// The nodes come first: refreshMembershipWrites compares them with the database to see
+	// whether an administrator moved a node after the rest was read.
+	reads := []func() error{c.loadAgents, c.loadQuarantine, c.loadForcedAssignments, c.loadTags, c.loadRules, c.loadConfigNames}
+	for i, read := range reads {
+		if err := read(); err != nil {
 			return nil, err
 		}
+		afterFleetRead(len(reads) - 1 - i)
 	}
 	c.resolveAutoGroups()
 	return c, nil
@@ -96,6 +100,12 @@ func (c *rolloutTickCache) reload() (*rolloutTickCache, error) {
 		return nil, nil
 	}
 	return loadRolloutTickCache(c.db)
+}
+
+// loadQuarantine reads whether the nodes without a tag are quarantined.
+func (c *rolloutTickCache) loadQuarantine() (err error) {
+	c.quarantine, err = quarantineEnabled(c.db)
+	return err
 }
 
 // loadForcedAssignments reads the nodes pinned to a group.
@@ -317,10 +327,12 @@ func (c *rolloutTickCache) refreshMembershipWrites(database *sql.DB) (int, error
 		if wantGID == a.effectiveGroupID && quarantined == a.quarantined {
 			continue
 		}
-		// Only if nobody moved the node since the snapshot.
+		// Only if nobody moved the node since the snapshot. The assignment is compared too:
+		// an administrator can choose the ring where the node already was.
 		if _, err := database.Exec(`UPDATE agents SET effective_group_id = ?, quarantined = ?
-			WHERE agent_id = ? AND COALESCE(effective_group_id, 0) = ? AND COALESCE(quarantined, 0) = ?`,
-			ringValue, boolInt(quarantined), id, a.effectiveGroupID, boolInt(a.quarantined)); err != nil {
+			WHERE agent_id = ? AND COALESCE(effective_group_id, 0) = ? AND COALESCE(quarantined, 0) = ?
+				AND COALESCE((SELECT f.group_id FROM agent_group_assignments f WHERE f.agent_id = agents.agent_id), 0) = ?`,
+			ringValue, boolInt(quarantined), id, a.effectiveGroupID, boolInt(a.quarantined), c.forcedGroup[id]); err != nil {
 			return processed, err
 		}
 		processed++
