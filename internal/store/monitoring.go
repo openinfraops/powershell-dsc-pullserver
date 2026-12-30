@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 	"time"
@@ -76,9 +77,9 @@ func StalestLastReportAge(db *sql.DB, now time.Time) (int64, error) {
 
 // CountRunningSchedulerTasks returns the number of scheduler tasks currently
 // marked as running (last_status = 'running').
-func CountRunningSchedulerTasks(db *sql.DB) (int, error) {
+func CountRunningSchedulerTasks(ctx context.Context, db *sql.DB) (int, error) {
 	var n int
-	err := db.QueryRow(`SELECT COUNT(*) FROM scheduler_tasks WHERE last_status = 'running'`).Scan(&n)
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM scheduler_tasks WHERE last_status = 'running'`).Scan(&n)
 	return n, err
 }
 
