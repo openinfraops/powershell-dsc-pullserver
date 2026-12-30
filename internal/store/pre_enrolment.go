@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"strings"
 )
 
@@ -16,6 +17,9 @@ func HasActiveNode(database *sql.DB, nodeName string) (bool, error) {
 		WHERE LOWER(node_name) = LOWER(?) AND agent_id NOT LIKE 'TEMP-%' AND deleted_at IS NULL`, nodeName).Scan(&n)
 	return n > 0, err
 }
+
+// ErrPreEnrolmentIgnored: a pre-enrolment has this name, but an active node has it too.
+var ErrPreEnrolmentIgnored = errors.New("an active node has the name of this pre-enrolment")
 
 // FindPreEnrolment returns the TEMP agent_id that waits for the node nodeName, or
 // sql.ErrNoRows. The case of the name does not count, unless a live node has this name: all

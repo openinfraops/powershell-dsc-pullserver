@@ -417,7 +417,7 @@ func TestRegistration_PreEnrolmentAndLiveNode(t *testing.T) {
 		{"dc01", "dc01", false, http.StatusForbidden},
 		{"dc01", "Dc01", false, http.StatusForbidden},
 		{"DC01", "dc01", false, http.StatusForbidden},
-		{"DC01", "DC01", false, http.StatusOK},
+		{"DC01", "DC01", false, http.StatusForbidden},
 		{"dc01", "DC01", true, http.StatusOK},
 	} {
 		t.Run(fmt.Sprintf("%s_%s_%v", c.enrolled, c.presented, c.trashed), func(t *testing.T) {
