@@ -36,3 +36,11 @@ func SetRepositoryCompiler(compile func(commit string) []service.CompiledConfigu
 		syncNode = old
 	}
 }
+
+// SetFindPreEnrolment replaces the search of a pre-enrolment and returns the function that
+// puts it back.
+func SetFindPreEnrolment(find func(database *sql.DB, nodeName string) (string, error)) func() {
+	old := findPreEnrolment
+	findPreEnrolment = find
+	return func() { findPreEnrolment = old }
+}

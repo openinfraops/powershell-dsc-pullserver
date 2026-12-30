@@ -11,6 +11,9 @@ import (
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
+// findPreEnrolment is a variable, so that a test can make it fail.
+var findPreEnrolment = store.FindPreEnrolment
+
 // findTrashedPreEnrolment looks for the pre-enrolment that waits for a node whose agent_id is in
 // the trash. The node kept this id: without a decision, it would register in the trash and
 // be served nothing (#138). It writes a response and returns false on a database error.

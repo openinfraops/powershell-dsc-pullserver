@@ -224,7 +224,7 @@ func (f *registerFlow) resolveRegistration() bool {
 	f.certDER = clientCertificateDER(f.r)
 
 	// Check whether NodeName exists with a TEMP AgentId
-	tempAgentId, err := store.FindPreEnrolment(f.database, f.nodeName)
+	tempAgentId, err := findPreEnrolment(f.database, f.nodeName)
 	if !f.findTrashedPreEnrolment(tempAgentId, err) {
 		return false
 	}
