@@ -312,6 +312,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 ### POST `/api/v1/agents/preenroll`
 - **Admin only.** Pre-enroll an agent before its first registration, giving it a temporary `TEMP-*` id and optionally applying initial tags (e.g. `environment`) that the first configuration compile needs.
 - Request body: `{ "node_name": "...", "tags": [ { "key": "...", "value": "..." } ] }`.
+- When an active node already has this name, whatever the case, the pre-enrolment is stored but not compiled: the active node keeps its MOF (2.0.2).
 - If a previous pre-enrolment of this node is in the trash, it is purged and the node starts again, with only the tags of the request and a new `internal_dsc_id` (2.0.1).
 - The answer gives the temporary `agent_id` and the `internal_dsc_id` (2.0.1), which the node keeps after its registration.
 - The tags supplied here are audited (actor, source IP, applied tags) with the `preenroll` action.

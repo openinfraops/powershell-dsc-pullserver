@@ -1,6 +1,21 @@
 package store
 
-import "database/sql"
+import (
+	"database/sql"
+	"strings"
+)
+
+// IsPreEnrolment reports whether an agent_id is the one of a node that never registered.
+func IsPreEnrolment(agentID string) bool { return strings.HasPrefix(agentID, "TEMP-") }
+
+// HasActiveNode reports whether a node that registered, and is not in the trash, has this
+// name, whatever the case.
+func HasActiveNode(database *sql.DB, nodeName string) (bool, error) {
+	var n int
+	err := database.QueryRow(`SELECT COUNT(*) FROM agents
+		WHERE LOWER(node_name) = LOWER(?) AND agent_id NOT LIKE 'TEMP-%' AND deleted_at IS NULL`, nodeName).Scan(&n)
+	return n > 0, err
+}
 
 // FindPreEnrolment returns the TEMP agent_id that waits for the node nodeName, or
 // sql.ErrNoRows. The case of the name does not count, unless a live node has this name: all

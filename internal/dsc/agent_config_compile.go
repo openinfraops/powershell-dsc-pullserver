@@ -19,6 +19,10 @@ var ErrNoRepository = errors.New("no configuration repository is set")
 // compile without a request. It is not a failure, and the node stays marked.
 var errCompilationOff = errors.New("compile_configuration_on_node_registration is off")
 
+// errActiveNodeHasName means that a pre-enrolment was not compiled: its MOF would replace the
+// one of the active node that has its name (#139). It is not a failure.
+var errActiveNodeHasName = errors.New("an active node has the name of this pre-enrolment")
+
 // compileNodeConfig compiles a node that nobody asked to compile (enrolment, release
 // from quarantine, return from the trash), when the server is set to do so.
 func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
@@ -75,6 +79,15 @@ func nodeRepoConfig(database *sql.DB, repoSettings store.ConfigurationRepoSettin
 
 // compileNodeFrom compiles the configuration of one node from the repository.
 func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentId, nodeName string) error {
+	if store.IsPreEnrolment(agentId) {
+		active, err := store.HasActiveNode(database, nodeName)
+		if err != nil {
+			return fmt.Errorf("look for an active node named %s: %w", nodeName, err)
+		}
+		if active {
+			return errActiveNodeHasName
+		}
+	}
 	nodeTags, _ := store.GetLegacyCompilationTags(database, agentId)
 	if nodeTags == nil {
 		nodeTags = map[string][]string{}
@@ -215,7 +228,7 @@ func compileAndClear(dbConn *sql.DB, agentID, nodeName string, compile func(*sql
 	case err == nil:
 		clearNeedsRecompile(dbConn, agentID)
 		logs.Infof("[RECOMPILE] Compilation completed for %s", nodeName)
-	case errors.Is(err, errCompilationOff), errors.Is(err, ErrNoRepository):
+	case errors.Is(err, errCompilationOff), errors.Is(err, ErrNoRepository), errors.Is(err, errActiveNodeHasName):
 		logs.Infof("[RECOMPILE] %s was not compiled: %v", nodeName, err)
 	default:
 		logs.Errorf("[RECOMPILE] Compilation failed for %s: %v", nodeName, err)
