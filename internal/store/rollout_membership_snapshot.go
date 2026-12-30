@@ -408,9 +408,8 @@ func (c *rolloutTickCache) ringSnapshot(groupID int64) (string, map[string]strin
 				unreadable[cfg] = true
 			}
 		}
-		part := cfg + ":" + checksum
-		parts = append(parts, part)
-		nodes[m.AgentID] = digest(part)[:32]
+		parts = append(parts, cfg+":"+checksum)
+		nodes[m.AgentID] = ringMemberDigest(cfg, checksum)
 	}
 	sort.Strings(parts)
 	version := digest(strings.Join(parts, "|"))

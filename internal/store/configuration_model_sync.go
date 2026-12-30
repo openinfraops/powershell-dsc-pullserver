@@ -14,16 +14,35 @@ func ImportCompiledConfigurations(database *sql.DB, compiled []service.CompiledC
 	return ImportCompiledConfigurationsAndAssign(database, compiled, nil)
 }
 
+// ImportCompiledConfigurationsAndAssign also links the MOFs to their nodes.
+//
 // A MOF compiled again without any change is not a new version (sameCompiledMOF), and
 // its node keeps its state: a node that failed stays in failure, so a ring frozen by
 // that failure stays frozen.
 func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.CompiledConfiguration, nodeAgentIDs map[string]string) (int, error) {
+	return importCompiled(database, compiled, nodeAgentIDs, "")
+}
+
+// ImportFirstConfigurations is ImportCompiledConfigurationsAndAssign for a pre-enrolled node
+// that has just registered. It joins its ring with this MOF, so an approval of the ring
+// that covered the node still does (#137).
+func ImportFirstConfigurations(database *sql.DB, compiled []service.CompiledConfiguration, nodeAgentIDs map[string]string, agentID string) (int, error) {
+	return importCompiled(database, compiled, nodeAgentIDs, agentID)
+}
+
+// importCompiled stores the MOFs and links them. joining is the node whose approval follows
+// its MOF, "" for none.
+func importCompiled(database *sql.DB, compiled []service.CompiledConfiguration, nodeAgentIDs map[string]string, joining string) (int, error) {
 	changed := 0
 	tx, err := database.Begin()
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
+	approved := ""
+	if joining != "" {
+		approved = RingMemberDigestTx(tx, joining)
+	}
 	newLinks, linksChanged, err := assignCompiledConfigurationsTx(tx, compiled, nodeAgentIDs)
 	if err != nil {
 		return 0, err
@@ -77,6 +96,11 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 			if _, err := tx.Exec(`UPDATE agents SET state = 'pending_apply', config_apply_state = 'pending', config_apply_checked_at = ? WHERE agent_id = ? AND LOWER(COALESCE(state, '')) NOT IN ('waiting_for_registration','pending_enroll','pending_reregistration')`, NowValue(currentDBDriver()), agentID); err != nil {
 				return 0, err
 			}
+		}
+	}
+	if joining != "" {
+		if err := MoveApprovedMemberTx(tx, joining, approved, joining, RingMemberDigestTx(tx, joining)); err != nil {
+			return 0, fmt.Errorf("approval of the ring of %s: %w", joining, err)
 		}
 	}
 	if changed > 0 || linksChanged {

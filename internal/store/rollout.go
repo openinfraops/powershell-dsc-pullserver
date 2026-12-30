@@ -1802,9 +1802,9 @@ func ringSnapshot(database *sql.DB, groupID int64) (string, map[string]string, e
 	nodes := make(map[string]string, len(members))
 	for _, m := range members {
 		configName := agentConfigName(database, m.AgentID)
-		part := configName + ":" + currentChecksumForConfig(database, configName)
-		parts = append(parts, part)
-		nodes[m.AgentID] = digest(part)[:32]
+		checksum := currentChecksumForConfig(database, configName)
+		parts = append(parts, configName+":"+checksum)
+		nodes[m.AgentID] = ringMemberDigest(configName, checksum)
 	}
 	sort.Strings(parts)
 	return digest(strings.Join(parts, "|")), nodes, nil
@@ -1815,6 +1815,7 @@ type ringApproval struct {
 	holds   bool
 	version string // current version of the ring
 	members string // current nodes, as stored in group_gate.approved_members
+	stored  string // approved nodes that were compared
 	changed bool   // the stored approval must be moved to version and members
 	system  bool   // given by the server, because there is nothing to deploy
 }
@@ -1952,11 +1953,9 @@ func configurationChecksum(database *sql.DB, name string) (string, error) {
 // published for the ring. saveGateEvaluation then moves the approval to the new set of
 // nodes, so a later publication for a node that joined ends it as well.
 func readApproval(database *sql.DB, groupID int64, approvedVersion string) (ringApproval, error) {
-	version, nodes, err := ringSnapshot(database, groupID)
-	if err != nil {
-		return ringApproval{}, err
-	}
-	return compareApproval(database, groupID, approvedVersion, version, nodes)
+	return readSteadyApproval(database, groupID, approvedVersion, func() (string, map[string]string, error) {
+		return ringSnapshot(database, groupID)
+	})
 }
 
 // readApprovalWithCache is readApproval on the snapshot of a pass. The ring can change and
@@ -1967,28 +1966,59 @@ func readApprovalWithCache(database *sql.DB, groupID int64, approvedVersion stri
 		a, err := readApproval(database, groupID, approvedVersion)
 		return a, nil, err
 	}
-	version, nodes := cache.ringSnapshot(groupID)
-	a, err := compareApproval(database, groupID, approvedVersion, version, nodes)
-	if err != nil || !a.changed {
-		return a, cache, err
-	}
-	fresh, err := cache.reload()
+	stored, err := storedApprovedMembers(database, groupID)
 	if err != nil {
 		return ringApproval{}, cache, err
 	}
-	version, nodes = fresh.ringSnapshot(groupID)
-	a, err = compareApproval(database, groupID, approvedVersion, version, nodes)
+	version, nodes := cache.ringSnapshot(groupID)
+	a, err := compareApproval(stored, approvedVersion, version, nodes)
+	if err != nil || !a.changed {
+		return a, cache, err
+	}
+	fresh := cache
+	a, err = readSteadyApproval(database, groupID, approvedVersion, func() (string, map[string]string, error) {
+		c, err := cache.reload()
+		if err != nil {
+			return "", nil, err
+		}
+		fresh = c
+		version, nodes := c.ringSnapshot(groupID)
+		return version, nodes, nil
+	})
 	return a, fresh, err
 }
 
-// compareApproval compares the stored approval of a ring with its version and its nodes.
-func compareApproval(database *sql.DB, groupID int64, approvedVersion, version string, nodes map[string]string) (ringApproval, error) {
-	var stored string
-	if err := database.QueryRow(`SELECT COALESCE(approved_members, '') FROM group_gate WHERE group_id = ?`, groupID).Scan(&stored); err != nil {
-		return ringApproval{}, err
+// readSteadyApproval compares the stored approval with a snapshot of the ring. The two are
+// not read together: when the approval follows a node in between (MoveApprovedMemberTx),
+// they are read again.
+func readSteadyApproval(database *sql.DB, groupID int64, approvedVersion string, snapshot func() (string, map[string]string, error)) (ringApproval, error) {
+	stored, err := storedApprovedMembers(database, groupID)
+	for attempt := 1; err == nil; attempt++ {
+		var version, after string
+		var nodes map[string]string
+		if version, nodes, err = snapshot(); err != nil {
+			break
+		}
+		if after, err = storedApprovedMembers(database, groupID); err != nil {
+			break
+		}
+		if after == stored || attempt == gateRefreshAttempts {
+			return compareApproval(stored, approvedVersion, version, nodes)
+		}
+		stored = after
 	}
+	return ringApproval{}, err
+}
+
+func storedApprovedMembers(database *sql.DB, groupID int64) (stored string, err error) {
+	err = database.QueryRow(`SELECT COALESCE(approved_members, '') FROM group_gate WHERE group_id = ?`, groupID).Scan(&stored)
+	return stored, err
+}
+
+// compareApproval compares the stored approval of a ring with its version and its nodes.
+func compareApproval(stored, approvedVersion, version string, nodes map[string]string) (ringApproval, error) {
 	members := encodeApprovedMembers(nodes)
-	a := ringApproval{version: version, members: members, changed: version != approvedVersion || members != stored}
+	a := ringApproval{version: version, members: members, stored: stored, changed: version != approvedVersion || members != stored}
 	if version == approvedVersion {
 		a.holds = true
 		return a, nil
@@ -2649,7 +2679,13 @@ func saveGateEvaluation(database *sql.DB, driver string, seen GroupGate, dec Gat
 		frozen = 1
 	}
 	args = append(args, groupID, seen.State, frozen, seen.ForcedVersion, seen.ApprovedVersion)
-	res, err := database.Exec(`UPDATE group_gate SET `+set+` WHERE group_id = ? AND state = ? AND COALESCE(frozen_manually, 0) = ? AND COALESCE(forced_version, '') = ? AND COALESCE(approved_version, '') = ?`, args...)
+	guard := ` WHERE group_id = ? AND state = ? AND COALESCE(frozen_manually, 0) = ? AND COALESCE(forced_version, '') = ? AND COALESCE(approved_version, '') = ?`
+	if dec.approval.changed && !dec.approval.system {
+		// The approval can also follow a node (MoveApprovedMemberTx) in the meantime.
+		guard += ` AND COALESCE(approved_members, '') = ?`
+		args = append(args, dec.approval.stored)
+	}
+	res, err := database.Exec(`UPDATE group_gate SET `+set+guard, args...)
 	if err != nil {
 		return false, err
 	}

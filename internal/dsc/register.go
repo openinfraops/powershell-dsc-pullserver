@@ -602,8 +602,8 @@ func (f *registerFlow) linkConfigurations() {
 }
 
 // maybeRecompile triggers a background compilation of a freshly-enrolled node that
-// should compile on enrollment, or of a known node that registered again with another
-// certificate. It does not write a response.
+// should compile on enrollment, of a pre-enrolled node whose certificate is now known, or of
+// a known node that registered again with another certificate. It does not write a response.
 func (f *registerFlow) maybeRecompile() {
 	if f.agentOK && f.mergeTargetID != "" {
 		// Same node, new identity: it keeps the MOF made for its previous certificate.
@@ -612,7 +612,14 @@ func (f *registerFlow) maybeRecompile() {
 			return
 		}
 	}
-	if f.agentOK && f.isNewNode && f.tempAgentId == "" && shouldCompileOnEnrollment(f.database, f.agentId) {
+	if f.agentOK && f.tempAgentId != "" {
+		// Its certificate was not known before: a MOF that is already compiled has no
+		// credentials (#137).
+		markNodeRecompileOnCertificateReplace(f.database, f.agentId, "", f.thumbprint)
+		recompileWith(f.database, f.agentId, certificateReplaced("", f.thumbprint), compileJoining)
+		return
+	}
+	if f.agentOK && f.isNewNode && shouldCompileOnEnrollment(f.database, f.agentId) {
 		TriggerNodeRecompileAsync(f.database, f.agentId, f.nodeName)
 		return
 	}
@@ -768,6 +775,11 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 	}
 	defer tx.Rollback()
 
+	preEnrolled := store.IsPreEnrolment(oldAgentID)
+	approved := ""
+	if preEnrolled {
+		approved = store.RingMemberDigestTx(tx, oldAgentID)
+	}
 	carried := []string{"maintenance", "maintenance_reason", "maintenance_since", "effective_group_id", "quarantined", "internal_dsc_id"}
 	persistentVal := 0
 	if persistent == nil {
@@ -809,6 +821,11 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 		}
 	}
 
+	if preEnrolled {
+		if err := store.MoveApprovedMemberTx(tx, oldAgentID, approved, newAgentID, store.RingMemberDigestTx(tx, newAgentID)); err != nil {
+			return fmt.Errorf("approval of the ring of %s: %w", newAgentID, err)
+		}
+	}
 	if err := store.DeletePendingReregistrationTx(tx, oldAgentID); err != nil {
 		return fmt.Errorf("delete the pending request of %s: %w", oldAgentID, err)
 	}
