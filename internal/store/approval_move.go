@@ -24,7 +24,7 @@ func RingMemberDigestTx(tx *sql.Tx, agentID string) string {
 
 // MoveApprovedMemberTx makes the approval of a ring follow a node that changes without a
 // new version: a pre-enrolled node that gets its real id, then its first MOF with its
-// credentials (#137). The approval must cover exactly what the node had before. If not,
+// credentials (#137), or a node whose credentials are encrypted for a new certificate (#118). The approval must cover exactly what the node had before. If not,
 // nothing changes, and the comparison of compareApproval decides as usual.
 func MoveApprovedMemberTx(tx *sql.Tx, oldID, before, newID, after string) error {
 	if oldID == newID && before == after {

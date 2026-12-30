@@ -616,7 +616,7 @@ func (f *registerFlow) maybeRecompile() {
 		// Its certificate was not known before: a MOF that is already compiled has no
 		// credentials (#137).
 		markNodeRecompileOnCertificateReplace(f.database, f.agentId, "", f.thumbprint)
-		recompileWith(f.database, f.agentId, certificateReplaced("", f.thumbprint), compileJoining)
+		recompileWith(f.database, f.agentId, certificateReplaced("", f.thumbprint), compileFor(compileJoining))
 		return
 	}
 	if f.agentOK && f.isNewNode && shouldCompileOnEnrollment(f.database, f.agentId) {
