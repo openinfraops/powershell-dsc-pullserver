@@ -119,27 +119,41 @@ type nodeInputs struct {
 	certificate string
 }
 
-func readNodeInputs(database *sql.DB, agentId, nodeName string) nodeInputs {
-	nodeTags, _ := store.GetLegacyCompilationTags(database, agentId)
-	if nodeTags == nil {
-		nodeTags = map[string][]string{}
+// readNodeInputs returns an error when something cannot be read: a MOF compiled without the
+// tags or the certificate of the node would be published as the right one.
+func readNodeInputs(database *sql.DB, agentID, nodeName string) (in nodeInputs, err error) {
+	if in.tags, err = store.GetLegacyCompilationTags(database, agentID); err != nil {
+		return in, fmt.Errorf("read the tags of %s: %w", nodeName, err)
 	}
-	configNames := []string{}
-	rows, queryErr := database.Query(`SELECT configuration_name FROM agent_configurations WHERE agent_id = ?`, agentId)
-	if queryErr == nil {
-		for rows.Next() {
-			var name string
-			if rows.Scan(&name) == nil && name != "" {
-				configNames = append(configNames, name)
-			}
+	if in.configNames, err = linkedConfigurations(database, agentID); err != nil {
+		return in, fmt.Errorf("read the configurations of %s: %w", nodeName, err)
+	}
+	if len(in.configNames) == 0 {
+		in.configNames = []string{nodeName}
+	}
+	in.certificate, err = store.GetAgentCurrentCertificateDER(database, agentID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return in, fmt.Errorf("read the certificate of %s: %w", nodeName, err)
+	}
+	return in, nil
+}
+
+func linkedConfigurations(database *sql.DB, agentID string) (names []string, err error) {
+	rows, err := database.Query(`SELECT configuration_name FROM agent_configurations WHERE agent_id = ?`, agentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
 		}
-		rows.Close()
+		if name != "" {
+			names = append(names, name)
+		}
 	}
-	if len(configNames) == 0 {
-		configNames = append(configNames, nodeName)
-	}
-	certDER, _ := store.GetAgentCurrentCertificateDER(database, agentId)
-	return nodeInputs{configNames: configNames, tags: nodeTags, certificate: certDER}
+	return names, rows.Err()
 }
 
 // compileReason tells why a node is compiled: it decides what happens to the approval of
@@ -161,7 +175,22 @@ func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSetti
 	if err != nil {
 		return err
 	}
-	in := readNodeInputs(database, agentId, nodeName)
+	in, err := readNodeInputs(database, agentId, nodeName)
+	if err != nil {
+		return err
+	}
+	if reason == compileCertificate {
+		// The same version for another certificate: the target can be older than the last
+		// commit, when an administrator went back to it.
+		commit, err := store.TargetCommit(database, in.configNames)
+		if err != nil {
+			return err
+		}
+		if commit != "" {
+			repoConfig.NodeFromImportedCommit = true
+			repoConfig.ImportedCommit = fixedCommit(commit)
+		}
+	}
 	_, compileErr := syncNode(repoConfig, in.configNames, nodeName, in.tags, in.certificate, func(compiled []service.CompiledConfiguration) (int, error) {
 		// Again: the node can register during its compilation, which lasts.
 		if err := checkPreEnrolment(database, agentId, nodeName); err != nil {
@@ -206,8 +235,8 @@ var compileNow = func(database *sql.DB, agentID, nodeName string, reason compile
 	}
 	err = compileNodeFrom(database, settings, agentID, nodeName, reason)
 	if reason == compileCertificate {
-		// Also when the last commit does not compile: the version that runs is another one.
-		reencryptRunningVersion(database, settings, agentID, nodeName)
+		// Also when the target does not compile: the version that runs can be another one.
+		reencryptRunningVersion(database, settings, agentID, nodeName, err == nil)
 	}
 	return err
 }

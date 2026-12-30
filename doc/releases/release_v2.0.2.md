@@ -62,16 +62,21 @@ The certificate of a pre-enrolled node is only known when it registers. Its conf
 
 **In a ring with a manual approval**, this first MOF does not cancel the approval: the node joins the ring with it. Its next version needs an approval, as for the other nodes. If the compilation fails and is started again later, the approval can be lost. A forced opening is for one exact version: it ends when this MOF changes the version of the ring.
 
+The password is the one of the last imported commit, even when the approval was given before: the MOF of a pre-enrolled node has no credentials, so the import of a commit that only changes a password shows no change.
+
 ### New certificate while the ring is closed
 
 A new certificate encrypts a version again, it does not publish one (#118).
 
 - **The ring is closed**, frozen, paused or waits for an approval: the node now gets the version that it already runs, encrypted for its new certificate. Before, it kept a MOF that it could not read any more. It gets the target when the ring opens. The other nodes get nothing.
 - **The ring was approved**: the new certificate of a node no longer cancels the approval.
+- **An old version was restored in the console**: the node keeps it. Before, the server compiled the last imported commit, so the node could get the version that the administrator had just withdrawn.
 
 This needs a version that comes from the configuration repository, whose target has the same known commit and the same content, or whose commit can be compiled again. In the other cases, the node waits for its ring as before, and the log says why. See [Configuration repository](../dscpull/configuration-repo.md#a-new-certificate-while-the-ring-is-closed).
 
-Known limits: a forced opening still ends when a node changes its certificate, and a ring that depends on this one can close until the node has reported its new MOF. A tag that only changes a password, in the same commit, is not seen as a change: see the same page.
+The compilation of a single node now stops when the tags, the properties, the configurations or the certificate of the node cannot be read. Before, a MOF without them was published. The node stays marked "recompute needed".
+
+Known limits: a forced opening still ends when a node changes its certificate, and a ring that depends on this one can close until the node has reported its new MOF. A tag or a property that only changes a password, in the same commit, is not seen as a change: see the same page.
 
 **Migration** `0011_v2_0_2_reencrypted_version` adds three columns to `agents`.
 
@@ -142,6 +147,8 @@ This snapshot must give the same decisions as a live read (#165):
 - `internal/dsc/certificate_reencrypt.go`
 - `internal/dsc/certificate_reencrypt_test.go`
 - `internal/dsc/certificate_reencrypt_gate_test.go`
+- `internal/dsc/certificate_target_test.go`
+- `internal/store/agent_tags.go`
 - `internal/store/approval_carry_test.go`
 - `doc/dscpull/configuration-repo.md`
 - `internal/dsc/configuration_content.go`
