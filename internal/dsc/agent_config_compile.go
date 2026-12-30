@@ -61,7 +61,7 @@ func compileNodeConfig(database *sql.DB, agentId, nodeName string) error {
 	if !repoSettings.CompileOnNodeRegistration {
 		return errCompilationOff
 	}
-	return compileNodeFrom(database, repoSettings, agentId, nodeName)
+	return compileNodeFrom(database, repoSettings, agentId, nodeName, false)
 }
 
 // repositorySettings returns the settings of the configuration repository, or
@@ -109,8 +109,9 @@ func nodeRepoConfig(database *sql.DB, repoSettings store.ConfigurationRepoSettin
 // MOF without a repository nor PowerShell.
 var syncNode = service.RunConfigurationRepoSyncForNodeContext
 
-// compileNodeFrom compiles the configuration of one node from the repository.
-func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentId, nodeName string) error {
+// compileNodeFrom compiles the configuration of one node from the repository. joining is for
+// the first MOF of a pre-enrolled node that registers (store.ImportFirstConfigurations).
+func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentId, nodeName string, joining bool) error {
 	if err := checkPreEnrolment(database, agentId, nodeName); err != nil {
 		return err
 	}
@@ -150,6 +151,9 @@ func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSetti
 		for _, configuration := range compiled {
 			assignments[strings.ToLower(strings.TrimSpace(configuration.Name))] = agentId
 		}
+		if joining {
+			return store.ImportFirstConfigurations(database, compiled, assignments, agentId)
+		}
 		return store.ImportCompiledConfigurationsAndAssign(database, compiled, assignments)
 	})
 	return compileErr
@@ -171,12 +175,22 @@ func TriggerNodeRecompileAsync(dbConn *sql.DB, agentId, nodeName string) {
 // compileNow compiles a node whatever compile_configuration_on_node_registration is: its
 // certificate was replaced, or an administrator asked for it. A variable, so that the
 // tests need neither a repository nor PowerShell.
-var compileNow = func(database *sql.DB, agentID, nodeName string) error {
+var compileNow = func(database *sql.DB, agentID, nodeName string, joining bool) error {
 	settings, err := store.GetConfigurationRepoSettings(database)
 	if err != nil {
 		return err
 	}
-	return compileNodeFrom(database, settings, agentID, nodeName)
+	return compileNodeFrom(database, settings, agentID, nodeName, joining)
+}
+
+// compileAgain is compileNow for a node that the server already knows.
+func compileAgain(database *sql.DB, agentID, nodeName string) error {
+	return compileNow(database, agentID, nodeName, false)
+}
+
+// compileJoining is compileNow for a pre-enrolled node that has just registered.
+func compileJoining(database *sql.DB, agentID, nodeName string) error {
+	return compileNow(database, agentID, nodeName, true)
 }
 
 // RecompileNodes compiles nodes in the background, because an administrator asked for it.
@@ -193,10 +207,10 @@ func RecompileNodes(dbConn *sql.DB, targets []RecompileTarget) error {
 		}
 	}
 	if len(targets) == 1 {
-		recompileAsync(dbConn, targets[0].AgentID, targets[0].NodeName, compileNow)
+		recompileAsync(dbConn, targets[0].AgentID, targets[0].NodeName, compileAgain)
 		return nil
 	}
-	recompileAllAsync(dbConn, targets, compileNow)
+	recompileAllAsync(dbConn, targets, compileAgain)
 	return nil
 }
 
@@ -215,6 +229,10 @@ func RecompileForCertificateAsync(dbConn *sql.DB, agentID string) bool {
 // the certificate change and the mark is not needed: a compilation of the same node
 // that was already running clears it when it ends.
 func recompileForCertificate(dbConn *sql.DB, agentID string, replaced bool) bool {
+	return recompileWith(dbConn, agentID, replaced, compileAgain)
+}
+
+func recompileWith(dbConn *sql.DB, agentID string, replaced bool, compile func(*sql.DB, string, string) error) bool {
 	var marked int
 	var nodeName string
 	found, err := store.QueryOptional(dbConn.QueryRow(`SELECT CAST(COALESCE(needs_recompile, 0) AS INT), COALESCE(node_name, '') FROM agents WHERE agent_id = ? AND deleted_at IS NULL`, agentID), &marked, &nodeName)
@@ -233,7 +251,7 @@ func recompileForCertificate(dbConn *sql.DB, agentID string, replaced bool) bool
 		return false
 	}
 	logs.Infof("[RECOMPILE] The certificate of %s was replaced: compiling its configuration again", nodeName)
-	recompileAsync(dbConn, agentID, nodeName, compileNow)
+	recompileAsync(dbConn, agentID, nodeName, compile)
 	return true
 }
 

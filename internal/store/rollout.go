@@ -1802,9 +1802,9 @@ func ringSnapshot(database *sql.DB, groupID int64) (string, map[string]string, e
 	nodes := make(map[string]string, len(members))
 	for _, m := range members {
 		configName := agentConfigName(database, m.AgentID)
-		part := configName + ":" + currentChecksumForConfig(database, configName)
-		parts = append(parts, part)
-		nodes[m.AgentID] = digest(part)[:32]
+		checksum := currentChecksumForConfig(database, configName)
+		parts = append(parts, configName+":"+checksum)
+		nodes[m.AgentID] = ringMemberDigest(configName, checksum)
 	}
 	sort.Strings(parts)
 	return digest(strings.Join(parts, "|")), nodes, nil

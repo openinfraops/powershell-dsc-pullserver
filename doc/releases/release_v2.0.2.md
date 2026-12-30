@@ -22,7 +22,7 @@ A pre-enrolment could wait with the name of a node that is already active, for e
 
 The certificate of a pre-enrolled node is only known when it registers. Its configuration, compiled before, had no credentials, and the node kept it until the next commit. The registration now compiles the node again for its certificate, even when `compile_configuration_on_node_registration` is off. Without a configuration repository, the node stays marked "recompute needed" and the log says it (#137).
 
-**In a ring with a manual approval**, the MOF with its credentials is another version of the configuration of this node: the approval of the ring can be lost, and an administrator has to approve it again. Nothing changes for a node without credentials.
+**In a ring with a manual approval**, this first MOF does not cancel the approval: the node joins the ring with it. Its next version needs an approval, as for the other nodes. If the compilation fails and is started again later, the approval can be lost. A forced opening is for one exact version: it ends when this MOF changes the version of the ring.
 
 ### Tests of the DSC protocol
 

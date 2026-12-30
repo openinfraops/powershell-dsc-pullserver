@@ -7,11 +7,12 @@ import (
 )
 
 // SetCertificateCompiler replaces the compilation started for a new certificate, or by an
-// administrator, and
-// returns the function that puts it back.
+// administrator, and returns the function that puts it back.
 func SetCertificateCompiler(compile func(database *sql.DB, agentID, nodeName string) error) func() {
 	old := compileNow
-	compileNow = compile
+	compileNow = func(database *sql.DB, agentID, nodeName string, _ bool) error {
+		return compile(database, agentID, nodeName)
+	}
 	return func() { compileNow = old }
 }
 

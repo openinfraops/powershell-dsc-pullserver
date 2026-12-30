@@ -17,7 +17,7 @@ func TestCompileNodeFrom_PreEnrolmentWithTheNameOfAnActiveNode(t *testing.T) {
 	// TEMP-3 registered while its compilation waited.
 	// There is no repository in this test: a node that is not refused fails later.
 	for id, name := range map[string]string{"a1": "Web01", "TEMP-1": "WEB01", "TEMP-2": "WEB02", "TEMP-3": "WEB03"} {
-		err := compileNodeFrom(db, store.ConfigurationRepoSettings{}, id, name)
+		err := compileNodeFrom(db, store.ConfigurationRepoSettings{}, id, name, false)
 		if err == nil {
 			t.Fatalf("%s: no error without a repository", id)
 		}

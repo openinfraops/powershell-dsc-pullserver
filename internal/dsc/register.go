@@ -616,7 +616,7 @@ func (f *registerFlow) maybeRecompile() {
 		// Its certificate was not known before: a MOF that is already compiled has no
 		// credentials (#137).
 		markNodeRecompileOnCertificateReplace(f.database, f.agentId, "", f.thumbprint)
-		recompileForCertificate(f.database, f.agentId, certificateReplaced("", f.thumbprint))
+		recompileWith(f.database, f.agentId, certificateReplaced("", f.thumbprint), compileJoining)
 		return
 	}
 	if f.agentOK && f.isNewNode && shouldCompileOnEnrollment(f.database, f.agentId) {
@@ -775,6 +775,11 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 	}
 	defer tx.Rollback()
 
+	preEnrolled := store.IsPreEnrolment(oldAgentID)
+	approved := ""
+	if preEnrolled {
+		approved = store.RingMemberDigestTx(tx, oldAgentID)
+	}
 	carried := []string{"maintenance", "maintenance_reason", "maintenance_since", "effective_group_id", "quarantined", "internal_dsc_id"}
 	persistentVal := 0
 	if persistent == nil {
@@ -816,6 +821,11 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 		}
 	}
 
+	if preEnrolled {
+		if err := store.MoveApprovedMemberTx(tx, oldAgentID, approved, newAgentID, store.RingMemberDigestTx(tx, newAgentID)); err != nil {
+			return fmt.Errorf("approval of the ring of %s: %w", newAgentID, err)
+		}
+	}
 	if err := store.DeletePendingReregistrationTx(tx, oldAgentID); err != nil {
 		return fmt.Errorf("delete the pending request of %s: %w", oldAgentID, err)
 	}
