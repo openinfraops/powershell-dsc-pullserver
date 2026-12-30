@@ -24,7 +24,7 @@ single authoritative source, aligned with the official spec, for:
 |---|---|---|---|---|
 | [registerdscagent.md](registerdscagent.md) | **RegisterDscAgent** | §3.9 | 2 | ✅ |
 | [getdscaction.md](getdscaction.md) | **GetDscAction** | §3.8 | 2.0 | ✅ |
-| [getconfiguration.md](getconfiguration.md) | **GetConfiguration** | §3.6 (2.0) · §3.1 (1.0/1.1) | 2.0 / 1.x | ✅ / ⚠️ |
+| [getconfiguration.md](getconfiguration.md) | **GetConfiguration** | §3.6 (2.0) · §3.1 (1.0/1.1) | 2.0 / 1.x | ✅ / ❌ |
 | [getmodule.md](getmodule.md) | **GetModule** | §3.7 (2.0) · §3.2 (1.0/1.1) | 2.0 / 1.x | ✅ / ❌ |
 | [sendreport.md](sendreport.md) | **SendReport** | §3.10 | 2.0 | ✅ |
 | [getreports.md](getreports.md) | **GetReports** | §3.11 | 2.0 | ✅ |
