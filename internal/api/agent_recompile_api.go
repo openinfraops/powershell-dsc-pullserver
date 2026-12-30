@@ -38,6 +38,15 @@ func AgentRecompileHandler(s *store.NodeStore) http.HandlerFunc {
 			http.Error(w, "Agent not found", http.StatusNotFound)
 			return
 		}
+		leftOut, err := dsc.PreEnrolmentLeftOut(s.DB(), agentId, nodeName)
+		if err != nil {
+			internalError(w, r, "agent_recompile: check the pre-enrolment", err)
+			return
+		}
+		if leftOut {
+			http.Error(w, "Not compiled: "+dsc.ActiveNodeHasNameMessage, http.StatusConflict)
+			return
+		}
 		if err := dsc.RecompileNodes(s.DB(), []dsc.RecompileTarget{{AgentID: agentId, NodeName: nodeName}}); err != nil {
 			if errors.Is(err, dsc.ErrNoRepository) {
 				http.Error(w, noRepositoryMessage, http.StatusConflict)

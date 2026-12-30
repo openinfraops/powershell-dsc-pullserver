@@ -19,9 +19,12 @@ var ErrNoRepository = errors.New("no configuration repository is set")
 // compile without a request. It is not a failure, and the node stays marked.
 var errCompilationOff = errors.New("compile_configuration_on_node_registration is off")
 
+// ActiveNodeHasNameMessage is the reason given when a pre-enrolment is not compiled.
+const ActiveNodeHasNameMessage = "an active node already has the name of this pre-enrolment"
+
 // errActiveNodeHasName means that a pre-enrolment was not compiled: its MOF would replace the
 // one of the active node that has its name (#139). It is not a failure.
-var errActiveNodeHasName = errors.New("an active node has the name of this pre-enrolment")
+var errActiveNodeHasName = errors.New(ActiveNodeHasNameMessage)
 
 // compileNodeConfig compiles a node that nobody asked to compile (enrolment, release
 // from quarantine, return from the trash), when the server is set to do so.
@@ -77,16 +80,27 @@ func nodeRepoConfig(database *sql.DB, repoSettings store.ConfigurationRepoSettin
 	}, nil
 }
 
+// PreEnrolmentLeftOut reports whether a pre-enrolment is not compiled because an active
+// node has its name (#139).
+func PreEnrolmentLeftOut(database *sql.DB, agentID, nodeName string) (bool, error) {
+	if !store.IsPreEnrolment(agentID) {
+		return false, nil
+	}
+	active, err := store.HasActiveNode(database, nodeName)
+	if err != nil {
+		return false, fmt.Errorf("look for an active node named %s: %w", nodeName, err)
+	}
+	return active, nil
+}
+
 // compileNodeFrom compiles the configuration of one node from the repository.
 func compileNodeFrom(database *sql.DB, repoSettings store.ConfigurationRepoSettings, agentId, nodeName string) error {
-	if store.IsPreEnrolment(agentId) {
-		active, err := store.HasActiveNode(database, nodeName)
-		if err != nil {
-			return fmt.Errorf("look for an active node named %s: %w", nodeName, err)
-		}
-		if active {
-			return errActiveNodeHasName
-		}
+	leftOut, err := PreEnrolmentLeftOut(database, agentId, nodeName)
+	if err != nil {
+		return err
+	}
+	if leftOut {
+		return errActiveNodeHasName
 	}
 	nodeTags, _ := store.GetLegacyCompilationTags(database, agentId)
 	if nodeTags == nil {
@@ -152,21 +166,32 @@ var compileNow = func(database *sql.DB, agentID, nodeName string) error {
 // RecompileNodes compiles nodes in the background, because an administrator asked for it.
 // The nodes are marked needs_recompile first: the mark tells whether the compilation is
 // done, and stays set when it fails. Nothing is started, and an error is returned, when
-// there is no repository to compile from.
+// there is no repository to compile from. A pre-enrolment whose name is held by an active
+// node is not marked and not compiled.
 func RecompileNodes(dbConn *sql.DB, targets []RecompileTarget) error {
 	if _, err := repositorySettings(dbConn); err != nil {
 		return err
 	}
+	started := make([]RecompileTarget, 0, len(targets))
 	for _, t := range targets {
+		leftOut, err := PreEnrolmentLeftOut(dbConn, t.AgentID, t.NodeName)
+		if err != nil {
+			return err
+		}
+		if leftOut {
+			logs.Infof("[RECOMPILE] %s was not compiled: %v", t.NodeName, errActiveNodeHasName)
+			continue
+		}
 		if _, err := dbConn.Exec(`UPDATE agents SET needs_recompile = 1 WHERE agent_id = ?`, t.AgentID); err != nil {
 			return fmt.Errorf("mark node %s: %w", t.AgentID, err)
 		}
+		started = append(started, t)
 	}
-	if len(targets) == 1 {
-		recompileAsync(dbConn, targets[0].AgentID, targets[0].NodeName, compileNow)
-		return nil
+	if len(started) == 1 {
+		recompileAsync(dbConn, started[0].AgentID, started[0].NodeName, compileNow)
+	} else if len(started) > 1 {
+		recompileAllAsync(dbConn, started, compileNow)
 	}
-	recompileAllAsync(dbConn, targets, compileNow)
 	return nil
 }
 

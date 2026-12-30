@@ -7,6 +7,7 @@ Fixes for 2.0.1. This note is completed as the changes are merged in the branch 
 ## API changes
 
 - **Breaking** (#146). `POST /api/v1/users/{id}/active` now returns `400` when the `active` query parameter is missing, empty, or unrecognized. Send `true` or `1` to activate, or `false` or `0` to deactivate. The words are case-insensitive. Success returns `204`. Attempting to deactivate the last active administrator returns `409`.
+- `POST /api/v1/agents/{id}/recompile` answers `409` when the node is a pre-enrolment whose name is held by an active node, and marks nothing. The bulk route compiles the other nodes and names the refused ones in `errors`; a ring synchronisation leaves them out.
 
 ## Changes
 
@@ -17,6 +18,8 @@ Previously, an omitted or mistyped `active` value could deactivate a user and en
 ### Pre-enrolment with the name of an active node
 
 A pre-enrolment could wait with the name of a node that is already active, for example when a script pre-enrols its whole inventory at each run. Both were compiled under the same name, and the active node could get the MOF of the pre-enrolment, without its credentials. On Linux, two names that differ by case stopped the whole import. Now only the active node is compiled, in a complete synchronisation and when the pre-enrolment is created or gets other tags. A complete synchronisation says it in one line of the log, with the number of pre-enrolments left out and the first names (#139).
+
+Recomputing such a pre-enrolment answered `202` and never finished, because nothing was compiled; it now answers `409` with the reason. A bulk recompilation compiles the other nodes and names the refused one in `errors`; a ring synchronisation leaves it out. Its `needs_recompile` mark does not change.
 
 ### Tests of the DSC protocol
 
@@ -68,7 +71,12 @@ This snapshot must give the same decisions as a live read (#165):
 - `.github/workflows/ci.yml`
 - `internal/routes/dsc_protocol_test.go`
 - `internal/routes/dsc_protocol_register_test.go`
+- `internal/api/agent_recompile_api.go`
+- `internal/api/agent_recompile_api_test.go`
+- `internal/api/agent_bulk_api.go`
+- `internal/api/groups_api.go`
 - `internal/dsc/agent_config_compile.go`
+- `internal/dsc/agent_config_compile_test.go`
 - `internal/dsc/pre_enrolment_compile_test.go`
 - `internal/store/configuration_nodes.go`
 - `internal/store/configuration_nodes_pre_enrolment_test.go`

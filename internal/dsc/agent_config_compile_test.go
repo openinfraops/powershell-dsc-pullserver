@@ -143,6 +143,45 @@ func TestRecompileNodesFailureKeepsTheMark(t *testing.T) {
 	}
 }
 
+// A pre-enrolment whose name is held by an active node is left out: it is not marked and
+// not compiled, while the other nodes are (#170).
+func TestRecompileNodesPreEnrolmentWithActiveNode(t *testing.T) {
+	db := testutil.SetupMigratedDB(t)
+	compiled := compiledNodes(t, nil)
+	repositoryForTest(t, db, false)
+	testutil.MustExec(t, db, `INSERT INTO agents (agent_id, node_name, needs_recompile) VALUES
+		('a1', 'Web01', 0), ('TEMP-1', 'WEB01', 1),
+		('TEMP-2', 'WEB02', 1),
+		('a3', 'Web03', 0), ('TEMP-3', 'WEB03', 1)`)
+	testutil.MustExec(t, db, `UPDATE agents SET deleted_at = ? WHERE agent_id = 'a3'`, store.NowValue("sqlite"))
+
+	if err := RecompileNodes(db, []RecompileTarget{
+		{AgentID: "TEMP-1", NodeName: "WEB01"},
+		{AgentID: "TEMP-2", NodeName: "WEB02"},
+		{AgentID: "TEMP-3", NodeName: "WEB03"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitNeedsRecompile(t, db, "TEMP-2", 0)
+	waitNeedsRecompile(t, db, "TEMP-3", 0)
+	if got := strings.Join(compiled(), " "); got != "WEB02 WEB03" {
+		t.Errorf("compiled: %s", got)
+	}
+	if n := needsRecompile(t, db, "TEMP-1"); n != 1 {
+		t.Errorf("needs_recompile of the refused pre-enrolment = %d, want 1", n)
+	}
+
+	if err := RecompileNodes(db, []RecompileTarget{{AgentID: "TEMP-1", NodeName: "WEB01"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(compiled(), " "); got != "WEB02 WEB03" {
+		t.Errorf("compiled after a refused node alone: %s", got)
+	}
+	if n := needsRecompile(t, db, "TEMP-1"); n != 1 {
+		t.Errorf("needs_recompile after a refused node alone = %d, want 1", n)
+	}
+}
+
 // With the deployment rings, a node compiled alone must not get a commit that the rings
 // upstream did not validate (#53).
 func TestNodeRepoConfigFollowsTheRings(t *testing.T) {
