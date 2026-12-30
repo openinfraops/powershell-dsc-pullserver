@@ -55,6 +55,8 @@ go vet ./...
 go test ./...
 ```
 
+A change of the DSC protocol needs a test whose name starts with `TestDSCProtocol_`, and its line in the tables of [protocol-implementation.md](doc/dscpull/protocol-implementation.md): the CI checks both.
+
 ## License
 
 By contributing you agree that your contributions are licensed under the [MIT License](LICENSE).

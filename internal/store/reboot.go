@@ -17,7 +17,7 @@ const (
 // same transaction as the report insert/update, so the report and the node
 // record stay consistent.
 //
-// Semantics (from issue #94):
+// Semantics:
 //   - rebootRequested=true: marks the node pending, records the latest
 //     requester, and increments the consecutive request counter. On the first
 //     report of a new streak (node was not pending) the counter is reset to 1

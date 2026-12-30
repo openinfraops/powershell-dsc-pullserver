@@ -1,13 +1,19 @@
 package api
 
 import (
+	"bytes"
 	"database/sql"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/monitor"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
 
 	_ "modernc.org/sqlite"
@@ -125,24 +131,107 @@ func TestHealthHandler(t *testing.T) {
 	}
 }
 
+// The code follows the status: a load balancer only reads the code (#79).
 func TestHealthHandler_DBUnreachable(t *testing.T) {
 	database := setupMonitoringDB(t)
 	// Close the DB so the query fails -> degraded / not alive.
 	database.Close()
-	h := HealthHandler(database)
 
-	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	HealthHandler(database)(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`"status":"degraded"`, `"reachable":false`, `"alive":false`} {
+	for _, want := range []string{`"status":"degraded"`, `"reachable":false`, `"error":"database unreachable"`, `"alive":false`} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("body = %q, missing %q", body, want)
+			t.Errorf("body = %q, missing %q", body, want)
 		}
+	}
+	// Anyone can read this answer: the error of the database stays in the log.
+	if strings.Contains(body, "sql:") {
+		t.Errorf("body = %q, with the error of the database", body)
+	}
+}
+
+// A database that hangs must not leave the probe without an answer. Here, the only connection
+// of the pool is taken.
+func TestHealthHandler_DBHangs(t *testing.T) {
+	database := setupMonitoringDB(t)
+	database.SetMaxOpenConns(1)
+	conn, err := database.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		HealthHandler(database)(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	}()
+	select {
+	case <-done:
+	case <-time.After(4 * healthTimeout):
+		t.Fatal("/health still waits for the database")
+	}
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"status":"degraded"`) {
+		t.Errorf("answer = %d %s, want 503 and degraded", rec.Code, rec.Body.String())
+	}
+}
+
+// The detail of the error is in the log, and a series of probes does not fill it.
+func TestHealthHandler_LogsTheErrorOnce(t *testing.T) {
+	var log bytes.Buffer
+	previous := logs.CurrentSlog()
+	logs.SetSlog(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { logs.SetSlog(previous) })
+	lastHealthErrorLog.Store(0)
+
+	database := setupMonitoringDB(t)
+	database.Close()
+	for range 3 {
+		HealthHandler(database)(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/health", nil))
+	}
+	if n := strings.Count(log.String(), "sql: database is closed"); n != 1 {
+		t.Errorf("the error is %d times in the log, want 1:\n%s", n, log.String())
+	}
+}
+
+func TestHealthHandler_ShuttingDown(t *testing.T) {
+	shuttingDown = func() bool { return true }
+	t.Cleanup(func() { shuttingDown = monitor.ShuttingDown })
+
+	rec := httptest.NewRecorder()
+	HealthHandler(setupMonitoringDB(t))(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`"status":"unavailable"`, `"reachable":true`, `"alive":false`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body = %q, missing %q", body, want)
+		}
+	}
+}
+
+// Without 503 in its codes, the item of the template would be "not supported" when the
+// database is down, and its trigger would stay silent.
+func TestZabbixTemplate_HealthItemAccepts503(t *testing.T) {
+	data, err := os.ReadFile("../../contrib/zabbix/zabbix_template.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, item, found := strings.Cut(string(data), "key: dsc.console.health\n")
+	if !found {
+		t.Fatal("the item dsc.console.health is not in the template")
+	}
+	item, _, _ = strings.Cut(item, "- uuid:")
+	if !strings.Contains(item, "status_codes: '200,503'") {
+		t.Errorf("the item dsc.console.health does not accept the codes 200 and 503:\n%s", item)
 	}
 }
 

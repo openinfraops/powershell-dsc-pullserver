@@ -53,10 +53,11 @@ func GetAgentTags(db *sql.DB, agentId string) (map[string][]string, error) {
 	tags := make(map[string][]string)
 	for rows.Next() {
 		var k, v string
-		if err := rows.Scan(&k, &v); err == nil {
-			k = normalizeTagKey(k)
-			tags[k] = append(tags[k], v)
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
 		}
+		k = normalizeTagKey(k)
+		tags[k] = append(tags[k], v)
 	}
 	return tags, rows.Err()
 }

@@ -29,8 +29,12 @@ func TestDscSettingsPut_MissingFieldsKeepCurrentValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.QuarantineEnabled || !s.SamlAllowMutableNameID || !store.GroupDeploymentPaused(database) || store.RolloutMembershipRefreshBatch(database) != 77 {
-		t.Fatalf("a missing field was reset: quarantine=%v saml=%v paused=%v batch=%d", s.QuarantineEnabled, s.SamlAllowMutableNameID, store.GroupDeploymentPaused(database), store.RolloutMembershipRefreshBatch(database))
+	paused, err := store.RolloutPauseSwitch(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.QuarantineEnabled || !s.SamlAllowMutableNameID || !paused || store.RolloutMembershipRefreshBatch(database) != 77 {
+		t.Fatalf("a missing field was reset: quarantine=%v saml=%v paused=%v batch=%d", s.QuarantineEnabled, s.SamlAllowMutableNameID, paused, store.RolloutMembershipRefreshBatch(database))
 	}
 	var n int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'quarantine.enable'`).Scan(&n); err != nil {

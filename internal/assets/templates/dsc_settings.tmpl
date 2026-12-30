@@ -86,6 +86,17 @@
                   First-time enrollment and TEMP (pre-enrolled) nodes are never gated.
                 </small>
               </div>
+              <div class="form-group form-check">
+                <input type="checkbox" class="form-check-input" id="reenroll_trashed_nodes" name="reenroll_trashed_nodes">
+                <label class="form-check-label" for="reenroll_trashed_nodes">Enrol again a node of the trash that is pre-enrolled</label>
+                <small class="form-text text-muted">
+                  A node in the trash was pre-enrolled again, and registers with the
+                  <code>agent_id</code> that it kept. When <strong>on</strong>, it starts again with
+                  the tags of its new pre-enrolment, and its former reports are deleted. The
+                  re-registration policy still applies to another certificate. When
+                  <strong>off</strong>, it is refused. Default <strong>off</strong>.
+                </small>
+              </div>
               <div class="form-group">
                 <label for="registration_validation_mode">Registration validation mode</label>
                 <select class="form-control" id="registration_validation_mode" name="registration_validation_mode">

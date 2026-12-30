@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const cleanupNodeTables = `CREATE TABLE agents (agent_id TEXT, node_name TEXT, deleted_at TIMESTAMP, applied_config_checksum TEXT); CREATE TABLE agent_configurations (agent_id TEXT, configuration_name TEXT)`
+const cleanupNodeTables = `CREATE TABLE agents (agent_id TEXT, node_name TEXT, deleted_at TIMESTAMP, applied_config_checksum TEXT, reencrypted_checksum TEXT, reencrypted_from TEXT); CREATE TABLE agent_configurations (agent_id TEXT, configuration_name TEXT)`
 
 func TestPruneOldConfigurationVersionsKeepsActiveAndRecentHistory(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")

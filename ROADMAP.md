@@ -1,6 +1,6 @@
 # Roadmap
 
-This roadmap describes what go-dsc-pull has delivered so far and what is proposed for the next releases. It reflects the state of the project at **v2.0.0** (December 2026).
+This roadmap describes what go-dsc-pull has delivered so far and what is proposed for the next releases. It reflects the state of the project at **v2.0.2**. The [milestones](https://github.com/openinfraops/powershell-dsc-pullserver/milestones) give the detail of each version, and they can move.
 
 > **Status:** the 2.x roadmap below lists versions whose scope was decided together. Each item is **additive** and, where relevant, off or neutral by default, so it does not change how existing nodes are classified or released (see the 2.0.0 stability contract).
 
@@ -19,15 +19,17 @@ This roadmap describes what go-dsc-pull has delivered so far and what is propose
 | 7 to 12 December | v1.12 to v1.15.1 | Security hardening release series: mTLS enabled by default, indexed API tokens, SAML accounts bound to the identity provider, CSRF protection, encrypted repository credentials, protected installation tree, configuration drift detection, `govulncheck` in CI, pinned CI actions |
 | 13 December | v1.16.0 | Hardening release: HTTP security headers on every response, offline-vendored client libraries, content-hash immutable asset caching, log-line injection fixes and SAST cleanup, audit for user/SAML/certificate-rotation operations, drift hardening (per-report resource cap + drift-event retention), legacy API-token path retired, full MS-DSCPM protocol mapped into the docs |
 | 15 December | v1.17.0 | Progressive rollout step 1 (deployment rings + gate, force/freeze, dependencies, orphan last ring, rollout screen), strict registration validation, SAST/CSP follow-up (`{{asset}}` auto-escaped, all SQL fully parameterised, `persist-credentials: false` on checkout) |
-| 20 December | v2.0.0 | Major release: fail-closed serving paths (quarantine/gate/registration), canonical `AgentId` and safe node names, one versioned migration runner with embedded SQL, progressive rollout step 2 (transitive gate dependencies, observation window), matching-priority visibility, SQLite WAL + indexes + single-read poll path, leveled logging, dialect interface, documentation/release-note pass |
+| 27 December | v2.0.0 | Major release: fail-closed serving paths (quarantine/gate/registration), canonical `AgentId` and safe node names, one versioned migration runner with embedded SQL, progressive rollout step 2 (transitive gate dependencies, observation window), matching-priority visibility, SQLite WAL + indexes + single-read poll path, leveled logging, dialect interface, documentation/release-note pass |
+| 29 December | v2.0.1 | Fixes for 2.0.0, mostly in the deployment rings, the modules and the SAML sign-in; stop of a running synchronisation; `internal_dsc_id`, an identifier of a node that never changes; option to release the rings from the console only; the list of the configurations no longer returns the MOFs |
+| In preparation | v2.0.2 | Pre-enrolment (a name that is already used is refused, MOF compiled for the certificate at the registration, node in the trash), new certificate while a ring is closed, global pause, cost of the rollout monitor on a large fleet, `/health` in `503`, SQL Server with a French login, tests of the whole DSC protocol |
 
 See the `doc/releases/release_v*.md` notes for the details of each version.
 
 ## v2.0.0
 
 Release candidates are published as GitHub pre-releases. The known issues are listed in the
-[release note](doc/releases/release_v2.0.0.md#known-issues); most of them are planned for
-[2.0.1](https://github.com/openinfraops/powershell-dsc-pullserver/milestone/2). The following items are complete:
+[release note](doc/releases/release_v2.0.0.md#known-issues); most of them were corrected in
+[2.0.1](doc/releases/release_v2.0.1.md). The following items are complete:
 
 - [x] **Fail-closed serving paths** — quarantine/gate checks and registration
   validation are enforced fail-closed (a DB error on a serving path is a 5xx,
@@ -152,6 +154,20 @@ The versions below were scoped together. Each item is **additive** and, where
 relevant, off or neutral by default, so it does not change how existing nodes are
 classified or released (see the 2.0.0 stability contract).
 
+### 2.0.x — Fixes
+
+These versions correct what the 2.0 line already does. A small addition can come with them.
+
+- **[2.0.3](https://github.com/openinfraops/powershell-dsc-pullserver/milestone/7)** — Accounts and tokens: users change their own password, a security
+  policy in the console, and a lifetime for the API tokens. Fixes of the PowerShell module, of some
+  error codes and of the audit.
+- **[2.0.4](https://github.com/openinfraops/powershell-dsc-pullserver/milestone/8)** — Deployment rings: nodes with several configurations, empty rings, new
+  nodes that close the next rings, and a console that shows the state that the nodes get.
+- **[2.0.5](https://github.com/openinfraops/powershell-dsc-pullserver/milestone/9)** — Operations: HTTPS certificates reloaded without a restart, maintenance
+  of several nodes at once, cleaning of the old drift states.
+- **[2.0.6](https://github.com/openinfraops/powershell-dsc-pullserver/milestone/10)** — Compilation: a choice for what a partial compilation publishes, and the
+  end of the MOFs that nobody uses.
+
 ### 2.1 — Agent, roles and preparation for several instances
 
 - [ ] Windows agent `dsc-agent`, first version (unsigned).
@@ -161,8 +177,10 @@ classified or released (see the 2.0.0 stability contract).
 - [ ] Preparation for load balancing: a worker role option and module
   synchronisation.
 - [ ] Readable revision labels and per-node history.
-- [ ] Rollout: ring membership and checksums computed once per request.
-- [ ] Security and quality fixes.
+- [ ] Rollout: approvals that are not cancelled too easily, a minimum number of validated
+  nodes per ring, an alert on the nodes left behind, and a new sign-in before a ring is released.
+- [ ] Operations: scheduler changes without a restart and a clean stop, retention of the
+  histories, logs and settings for a least-privilege install.
 
 ### 2.2 — Identity providers and web load balancing
 
@@ -193,7 +211,12 @@ classified or released (see the 2.0.0 stability contract).
 - Hash-chained audit log; key rotation procedures.
 - Backup and restore.
 - Waves inside a ring; pre-publication checks on configuration changes.
-- Grafana dashboards; Terraform provider or module.
+- Grafana dashboards.
+
+### Terraform / OpenTofu provider
+
+The [provider](https://github.com/openinfraops/terraform-provider-dscpull) is in development in its
+own repository. It has no release yet: see [Integrations](doc/Integrations.md).
 
 ## Out of scope
 

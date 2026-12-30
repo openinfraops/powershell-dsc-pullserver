@@ -537,10 +537,10 @@ func TestConfigurationContent_403_UnknownAgent(t *testing.T) {
 // TestConfigurationContent_404_ConfigNotBound verifies that a configuration not
 // bound to the node is not served.
 //
-// NB: issue #82 describes this case as "403", but the ConfigurationContent
-// handler returns **404** ("Configuration not found") here — the configuration
-// binding happens AFTER the identity (certificate) binding and returns 404, not
-// 403. This test documents the actual behavior.
+// NB: the ConfigurationContent handler returns **404** ("Configuration not found")
+// here, not 403: the configuration binding happens AFTER the identity (certificate)
+// binding and returns 404.
+// This test documents the actual behavior.
 func TestConfigurationContent_404_ConfigNotBound(t *testing.T) {
 	database := setupDSCIntegrationDB(t)
 	testutil.InjectShared(t, database, true)

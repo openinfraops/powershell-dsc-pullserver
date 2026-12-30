@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
@@ -63,6 +64,9 @@ type registerFlow struct {
 	certDER                string
 	tempAgentId            string
 	tempQueryErr           error
+	fromTrash              bool   // the node is in the trash, and its name is pre-enrolled again
+	trashedPreEnrolment    string // the pre-enrolment that waits for it, "" when another node is active
+	trashedName            string // name of the node in the trash
 	isNewNode              bool
 	newNodePersistent      bool
 	defaultPersistent      bool
@@ -220,9 +224,16 @@ func (f *registerFlow) resolveRegistration() bool {
 	f.certDER = clientCertificateDER(f.r)
 
 	// Check whether NodeName exists with a TEMP AgentId
-	tempAgentId, err := store.FindPreEnrolment(f.database, f.nodeName)
+	tempAgentId, err := findPreEnrolment(f.database, f.nodeName)
+	if !f.findTrashedPreEnrolment(tempAgentId, err) {
+		return false
+	}
+	if errors.Is(err, store.ErrPreEnrolmentIgnored) && f.isNewNode {
+		logs.Warnf("[REGISTER] agent_id=%s node_name=%s: the pre-enrolment of this name is ignored, because another node is active with it. The re-registration policy decides", f.agentId, logs.SanitizeLogMessage(f.nodeName))
+	}
 	if !f.isNewNode {
-		// A pre-enrolled entry waits for a node that is not known yet.
+		// A pre-enrolled entry waits for a node that is not known yet, or that is in the
+		// trash (see reenrolFromTrash).
 		tempAgentId = ""
 	}
 	f.tempAgentId = tempAgentId
@@ -269,6 +280,9 @@ func (f *registerFlow) validateRegistration() bool {
 // ephemeral merge target. It writes a response and returns false when the
 // registration is rejected by policy.
 func (f *registerFlow) applyReregistrationPolicy() bool {
+	if f.fromTrash {
+		return f.reenrolFromTrash()
+	}
 	// Re-registration policy: the verdict is computed BEFORE the upsert to
 	// read the old thumbprint in its pre-modification state. A rejection stops
 	// the registration; a move to 'pending_reregistration' blocks serving the
@@ -602,8 +616,8 @@ func (f *registerFlow) linkConfigurations() {
 }
 
 // maybeRecompile triggers a background compilation of a freshly-enrolled node that
-// should compile on enrollment, or of a known node that registered again with another
-// certificate. It does not write a response.
+// should compile on enrollment, of a pre-enrolled node whose certificate is now known, or of
+// a known node that registered again with another certificate. It does not write a response.
 func (f *registerFlow) maybeRecompile() {
 	if f.agentOK && f.mergeTargetID != "" {
 		// Same node, new identity: it keeps the MOF made for its previous certificate.
@@ -612,7 +626,14 @@ func (f *registerFlow) maybeRecompile() {
 			return
 		}
 	}
-	if f.agentOK && f.isNewNode && f.tempAgentId == "" && shouldCompileOnEnrollment(f.database, f.agentId) {
+	if f.agentOK && f.tempAgentId != "" {
+		// Its certificate was not known before: a MOF that is already compiled has no
+		// credentials (#137).
+		markNodeRecompileOnCertificateReplace(f.database, f.agentId, "", f.thumbprint)
+		recompileWith(f.database, f.agentId, certificateReplaced("", f.thumbprint), compileFor(compileJoining))
+		return
+	}
+	if f.agentOK && f.isNewNode && shouldCompileOnEnrollment(f.database, f.agentId) {
 		TriggerNodeRecompileAsync(f.database, f.agentId, f.nodeName)
 		return
 	}
@@ -768,6 +789,19 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 	}
 	defer tx.Rollback()
 
+	preEnrolled := store.IsPreEnrolment(oldAgentID)
+	approved := ""
+	if preEnrolled {
+		// The node was in the trash, and starts again (reenrolFromTrash).
+		purged, err := store.PurgeTrashedAgentTx(tx, newAgentID)
+		if err != nil {
+			return fmt.Errorf("purge %s from the trash: %w", newAgentID, err)
+		}
+		if purged {
+			logs.Infof("[REREGISTRATION] agent_id=%s node_name=%s leaves the trash and starts again with its new pre-enrolment", newAgentID, nodeName)
+		}
+		approved = store.RingMemberDigestTx(tx, oldAgentID)
+	}
 	carried := []string{"maintenance", "maintenance_reason", "maintenance_since", "effective_group_id", "quarantined", "internal_dsc_id"}
 	persistentVal := 0
 	if persistent == nil {
@@ -775,7 +809,7 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 	} else if *persistent {
 		persistentVal = 1
 	}
-	// A plain INSERT: the new id must not belong to a node yet.
+	// A plain INSERT: the new id must not belong to a node any more.
 	if driver == "sqlite" {
 		_, err = tx.Exec(`INSERT INTO agents (agent_id, node_name, lcm_version, registration_type, certificate_thumbprint, certificate_subject, certificate_issuer, certificate_notbefore, certificate_notafter, certificate_public_key, certificate_key_algorithm, persistent, state, config_apply_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
 			newAgentID, nodeName, lcmVersion, registrationType, thumbprint, subject, issuer, notbefore, notafter, pubKey, keyAlgo, persistentVal, "pending_apply")
@@ -809,6 +843,11 @@ func replaceAgentIdentity(database *sql.DB, driver, oldAgentID, newAgentID, node
 		}
 	}
 
+	if preEnrolled {
+		if err := store.MoveApprovedMemberTx(tx, oldAgentID, approved, newAgentID, store.RingMemberDigestTx(tx, newAgentID)); err != nil {
+			return fmt.Errorf("approval of the ring of %s: %w", newAgentID, err)
+		}
+	}
 	if err := store.DeletePendingReregistrationTx(tx, oldAgentID); err != nil {
 		return fmt.Errorf("delete the pending request of %s: %w", oldAgentID, err)
 	}

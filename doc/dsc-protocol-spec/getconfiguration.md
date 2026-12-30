@@ -187,10 +187,10 @@ DSC-GetConfigurationResp-Body = Configuration ; §3.1.5.1.1.2
 | Variant | Status | Detail |
 |---|---|---|
 | GetConfiguration v2.0 | ✅ | `GET /PSDSCPullServer.svc/{node}/{config}/ConfigurationContent` |
-| GetConfiguration v1.0/1.1 | ⚠️ | Serves the **v2.0** response regardless of the client's declared versioning. |
+| GetConfiguration v1.0/1.1 | ❌ | `Action(ConfigurationId=…)/ConfigurationContent` has no route: the request is refused. |
 
 - The response `Content-Type` is `application/octet-stream`, with `Checksum`,
   `ChecksumAlgorithm` (`SHA-256`) and `ProtocolVersion: 2.0`.
 - The `AgentId`/`ConfigurationName` matching is case-insensitive (ordinal), per the
   spec.
-- v1.x deviation: the server does not distinguish v1.0/1.1 from v2.0 for this route.
+- **Deviation:** a certificate that is missing, or that is not the one of the node, gets `403`, not `401`.

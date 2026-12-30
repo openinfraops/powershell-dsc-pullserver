@@ -14,20 +14,53 @@ func ImportCompiledConfigurations(database *sql.DB, compiled []service.CompiledC
 	return ImportCompiledConfigurationsAndAssign(database, compiled, nil)
 }
 
+// ImportCompiledConfigurationsAndAssign also links the MOFs to their nodes.
+//
 // A MOF compiled again without any change is not a new version (sameCompiledMOF), and
 // its node keeps its state: a node that failed stays in failure, so a ring frozen by
 // that failure stays frozen.
 func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.CompiledConfiguration, nodeAgentIDs map[string]string) (int, error) {
+	return importCompiled(database, compiled, nodeAgentIDs, approvalFollow{})
+}
+
+// ImportFirstConfigurations is ImportCompiledConfigurationsAndAssign for a pre-enrolled node
+// that has just registered. It joins its ring with this MOF, so an approval of the ring
+// that covered the node still does (#137).
+func ImportFirstConfigurations(database *sql.DB, compiled []service.CompiledConfiguration, nodeAgentIDs map[string]string, agentID string) (int, error) {
+	return importCompiled(database, compiled, nodeAgentIDs, approvalFollow{agentID: agentID, anyContent: true})
+}
+
+// ImportForNewCertificate is ImportCompiledConfigurationsAndAssign for a node whose
+// certificate was replaced. When only its credentials change, this is not another version:
+// an approval of the ring that covered the node still does (#118).
+func ImportForNewCertificate(database *sql.DB, compiled []service.CompiledConfiguration, nodeAgentIDs map[string]string, agentID string) (int, error) {
+	return importCompiled(database, compiled, nodeAgentIDs, approvalFollow{agentID: agentID})
+}
+
+// approvalFollow is the node whose approval follows its new MOF, if any. Without
+// anyContent, only the encrypted credentials may change.
+type approvalFollow struct {
+	agentID    string
+	anyContent bool
+}
+
+// importCompiled stores the MOFs and links them.
+func importCompiled(database *sql.DB, compiled []service.CompiledConfiguration, nodeAgentIDs map[string]string, follow approvalFollow) (int, error) {
 	changed := 0
 	tx, err := database.Begin()
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
+	approved := ""
+	if follow.agentID != "" {
+		approved = RingMemberDigestTx(tx, follow.agentID)
+	}
 	newLinks, linksChanged, err := assignCompiledConfigurationsTx(tx, compiled, nodeAgentIDs)
 	if err != nil {
 		return 0, err
 	}
+	sameVersion := !linksChanged
 
 	for _, config := range compiled {
 		name := strings.ToLower(strings.TrimSpace(config.Name))
@@ -43,6 +76,10 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 			return 0, err
 		}
 		contentChanged := err == sql.ErrNoRows || !sameCompiledMOF(existingMof, config.Data)
+		// Another commit can change a password, which the comparison cannot see.
+		if contentChanged && (existingCommit == "" || existingCommit != config.Commit || !sameMOFButCredentials(existingMof, config.Data)) {
+			sameVersion = false
+		}
 		if contentChanged {
 			var previousID interface{}
 			if err == nil {
@@ -77,6 +114,11 @@ func ImportCompiledConfigurationsAndAssign(database *sql.DB, compiled []service.
 			if _, err := tx.Exec(`UPDATE agents SET state = 'pending_apply', config_apply_state = 'pending', config_apply_checked_at = ? WHERE agent_id = ? AND LOWER(COALESCE(state, '')) NOT IN ('waiting_for_registration','pending_enroll','pending_reregistration')`, NowValue(currentDBDriver()), agentID); err != nil {
 				return 0, err
 			}
+		}
+	}
+	if follow.agentID != "" && (follow.anyContent || sameVersion) {
+		if err := MoveApprovedMemberTx(tx, follow.agentID, approved, follow.agentID, RingMemberDigestTx(tx, follow.agentID)); err != nil {
+			return 0, fmt.Errorf("approval of the ring of %s: %w", follow.agentID, err)
 		}
 	}
 	if changed > 0 || linksChanged {

@@ -190,3 +190,294 @@ func checkSnapshotReadError(t *testing.T, db *sql.DB, driver string) {
 		t.Errorf("ring version after the error: snapshot = %s, live = %s", got, want)
 	}
 }
+
+func TestSnapshot_DecisionOlderThanAChange(t *testing.T) {
+	checkDecisionOlderThanAChange(t, setupRolloutDB(t), "sqlite")
+}
+
+func TestMSSQL_Snapshot_DecisionOlderThanAChange(t *testing.T) {
+	checkDecisionOlderThanAChange(t, mssqlRolloutTestDB(t), "mssql")
+}
+
+// A node gets another configuration while a pass runs. The decision of the pass comes from
+// the fleet as it was before: it must not carry the new revision, or the pull would trust it.
+func checkDecisionOlderThanAChange(t *testing.T, db *sql.DB, driver string) {
+	t.Helper()
+	gid := snapshotManualRing(t, db, driver)
+	seedConfig(t, db, "cfg", "v1")
+	seedConfig(t, db, "other", "never approved")
+	rolloutSeedAgent(t, db, "a1", "N1", "cfg", "OLD", "Success")
+	assignAgent(t, db, "a1", gid)
+	if err := ApproveGroupGate(db, driver, gid, "admin", "go"); err != nil {
+		t.Fatal(err)
+	}
+	duringPass(t, 0, func() {
+		rc3Exec(t, db, `UPDATE agent_configurations SET configuration_name = 'other' WHERE agent_id = 'a1'`)
+		if _, err := BumpConfigRevision(db); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if _, err := RunRolloutMonitor(db, driver); err != nil {
+		t.Fatal(err)
+	}
+	decision, err := PullGateDecisionRefreshed(db, "a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !decision.Blocked {
+		t.Errorf("the node can download a configuration that nobody approved: %+v", decision)
+	}
+}
+
+func TestSnapshot_KeepsANodeForcedDuringThePass(t *testing.T) {
+	checkSnapshotKeepsAForcedNode(t, setupRolloutDB(t))
+}
+
+func TestMSSQL_Snapshot_KeepsANodeForcedDuringThePass(t *testing.T) {
+	checkSnapshotKeepsAForcedNode(t, mssqlRolloutTestDB(t))
+}
+
+// An administrator puts a node in another ring while a pass runs: the pass must not write
+// back the ring of its snapshot.
+func checkSnapshotKeepsAForcedNode(t *testing.T, db *sql.DB) {
+	t.Helper()
+	setRolloutMaster(t, db, true)
+	before, after := scenarioGroup(t, db, "before", 1), scenarioGroup(t, db, "after", 2)
+	rolloutSeedAgent(t, db, "a1", "N1", "cfg", "", "Success")
+	assignAgent(t, db, "a1", before)
+	rc3Exec(t, db, `UPDATE agents SET effective_group_id = NULL WHERE agent_id = 'a1'`) // the pass has a write to do
+	cache, err := loadRolloutTickCache(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc3Exec(t, db, `UPDATE agent_group_assignments SET group_id = ? WHERE agent_id = 'a1'`, after)
+	if err := setAgentEffectiveGroup(db, "a1", &after, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.refreshMembershipWrites(db); err != nil {
+		t.Fatal(err)
+	}
+	var got int64
+	if err := db.QueryRow(`SELECT COALESCE(effective_group_id, 0) FROM agents WHERE agent_id = 'a1'`).Scan(&got); err != nil || got != after {
+		t.Errorf("ring of the node = %d (%v), want %d", got, err, after)
+	}
+}
+
+func TestSnapshot_SameRingsAsALiveRead(t *testing.T) { checkSnapshotRings(t, setupRolloutDB(t)) }
+
+func TestMSSQL_Snapshot_SameRingsAsALiveRead(t *testing.T) {
+	checkSnapshotRings(t, mssqlRolloutTestDB(t))
+}
+
+// A node that matches two rules, a node of the trash, and a node whose last report failed:
+// the snapshot gives the ring, the version and the decision that a live read gives.
+func checkSnapshotRings(t *testing.T, db *sql.DB) {
+	t.Helper()
+	setRolloutMaster(t, db, true)
+	first, second := scenarioGroup(t, db, "first", 1), scenarioGroup(t, db, "second", 2)
+	for i, gid := range []int64{first, second} {
+		rc3Exec(t, db, `INSERT INTO group_rules (group_id, match_on, tag_key, tag_value, name_pattern, priority, enabled) VALUES (?, 'tag', 'env', 'prod', '', ?, 1)`, gid, i)
+	}
+	applied := seedConfig(t, db, "cfg", "v1")
+	for _, id := range []string{"good", "failed", "trashed"} {
+		rolloutSeedAgent(t, db, id, "N-"+id, "cfg", applied, "Success")
+		rc3Exec(t, db, `INSERT INTO agent_tags (agent_id, tag_key, tag_value) VALUES (?, 'env', 'prod')`, id)
+	}
+	rc3Exec(t, db, `UPDATE agents SET has_error_last_report = 1 WHERE agent_id = 'failed'`)
+	rc3Exec(t, db, `UPDATE agents SET deleted_at = ? WHERE agent_id = 'trashed'`, NowValue(currentDBDriver()))
+
+	cache, err := loadRolloutTickCache(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.memberGroupID("good"); got != first {
+		t.Errorf("ring of a node that matches two rules = %d, want the first rule (%d)", got, first)
+	}
+	for _, gid := range []int64{first, second} {
+		if got, want := currentGroupVersionWithCache(db, gid, cache), currentGroupVersion(db, gid); got != want {
+			t.Errorf("ring %d: version of the snapshot = %s, live = %s", gid, got, want)
+		}
+	}
+	wantNothingToDeploy := func(step string, want bool) {
+		t.Helper()
+		cache, err := loadRolloutTickCache(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, live, err := nothingToDeploy(db, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, snapshot, err := nothingToDeployWithCache(db, first, cache)
+		if err != nil || snapshot != want || live != want {
+			t.Errorf("%s: nothing to deploy: snapshot = %v (%v), live = %v, want %v", step, snapshot, err, live, want)
+		}
+	}
+	wantNothingToDeploy("a node whose last report failed", false)
+	rc3Exec(t, db, `UPDATE agents SET has_error_last_report = 0 WHERE agent_id = 'failed'`)
+	wantNothingToDeploy("every node is up to date", true)
+}
+
+// duringPass runs change once, when the next snapshot still has left reads to do.
+func duringPass(t *testing.T, left int, change func()) {
+	t.Helper()
+	done := false
+	rolloutPassMu.Lock()
+	defer rolloutPassMu.Unlock()
+	afterFleetRead = func(n int) {
+		if n == left && !done {
+			done = true
+			change()
+		}
+	}
+	t.Cleanup(func() {
+		rolloutPassMu.Lock() // no pass may still run
+		defer rolloutPassMu.Unlock()
+		afterFleetRead = func(int) {}
+	})
+}
+
+const fleetReads = 6
+
+func TestSnapshot_ForcedNodeWhateverTheMoment(t *testing.T) {
+	checkForcedNodeWhateverTheMoment(t, setupRolloutDB, "sqlite")
+}
+
+func TestMSSQL_Snapshot_ForcedNodeWhateverTheMoment(t *testing.T) {
+	checkForcedNodeWhateverTheMoment(t, mssqlRolloutTestDB, "mssql")
+}
+
+// An administrator forces a node in a closed ring, after any of the reads of the pass: the
+// node stays there, and the open ring where it was, or where a rule sends it, does not
+// release it.
+func checkForcedNodeWhateverTheMoment(t *testing.T, setup func(*testing.T) *sql.DB, driver string) {
+	for _, tc := range []struct {
+		name   string
+		before func(t *testing.T, db *sql.DB, closed, open int64)
+	}{
+		{"it was forced in the open ring", func(t *testing.T, db *sql.DB, closed, open int64) {
+			assignAgent(t, db, "a1", open)
+			rc3Exec(t, db, `UPDATE agents SET effective_group_id = NULL WHERE agent_id = 'a1'`)
+		}},
+		// The ring that the administrator chooses is the one of the last pass.
+		{"a rule now sends it to the open ring", func(t *testing.T, db *sql.DB, closed, open int64) {
+			rc3Exec(t, db, `UPDATE agents SET effective_group_id = ? WHERE agent_id = 'a1'`, closed)
+			rc3Exec(t, db, `INSERT INTO agent_tags (agent_id, tag_key, tag_value) VALUES ('a1', 'env', 'prod')`)
+			rc3Exec(t, db, `INSERT INTO group_rules (group_id, match_on, tag_key, tag_value, name_pattern, priority, enabled) VALUES (?, 'tag', 'env', 'prod', '', 1, 1)`, open)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setup(t)
+			closed := snapshotManualRing(t, db, driver)
+			open := scenarioGroup(t, db, "open", 2)
+			if err := SaveRolloutPolicy(db, driver, RolloutPolicy{GroupID: open, GateEnabled: true, PromotionMode: "auto", PromotionPercent: 100, FailureTolerancePct: 100}); err != nil {
+				t.Fatal(err)
+			}
+			seedConfig(t, db, "cfg", "v2")
+			rolloutSeedAgent(t, db, "a1", "N1", "cfg", "OLD", "Success")
+			for left := 0; left < fleetReads; left++ {
+				rc3Exec(t, db, `DELETE FROM agent_group_assignments`)
+				rc3Exec(t, db, `DELETE FROM agent_tags`)
+				rc3Exec(t, db, `DELETE FROM group_rules`)
+				tc.before(t, db, closed, open)
+				duringPass(t, left, func() {
+					if err := SetAgentGroup(db, "a1", closed, "hold", "admin"); err != nil {
+						t.Fatal(err)
+					}
+				})
+				if _, err := RunRolloutMonitor(db, driver); err != nil {
+					t.Fatal(err)
+				}
+				var ring int64
+				if err := db.QueryRow(`SELECT COALESCE(effective_group_id, 0) FROM agents WHERE agent_id = 'a1'`).Scan(&ring); err != nil {
+					t.Fatal(err)
+				}
+				decision, err := PullGateDecisionRefreshed(db, "a1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ring != closed || !decision.Blocked {
+					t.Errorf("%d reads left: ring %d, want %d; blocked = %v by %q", left, ring, closed, decision.Blocked, decision.GroupName)
+				}
+			}
+		})
+	}
+}
+
+func TestSnapshot_QuarantineDuringThePass(t *testing.T) {
+	checkQuarantineDuringThePass(t, setupRolloutDB, "sqlite")
+}
+
+func TestMSSQL_Snapshot_QuarantineDuringThePass(t *testing.T) {
+	checkQuarantineDuringThePass(t, mssqlRolloutTestDB, "mssql")
+}
+
+// A node is put in quarantine after any of the reads of the pass: the pass does not take it
+// out.
+func checkQuarantineDuringThePass(t *testing.T, setup func(*testing.T) *sql.DB, driver string) {
+	db := setup(t)
+	ring := snapshotManualRing(t, db, driver)
+	seedConfig(t, db, "cfg", "v2")
+	rolloutSeedAgent(t, db, "a1", "N1", "cfg", "OLD", "Success")
+	rc3Exec(t, db, `INSERT INTO group_rules (group_id, match_on, tag_key, tag_value, name_pattern, priority, enabled) VALUES (?, 'tag', 'env', 'prod', '', 1, 1)`, ring)
+	for _, step := range []struct{ name, start, change string }{
+		{"the quarantine is turned on", `UPDATE dsc_settings SET quarantine_enabled = 0`, `UPDATE dsc_settings SET quarantine_enabled = 1`},
+		{"the last tag is removed", `INSERT INTO agent_tags (agent_id, tag_key, tag_value) VALUES ('a1', 'env', 'prod')`, `DELETE FROM agent_tags`},
+	} {
+		for left := 0; left < fleetReads; left++ {
+			rc3Exec(t, db, `DELETE FROM agent_tags`)
+			rc3Exec(t, db, `UPDATE dsc_settings SET quarantine_enabled = 1`)
+			rc3Exec(t, db, `UPDATE agents SET effective_group_id = NULL, quarantined = 0`)
+			rc3Exec(t, db, step.start)
+			duringPass(t, left, func() {
+				rc3Exec(t, db, step.change)
+				if err := RefreshAgentMembershipCache(db, "a1"); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if _, err := RunRolloutMonitor(db, driver); err != nil {
+				t.Fatal(err)
+			}
+			if decision, err := PullGateDecision(db, "a1"); err != nil || decision.GroupName != QuarantineGroupName {
+				t.Errorf("%s, %d reads left: the node depends on %q (%v), want the quarantine", step.name, left, decision.GroupName, err)
+			}
+		}
+	}
+}
+
+func TestSnapshot_TagChangedDuringThePass(t *testing.T) {
+	checkTagChangedDuringThePass(t, setupRolloutDB(t), "sqlite")
+}
+
+func TestMSSQL_Snapshot_TagChangedDuringThePass(t *testing.T) {
+	checkTagChangedDuringThePass(t, mssqlRolloutTestDB(t), "mssql")
+}
+
+// The tags of a node send it to another ring after any of the reads of the pass.
+func checkTagChangedDuringThePass(t *testing.T, db *sql.DB, driver string) {
+	t.Helper()
+	test, prod := snapshotManualRing(t, db, driver), scenarioGroup(t, db, "other", 2)
+	seedConfig(t, db, "cfg", "v2")
+	rolloutSeedAgent(t, db, "a1", "N1", "cfg", "OLD", "Success")
+	for value, ring := range map[string]int64{"test": test, "prod": prod} {
+		rc3Exec(t, db, `INSERT INTO group_rules (group_id, match_on, tag_key, tag_value, name_pattern, priority, enabled) VALUES (?, 'tag', 'env', ?, '', 1, 1)`, ring, value)
+	}
+	rc3Exec(t, db, `INSERT INTO agent_tags (agent_id, tag_key, tag_value) VALUES ('a1', 'env', 'test')`)
+	for left := 0; left < fleetReads; left++ {
+		rc3Exec(t, db, `UPDATE agent_tags SET tag_value = 'test'`)
+		rc3Exec(t, db, `UPDATE agents SET effective_group_id = NULL, quarantined = 0`)
+		duringPass(t, left, func() {
+			rc3Exec(t, db, `UPDATE agent_tags SET tag_value = 'prod'`)
+			if err := RefreshAgentMembershipCache(db, "a1"); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if _, err := RunRolloutMonitor(db, driver); err != nil {
+			t.Fatal(err)
+		}
+		var ring int64
+		if err := db.QueryRow(`SELECT COALESCE(effective_group_id, 0) FROM agents WHERE agent_id = 'a1'`).Scan(&ring); err != nil || ring != prod {
+			t.Errorf("%d reads left: ring %d (%v), want %d", left, ring, err, prod)
+		}
+	}
+}

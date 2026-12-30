@@ -45,7 +45,7 @@ The API is versioned by its URL prefix (`/api/v1/`) — see [API versioning](#ap
 
 | DSC Pull Server | Provider version | API prefix | Compatibility |
 | --- | --- | --- | --- |
-| **v2.0.x** (current: v2.0.1) | **v0.1.0** (planned, not yet released) | `/api/v1` | Compatible (see below) |
+| **v2.0.x** (current: v2.0.2) | **v0.1.0** (planned, not yet released) | `/api/v1` | Compatible (see below) |
 
 > **Provider status.** The Terraform provider (`openinfraops/terraform-provider-dscpull`) is still in development: it currently has **no tagged release**. The mapping above references its intended `v0.1.0`. Once the provider is released, this table is the place to pin the tested server ↔ provider pair, and to record any API change that required a coordinated provider update.
 
@@ -56,6 +56,14 @@ The provider is built around an **immutable node identity**, `internal_dsc_id`, 
 - **The server gives `internal_dsc_id` since v2.0.1** (#13), in `GET /api/v1/agents`, `GET /api/v1/agents/{id}` and `POST /api/v1/agents/preenroll`. It is a random UUID.
 - It stays the same when a pre-enrolled node registers, and when a node registers again under the same name with another `agent_id`. A node that is purged, then enrolled again, gets a new one.
 - The nodes that existed before the update got theirs during the migration.
+
+### A name that already exists
+
+`POST /api/v1/agents/preenroll` answers `409` when an active node already has the name (2.0.2). A script that pre-enrols a whole inventory at each run can go on after this answer: the node is already there. To change its tags, use `PUT /api/v1/agents/{id}/tags`.
+
+### Destroy, then create the same node
+
+`DELETE /api/v1/agents/{id}` moves the node to the trash, and the machine keeps its `agent_id`. When the node is pre-enrolled again, its next registration is refused with `403`, unless the setting `reenroll_trashed_nodes` is on (2.0.2). Turn it on for `terraform destroy` then `apply`: the node starts again with the tags of the new pre-enrolment and its new `internal_dsc_id`. See [A node in the trash that is pre-enrolled again](dscpull/security.md#a-node-in-the-trash-that-is-pre-enrolled-again).
 - With an older server, the provider **falls back to `agent_id`** and emits a warning. A resource that was created with `agent_id` keeps it in the Terraform state: check how your version of the provider handles the change before you update the server.
 
 ---
@@ -66,9 +74,10 @@ The provider is built around an **immutable node identity**, `internal_dsc_id`, 
 - **Additive** changes (new endpoints, new optional JSON fields, new query parameters) are allowed within a major version and do not require a provider change.
 - **Breaking** changes (renaming/removing a field or endpoint, changing a field type or semantics, tightening auth on an endpoint) **must not** be introduced silently within `/api/v1/`.
 
-**Security exception.** A behaviour that puts the server at risk can change within `/api/v1/`, without a new major version. The release note must say it in `API changes` and in `Upgrade`, and a parameter must give the former answer back when that is safe. Used once so far:
+**Security exception.** A behaviour that puts the server at risk can change within `/api/v1/`, without a new major version. The release note must say it in `API changes` and in `Upgrade`, and a parameter must give the former answer back when that is safe. Used so far:
 
 - **v2.0.1**, `GET /api/v1/configuration_models` no longer returns `mof_file` by default (#84). One request of any signed-in user made the server read every version of every MOF and load them all in memory. `content=1` returns them, 50 at most per request.
+- **v2.0.2**, `POST /api/v1/users/{id}/active` returns `400` when `active` is missing or unknown (#146). A typing error deactivated the account. No parameter gives the former answer back, because it would close accounts by mistake again.
 
 When any other breaking change is unavoidable, it must:
 
@@ -141,6 +150,12 @@ These lines are always there. Without a certificate, for example when SAML is di
 
 > These items also need a server **2.0.1** or later, and the template to be imported again.
 
+### Health (`/health`)
+
+Since 2.0.2, `/health` answers `503` when the database cannot be read. The item `dsc.console.health` of the template accepts `200` and `503`, so the trigger on the status still fires.
+
+> **Import the template again before you update the server to 2.0.2.** The former one only accepts `200`: the item becomes "Not supported" when the database is down, and the trigger on the status does not fire. The new template also works with an older server.
+
 ### Host macros
 
 The template declares two empty host macros that **must** be set on the host (or host group) where the template is linked:
@@ -170,7 +185,7 @@ The template ships triggers for console health, nodes stuck in a reboot loop, ex
 - `WARNING - DSC SAML SP certificate cannot be loaded` — fires when a certificate is configured but not usable in the last three readings: a file is missing or not valid. SAML sign-in is closed.
 - `WARNING - DSC SAML IdP metadata not renewed` — fires when SAML is open with metadata older than 48h: the IdP does not answer, or the server refuses what it gives. The log has the reason.
 - `INFO - DSC SAML assertions cannot be encrypted (no SP certificate)` — SAML works without encryption, over HTTPS. Set the macro `{$SAML_ENCRYPTION_INFO}` to `0` on the host to stop it.
-- `HIGH - DSC server unavailable for requests (HTTP 503)` — fires when the server answered `503` in the last 15m. Check the database.
+- `HIGH - DSC server unavailable for requests (HTTP 503)` — fires when the server answered `503` in the last 15m. Check the database. Since 2.0.2, the `503` of `/health` counts too.
 
 The two triggers on the HTTP errors resolve by themselves after 15m without a new error. A restart of the server, which puts the counters back to 0, does not fire them.
 

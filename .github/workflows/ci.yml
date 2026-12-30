@@ -432,10 +432,10 @@ jobs:
           MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
         run: go test -v -timeout 300s -run 'TestDSC(Protocol|Server)_' ./internal/routes/
 
-      - name: Test the API on SQL Server
+      - name: Test the API and the DSC handlers on SQL Server
         env:
           MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
-        run: go test -v -timeout 300s -run 'TestMSSQL_' ./internal/api/
+        run: go test -v -p 1 -timeout 300s -run 'TestMSSQL_' ./internal/api/ ./internal/dsc/
 
       # A login has a language, and SQL Server uses it to read a date sent as text: in
       # French, the day and the month are swapped. The login "sa" is in English and hides
@@ -454,7 +454,7 @@ jobs:
         env:
           MSSQL_TEST_USER: dsc_french
           MSSQL_TEST_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
-        run: go test -v -p 1 -timeout 300s -run 'TestMSSQL_|TestDSC(Protocol|Server)_' ./internal/store/ ./internal/api/ ./internal/routes/
+        run: go test -v -p 1 -timeout 300s -run 'TestMSSQL_|TestDSC(Protocol|Server)_' ./internal/store/ ./internal/api/ ./internal/dsc/ ./internal/routes/
 
   upgrade-matrix:
     # F32 upgrade matrix. Proves that upgrading a pre-2.0 (v1.16.0 baseline)

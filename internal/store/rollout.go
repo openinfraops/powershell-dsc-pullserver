@@ -709,20 +709,8 @@ func groupDeploymentPaused(database *sql.DB) (bool, error) {
 	return paused, nil
 }
 
-// RolloutPauseSwitch reads the global pause. Unlike GroupDeploymentPaused, it returns the
-// error, for a caller that must not take it for "off".
+// RolloutPauseSwitch reads the global pause. An error must not be taken for "not paused".
 func RolloutPauseSwitch(database *sql.DB) (bool, error) { return groupDeploymentPaused(database) }
-
-// GroupDeploymentPaused reports whether the global deploy-by-group pause is on.
-// Exported for the handlers / UI. On a read error it returns false (a transient
-// failure must not silently pause the rollout).
-func GroupDeploymentPaused(database *sql.DB) bool {
-	paused, err := groupDeploymentPaused(database)
-	if err != nil {
-		return false
-	}
-	return paused
-}
 
 // SetGroupDeploymentPaused sets the global deploy-by-group pause flag. When
 // paused, the rollout is suspended for every ring (a clean stop) without opening
@@ -1802,9 +1790,9 @@ func ringSnapshot(database *sql.DB, groupID int64) (string, map[string]string, e
 	nodes := make(map[string]string, len(members))
 	for _, m := range members {
 		configName := agentConfigName(database, m.AgentID)
-		part := configName + ":" + currentChecksumForConfig(database, configName)
-		parts = append(parts, part)
-		nodes[m.AgentID] = digest(part)[:32]
+		checksum := currentChecksumForConfig(database, configName)
+		parts = append(parts, configName+":"+checksum)
+		nodes[m.AgentID] = ringMemberDigest(configName, checksum)
 	}
 	sort.Strings(parts)
 	return digest(strings.Join(parts, "|")), nodes, nil
@@ -1815,6 +1803,7 @@ type ringApproval struct {
 	holds   bool
 	version string // current version of the ring
 	members string // current nodes, as stored in group_gate.approved_members
+	stored  string // approved nodes that were compared
 	changed bool   // the stored approval must be moved to version and members
 	system  bool   // given by the server, because there is nothing to deploy
 }
@@ -1952,11 +1941,9 @@ func configurationChecksum(database *sql.DB, name string) (string, error) {
 // published for the ring. saveGateEvaluation then moves the approval to the new set of
 // nodes, so a later publication for a node that joined ends it as well.
 func readApproval(database *sql.DB, groupID int64, approvedVersion string) (ringApproval, error) {
-	version, nodes, err := ringSnapshot(database, groupID)
-	if err != nil {
-		return ringApproval{}, err
-	}
-	return compareApproval(database, groupID, approvedVersion, version, nodes)
+	return readSteadyApproval(database, groupID, approvedVersion, func() (string, map[string]string, error) {
+		return ringSnapshot(database, groupID)
+	})
 }
 
 // readApprovalWithCache is readApproval on the snapshot of a pass. The ring can change and
@@ -1967,28 +1954,59 @@ func readApprovalWithCache(database *sql.DB, groupID int64, approvedVersion stri
 		a, err := readApproval(database, groupID, approvedVersion)
 		return a, nil, err
 	}
-	version, nodes := cache.ringSnapshot(groupID)
-	a, err := compareApproval(database, groupID, approvedVersion, version, nodes)
-	if err != nil || !a.changed {
-		return a, cache, err
-	}
-	fresh, err := cache.reload()
+	stored, err := storedApprovedMembers(database, groupID)
 	if err != nil {
 		return ringApproval{}, cache, err
 	}
-	version, nodes = fresh.ringSnapshot(groupID)
-	a, err = compareApproval(database, groupID, approvedVersion, version, nodes)
+	version, nodes := cache.ringSnapshot(groupID)
+	a, err := compareApproval(stored, approvedVersion, version, nodes)
+	if err != nil || !a.changed {
+		return a, cache, err
+	}
+	fresh := cache
+	a, err = readSteadyApproval(database, groupID, approvedVersion, func() (string, map[string]string, error) {
+		c, err := cache.reload()
+		if err != nil {
+			return "", nil, err
+		}
+		fresh = c
+		version, nodes := c.ringSnapshot(groupID)
+		return version, nodes, nil
+	})
 	return a, fresh, err
 }
 
-// compareApproval compares the stored approval of a ring with its version and its nodes.
-func compareApproval(database *sql.DB, groupID int64, approvedVersion, version string, nodes map[string]string) (ringApproval, error) {
-	var stored string
-	if err := database.QueryRow(`SELECT COALESCE(approved_members, '') FROM group_gate WHERE group_id = ?`, groupID).Scan(&stored); err != nil {
-		return ringApproval{}, err
+// readSteadyApproval compares the stored approval with a snapshot of the ring. The two are
+// not read together: when the approval follows a node in between (MoveApprovedMemberTx),
+// they are read again.
+func readSteadyApproval(database *sql.DB, groupID int64, approvedVersion string, snapshot func() (string, map[string]string, error)) (ringApproval, error) {
+	stored, err := storedApprovedMembers(database, groupID)
+	for attempt := 1; err == nil; attempt++ {
+		var version, after string
+		var nodes map[string]string
+		if version, nodes, err = snapshot(); err != nil {
+			break
+		}
+		if after, err = storedApprovedMembers(database, groupID); err != nil {
+			break
+		}
+		if after == stored || attempt == gateRefreshAttempts {
+			return compareApproval(stored, approvedVersion, version, nodes)
+		}
+		stored = after
 	}
+	return ringApproval{}, err
+}
+
+func storedApprovedMembers(database *sql.DB, groupID int64) (stored string, err error) {
+	err = database.QueryRow(`SELECT COALESCE(approved_members, '') FROM group_gate WHERE group_id = ?`, groupID).Scan(&stored)
+	return stored, err
+}
+
+// compareApproval compares the stored approval of a ring with its version and its nodes.
+func compareApproval(stored, approvedVersion, version string, nodes map[string]string) (ringApproval, error) {
 	members := encodeApprovedMembers(nodes)
-	a := ringApproval{version: version, members: members, changed: version != approvedVersion || members != stored}
+	a := ringApproval{version: version, members: members, stored: stored, changed: version != approvedVersion || members != stored}
 	if version == approvedVersion {
 		a.holds = true
 		return a, nil
@@ -2649,7 +2667,13 @@ func saveGateEvaluation(database *sql.DB, driver string, seen GroupGate, dec Gat
 		frozen = 1
 	}
 	args = append(args, groupID, seen.State, frozen, seen.ForcedVersion, seen.ApprovedVersion)
-	res, err := database.Exec(`UPDATE group_gate SET `+set+` WHERE group_id = ? AND state = ? AND COALESCE(frozen_manually, 0) = ? AND COALESCE(forced_version, '') = ? AND COALESCE(approved_version, '') = ?`, args...)
+	guard := ` WHERE group_id = ? AND state = ? AND COALESCE(frozen_manually, 0) = ? AND COALESCE(forced_version, '') = ? AND COALESCE(approved_version, '') = ?`
+	if dec.approval.changed && !dec.approval.system {
+		// The approval can also follow a node (MoveApprovedMemberTx) in the meantime.
+		guard += ` AND COALESCE(approved_members, '') = ?`
+		args = append(args, dec.approval.stored)
+	}
+	res, err := database.Exec(`UPDATE group_gate SET `+set+guard, args...)
 	if err != nil {
 		return false, err
 	}
@@ -2814,6 +2838,14 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	if !enabled {
 		return "Rollout monitor: global deploy-by-group switch is off, skipping", nil
 	}
+	// The global configuration revision is read once per tick (O(1)) and stamped
+	// on every ring's persisted decision, so a later publish invalidates them all
+	// (R10) at O(1) cost on the pull path. It is read BEFORE the fleet: a change made
+	// in between makes the decisions of this pass outdated, never wrongly current.
+	revision := currentConfigRevision(database)
+	if revision == revisionUnknown {
+		return "", errors.New("the configuration revision could not be read")
+	}
 	// Resolve membership and node state ONCE for the whole fleet with a constant
 	// number of queries (issue #15), then reuse it for the cache refresh, group
 	// counts, ring versions and gate evaluations of this tick.
@@ -2825,13 +2857,6 @@ func RunRolloutMonitor(database *sql.DB, driver string) (string, error) {
 	groups, err := listGroupsWithTickCache(database, cache)
 	if err != nil {
 		return "", err
-	}
-	// The global configuration revision is read once per tick (O(1)) and stamped
-	// on every ring's persisted decision, so a later publish invalidates them all
-	// (R10) at O(1) cost on the pull path.
-	revision := currentConfigRevision(database)
-	if revision == revisionUnknown {
-		return "", errors.New("the configuration revision could not be read")
 	}
 	blocked := 0
 	autoFrozen := 0
