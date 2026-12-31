@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -75,9 +76,12 @@ func ModuleDeleteHandler(db *sql.DB) http.HandlerFunc {
 		// Fetch the module info before deletion
 		var modName, modVersion string
 		err = db.QueryRow(`SELECT name, version FROM modules WHERE id = ?`, id).Scan(&modName, &modVersion)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Module not found", http.StatusNotFound)
+			return
+		}
 		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("DB error: unable to fetch module info"))
+			internalError(w, r, "module_delete: read the module", err)
 			return
 		}
 		if usedBy, err := findConfigsUsingModule(db, modName, modVersion); err != nil {

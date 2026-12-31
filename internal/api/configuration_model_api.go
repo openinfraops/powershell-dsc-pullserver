@@ -350,9 +350,12 @@ func DeleteConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 		// Get the configuration name
 		var configName string
 		err = dbConn.QueryRow("SELECT name FROM configuration_model WHERE id = ?", id).Scan(&configName)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Configuration not found", http.StatusNotFound)
+			return
+		}
 		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error retrieving the configuration name."))
+			internalError(w, r, "configuration_model: read the name before the deletion", err)
 			return
 		}
 		err = store.DeleteConfigurationModel(dbConn, id)
