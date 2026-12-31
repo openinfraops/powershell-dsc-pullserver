@@ -24,7 +24,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | `details`    | text          | Human-readable description of the event.          |
 | `before_value` | text        | Previous value of the changed field (nullable).   |
 | `after_value`  | text        | New value of the changed field (nullable).        |
-| `ip_address` | varchar(45)   | Source IP of the caller (nullable).               |
+| `ip_address` | varchar(45)   | Address of the client, without its port. Empty for an action of the server itself. Behind a reverse proxy, it is the address of the proxy unless `web_ui.trusted_proxies` contains it. |
 | `created_at` | datetime      | Event timestamp.                                  |
 
 > **Before/after value (gap #7).** The trail stores the old and new value of the

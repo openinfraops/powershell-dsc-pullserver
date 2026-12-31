@@ -14,6 +14,12 @@ This version follows 2.0.2.
 
 The server answered `500`, so a script took it for a failure of the server, and it counted as an error in the metrics. It now answers `404`. A real error of the database is still a `500`, and its detail is now in the log (#144).
 
+### The address of the client in the audit
+
+Some actions had no address in the audit: a node moved to the trash, restored or purged, an account deleted, activated or with a new password, a module or a configuration added or deleted, and the SAML settings. Others had the address of the connection, with its port, so the one of the reverse proxy: an account created or updated, the scheduler, and the SAML sign-in. They now all have the address of the client, without a port (#145).
+
+Behind a reverse proxy, this needs its address in `web_ui.trusted_proxies`. The entries already in the audit do not change. See [Audit](../Audit.md).
+
 ## Impacted files
 
 - `doc/releases/release_v2.0.3.md`
@@ -22,3 +28,13 @@ The server answered `500`, so a script took it for a failure of the server, and 
 - `internal/api/module_delete.go`
 - `internal/api/configuration_model_api.go`
 - `internal/api/delete_unknown_test.go`
+- `doc/Audit.md`
+- `doc/Configuration.md`
+- `internal/api/agent_api.go`
+- `internal/api/agent_bulk_api.go`
+- `internal/api/audit_address_test.go`
+- `internal/api/module_upload.go`
+- `internal/api/saml_config_api.go`
+- `internal/api/scheduler_config_api.go`
+- `internal/api/user_api.go`
+- `internal/web/saml_login.go`

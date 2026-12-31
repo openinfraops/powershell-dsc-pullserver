@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/dsc"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
@@ -368,7 +369,7 @@ func DeleteNodeHandler(dbConn *sql.DB) http.HandlerFunc {
 		// (Any recompilation will be triggered again after restoration.)
 
 		// Audit trash operation
-		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, deletedBy, "trash", "agent", "Moved agent to trash: "+agentId, "")
+		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, deletedBy, "trash", "agent", "Moved agent to trash: "+agentId, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusOK)
 	}
 }
@@ -417,7 +418,7 @@ func RestoreNodeHandler(dbConn *sql.DB) http.HandlerFunc {
 		}
 
 		deletedBy := currentUserEmail(r, dbConn)
-		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, deletedBy, "restore", "agent", "Restored agent from trash: "+agentId, "")
+		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, deletedBy, "restore", "agent", "Restored agent from trash: "+agentId, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "restored", "agent_id": agentId})
 	}
@@ -460,7 +461,7 @@ func PurgeNodeHandler(dbConn *sql.DB) http.HandlerFunc {
 
 		actor := currentUserEmail(r, dbConn)
 		// Purges are destructive and bypass retention: audit them distinctly.
-		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, actor, "purge", "agent", "Force-purged node (bypasses retention): "+agentId, "")
+		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, actor, "purge", "agent", "Force-purged node (bypasses retention): "+agentId, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "purged", "agent_id": agentId})
 	}

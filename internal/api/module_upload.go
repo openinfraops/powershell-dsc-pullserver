@@ -90,7 +90,7 @@ func (f *moduleUploadFlow) storeModule(name, version string, archive []byte, isZ
 		format, message = "zip", "uploaded and processed as zip."
 	}
 	if driverName := config.Current.Database.Driver; driverName != "" {
-		_ = store.InsertAudit(f.db, driverName, currentUserEmail(f.r, f.db), "create", "module", fmt.Sprintf("Added module: %s v%s (%s)", name, version, format), "")
+		_ = store.InsertAudit(f.db, driverName, currentUserEmail(f.r, f.db), "create", "module", fmt.Sprintf("Added module: %s v%s (%s)", name, version, format), auth.ClientIP(f.r, config.Current.WebUI.TrustedProxies))
 	}
 	f.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	fmt.Fprintf(f.w, "Module %s v%s %s\n", name, version, message)

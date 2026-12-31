@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/buildinfo"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
@@ -472,7 +473,7 @@ func (f *schedulerConfigFlow) auditUpdate(req *SchedulerConfigDTO) {
 		req.IndexMaintenanceIntervalMins,
 		req.IndexMaintenanceVacuum,
 	)
-	_ = store.InsertAudit(auditDB, driverName, schedulerActorEmail(f.r, f.db), "update", "scheduler_config", details, f.r.RemoteAddr)
+	_ = store.InsertAudit(auditDB, driverName, schedulerActorEmail(f.r, f.db), "update", "scheduler_config", details, auth.ClientIP(f.r, config.Current.WebUI.TrustedProxies))
 }
 
 // SchedulerConfigAPIHandler exposes the scheduler configuration (config.json's
@@ -504,10 +505,14 @@ func startManualTask(w http.ResponseWriter, r *http.Request, database *sql.DB, t
 		return
 	}
 	driver := "sqlite"
-	if config.Current != nil && config.Current.Database.Driver != "" {
-		driver = config.Current.Database.Driver
+	var trustedProxies []string
+	if config.Current != nil {
+		trustedProxies = config.Current.WebUI.TrustedProxies
+		if config.Current.Database.Driver != "" {
+			driver = config.Current.Database.Driver
+		}
 	}
-	actor, ip := schedulerActorEmail(r, database), r.RemoteAddr
+	actor, ip := schedulerActorEmail(r, database), auth.ClientIP(r, trustedProxies)
 
 	task := service.ScheduledTask{Key: taskName, Run: func(_ *sql.DB, driver string) (string, error) { return run(driver) }}
 	begin := func() {
@@ -730,7 +735,7 @@ func SchedulerStopConfigurationRepoAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 		case service.StopPossible:
 			actor := schedulerActorEmail(r, dbConn)
 			logs.Infof("[SCHEDULER] Task %q stopped by %q", task, actor)
-			if err := store.InsertAudit(dbConn, config.Current.Database.Driver, actor, "stop", "scheduler_task", "Stopped: "+task, r.RemoteAddr); err != nil {
+			if err := store.InsertAudit(dbConn, config.Current.Database.Driver, actor, "stop", "scheduler_task", "Stopped: "+task, auth.ClientIP(r, config.Current.WebUI.TrustedProxies)); err != nil {
 				logs.Errorf("[SCHEDULER] Failed to audit the stop of task %q: %v", task, err)
 			}
 		}

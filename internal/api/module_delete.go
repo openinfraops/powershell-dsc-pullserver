@@ -102,7 +102,7 @@ func ModuleDeleteHandler(db *sql.DB) http.HandlerFunc {
 		driverName := config.Current.Database.Driver
 		user := currentUserEmail(r, db)
 		if r.Context().Value("userId") != nil {
-			_ = store.InsertAudit(db, driverName, user, "delete", "module", fmt.Sprintf("Deleted module: %s v%s", modName, modVersion), "")
+			_ = store.InsertAudit(db, driverName, user, "delete", "module", fmt.Sprintf("Deleted module: %s v%s", modName, modVersion), auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		}
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("Module deleted"))
