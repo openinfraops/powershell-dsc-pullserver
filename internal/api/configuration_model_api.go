@@ -54,7 +54,7 @@ func CreateConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 			w.Write([]byte("Creation error"))
 			return
 		}
-		auditConfigurationModelCreate(dbConn, name, uploadedBy)
+		auditConfigurationModelCreate(dbConn, name, uploadedBy, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		markConfigurationAgentsPendingApply(dbConn, name)
 		w.WriteHeader(http.StatusCreated)
 	}
@@ -186,9 +186,9 @@ func createConfigurationModel(database *sql.DB, name, uploadedBy string, mofByte
 }
 
 // auditConfigurationModelCreate writes the configuration creation audit entry.
-func auditConfigurationModelCreate(database *sql.DB, name, uploadedBy string) {
+func auditConfigurationModelCreate(database *sql.DB, name, uploadedBy, ip string) {
 	driverName := config.Current.Database.Driver
-	_ = store.InsertAudit(database, driverName, uploadedBy, "create", "configuration_model", "Created configuration: "+name, "")
+	_ = store.InsertAudit(database, driverName, uploadedBy, "create", "configuration_model", "Created configuration: "+name, ip)
 }
 
 // markConfigurationAgentsPendingApply moves the agents linked to this
@@ -372,7 +372,7 @@ func DeleteConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 		driverName := config.Current.Database.Driver
 		// Get the user
 		user := currentUserEmail(r, dbConn)
-		_ = store.InsertAudit(dbConn, driverName, user, "delete", "configuration_model", "Deleted configuration: "+configName, "")
+		_ = store.InsertAudit(dbConn, driverName, user, "delete", "configuration_model", "Deleted configuration: "+configName, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusOK)
 	}
 }

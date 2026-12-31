@@ -93,7 +93,7 @@ func SAMLConfigAPIHandler(dbConn *sql.DB) http.HandlerFunc {
 			// Audit the SAML config modification (opens a temporary DB connection)
 			driverName := config.Current.Database.Driver
 			user := currentUserEmail(r, dbConn)
-			_ = store.InsertAudit(dbConn, driverName, user, "update", "saml_config", "Updated SAML configuration", "")
+			_ = store.InsertAudit(dbConn, driverName, user, "update", "saml_config", "Updated SAML configuration", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 
 			w.WriteHeader(http.StatusNoContent)
 		default:

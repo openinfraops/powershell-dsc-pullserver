@@ -445,7 +445,7 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 		// the created account and non-secret details — never the password/hash.
 		actorEmail := currentUserEmail(r, db)
 		driverName := config.Current.Database.Driver
-		_ = store.InsertAudit(db, driverName, actorEmail, "create", "user", "Created user: "+req.Email+" (role: "+req.Role+")", r.RemoteAddr)
+		_ = store.InsertAudit(db, driverName, actorEmail, "create", "user", "Created user: "+req.Email+" (role: "+req.Role+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		u := schema.User{
 			ID:        id,
 			FirstName: req.FirstName,
@@ -486,7 +486,7 @@ func UpdateUserHandler(db *sql.DB) http.HandlerFunc {
 		// the target account and non-secret details — never the password/hash.
 		actorEmail := currentUserEmail(r, db)
 		driverName := config.Current.Database.Driver
-		_ = store.InsertAudit(db, driverName, actorEmail, "update", "user", "Updated user: "+id+" ("+u.Email+") (role: "+u.Role+")", r.RemoteAddr)
+		_ = store.InsertAudit(db, driverName, actorEmail, "update", "user", "Updated user: "+id+" ("+u.Email+") (role: "+u.Role+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		json.NewEncoder(w).Encode(u)
 	}
 }
@@ -511,7 +511,7 @@ func DeleteUserHandler(db *sql.DB) http.HandlerFunc {
 		}
 		// Audit suppression
 		driverName := config.Current.Database.Driver
-		_ = store.InsertAudit(db, driverName, actorEmail, "delete", "user", "Deleted user: "+id+" ("+deletedEmail+")", "")
+		_ = store.InsertAudit(db, driverName, actorEmail, "delete", "user", "Deleted user: "+id+" ("+deletedEmail+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -550,7 +550,7 @@ func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
 		if isActive {
 			action = "activate"
 		}
-		_ = store.InsertAudit(db, driverName, actorEmail, action, "user", action+" user: "+id+" ("+targetEmail+")", "")
+		_ = store.InsertAudit(db, driverName, actorEmail, action, "user", action+" user: "+id+" ("+targetEmail+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -594,7 +594,7 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 		}
 		// Audit password change
 		driverName := config.Current.Database.Driver
-		_ = store.InsertAudit(db, driverName, actorEmail, "update", "user", "Changed password for user: "+targetEmail+" (id="+id+")", "")
+		_ = store.InsertAudit(db, driverName, actorEmail, "update", "user", "Changed password for user: "+targetEmail+" (id="+id+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
