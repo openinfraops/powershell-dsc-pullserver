@@ -143,11 +143,11 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `POST /configuration_models` | `201`, or `200` when the MOF is the same as the current one | `400` |
 | `PUT /configuration_models/{id}` | `200` | `400`, `404`, `409` for an old version or a name already used |
 | `POST /configuration_models/{id}/revert` | `200` | `400`, `404` |
-| `DELETE /configuration_models?id=` | `200` | `400`, `403` when a node uses the configuration |
+| `DELETE /configuration_models?id=` | `200` | `400`, `403` when a node uses the configuration, `404` |
 | **Modules** | | |
 | `GET /modules`, `GET /modules/{name}` | `200` | – |
 | `POST /modules/upload` | `200` | `400`, `409` |
-| `DELETE /modules/delete?id=` | `200` | `400`, `409` |
+| `DELETE /modules/delete?id=` | `200` | `400`, `404`, `409` |
 | **Rings** | | |
 | `GET /groups`, `/groups/overlaps`, `/groups/orphaned`, `/groups/orphaned/members` | `200` | – |
 | `GET /groups/{id}` | `200` | `400`, `404` |
@@ -198,8 +198,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
   `DELETE /groups/rules/{ruleId}`, `DELETE /properties/{id}` and the revocation of a token do not
   check that the object exists.
 - **Some errors of the request are returned as a `500`:** a user with an e-mail that already
-  exists, a ring with a name that already exists, more than 10 active tokens for a user, and the
-  deletion of a module or a configuration that does not exist.
+  exists, a ring with a name that already exists, and more than 10 active tokens for a user.
 - **An action on several nodes answers `200` even if some of them failed.** Read `failed` and
   `errors` in the answer.
 - **`GET /modules/{name}` answers `200` for an unknown module**, with `"available": false`.
@@ -775,6 +774,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Returns `409 Conflict` when a current configuration still needs this name and version: the
   message lists the configurations. A configuration that names the module without a version
   blocks every version of it. Old versions of a configuration do not block it.
+- Returns `404` when the module does not exist (2.0.3).
 
 ---
 
@@ -844,7 +844,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Before 2.0.1, the previous MOF was lost and the change was not audited.
 
 ### DELETE `/api/v1/configuration_models`
-- Delete a model (admin only). Query param: `id=<id>`. `403` when a node uses the configuration: it is linked to it, it has the same name and no link, or (2.0.1) it still runs this version, even an old one.
+- Delete a model (admin only). Query param: `id=<id>`. `403` when a node uses the configuration: it is linked to it, it has the same name and no link, or (2.0.1) it still runs this version, even an old one. `404` when the configuration does not exist (2.0.3).
 
 > **Creating or deleting configuration models is restricted to administrators** (the `admin` role). This prevents low-privileged users from poisoning or removing configuration MOFs that are served to DSC nodes. `PUT` (update) and the model **upload** path are also admin-only.
 
