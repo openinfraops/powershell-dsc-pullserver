@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
 func TestRandomPasswordLength(t *testing.T) {
@@ -47,5 +49,22 @@ func TestRandomPasswordRejectsNonPositiveLength(t *testing.T) {
 	}
 	if _, err := randomPassword(-1); err == nil {
 		t.Fatal("expected error for negative length")
+	}
+}
+
+// The generated password meets every policy that an administrator can choose (#74).
+func TestBootstrapPasswordMeetsEveryPolicy(t *testing.T) {
+	if bootstrapAdminPasswordLen < store.HighestPasswordMinLength {
+		t.Fatalf("%d characters, the policy can ask for %d", bootstrapAdminPasswordLen, store.HighestPasswordMinLength)
+	}
+	policy := store.PasswordPolicy{MinLength: store.HighestPasswordMinLength, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: true, RefusePersonal: true}
+	for i := 0; i < 500; i++ {
+		password, err := bootstrapPassword()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if unmet := policy.Check(password, "Admin", "User", bootstrapAdminEmail); unmet != nil {
+			t.Fatalf("password %d does not meet: %v", i, unmet)
+		}
 	}
 }

@@ -78,11 +78,11 @@ func MyUserInfoHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
-		row := db.QueryRow("SELECT id, first_name, last_name, email, role, is_active, created_at, last_logon_date FROM users WHERE email = ?", email)
+		row := db.QueryRow("SELECT id, first_name, last_name, email, role, is_active, created_at, last_logon_date, COALESCE(source, '') FROM users WHERE email = ?", email)
 		var u schema.User
 		var lastLogon sql.NullString
 		var isActiveBool bool
-		if err := row.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &isActiveBool, &u.CreatedAt, &lastLogon); err != nil {
+		if err := row.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &isActiveBool, &u.CreatedAt, &lastLogon, &u.Source); err != nil {
 			http.Error(w, "Not found", http.StatusNotFound)
 			return
 		}
@@ -99,6 +99,12 @@ func MyUserInfoHandler(db *sql.DB) http.HandlerFunc {
 		// cookie JWT; an API-token client has no console session, so they are
 		// omitted.
 		resp := myUserResponse{User: u}
+		// Shown next to the password forms. The page still works without them.
+		if policy, err := store.ReadPasswordPolicy(db); err != nil {
+			slog.Error("read the password policy", "error", err)
+		} else {
+			resp.PasswordRules = policy.Rules()
+		}
 		if config.Current != nil {
 			if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" && s.FromCookie {
 				exp, _, maxExp := auth.SessionTimesOfClaims(s.Claims, config.Current)
@@ -121,6 +127,8 @@ type myUserResponse struct {
 	SessionExpiresAt    *int64 `json:"session_expires_at,omitempty"`
 	SessionMaxExpiresAt *int64 `json:"session_max_expires_at,omitempty"`
 	SessionIdleMinutes  int    `json:"session_idle_minutes,omitempty"`
+	// PasswordRules are the rules of a new password, in words.
+	PasswordRules []string `json:"password_rules,omitempty"`
 }
 
 // Lists a user's API tokens
@@ -430,13 +438,12 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Password is required", http.StatusBadRequest)
 			return
 		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-		if err != nil {
-			http.Error(w, "Error hashing password", http.StatusInternalServerError)
+		hash, ok := hashNewPassword(w, r, db, req.Password, passwordAccount{firstName: req.FirstName, lastName: req.LastName, email: req.Email})
+		if !ok {
 			return
 		}
 		isActive := req.IsActive == "1" || req.IsActive == "true"
-		id, err := store.InsertReturningID(db, "INSERT INTO users (first_name, last_name, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?, ?)", req.FirstName, req.LastName, req.Email, string(hash), req.Role, isActive)
+		id, err := store.InsertReturningID(db, "INSERT INTO users (first_name, last_name, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?, ?)", req.FirstName, req.LastName, req.Email, hash, req.Role, isActive)
 		if err != nil {
 			internalError(w, r, "user_api: create user", err)
 			return
@@ -551,50 +558,6 @@ func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
 			action = "activate"
 		}
 		_ = store.InsertAudit(db, driverName, actorEmail, action, "user", action+" user: "+id+" ("+targetEmail+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
-		w.WriteHeader(http.StatusNoContent)
-	}
-}
-
-// Change user password
-func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
-		var req struct {
-			NewPassword string `json:"new_password"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.NewPassword == "" {
-			http.Error(w, "Bad request", http.StatusBadRequest)
-			return
-		}
-		// Resolve the target user email for a readable audit message.
-		targetEmail := "?"
-		{
-			row := db.QueryRow("SELECT email FROM users WHERE id = ?", id)
-			var email string
-			if err := row.Scan(&email); err == nil {
-				targetEmail = email
-			}
-		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
-		if err != nil {
-			http.Error(w, "Hash error", http.StatusInternalServerError)
-			return
-		}
-		// userId context contains JWT sub (email in this app).
-		actorEmail := currentUserEmail(r, db)
-		// The other sessions of the account end; the one making the change stays.
-		keep := ""
-		if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" {
-			keep = s.ID
-		}
-		err = store.SetUserPassword(db, id, string(hash), keep)
-		if err != nil {
-			internalError(w, r, "user_api: change password", err)
-			return
-		}
-		// Audit password change
-		driverName := config.Current.Database.Driver
-		_ = store.InsertAudit(db, driverName, actorEmail, "update", "user", "Changed password for user: "+targetEmail+" (id="+id+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

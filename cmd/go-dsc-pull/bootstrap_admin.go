@@ -44,6 +44,18 @@ func randomPassword(length int) (string, error) {
 	return string(out), nil
 }
 
+// bootstrapPassword generates a password that meets the strictest policy an administrator
+// can choose.
+func bootstrapPassword() (string, error) {
+	strictest := store.PasswordPolicy{MinLength: store.HighestPasswordMinLength, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: true, RefusePersonal: true}
+	for {
+		password, err := randomPassword(bootstrapAdminPasswordLen)
+		if err != nil || len(strictest.Check(password, "Admin", "User", bootstrapAdminEmail)) == 0 {
+			return password, err
+		}
+	}
+}
+
 // runInitBootstrapAdmin creates the initial administrator account with a random
 // password, then displays it once on stdout. To run locally, once, before the
 // first server startup.
@@ -105,7 +117,7 @@ func runInitBootstrapAdmin() int {
 		return 1
 	}
 
-	password, err := randomPassword(bootstrapAdminPasswordLen)
+	password, err := bootstrapPassword()
 	if err != nil {
 		fmt.Printf("Error: failed to generate password: %v\n", err)
 		return 1

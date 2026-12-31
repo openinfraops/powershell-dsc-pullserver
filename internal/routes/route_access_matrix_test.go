@@ -306,10 +306,11 @@ func issueJWT(t *testing.T, db *sql.DB, email string) string {
 //     it too is probed with the API token.
 //   - /api/v1/my needs a JWT session (MyUserInfoHandler reads userId as a string,
 //     which the API-token path stores as an integer), so it is probed with a JWT.
+//     /api/v1/my/password refuses an API token too.
 //   - everything else (web pages, SAML) uses a Bearer JWT, since the web
 //     middleware only accepts a JWT (or cookie), not an API token.
 func schemeFor(path string) string {
-	if path == "/api/v1/my" {
+	if path == "/api/v1/my" || path == "/api/v1/my/password" {
 		return "jwt"
 	}
 	if strings.HasPrefix(path, "/api/") || path == "/metrics" {

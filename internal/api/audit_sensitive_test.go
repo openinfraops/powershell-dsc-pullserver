@@ -31,8 +31,13 @@ func newAuditTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE users (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			email TEXT NOT NULL,
-			password_hash TEXT NOT NULL
+			password_hash TEXT NOT NULL,
+			first_name TEXT,
+			last_name TEXT,
+			source TEXT
 		)`,
+		`CREATE TABLE authentication_settings (id INTEGER, password_min_length INTEGER, password_require_upper INTEGER, password_require_lower INTEGER, password_require_digit INTEGER, password_require_special INTEGER, password_refuse_personal INTEGER)`,
+		`INSERT INTO authentication_settings VALUES (1, 12, 0, 0, 0, 0, 1)`,
 		`CREATE TABLE audit (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_email TEXT,

@@ -74,6 +74,7 @@ list is in [Release from the console only](dscpull/rollout.md#release-from-the-c
 | Route | Reason | How to continue |
 |---|---|---|
 | `PUT /users/{id}`, `DELETE /users/{id}`, `POST /users/{id}/active` | It would remove the last active administrator | Give the role to another account first |
+| `POST /users/{id}/password`, `POST /my/password` | The account signs in with SAML (2.0.3) | Change the password at the identity provider |
 | `POST /agents/preenroll`, `PUT /agents/{id}/tags`, `PUT /agents/bulk/tags` | The tag would match the rules of several rings | Send `confirm_overlap: true` |
 | `POST /agents/preenroll` | An active node already has this name (2.0.2) | Move the node to the trash first |
 | `PUT /groups/{id}`, `PUT /groups/rules/{ruleId}` | Nodes would move to another ring (`would_move` gives how many) | Send `confirm_change: true` |
@@ -107,8 +108,9 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `PUT /users/{id}` | `200` | `400`, `409` |
 | `DELETE /users/{id}` | `204` | `409` |
 | `POST /users/{id}/active` | `204` | `400`, `409` |
-| `POST /users/{id}/password` | `204` | `400` |
+| `POST /users/{id}/password` | `204` | `400` when the password does not meet the rules, `404`, `409` for a SAML account |
 | `GET /my` | `200` | `404` |
+| `POST /my/password` | `204` | `400`, `403` with an API token, `409`, `429` |
 | `GET /users/{id}/tokens` | `200` | `403` for the tokens of someone else |
 | `POST /users/{id}/tokens` | `200` | `400`, `403` |
 | `POST /users/{id}/tokens/{tokenid}/revoke`, `DELETE /users/{id}/tokens/{tokenid}` | `204` | `403` |
@@ -167,6 +169,8 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | **Settings and tasks** | | |
 | `GET /dsc/settings`, `GET /scheduler/config`, `GET /saml/config` | `200` | – |
 | `PUT /dsc/settings` | `200` | `400`, `409` |
+| `GET /authentication/settings` | `200` | – |
+| `PUT /authentication/settings` | `200` | `400` |
 | `PUT /scheduler/config` | `204` | `400` |
 | `PUT /saml/config`, `POST /saml/upload_sp_keycert` | `204` | `400` |
 | `POST /dsc/settings/persistent-rule/apply`, `/non-persistent-rule/apply` | `200` | `400` |
@@ -219,7 +223,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Get user details.
 
 ### POST `/api/v1/users`
-- Create a user.
+- Create a user. `400` when the password does not meet the rules (2.0.3): the answer lists the ones that are not met.
 
 ### PUT `/api/v1/users/{id}`
 - Update a user. `409` when it would remove the last active administrator (role or status); the same applies to the two routes below.
@@ -235,7 +239,8 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Returns `409` if deactivation would remove the last active administrator.
 
 ### POST `/api/v1/users/{id}/password`
-- Change user password. Ends the console sessions of the account, except the one making the change. API tokens stay valid.
+- **Admin only.** Set the password of a local account: `{ "new_password": string }`. Ends the console sessions of the account, except the one making the change. API tokens stay valid.
+- `400` when the password does not meet the rules, `404` for an unknown account, `409` for an account that signs in with SAML (2.0.3).
 
 ### GET `/api/v1/users/{id}/tokens`
 - List user's API tokens.
@@ -257,7 +262,12 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - **Admin only.** List available user roles (`user`, `admin`).
 
 ### GET `/api/v1/my`
-- Get current account info.
+- Get current account info. `source` is `local` or `saml`, and `password_rules` lists the rules of a new password, in words (2.0.3).
+
+### POST `/api/v1/my/password`
+- Change one's own password (2.0.3): `{ "current_password": string, "new_password": string }`. Ends the other console sessions of the account. API tokens stay valid.
+- Needs a console session: `403` with an API token.
+- `400` when the current password is wrong, or when the new one is the same or does not meet the rules. `409` for an account that signs in with SAML. `429` after 5 wrong current passwords in 15 minutes.
 
 ### GET `/api/v1/about`
 - Readable by any authenticated user. Returns application version details.
@@ -525,6 +535,12 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 ---
 
 ## DSC Settings
+
+### GET `/api/v1/authentication/settings`
+- **Admin only** (2.0.3). The [rules for the passwords](webui/authentication.md#passwords-of-the-local-accounts): `{ "password_min_length": <8 to 30>, "password_require_upper": <bool>, "password_require_lower": <bool>, "password_require_digit": <bool>, "password_require_special": <bool>, "password_refuse_personal": <bool> }`.
+
+### PUT `/api/v1/authentication/settings`
+- **Admin only** (2.0.3). Same fields. A field left out keeps its value, an unknown one is refused (`400`). Returns the new settings. Each change is audited with the old and the new value.
 
 ### GET `/api/v1/dsc/settings`
 - **Admin only.** Read the current DSC settings stored in the `dsc_settings` table (single row `id=1`).

@@ -106,7 +106,7 @@ $(function() {
             },
             error: function(xhr) {
                 let msg = 'Error during creation.';
-                if(xhr.responseJSON && xhr.responseJSON.error) msg = xhr.responseJSON.error;
+                if (xhr.status === 400 && xhr.responseText) msg = xhr.responseText; // for example the password rules
                 $('#createUserError').text(msg).show();
             }
         });

@@ -256,7 +256,7 @@ header, gets a `403` when it would:
 - change the policy of a ring, or remove a dependency;
 - create, change or delete a group or one of its rules;
 - turn off the deployment by group, the quarantine, or this setting;
-- create, change or delete an account, change the SAML settings, or accept a SAML identifier that can
+- create, change or delete an account, change a password or the rules for the passwords, change the SAML settings, or accept a SAML identifier that can
   change (`saml_allow_mutable_nameid`): with these, a token could open its own session on the console.
 
 Each refusal is written in the audit (`rollout.console_only.refused`). A token can still read, and

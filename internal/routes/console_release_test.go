@@ -75,6 +75,8 @@ func TestReleaseFromTheConsoleOnly(t *testing.T) {
 		{"POST", user + "/password", `{"new_password":"Password-1234"}`},
 		{"POST", user + "/active?active=false", ``},
 		{"DELETE", user, ``},
+		{"POST", "/api/v1/my/password", `{"current_password":"pw","new_password":"another-long-one"}`},
+		{"PUT", "/api/v1/authentication/settings", `{"password_min_length":8}`},
 		{"PUT", "/api/v1/saml/config", `{}`},
 		{"POST", "/api/v1/saml/upload_sp_keycert", ``},
 	}

@@ -12,6 +12,26 @@ This page explains the authentication mechanisms available in the DSC Pull Serve
 > ```
 > This generates a single-use 30-character random password and prints it on the console. See [Security](../dscpull/security.md) for details.
 
+## Passwords of the local accounts
+
+**Change your own password** on your profile page (2.0.3). The current password is needed. Your other console sessions are closed, the one that you use stays open, and your API tokens keep working. After 5 wrong current passwords, wait 15 minutes. An account that signs in with SAML does not see the form: its password belongs to the identity provider.
+
+**Rules for the passwords** (2.0.3): an administrator chooses them in Administration > Authentication.
+
+| Rule | Default |
+|---|---|
+| Minimum length, 8 to 30 characters | 12 |
+| Upper case letter, lower case letter, digit, special character (one switch each) | off |
+| Refuse a password that contains the first name, the last name or the e-mail of the user | on |
+
+- They apply when a password is **set**: account created, password changed, password reset. The current passwords keep working, also after the update to 2.0.3.
+- A password has at most 72 bytes: a letter with an accent counts for two.
+- For the last rule, the part of the e-mail before `@` counts, and a name of one or two letters is ignored.
+- The password of `init-bootstrap-admin` always meets the rules.
+- Each change of a rule is in the [audit](../Audit.md), with the old and the new value.
+
+A long password protects more than the rules on characters: this is why they are off by default.
+
 ## Console session lifetime and renewal
 
 A browser console session is a short-lived JWT held in an `HttpOnly` cookie. It is **not** a "stay signed in" session: an idle tab expires, and the session is only renewed while you are actually working.
