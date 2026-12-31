@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"net/http"
@@ -92,7 +93,8 @@ func TestPowerShellModuleAddsAndRemoves(t *testing.T) {
 	}
 }
 
-// moduleServer serves the routes that the commands use, as internal/routes does.
+// moduleServer serves the routes that the commands use, as internal/routes does, for the
+// administrator of the test.
 func moduleServer(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -102,7 +104,14 @@ func moduleServer(t *testing.T, db *sql.DB) string {
 	mux.HandleFunc("GET /api/v1/configuration_models", ListConfigurationModelsHandler(db))
 	mux.HandleFunc("POST /api/v1/configuration_models", CreateConfigurationModelHandler(db))
 	mux.HandleFunc("DELETE /api/v1/configuration_models", DeleteConfigurationModelHandler(db))
-	server := httptest.NewServer(mux)
+	var userID int64
+	if err := db.QueryRow(`SELECT id FROM users WHERE role = 'admin'`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	// The sign-in middleware of the server gives the user to the handlers.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), "userId", userID)))
+	}))
 	t.Cleanup(server.Close)
 	return server.URL
 }
