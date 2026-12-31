@@ -1,42 +1,52 @@
+# Sends a file in a field of a form, and returns the answer. Not exported.
+function Send-DSCPullServerFile {
+    param(
+        [string]$Uri,
+        [string]$Field,
+        [string]$Path
+    )
+    # The full path: the .NET methods do not use the current folder of PowerShell.
+    $file = Get-Item -LiteralPath $Path -ErrorAction Stop
+    $headers = @{ Authorization = "$($script:DSCPullServerSession.AuthType) $($script:DSCPullServerSession.Token)" }
+    if ($PSVersionTable.PSVersion.Major -ge 7) {
+        return Invoke-RestMethod -Uri $Uri -Method Post -Headers $headers -Form @{ $Field = $file }
+    }
+    # Compatible with Windows PowerShell 5.1: multipart upload
+    Add-Type -AssemblyName System.Net.Http
+    $client = New-Object System.Net.Http.HttpClient
+    $multipart = New-Object System.Net.Http.MultipartFormDataContent
+    $fileStream = $null
+    try {
+        $fileStream = [System.IO.File]::OpenRead($file.FullName)
+        $multipart.Add((New-Object System.Net.Http.StreamContent($fileStream)), $Field, $file.Name)
+        foreach ($k in $headers.Keys) { $client.DefaultRequestHeaders.Add($k, $headers[$k]) }
+        $response = $client.PostAsync($Uri, $multipart).Result
+        $body = $response.Content.ReadAsStringAsync().Result
+        if (-not $response.IsSuccessStatusCode) {
+            throw "HTTP error $([int]$response.StatusCode) ($($response.StatusCode)): $body"
+        }
+        # As Invoke-RestMethod does with PowerShell 7.
+        if ($response.Content.Headers.ContentType -and $response.Content.Headers.ContentType.MediaType -eq 'application/json') {
+            return $body | ConvertFrom-Json
+        }
+        return $body
+    } finally {
+        if ($fileStream) { $fileStream.Dispose() }
+        $multipart.Dispose()
+        $client.Dispose()
+    }
+}
+
 function Add-DSCPullServerModule {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
         [string]$Path
     )
-        if (-not $script:DSCPullServerSession.Token) {
+    if (-not $script:DSCPullServerSession.Token) {
         throw "Vous devez d'abord appeler Connect-DSCPullServer."
     }
-	$uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/modules/upload"
-    $headers = @{ Authorization = "$($script:DSCPullServerSession.AuthType) $($script:DSCPullServerSession.Token)" }
-    if ($PSVersionTable.PSVersion.Major -ge 7) {
-        $file = Get-Item $Path
-        $form = @{ file = $file }
-        Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -Form $form
-    } else {
-        # Compatible with Windows PowerShell 5.1: multipart upload
-        Add-Type -AssemblyName System.Net.Http
-        $client = New-Object System.Net.Http.HttpClient
-        $multipart = New-Object System.Net.Http.MultipartFormDataContent
-        $fileStream = [System.IO.File]::OpenRead($Path)
-        $fileName = [System.IO.Path]::GetFileName($Path)
-        $fileContent = New-Object System.Net.Http.StreamContent($fileStream)
-        $multipart.Add($fileContent, 'file', $fileName)
-        foreach ($k in $headers.Keys) { $client.DefaultRequestHeaders.Add($k, $headers[$k]) }
-        try {
-            $response = $client.PostAsync($uri, $multipart).Result
-            if (-not $response.IsSuccessStatusCode) {
-                $body = $response.Content.ReadAsStringAsync().Result
-                throw "HTTP error $($response.StatusCode): $body"
-            }
-            return $response.Content.ReadAsStringAsync().Result
-        } finally {
-            $fileStream.Dispose()
-            $fileContent.Dispose()
-            $multipart.Dispose()
-            $client.Dispose()
-        }
-    }
+    Send-DSCPullServerFile -Uri "$($script:DSCPullServerSession.ServerUrl)/api/v1/modules/upload" -Field 'nupkg' -Path $Path
 }
 
 function Get-DSCPullServerModule {
@@ -50,18 +60,30 @@ function Get-DSCPullServerModule {
     Invoke-RestMethod -Uri $uri -Method Get -Headers $headers
 }
 
+# Removes one version of a module. -Version is needed when the server has several versions.
 function Remove-DSCPullServerModule {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$ModuleName
+        [string]$ModuleName,
+        [string]$Version
     )
     if (-not $script:DSCPullServerSession.Token) {
-            throw "Vous devez d'abord appeler Connect-DSCPullServer."
+        throw "Vous devez d'abord appeler Connect-DSCPullServer."
     }
-        $uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/modules/delete?name=$ModuleName"
+    $uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/modules"
     $headers = @{ Authorization = "$($script:DSCPullServerSession.AuthType) $($script:DSCPullServerSession.Token)" }
-    Invoke-RestMethod -Uri $uri -Method Delete -Headers $headers
+    # In a variable first: Windows PowerShell 5.1 gives the list as one object.
+    $modules = Invoke-RestMethod -Uri $uri -Method Get -Headers $headers
+    $found = @($modules | Where-Object { $_.name -eq $ModuleName -and (-not $Version -or $_.version -eq $Version) })
+    if ($found.Count -eq 0) {
+        throw "Module not found on the server: $("$ModuleName $Version".Trim())"
+    }
+    if ($found.Count -gt 1) {
+        $versions = @($found | ForEach-Object { "$($_.name) $($_.version)" }) -join ', '
+        throw "The server has several versions, nothing was removed: $versions. Choose one with -Version."
+    }
+    Invoke-RestMethod -Uri "$uri/delete?id=$($found[0].id)" -Method Delete -Headers $headers
 }
 
 # Functions to manage DSC configuration_models
@@ -107,38 +129,11 @@ function Add-DSCPullServerConfiguration {
     if (-not $script:DSCPullServerSession.Token) {
         throw "Vous devez d'abord appeler Connect-DSCPullServer."
     }
-    $uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/configuration_models/upload"
-    $headers = @{ Authorization = "$($script:DSCPullServerSession.AuthType) $($script:DSCPullServerSession.Token)" }
-    if ($PSVersionTable.PSVersion.Major -ge 7) {
-        $file = Get-Item $Path
-        $form = @{ file = $file }
-        Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -Form $form
-    } else {
-        # Compatible with Windows PowerShell 5.1: multipart upload
-        Add-Type -AssemblyName System.Net.Http
-        $client = New-Object System.Net.Http.HttpClient
-        $multipart = New-Object System.Net.Http.MultipartFormDataContent
-        $fileStream = [System.IO.File]::OpenRead($Path)
-        $fileName = [System.IO.Path]::GetFileName($Path)
-        $fileContent = New-Object System.Net.Http.StreamContent($fileStream)
-        $multipart.Add($fileContent, 'file', $fileName)
-        foreach ($k in $headers.Keys) { $client.DefaultRequestHeaders.Add($k, $headers[$k]) }
-        try {
-            $response = $client.PostAsync($uri, $multipart).Result
-            if (-not $response.IsSuccessStatusCode) {
-                $body = $response.Content.ReadAsStringAsync().Result
-                throw "HTTP error $($response.StatusCode): $body"
-            }
-            return $response.Content.ReadAsStringAsync().Result
-        } finally {
-            $fileStream.Dispose()
-            $fileContent.Dispose()
-            $multipart.Dispose()
-            $client.Dispose()
-        }
-    }
+    Send-DSCPullServerFile -Uri "$($script:DSCPullServerSession.ServerUrl)/api/v1/configuration_models" -Field 'mof_file' -Path $Path
 }
 
+# Removes the current version of a configuration. The old versions stay: their name is the
+# one of the configuration with a date.
 function Remove-DSCPullServerConfiguration {
     [CmdletBinding()]
     param(
@@ -148,9 +143,18 @@ function Remove-DSCPullServerConfiguration {
     if (-not $script:DSCPullServerSession.Token) {
         throw "Vous devez d'abord appeler Connect-DSCPullServer."
     }
-    $uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/configuration_models/delete?name=$ConfigurationName"
+    $uri = "$($script:DSCPullServerSession.ServerUrl)/api/v1/configuration_models"
     $headers = @{ Authorization = "$($script:DSCPullServerSession.AuthType) $($script:DSCPullServerSession.Token)" }
-    Invoke-RestMethod -Uri $uri -Method Delete -Headers $headers
+    # In a variable first: Windows PowerShell 5.1 gives the list as one object.
+    $configurations = Invoke-RestMethod -Uri $uri -Method Get -Headers $headers
+    $found = @($configurations | Where-Object { $_.name -eq $ConfigurationName })
+    if ($found.Count -eq 0) {
+        throw "Configuration not found on the server: $ConfigurationName"
+    }
+    if ($found.Count -gt 1) {
+        throw "Several configurations have this name, nothing was removed: $(@($found | ForEach-Object { $_.name }) -join ', ')"
+    }
+    Invoke-RestMethod -Uri "${uri}?id=$($found[0].id)" -Method Delete -Headers $headers
 }
 
 # Imports session management
