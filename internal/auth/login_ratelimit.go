@@ -87,6 +87,28 @@ func NewLoginRateLimiter(maxAttempts, maxPerIP int, window time.Duration) *Login
 	return l
 }
 
+// SetLimits applies the limits that an administrator chose (#74). The failures already counted
+// stay. Values that are not positive change nothing.
+func (l *LoginRateLimiter) SetLimits(maxAttempts, maxPerIP int, window time.Duration) {
+	if maxAttempts <= 0 || maxPerIP <= 0 || window <= 0 {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.maxAttempts == maxAttempts && l.maxPerIP == maxPerIP && l.window == window {
+		return
+	}
+	l.maxAttempts, l.maxPerIP, l.window = maxAttempts, maxPerIP, window
+	l.settled.Broadcast() // an attempt that waits may be allowed now
+}
+
+// Limits returns the attempts allowed on one account, and the window.
+func (l *LoginRateLimiter) Limits() (maxAttempts int, window time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.maxAttempts, l.window
+}
+
 // limiterClient returns the key a client address is counted under: the address, or
 // its /64 network for IPv6.
 func limiterClient(ip string) string {

@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
@@ -18,6 +21,7 @@ const samlPasswordMessage = "This account signs in with SAML: its password belon
 
 // passwordAccount is what is needed to set the password of an account.
 type passwordAccount struct {
+	id                                       int64 // 0 for an account to create
 	firstName, lastName, email, source, hash string
 }
 
@@ -26,8 +30,8 @@ func (a passwordAccount) local() bool { return !strings.EqualFold(a.source, "sam
 // readPasswordAccount answers 404 for an unknown account, and returns false on any error.
 func readPasswordAccount(w http.ResponseWriter, r *http.Request, db *sql.DB, id any) (passwordAccount, bool) {
 	var a passwordAccount
-	err := db.QueryRow(`SELECT COALESCE(first_name, ''), COALESCE(last_name, ''), email, COALESCE(source, ''), password_hash FROM users WHERE id = ?`, id).
-		Scan(&a.firstName, &a.lastName, &a.email, &a.source, &a.hash)
+	err := db.QueryRow(`SELECT id, COALESCE(first_name, ''), COALESCE(last_name, ''), email, COALESCE(source, ''), password_hash FROM users WHERE id = ?`, id).
+		Scan(&a.id, &a.firstName, &a.lastName, &a.email, &a.source, &a.hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "User not found", http.StatusNotFound)
 		return a, false
@@ -39,24 +43,71 @@ func readPasswordAccount(w http.ResponseWriter, r *http.Request, db *sql.DB, id 
 	return a, true
 }
 
-// hashNewPassword checks a new password against the policy and returns its hash. It answers
+// newPassword is a password that the policy accepted.
+type newPassword struct {
+	hash   string
+	policy store.PasswordPolicy
+}
+
+// acceptPassword checks a new password against the policy and returns its hash. It answers
 // 400 with the rules that are not met, never with the password, and returns false.
-func hashNewPassword(w http.ResponseWriter, r *http.Request, db *sql.DB, password string, a passwordAccount) (string, bool) {
-	policy, err := store.ReadPasswordPolicy(db)
+func acceptPassword(w http.ResponseWriter, r *http.Request, db *sql.DB, password string, a passwordAccount) (newPassword, bool) {
+	settings, err := store.ReadAuthenticationSettings(db)
 	if err != nil {
 		internalError(w, r, "password: read the policy", err)
-		return "", false
+		return newPassword{}, false
 	}
-	if unmet := policy.Check(password, a.firstName, a.lastName, a.email); len(unmet) > 0 {
+	policy := settings.PasswordPolicy
+	unmet := policy.Check(password, a.firstName, a.lastName, a.email)
+	if len(unmet) == 0 {
+		used, err := alreadyUsed(db, password, a, policy.History)
+		if err != nil {
+			internalError(w, r, "password: read the previous ones", err)
+			return newPassword{}, false
+		}
+		if used {
+			unmet = []string{policy.HistoryRule()}
+		}
+	}
+	if len(unmet) > 0 {
 		http.Error(w, "Password not accepted. It needs: "+strings.Join(unmet, "; "), http.StatusBadRequest)
-		return "", false
+		return newPassword{}, false
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		internalError(w, r, "password: hash", err)
-		return "", false
+		return newPassword{}, false
 	}
-	return string(hash), true
+	return newPassword{string(hash), policy}, true
+}
+
+// alreadyUsed tells whether the password is the current one of the account, or one of the
+// previous ones that the policy looks at.
+func alreadyUsed(db *sql.DB, password string, a passwordAccount, history int) (bool, error) {
+	if history <= 0 || a.id == 0 {
+		return false, nil
+	}
+	hashes, err := store.PreviousPasswordHashes(db, a.id, history)
+	if err != nil {
+		return false, err
+	}
+	for _, hash := range append(hashes, a.hash) {
+		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// applyLoginLimits gives the limiter the limits that the administrators chose. When they
+// cannot be read, it keeps the last ones.
+func applyLoginLimits(db *sql.DB, limiter *auth.LoginRateLimiter) {
+	settings, err := store.ReadAuthenticationSettings(db)
+	if err != nil {
+		slog.Error("read the limits on the failed sign-ins", "error", err)
+		return
+	}
+	limiter.SetLimits(settings.MaxAttempts, settings.MaxAttemptsPerAddress, settings.Window())
 }
 
 // ChangeUserPasswordHandler lets an administrator set the password of a local account.
@@ -78,7 +129,7 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, samlPasswordMessage, http.StatusConflict)
 			return
 		}
-		hash, ok := hashNewPassword(w, r, db, req.NewPassword, account)
+		accepted, ok := acceptPassword(w, r, db, req.NewPassword, account)
 		if !ok {
 			return
 		}
@@ -87,11 +138,17 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 		if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" {
 			keep = s.ID
 		}
-		if err := store.SetUserPassword(db, id, hash, keep); err != nil {
+		actor := currentUserEmail(r, db)
+		err := store.ChangePassword(db, store.PasswordChange{
+			UserID: account.id, NewHash: accepted.hash, KeepSession: keep, History: accepted.policy.History,
+			// The administrator knows this password. Not for their own account: they chose it.
+			MustChange: accepted.policy.ChangeAtFirstSignIn && !strings.EqualFold(actor, account.email),
+		})
+		if err != nil {
 			internalError(w, r, "user_api: change password", err)
 			return
 		}
-		_ = store.InsertAudit(db, config.Current.Database.Driver, currentUserEmail(r, db), "update", "user", "Changed password for user: "+account.email+" (id="+id+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
+		_ = store.InsertAudit(db, config.Current.Database.Driver, actor, "update", "user", "Changed password for user: "+account.email+" (id="+id+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -125,9 +182,10 @@ func ChangeOwnPasswordHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		ip, driver := auth.ClientIP(r, config.Current.WebUI.TrustedProxies), config.Current.Database.Driver
+		applyLoginLimits(db, limiter)
 		attempt := limiter.Begin(ip, account.email)
 		if attempt == nil {
-			tooManyLogins(w)
+			tooManyLogins(w, limiter)
 			return
 		}
 		defer attempt.Release()
@@ -142,11 +200,13 @@ func ChangeOwnPasswordHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "The new password must be different from the current one", http.StatusBadRequest)
 			return
 		}
-		hash, ok := hashNewPassword(w, r, db, req.NewPassword, account)
+		accepted, ok := acceptPassword(w, r, db, req.NewPassword, account)
 		if !ok {
 			return
 		}
-		err := store.ChangeOwnPassword(db, session.UserID, account.hash, hash, session.ID)
+		err := store.ChangePassword(db, store.PasswordChange{
+			UserID: session.UserID, NewHash: accepted.hash, OldHash: account.hash, KeepSession: session.ID, History: accepted.policy.History,
+		})
 		if errors.Is(err, store.ErrAccountChanged) {
 			http.Error(w, "Not changed: the account was changed at the same moment", http.StatusConflict)
 			return
@@ -160,11 +220,11 @@ func ChangeOwnPasswordHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
-// AuthenticationSettingsHandler reads (GET) and changes (PUT) the password policy. A field
-// left out of a PUT keeps its value, and an unknown one is refused.
+// AuthenticationSettingsHandler reads (GET) and changes (PUT) the settings of the page
+// "Authentication". A field left out of a PUT keeps its value, and an unknown one is refused.
 func AuthenticationSettingsHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		before, err := store.ReadPasswordPolicy(db)
+		before, err := store.ReadAuthenticationSettings(db)
 		if err != nil {
 			internalError(w, r, "authentication settings: read", err)
 			return
@@ -184,32 +244,23 @@ func AuthenticationSettingsHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := store.SavePasswordPolicy(db, after); err != nil {
+		if err := store.SaveAuthenticationSettings(db, after); err != nil {
 			internalError(w, r, "authentication settings: save", err)
 			return
 		}
-		auditPasswordPolicy(r, db, before, after)
+		auditAuthenticationSettings(r, db, before, after)
 		writeJSON(w, after)
 	}
 }
 
-// auditPasswordPolicy writes one entry for each setting that changed.
-func auditPasswordPolicy(r *http.Request, db *sql.DB, before, after store.PasswordPolicy) {
-	for _, s := range []struct {
-		name          string
-		before, after any
-	}{
-		{"password_min_length", before.MinLength, after.MinLength},
-		{"password_require_upper", before.RequireUpper, after.RequireUpper},
-		{"password_require_lower", before.RequireLower, after.RequireLower},
-		{"password_require_digit", before.RequireDigit, after.RequireDigit},
-		{"password_require_special", before.RequireSpecial, after.RequireSpecial},
-		{"password_refuse_personal", before.RefusePersonal, after.RefusePersonal},
-	} {
-		if s.before == s.after {
+// auditAuthenticationSettings writes one entry for each setting that changed.
+func auditAuthenticationSettings(r *http.Request, db *sql.DB, before, after store.AuthenticationSettings) {
+	old, changed := before.Values(), after.Values()
+	for _, name := range slices.Sorted(maps.Keys(changed)) {
+		if old[name] == changed[name] {
 			continue
 		}
 		_ = store.InsertAuditBeforeAfter(db, config.Current.Database.Driver, currentUserEmail(r, db), "settings.update", "authentication_settings",
-			fmt.Sprintf("%s set to %v", s.name, s.after), fmt.Sprint(s.before), fmt.Sprint(s.after), auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
+			fmt.Sprintf("%s set to %s", name, changed[name]), old[name], changed[name], auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 	}
 }

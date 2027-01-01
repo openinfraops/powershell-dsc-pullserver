@@ -97,6 +97,7 @@ func (c *webRouteCtx) registerCoreRoutes() {
 	mux.Handle("GET /api/v1/about", c.jwtAuthMiddleware(http.HandlerFunc(api.AboutAPIHandler(c.dbConn))))
 	mux.Handle("GET /api/v1/my", c.jwtAuthMiddleware(http.HandlerFunc(api.MyUserInfoHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/my/password", c.jwtAuthMiddleware(c.consoleOnly(api.ChangeOwnPasswordHandler(c.dbConn))))
+	mux.Handle("GET /web/password", web.WebJWTAuthMiddleware(c.dbConn, http.HandlerFunc(WebPasswordHandler)))
 	mux.Handle("/web/profile", web.WebJWTAuthMiddleware(c.dbConn, http.HandlerFunc(web.ProfileHandler)))
 }
 

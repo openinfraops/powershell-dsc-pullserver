@@ -126,6 +126,7 @@ GET,/web/admin/groups,public-redirect
 GET,/web/admin/groups/,public-redirect
 GET,/web/admin/rollout,public-redirect
 GET,/web/admin/rollout/,public-redirect
+GET,/web/password,token
 GET,/web/rings/groups,token
 GET,/web/rings/groups/{id},admin
 GET,/web/rings/rollout,token

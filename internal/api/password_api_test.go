@@ -119,6 +119,9 @@ func checkPasswords(t *testing.T, setup func(*testing.T) *sql.DB) {
 	t.Run("own password", func(t *testing.T) { checkOwnPassword(t, newPasswordLab(t, setup(t))) })
 	t.Run("wrong current password", func(t *testing.T) { checkWrongCurrentPassword(t, newPasswordLab(t, setup(t))) })
 	t.Run("set by an administrator", func(t *testing.T) { checkAdminSetsPasswords(t, newPasswordLab(t, setup(t))) })
+	t.Run("previous passwords", func(t *testing.T) { checkPreviousPasswords(t, newPasswordLab(t, setup(t))) })
+	t.Run("new password required", func(t *testing.T) { checkPasswordChangeRequired(t, newPasswordLab(t, setup(t))) })
+	t.Run("sign-in limits", func(t *testing.T) { checkLoginLimits(t, newPasswordLab(t, setup(t))) })
 	t.Run("settings", func(t *testing.T) { checkPasswordSettings(t, newPasswordLab(t, setup(t))) })
 }
 
@@ -146,7 +149,7 @@ func checkOwnPassword(t *testing.T, l *passwordLab) {
 	}
 
 	// Another change was stored after the current password was checked.
-	if err := store.ChangeOwnPassword(l.db, l.local, "an old hash", "x", ""); err != store.ErrAccountChanged {
+	if err := store.ChangePassword(l.db, store.PasswordChange{UserID: l.local, OldHash: "an old hash", NewHash: "x"}); err != store.ErrAccountChanged {
 		t.Errorf("concurrent change: %v", err)
 	}
 	if !l.hasPassword(l.local, newTestPassword) || !l.isOpen(l.mine) {
@@ -202,11 +205,15 @@ func checkAdminSetsPasswords(t *testing.T, l *passwordLab) {
 
 func checkPasswordSettings(t *testing.T, l *passwordLab) {
 	settings := AuthenticationSettingsHandler(l.db)
-	const defaults = `{"password_min_length":12,"password_require_upper":false,"password_require_lower":false,"password_require_digit":false,"password_require_special":false,"password_refuse_personal":true}`
+	const defaults = `{"password_min_length":12,"password_require_upper":false,"password_require_lower":false,"password_require_digit":false,"password_require_special":false,"password_refuse_personal":true,"password_history":0,"password_max_age_days":0,"password_change_at_first_sign_in":true,"login_max_attempts":5,"login_max_attempts_per_address":20,"login_window_minutes":15}`
 	l.want("defaults", l.call(settings, "GET", l.mine, "", ""), 200, defaults)
 	l.want("too weak", l.call(settings, "PUT", l.mine, "", `{"password_min_length":7}`), 400, "between 8 and 30")
 	l.want("too long", l.call(settings, "PUT", l.mine, "", `{"password_min_length":31}`), 400, "between 8 and 30")
 	l.want("typing error", l.call(settings, "PUT", l.mine, "", `{"password_min_lenght":20}`), 400, "password_min_lenght")
+	for _, wrong := range []string{`"password_history":25`, `"password_history":-1`, `"password_max_age_days":3651`, `"password_max_age_days":-1`,
+		`"login_max_attempts":2`, `"login_max_attempts":101`, `"login_max_attempts_per_address":4`, `"login_max_attempts_per_address":1001`, `"login_window_minutes":0`, `"login_window_minutes":1441`} {
+		l.want(wrong, l.call(settings, "PUT", l.mine, "", "{"+wrong+"}"), 400, "must be between")
+	}
 	l.want("refused changes", l.call(settings, "GET", l.mine, "", ""), 200, defaults)
 
 	// The fields left out keep their value, and each change has its entry in the audit.
@@ -233,4 +240,139 @@ func checkPasswordSettings(t *testing.T, l *passwordLab) {
 	}
 	testutil.MustExec(t, l.db, renamed)
 	l.want("policy that cannot be read", l.call(ChangeOwnPasswordHandler(l.db), "POST", l.mine, "", change(oldTestPassword, newTestPassword+" 1")), 500)
+}
+
+func (l *passwordLab) settings(values string) {
+	l.t.Helper()
+	l.want("settings "+values, l.call(AuthenticationSettingsHandler(l.db), "PUT", l.mine, "", "{"+values+"}"), 200)
+}
+
+func checkPreviousPasswords(t *testing.T, l *passwordLab) {
+	own := ChangeOwnPasswordHandler(l.db)
+	password := func(i int) string { return fmt.Sprintf("a long password %d", i) }
+	l.settings(`"password_history":2,"password_change_at_first_sign_in":false`)
+	l.want("rules", l.call(MyUserInfoHandler(l.db), "GET", l.mine, "", ""), 200, "one of the 2 before it")
+	l.want("first", l.call(own, "POST", l.mine, "", change(oldTestPassword, password(1))), 204)
+	l.want("second", l.call(own, "POST", l.mine, "", change(password(1), password(2))), 204)
+	l.want("third", l.call(own, "POST", l.mine, "", change(password(2), password(3))), 204)
+	for _, used := range []int{1, 2} {
+		l.want("used before", l.call(own, "POST", l.mine, "", change(password(3), password(used))), 400, "one of the 2 before it")
+	}
+	// The same rule for a reset, the current password included.
+	for _, used := range []int{2, 3} {
+		l.want("reset to a used one", l.call(ChangeUserPasswordHandler(l.db), "POST", l.mine, fmt.Sprint(l.local), `{"new_password":"`+password(used)+`"}`), 400, "one of the 2 before it")
+	}
+	l.want("fourth", l.call(own, "POST", l.mine, "", change(password(3), password(4))), 204)
+	l.want("the first one is far enough", l.call(own, "POST", l.mine, "", change(password(4), password(1))), 204)
+	if n := countRows(t, l.db, `SELECT COUNT(*) FROM password_history`); n != 2 {
+		t.Errorf("%d hashes kept, want 2", n)
+	}
+	if n := countRows(t, l.db, `SELECT COUNT(*) FROM password_history WHERE password_hash LIKE '%long password%'`); n != 0 {
+		t.Error("a password is in clear text")
+	}
+	l.settings(`"password_history":0`)
+	l.want("rule off", l.call(own, "POST", l.mine, "", change(password(1), password(4))), 204)
+	if n := countRows(t, l.db, `SELECT COUNT(*) FROM password_history`); n != 0 {
+		t.Errorf("%d hashes kept without the rule", n)
+	}
+}
+
+// reach sends a request with a session through the middleware of the API.
+func (l *passwordLab) reach(session, path string) int {
+	r := httptest.NewRequest(http.MethodGet, path, nil)
+	r.AddCookie(&http.Cookie{Name: "jwt_token", Value: session})
+	w := httptest.NewRecorder()
+	auth.JwtOrAPITokenAuthMiddleware(l.db)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })).ServeHTTP(w, r)
+	return w.Code
+}
+
+func (l *passwordLab) restricted(step, session string, want bool) {
+	l.t.Helper()
+	code := 200
+	if want {
+		code = 403
+	}
+	if got := l.reach(session, "/api/v1/agents"); got != code {
+		l.t.Errorf("%s: %d for another route, want %d", step, got, code)
+	}
+	for _, path := range []string{"/api/v1/my", "/api/v1/my/password", "/api/v1/session/refresh"} {
+		if got := l.reach(session, path); got != 200 {
+			l.t.Errorf("%s: %d for %s, want 200", step, got, path)
+		}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.AddCookie(&http.Cookie{Name: "jwt_token", Value: session})
+	if want && auth.IsAdmin(r, l.db) {
+		l.t.Errorf("%s: still an administrator", step)
+	}
+	if got := strings.Contains(l.call(MyUserInfoHandler(l.db), "GET", session, "", "").Body.String(), `"password_change_required":true`); got != want {
+		l.t.Errorf("%s: announced %v, want %v", step, got, want)
+	}
+}
+
+func checkPasswordChangeRequired(t *testing.T, l *passwordLab) {
+	own, reset := ChangeOwnPasswordHandler(l.db), ChangeUserPasswordHandler(l.db)
+	l.restricted("a password set before the update", l.mine, false)
+
+	// An account created by an administrator.
+	l.want("create", l.call(CreateUserHandler(l.db), "POST", l.mine, "", `{"first_name":"New","last_name":"Person","email":"new@pw.local","password":"chosen by an admin","role":"admin","is_active":"1"}`), 200)
+	created := l.id("new@pw.local")
+	session := l.open(created)
+	l.restricted("created", session, true)
+	token, err := store.GenerateAPIToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StoreAPIToken(l.db, created, token, "script"); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Authorization", "Token "+token)
+	if !auth.IsAdmin(r, l.db) {
+		t.Error("the API tokens of the account must keep working")
+	}
+	l.want("change", l.call(own, "POST", session, "", change("chosen by an admin", newTestPassword)), 204)
+	l.restricted("after the change", session, false)
+
+	// After a reset, but not for the administrator who changes their own password this way.
+	l.want("reset", l.call(reset, "POST", l.mine, fmt.Sprint(created), `{"new_password":"chosen by an admin"}`), 204)
+	l.restricted("reset", l.open(created), true)
+	l.want("own account", l.call(reset, "POST", l.mine, fmt.Sprint(l.local), `{"new_password":"`+newTestPassword+`"}`), 204)
+	l.restricted("own account", l.mine, false)
+	l.settings(`"password_change_at_first_sign_in":false`)
+	l.want("reset without the rule", l.call(reset, "POST", l.mine, fmt.Sprint(created), `{"new_password":"chosen by an admin"}`), 204)
+	l.restricted("reset without the rule", l.open(created), false)
+
+	// The maximum age. The last administrator can always sign in and choose another password.
+	l.settings(`"password_max_age_days":90`)
+	l.restricted("recent password", l.mine, false)
+	old := `UPDATE users SET password_changed_at = '2020-02-02 02:02:02'`
+	testutil.MustExec(t, l.db, old)
+	l.restricted("old password", l.mine, true)
+	l.restricted("SAML account", l.samlSession, false)
+	l.want("sign-in with an old password", l.call(LoginHandler(l.db), "POST", "", "", `{"username":"j.martin@pw.local","password":"`+newTestPassword+`"}`), 200)
+	l.want("change", l.call(own, "POST", l.mine, "", change(newTestPassword, newTestPassword+" 2")), 204)
+	l.restricted("old password changed", l.mine, false)
+	l.settings(`"password_max_age_days":0`)
+	testutil.MustExec(t, l.db, old)
+	l.restricted("no maximum age", l.mine, false)
+}
+
+func checkLoginLimits(t *testing.T, l *passwordLab) {
+	login := LoginHandler(l.db)
+	try := func(password string) *httptest.ResponseRecorder {
+		return l.call(login, "POST", "", "", `{"username":"j.martin@pw.local","password":"`+password+`"}`)
+	}
+	l.settings(`"login_max_attempts":3,"login_window_minutes":2`)
+	for i := 0; i < 3; i++ {
+		l.want("wrong", try("wrong"), 401)
+	}
+	w := try(oldTestPassword)
+	l.want("blocked", w, 429)
+	if got := w.Header().Get("Retry-After"); got != "120" {
+		t.Errorf("Retry-After %q, want 120", got)
+	}
+	// The change applies at once, without a restart.
+	l.settings(`"login_max_attempts":4`)
+	l.want("one more attempt", try(oldTestPassword), 200)
 }

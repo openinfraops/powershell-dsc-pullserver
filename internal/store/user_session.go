@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
@@ -18,6 +19,9 @@ type SessionAccount struct {
 	Email  string
 	Role   string
 	Active bool
+	// MustChangePassword limits the session to the change of the password: an administrator
+	// chose it, or it is too old. Never set for a SAML account.
+	MustChangePassword bool
 }
 
 // ErrAccountChanged means that no session was opened because the account was
@@ -72,11 +76,29 @@ func GetSessionAccount(db *sql.DB, sessionID string) (SessionAccount, error) {
 	var a SessionAccount
 	var role sql.NullString
 	var active sql.NullBool
-	err := db.QueryRow(`SELECT u.id, u.email, u.role, u.is_active
+	var source, changedAt sql.NullString
+	var mustChange sql.NullBool
+	var maxAgeDays int
+	err := db.QueryRow(`SELECT u.id, u.email, u.role, u.is_active, u.source, u.must_change_password, u.password_changed_at,
+			COALESCE((SELECT password_max_age_days FROM authentication_settings WHERE id = 1), 0)
 		FROM user_sessions s INNER JOIN users u ON u.id = s.user_id
-		WHERE s.id = ?`, sessionID).Scan(&a.UserID, &a.Email, &role, &active)
+		WHERE s.id = ?`, sessionID).Scan(&a.UserID, &a.Email, &role, &active, &source, &mustChange, &changedAt, &maxAgeDays)
 	a.Role, a.Active = role.String, active.Bool
+	if !strings.EqualFold(source.String, "saml") {
+		a.MustChangePassword = mustChange.Bool || passwordTooOld(changedAt.String, maxAgeDays)
+	}
 	return a, err
+}
+
+// passwordTooOld compares in Go: the dates of the two engines do not compare the same way. A
+// password without a date has not been dated by the migration nor by a change: with a
+// maximum age, it is taken as too old. The user only has to choose another one.
+func passwordTooOld(changedAt string, maxAgeDays int) bool {
+	if maxAgeDays <= 0 {
+		return false
+	}
+	t, ok := parseDBTimeString(changedAt)
+	return !ok || time.Since(t) > time.Duration(maxAgeDays)*24*time.Hour
 }
 
 // EndUserSession ends one console session.
@@ -85,35 +107,107 @@ func EndUserSession(db *sql.DB, sessionID string) error {
 	return err
 }
 
-// SetUserPassword stores a new password hash and ends the console sessions of the
-// account, except keepSession (the one making the change; "" for none).
-func SetUserPassword(db *sql.DB, userID, passwordHash, keepSession string) error {
+// PasswordChange is a new password for a local account.
+type PasswordChange struct {
+	UserID  int64
+	NewHash string
+	// OldHash is the hash that the current password was checked against, for a user who changes
+	// their own password. The change is refused with ErrAccountChanged if it is no longer the
+	// one of the account, or if the account is not active any more. Empty for an administrator.
+	OldHash string
+	// KeepSession is the session that makes the change. The other ones of the account end.
+	KeepSession string
+	// MustChange asks the user for another password at the next sign-in.
+	MustChange bool
+	// History is how many previous hashes to keep, 0 to keep none.
+	History int
+}
+
+// ChangePassword stores a new password.
+func ChangePassword(db *sql.DB, c PasswordChange) error {
 	return inTx(db, func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`UPDATE users SET password_hash = ? WHERE id = ?`, passwordHash, userID); err != nil {
+		if _, err := tx.Exec(lockAccount, c.UserID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`DELETE FROM user_sessions WHERE user_id = ? AND id <> ?`, userID, keepSession)
+		var old string
+		var active sql.NullBool
+		err := tx.QueryRow(`SELECT password_hash, is_active FROM users WHERE id = ?`, c.UserID).Scan(&old, &active)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && c.OldHash != "" && (old != c.OldHash || !active.Bool) {
+			return ErrAccountChanged
+		}
+		if err != nil {
+			return err
+		}
+		now := NowValue(currentDriver())
+		if _, err := tx.Exec(`UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = ? WHERE id = ?`, c.NewHash, now, c.MustChange, c.UserID); err != nil {
+			return err
+		}
+		if c.History > 0 && old != "" {
+			if _, err := tx.Exec(`INSERT INTO password_history (user_id, password_hash, replaced_at) VALUES (?, ?, ?)`, c.UserID, old, now); err != nil {
+				return err
+			}
+		}
+		if err := trimPasswordHistory(tx, c.UserID, c.History); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`DELETE FROM user_sessions WHERE user_id = ? AND id <> ?`, c.UserID, c.KeepSession)
 		return err
 	})
 }
 
-// ChangeOwnPassword is SetUserPassword for a user who gave the current password, whose hash
-// is oldHash. It changes nothing and returns ErrAccountChanged when the account has another
-// password since, or is not active any more.
-func ChangeOwnPassword(db *sql.DB, userID int64, oldHash, newHash, keepSession string) error {
-	return inTx(db, func(tx *sql.Tx) error {
-		res, err := tx.Exec(`UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ? AND is_active = 1`, newHash, userID, oldHash)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil {
-			return err
-		} else if n != 1 {
-			return ErrAccountChanged
-		}
-		_, err = tx.Exec(`DELETE FROM user_sessions WHERE user_id = ? AND id <> ?`, userID, keepSession)
+// trimPasswordHistory keeps the most recent hashes only: an old one serves no purpose.
+func trimPasswordHistory(tx *sql.Tx, userID int64, keep int) error {
+	hashes, err := passwordHistory(tx, userID)
+	if err != nil {
 		return err
-	})
+	}
+	for i := keep; i < len(hashes); i++ {
+		if _, err := tx.Exec(`DELETE FROM password_history WHERE id = ?`, hashes[i].id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type previousPassword struct {
+	id   int64
+	hash string
+}
+
+// passwordHistory returns the previous hashes of an account, the most recent first.
+func passwordHistory(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, userID int64) ([]previousPassword, error) {
+	rows, err := q.Query(`SELECT id, password_hash FROM password_history WHERE user_id = ? ORDER BY id DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var hashes []previousPassword
+	for rows.Next() {
+		var p previousPassword
+		if err := rows.Scan(&p.id, &p.hash); err != nil {
+			return nil, err
+		}
+		hashes = append(hashes, p)
+	}
+	return hashes, rows.Err()
+}
+
+// PreviousPasswordHashes returns at most limit previous hashes, the most recent first.
+func PreviousPasswordHashes(db *sql.DB, userID int64, limit int) ([]string, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	previous, err := passwordHistory(db, userID)
+	if err != nil {
+		return nil, err
+	}
+	var hashes []string
+	for i := 0; i < len(previous) && i < limit; i++ {
+		hashes = append(hashes, previous[i].hash)
+	}
+	return hashes, nil
 }
 
 // ErrLastAdmin refuses a change that would leave the console without any active
@@ -197,6 +291,7 @@ func DeleteUser(db *sql.DB, userID string) error {
 			lockAccount,
 			`DELETE FROM user_sessions WHERE user_id = ?`,
 			`DELETE FROM user_api_tokens WHERE user_id = ?`,
+			`DELETE FROM password_history WHERE user_id = ?`,
 			`DELETE FROM users WHERE id = ?`,
 		} {
 			if _, err := tx.Exec(q, userID); err != nil {

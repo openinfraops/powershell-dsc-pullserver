@@ -9,6 +9,7 @@ This version follows 2.0.2.
 - **Breaking** (#144). `DELETE /api/v1/modules/delete` and `DELETE /api/v1/configuration_models` answer `404` when the `id` does not exist. They answered `500`. A script that looks for the `500` must look for the `404`.
 - **Breaking** (#74). `POST /api/v1/users` and `POST /api/v1/users/{id}/password` answer `400` for a password that does not meet the rules: 12 characters by default, without the names or the e-mail of the user. A script that creates accounts with a short password must change it. The second route also answers `404` for an unknown account and `409` for an account that signs in with SAML: it answered `204`.
 - New: `GET /api/v1/rollout` returns `decision` for each ring: what a node of the ring gets now. `gate` does not change (#42).
+- **Breaking** (#74). When an administrator creates an account or resets its password, the user must choose another password at the next sign-in. Until then, the routes of the API answer `403` to this session. The API tokens of the account are not concerned. A script that creates an account and then signs in with its password must use an API token, or an administrator turns the rule off in Administration > Authentication.
 - New: `POST /api/v1/my/password`, `GET` and `PUT /api/v1/authentication/settings`. `GET /api/v1/my` returns `source` and `password_rules` (#74).
 
 ## Changes
@@ -17,9 +18,11 @@ This version follows 2.0.2.
 
 A local user can change their own password on the profile page, after giving the current one. Until now, only an administrator could do it, and then knew the password (#74).
 
-An administrator chooses the rules for the passwords in Administration > Authentication: the minimum length (12 by default), the kinds of characters (off by default), and the refusal of the name or the e-mail of the user (on by default). They apply when a password is set. **The current passwords keep working after the update.** A password that is too long, more than 72 bytes, now gets an explanation instead of an error `500`.
+An administrator chooses the rules for the passwords in Administration > Authentication: the minimum length (12 by default), the kinds of characters (off by default), and the refusal of the name or the e-mail of the user (on by default), the previous passwords that cannot be used again and the maximum age (off by default), and the limits on the failed sign-ins (as before by default). They apply when a password is set. **The current passwords keep working after the update.** A password that is too long, more than 72 bytes, now gets an explanation instead of an error `500`.
 
-See [Authentication](../webui/authentication.md#passwords-of-the-local-accounts). Migration `0013_v2_0_3_authentication` adds the rules.
+A password chosen by an administrator must be changed at the first sign-in. This is on by default, and concerns the accounts created or reset after the update. The console then only shows the page to choose a new password.
+
+See [Authentication](../webui/authentication.md#passwords-of-the-local-accounts). Migrations `0013_v2_0_3_authentication` and `0014_v2_0_3_password_lifetime` add the rules.
 
 ### Deleting a module or a configuration that does not exist
 
@@ -100,6 +103,14 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 - `internal/routes/web_routes.go`
 - `internal/store/migrations/0013_v2_0_3_authentication.sqlite.sql`
 - `internal/store/migrations/0013_v2_0_3_authentication.mssql.sql`
+- `internal/store/migrations/0014_v2_0_3_password_lifetime.sqlite.sql`
+- `internal/store/migrations/0014_v2_0_3_password_lifetime.mssql.sql`
+- `internal/store/authentication_settings.go`
+- `internal/assets/templates/password.tmpl`
+- `internal/auth/auth.go`
+- `internal/auth/login_ratelimit.go`
+- `internal/web/web_jwt_auth.go`
+- `doc/dscpull/security.md`
 - `internal/store/migrations_runner.go`
 - `internal/store/password_policy.go`
 - `internal/store/user_session.go`

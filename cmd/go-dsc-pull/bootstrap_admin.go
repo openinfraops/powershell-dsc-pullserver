@@ -117,6 +117,11 @@ func runInitBootstrapAdmin() int {
 		return 1
 	}
 
+	settings, err := store.ReadAuthenticationSettings(database)
+	if err != nil {
+		fmt.Printf("Error: failed to read the authentication settings: %v\n", err)
+		return 1
+	}
 	password, err := bootstrapPassword()
 	if err != nil {
 		fmt.Printf("Error: failed to generate password: %v\n", err)
@@ -129,8 +134,8 @@ func runInitBootstrapAdmin() int {
 	}
 
 	if _, err := database.Exec(
-		"INSERT INTO users (first_name, last_name, email, password_hash, is_active, role, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		"Admin", "User", bootstrapAdminEmail, string(hash), true, "admin", "local",
+		"INSERT INTO users (first_name, last_name, email, password_hash, is_active, role, source, password_changed_at, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"Admin", "User", bootstrapAdminEmail, string(hash), true, "admin", "local", store.NowValue(dbCfg.Driver), settings.ChangeAtFirstSignIn,
 	); err != nil {
 		fmt.Printf("Error: failed to create the administrator: %v\n", err)
 		return 1
@@ -147,7 +152,11 @@ func runInitBootstrapAdmin() int {
 	// above). See doc/dscpull/security.md.
 	fmt.Printf("  Password : %s\n", password)
 	fmt.Println("  (Password generated randomly, displayed only once.)")
-	fmt.Println("Keep it in a safe place and change it after the first login.")
+	if settings.ChangeAtFirstSignIn {
+		fmt.Println("The console asks for a new password at the first sign-in.")
+	} else {
+		fmt.Println("Keep it in a safe place and change it after the first login.")
+	}
 	fmt.Println("=============================================================")
 	return 0
 }

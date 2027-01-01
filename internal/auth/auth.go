@@ -10,6 +10,17 @@ import (
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
+// PasswordChangePage is the only page of a session that must choose a new password.
+const PasswordChangePage = "/web/password"
+
+// allowedBeforePasswordChange are the only API routes of such a session. The sign-out does not
+// go through the middleware.
+var allowedBeforePasswordChange = map[string]bool{
+	"/api/v1/my":              true,
+	"/api/v1/my/password":     true,
+	"/api/v1/session/refresh": true,
+}
+
 // JWT Bearer verification middleware
 func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -39,6 +50,11 @@ func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler
 				// request is not browser-driven and is exempt.
 				if fromCookie && isStateChangingMethod(r.Method) && !verifySameOriginRequest(w, r) {
 					RecordAuthRejection(AuthRejectCrossOrigin)
+					return
+				}
+				if session.MustChangePassword && !allowedBeforePasswordChange[r.URL.Path] {
+					RecordAuthRejection(AuthRejectPasswordChange)
+					http.Error(w, "Choose a new password first, on the page "+PasswordChangePage+" of the console", http.StatusForbidden)
 					return
 				}
 				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), "userId", session.Email)))

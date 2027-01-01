@@ -19,7 +19,7 @@ func IsAdmin(r *http.Request, dbConn *sql.DB) bool {
 			return false
 		}
 		s, reason := ResolveSession(r, dbConn, config.Current)
-		return reason == "" && s.Role == "admin"
+		return reason == "" && !s.MustChangePassword && s.Role == "admin"
 	}
 	apiToken, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Token ")
 	if !ok {
