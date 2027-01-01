@@ -14,6 +14,7 @@ import (
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 )
 
 // ---------------------------------------------------------------------------
@@ -1060,42 +1061,64 @@ func PullGateDecision(database *sql.DB, agentID string) (GateDecision, error) {
 		return GateDecision{Blocked: false, State: GateStateOpen}, nil
 	}
 	if resolved == nil {
-		// Global pause also holds back the orphan ring (there is no per-ring
-		// force/freeze on orphans, so pause applies unconditionally).
-		paused, perr := groupDeploymentPaused(database)
-		if perr != nil {
-			return gateErrorDecision("Orphaned", "rollout pause", perr), nil
-		}
-		if paused {
-			return GateDecision{Blocked: true, State: GateStatePaused, GroupName: "Orphaned",
-				Reason: "orphans wait while the deployment is globally paused"}, nil
-		}
-		return pullOrphanGate(database)
+		return orphanDecision(database)
 	}
-	policy, err := GetRolloutPolicy(database, resolved.ID)
+	return ringDecision(database, resolved.ID, resolved.Name, agentID)
+}
+
+// RingDecision is the decision that a node of this ring gets now, for the console (#42).
+// The stored state alone does not tell it: the monitor can be stopped, the gate disabled, or
+// the deployment paused. The caller checks the master switch first: without it, no ring has
+// a decision. The only difference for a node is the retry of a failed one (see ringDecision).
+func RingDecision(database *sql.DB, group schema.Group) (GateDecision, error) {
+	if group.Orphaned {
+		return orphanDecision(database)
+	}
+	return ringDecision(database, group.ID, group.Name, "")
+}
+
+// orphanDecision is the decision of the nodes that have a tag but no ring.
+func orphanDecision(database *sql.DB) (GateDecision, error) {
+	// Global pause also holds back the orphan ring (there is no per-ring
+	// force/freeze on orphans, so pause applies unconditionally).
+	paused, perr := groupDeploymentPaused(database)
+	if perr != nil {
+		return gateErrorDecision("Orphaned", "rollout pause", perr), nil
+	}
+	if paused {
+		return GateDecision{Blocked: true, State: GateStatePaused, GroupName: "Orphaned",
+			Reason: "orphans wait while the deployment is globally paused"}, nil
+	}
+	return pullOrphanGate(database)
+}
+
+// ringDecision is the decision of a real ring. An empty agentID asks for the ring itself;
+// with a node, a node that failed can retry in a ring that froze by itself.
+func ringDecision(database *sql.DB, groupID int64, groupName, agentID string) (GateDecision, error) {
+	policy, err := GetRolloutPolicy(database, groupID)
 	if err != nil {
-		return gateErrorDecision(resolved.Name, "rollout policy", err), nil
+		return gateErrorDecision(groupName, "rollout policy", err), nil
 	}
 	// A ring whose gate is disabled runs open (legacy behaviour); it must not be
 	// held back by a stale persisted gate state.
 	if !policy.GateEnabled {
-		return ungatedDecision(database, resolved.ID, resolved.Name)
+		return ungatedDecision(database, groupID, groupName)
 	}
-	dec, err := readPersistedGate(database, resolved.ID, resolved.Name)
+	dec, err := readPersistedGate(database, groupID, groupName)
 	if err != nil {
 		return dec, err
 	}
 	// A ring that froze by itself still lets its failed nodes try the version they
 	// already received: they could never recover otherwise, and the ring with them.
-	if dec.State == GateStateFrozen && !dec.ManualFreeze {
+	if agentID != "" && dec.State == GateStateFrozen && !dec.ManualFreeze {
 		retry, rerr := failedOnCurrentVersion(database, agentID)
 		if rerr != nil {
-			return gateErrorDecision(resolved.Name, "failed node", rerr), nil
+			return gateErrorDecision(groupName, "failed node", rerr), nil
 		}
 		if !retry {
 			return dec, nil
 		}
-		dec = GateDecision{Blocked: false, State: GateStateOpen, GroupName: resolved.Name}
+		dec = GateDecision{Blocked: false, State: GateStateOpen, GroupName: groupName}
 	}
 	// Global pause (B.2): a clean stop that suspends every ring without opening
 	// the gate. Precedence is force > per-ring freeze > pause > gate state, so a
@@ -1104,11 +1127,11 @@ func PullGateDecision(database *sql.DB, agentID string) (GateDecision, error) {
 	if !isBlockedGateState(dec.State) && dec.State != GateStateForcedOpen {
 		paused, perr := groupDeploymentPaused(database)
 		if perr != nil {
-			return gateErrorDecision(resolved.Name, "rollout pause", perr), nil
+			return gateErrorDecision(groupName, "rollout pause", perr), nil
 		}
 		if paused {
-			return GateDecision{Blocked: true, State: GateStatePaused, GroupName: resolved.Name,
-				Reason: fmt.Sprintf("group %q is globally paused", resolved.Name)}, nil
+			return GateDecision{Blocked: true, State: GateStatePaused, GroupName: groupName,
+				Reason: fmt.Sprintf("group %q is globally paused", groupName)}, nil
 		}
 	}
 	return dec, nil

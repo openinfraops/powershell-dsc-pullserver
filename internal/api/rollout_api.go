@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
@@ -39,6 +41,56 @@ func visibleGate(g store.GroupGate, admin bool) store.GroupGate {
 	return g
 }
 
+// visibleDecision returns what a node of the ring gets now, nil (null in the answer) when
+// deployment by group is off: no gate is applied then.
+func visibleDecision(database *sql.DB, g schema.Group, enabled bool) (map[string]interface{}, error) {
+	if !enabled {
+		return nil, nil
+	}
+	dec, err := store.RingDecision(database, g)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{
+		"blocked": dec.Blocked,
+		"state":   dec.State,
+		"reason":  dec.Reason,
+		// The decision waits for a new evaluation: the next request of a node, or the
+		// monitor, makes it.
+		"outdated": dec.Outdated,
+	}, nil
+}
+
+// gateAnswer is the last evaluation of a ring stored by the monitor, as visibleGate returns it.
+func gateAnswer(gate store.GroupGate) map[string]interface{} {
+	return map[string]interface{}{
+		"state":             gate.State,
+		"version":           gate.Version,
+		"percent":           gate.Percent,
+		"applied_members":   gate.AppliedMembers,
+		"validated_members": gate.ValidatedMembers,
+		"total_members":     gate.TotalMembers,
+		"blocking_reason":   gate.BlockingReason,
+		"missing_nodes":     gate.MissingNodes,
+		"forced_version":    gate.ForcedVersion,
+		"forced_by":         gate.ForcedBy,
+		"forced_reason":     gate.ForcedReason,
+		"forced_at":         gate.ForcedAt,
+		"frozen_manually":   gate.FrozenManually,
+		// Version-scoped deployment window (Partie B.1): the version whose
+		// member set is currently pinned. Empty = no open window.
+		"deploying_version": gate.DeployingVersion,
+		// Item 6 — manual promotion approval. approval_pending is derived
+		// (the ring is waiting for an administrator to release it); the
+		// approved_by/approved_reason are administrator-only (R8).
+		"approved_version": gate.ApprovedVersion,
+		"approved_by":      gate.ApprovedBy,
+		"approved_at":      gate.ApprovedAt,
+		"approved_reason":  gate.ApprovedReason,
+		"approval_pending": gate.State == store.GateStateManualWait,
+	}
+}
+
 // RolloutOverviewHandler returns the read-only rollout tracking state: the
 // master switch plus, for every deployment ring, its policy, gate state,
 // progress and dependency edges. Readable by any authenticated user (the
@@ -60,7 +112,11 @@ func RolloutOverviewHandler(s *store.RolloutStore) http.HandlerFunc {
 			http.Error(w, "DB query error", http.StatusInternalServerError)
 			return
 		}
-		enabled := s.RolloutEnabled()
+		enabled, err := store.RolloutSwitch(database)
+		if err != nil {
+			internalError(w, r, "rollout: read the switch", err)
+			return
+		}
 		paused, err := store.RolloutPauseSwitch(database)
 		if err != nil {
 			internalError(w, r, "rollout: read the pause", err)
@@ -76,6 +132,11 @@ func RolloutOverviewHandler(s *store.RolloutStore) http.HandlerFunc {
 			}
 			gate, _ := s.GetGroupGate(g.ID)
 			gate = visibleGate(gate, admin)
+			decision, err := visibleDecision(database, g, enabled)
+			if err != nil {
+				internalError(w, r, "rollout: decision of a ring", err)
+				return
+			}
 			policy, _ := s.GetRolloutPolicy(g.ID)
 			progress, _ := s.ComputeGroupProgress(g.ID)
 			deps, _ := s.ListGroupDependencies(g.ID)
@@ -93,32 +154,10 @@ func RolloutOverviewHandler(s *store.RolloutStore) http.HandlerFunc {
 					"observation_minutes":       policy.ObservationMinutes,
 					"empty_dependency":          policy.EmptyDependency,
 				},
-				"gate": map[string]interface{}{
-					"state":             gate.State,
-					"version":           gate.Version,
-					"percent":           gate.Percent,
-					"applied_members":   gate.AppliedMembers,
-					"validated_members": gate.ValidatedMembers,
-					"total_members":     gate.TotalMembers,
-					"blocking_reason":   gate.BlockingReason,
-					"missing_nodes":     gate.MissingNodes,
-					"forced_version":    gate.ForcedVersion,
-					"forced_by":         gate.ForcedBy,
-					"forced_reason":     gate.ForcedReason,
-					"forced_at":         gate.ForcedAt,
-					"frozen_manually":   gate.FrozenManually,
-					// Version-scoped deployment window (Partie B.1): the version whose
-					// member set is currently pinned. Empty = no open window.
-					"deploying_version": gate.DeployingVersion,
-					// Item 6 — manual promotion approval. approval_pending is derived
-					// (the ring is waiting for an administrator to release it); the
-					// approved_by/approved_reason are administrator-only (R8).
-					"approved_version": gate.ApprovedVersion,
-					"approved_by":      gate.ApprovedBy,
-					"approved_at":      gate.ApprovedAt,
-					"approved_reason":  gate.ApprovedReason,
-					"approval_pending": gate.State == store.GateStateManualWait,
-				},
+				// What a node of the ring gets now. "gate" below is the last evaluation
+				// stored by the monitor, which can differ (#42).
+				"decision": decision,
+				"gate":     gateAnswer(gate),
 				"progress": map[string]interface{}{
 					"total":     progress.Total,
 					"applied":   progress.Applied,
