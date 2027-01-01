@@ -75,6 +75,10 @@ Some actions had no address in the audit: a node moved to the trash, restored or
 
 Behind a reverse proxy, this needs its address in `web_ui.trusted_proxies`. The entries already in the audit do not change. See [Audit](../Audit.md).
 
+### Creating an active account with the API
+
+`POST /api/v1/users` accepts `"is_active": true`, like `PUT`. It refused the boolean, and only took the texts `"1"` and `"true"`. Without this field, the account is still created inactive: the API documentation now says so.
+
 ### The dashboard of a server without a node
 
 `GET /api/v1/agents?stats` answered `500` when the server had no node, or when all of them were in the trash. The dashboard of a new server was then incomplete, and its Zabbix items had no value. The numbers are now 0.
@@ -102,6 +106,7 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 
 ## Impacted files
 
+- `internal/api/user_create_active_test.go`
 - `internal/auth/forwarded_lines_test.go`
 - `internal/routes/own_password_reset_test.go`
 - `internal/store/migrate_out.go`

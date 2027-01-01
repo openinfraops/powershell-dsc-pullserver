@@ -226,7 +226,9 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Get user details.
 
 ### POST `/api/v1/users`
-- Create a user. `400` when the password does not meet the rules (2.0.3): the answer lists the ones that are not met.
+- Create a user: `{ "first_name", "last_name", "email", "password", "role", "is_active" }`. `role` is `admin` or `readonly`.
+- **Without `is_active`, the account is created inactive** and cannot sign in. Send `true`, or activate it later with `POST /api/v1/users/{id}/active`. Before 2.0.3, only the texts `"1"` and `"true"` were accepted, and the boolean got a `400`.
+- `400` when the password does not meet the rules (2.0.3): the answer lists the ones that are not met.
 
 ### PUT `/api/v1/users/{id}`
 - Update a user. `409` when it would remove the last active administrator (role or status); the same applies to the two routes below.

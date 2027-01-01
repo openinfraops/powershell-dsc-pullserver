@@ -334,7 +334,8 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 			Email     string `json:"email"`
 			Password  string `json:"password"`
 			Role      string `json:"role"`
-			IsActive  string `json:"is_active"`
+			// A boolean, or the text that the console and the older scripts send.
+			IsActive json.RawMessage `json:"is_active"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Bad request", http.StatusBadRequest)
@@ -348,7 +349,8 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		isActive := req.IsActive == "1" || req.IsActive == "true"
+		state := strings.Trim(string(req.IsActive), `"`)
+		isActive := state == "1" || state == "true"
 		id, err := store.InsertReturningID(db, "INSERT INTO users (first_name, last_name, email, password_hash, role, is_active, password_changed_at, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", req.FirstName, req.LastName, req.Email, accepted.hash, req.Role, isActive,
 			store.NowValue(config.Current.Database.Driver), accepted.policy.ChangeAtFirstSignIn)
 		if err != nil {
