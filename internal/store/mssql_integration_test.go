@@ -615,11 +615,12 @@ func TestMSSQL_MigrateOutMatchesNormal(t *testing.T) {
 	// session — so apply the script the way the runner would.
 	// sqlcmd starts its session with QUOTED_IDENTIFIER off: the script must turn it on.
 	const turnOn = "SET QUOTED_IDENTIFIER ON;\nGO\n"
-	refused := execMigration(scripted, "mssql", "SET QUOTED_IDENTIFIER OFF;\nGO\n"+strings.Replace(script.Body, turnOn, "", 1))
+	notRecorded := func(*sql.Tx) error { return nil }
+	refused := execMigration(scripted, "SET QUOTED_IDENTIFIER OFF;\nGO\n"+strings.Replace(script.Body, turnOn, "", 1), notRecorded)
 	if refused == nil || !strings.Contains(refused.Error(), "QUOTED_IDENTIFIER") {
 		t.Fatalf("without %q: %v, want a refusal of SQL Server", turnOn, refused)
 	}
-	if err := execMigration(scripted, "mssql", "SET QUOTED_IDENTIFIER OFF;\nGO\n"+script.Body); err != nil {
+	if err := execMigration(scripted, "SET QUOTED_IDENTIFIER OFF;\nGO\n"+script.Body, notRecorded); err != nil {
 		t.Fatalf("play generated script: %v", err)
 	}
 
