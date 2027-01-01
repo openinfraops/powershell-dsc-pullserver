@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -51,6 +52,7 @@ func checkAPITokens(t *testing.T, setup func(*testing.T) *sql.DB) {
 		t.Fatal(err)
 	}
 	t.Run("creation", l.creation)
+	t.Run("created by a token", l.createdByToken)
 	t.Run("expired", l.expired)
 	t.Run("last sign-in", l.lastSignIn)
 	t.Run("audit", l.audit)
@@ -113,6 +115,29 @@ func (l *tokenLab) creation(t *testing.T) {
 			t.Errorf("token = %+v", tok)
 		}
 	}
+}
+
+// A token that creates another one outlives its own end: the administrators see it.
+func (l *tokenLab) createdByToken(t *testing.T) {
+	by := fmt.Sprintf(`with the API token #%d "first" of svc@token.local`, l.tokenID("first"))
+	if n := countRows(t, l.db, `SELECT COUNT(*) FROM audit WHERE target = 'api_token' AND action = 'create' AND details LIKE ?`, "%"+by); n != 3 {
+		t.Errorf("%d entries name the token that was used, want 3", n)
+	}
+	// One notification for a token that creates several ones, not one each time.
+	if n := countRows(t, l.db, `SELECT COUNT(*) FROM security_notifications WHERE action = 'api_token.created_by_token' AND occurrence_count = 3 AND severity = 'medium' AND details LIKE ?`, "%"+strings.TrimPrefix(by, "with the ")+"%"); n != 1 {
+		t.Errorf("%d notifications, want 1 for the 3 tokens", n)
+	}
+	// From the console, nothing to announce.
+	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"label":"console"}`))
+	r.SetPathValue("id", strconv.FormatInt(l.id, 10))
+	r.Header.Set("Authorization", "Token first") // ignored: the session comes first
+	r = r.WithContext(context.WithValue(r.Context(), "userId", "svc@token.local"))
+	w := httptest.NewRecorder()
+	CreateUserAPITokenHandler(l.db)(w, r)
+	if n := countRows(t, l.db, `SELECT COUNT(*) FROM audit WHERE details LIKE '%"console"%' AND details LIKE '%with the API token%'`); w.Code != 200 || n != 0 {
+		t.Errorf("console: %d, %d entries name a token", w.Code, n)
+	}
+	testutil.MustExec(t, l.db, `DELETE FROM user_api_tokens WHERE label = 'console'`)
 }
 
 func (l *tokenLab) expired(t *testing.T) {

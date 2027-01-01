@@ -49,6 +49,7 @@ See [Authentication](../webui/authentication.md#passwords-of-the-local-accounts)
 - The creation, the revocation and the deletion of a token are in the audit, never the token.
 - The last sign-in of an account that uses a token is now written once per hour, and no longer at each request.
 - The PowerShell module has a new command, `Test-DSCPullServerToken`, to check a token after a renewal.
+- When a token creates another one, the audit names it and the administrators are notified.
 
 Migration `0015_v2_0_3_token_lifetime` adds the dates (#75).
 

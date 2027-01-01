@@ -101,6 +101,14 @@ func CheckAPIToken(db *sql.DB, token string) (int64, error) {
 	return userId, nil
 }
 
+// DescribeAPIToken names the token that a request presents: its number, label and owner.
+func DescribeAPIToken(db *sql.DB, token string) (string, error) {
+	var id int64
+	var label, owner string
+	err := db.QueryRow(`SELECT t.id, COALESCE(t.label, ''), u.email FROM user_api_tokens t INNER JOIN users u ON u.id = t.user_id WHERE t.token_sha256 = ?`, sha256Hex(token)).Scan(&id, &label, &owner)
+	return fmt.Sprintf("API token #%d %q of %s", id, label, owner), err
+}
+
 // LegacyAPIToken describes one token that was invalidated by the upgrade so the
 // operator can tell which token and which owner are affected (see the
 // api_token.legacy.invalidated security notification).
