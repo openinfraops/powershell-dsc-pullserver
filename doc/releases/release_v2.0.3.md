@@ -57,6 +57,10 @@ Migration `0015_v2_0_3_token_lifetime` adds the dates (#75).
 
 The server answered `500`, so a script took it for a failure of the server, and it counted as an error in the metrics. It now answers `404`. A real error of the database is still a `500`, and its detail is now in the log (#144).
 
+### Security: the address of the client behind a proxy
+
+When a reverse proxy listed in `web_ui.trusted_proxies` adds its own `X-Forwarded-For` line, like HAProxy with `option forwardfor`, the server read the line of the client instead. A client could then choose its address: the limits on the failed sign-ins did not stop it, and the audit had a false address. All the lines are now read. This also concerns 2.0.2 and older versions: **update if you have such a proxy**. A server without `trusted_proxies`, or behind a proxy that completes the line, like nginx with `$proxy_add_x_forwarded_for`, is not concerned.
+
 ### An update interrupted at the wrong moment
 
 With SQLite, a server stopped just after a migration, and before it was recorded, ran it again at the next start and refused to start: `duplicate column name`. The migration and its record are now written together.
@@ -94,6 +98,7 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 
 ## Impacted files
 
+- `internal/auth/forwarded_lines_test.go`
 - `internal/store/migrations_atomic_test.go`
 - `doc/releases/release_v2.0.3.md`
 - `doc/README.md`
