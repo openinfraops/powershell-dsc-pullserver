@@ -90,6 +90,7 @@ list is in [Release from the console only](dscpull/rollout.md#release-from-the-c
 | `DELETE /modules/delete` | A current configuration still needs the module | Publish these configurations without it first |
 | `PUT /configuration_models/{id}` | The `id` is an old version, or another configuration has the new name | Use the `id` of the current version, or another name |
 | `POST /agents/{id}/recompile` | No configuration repository is set | Set it on the Scheduler page |
+| `POST /agents/{id}/recompile` | An active node has the name of this pre-enrolment | Recompile the active node instead |
 | `POST /scheduler/…/run` | The task is already running | Wait for its end: `GET /scheduler/tasks` |
 | `POST /scheduler/configuration-repo/stop` | No synchronisation runs, or it is starting or already importing | Look at `can_stop` in `GET /scheduler/tasks` |
 
@@ -122,7 +123,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `GET /agents/{id}` | `200` | `404` |
 | `DELETE /agents/{id}`, `POST /agents/{id}/restore`, `POST /agents/{id}/purge` | `200` | `404` |
 | `POST /agents/preenroll` | `200` | `400`, `409` |
-| `POST /agents/{id}/recompile` | `202` | `404`, `409` when no configuration repository is set |
+| `POST /agents/{id}/recompile` | `202` | `404`, `409` when no configuration repository is set or an active node has the name of this pre-enrolment |
 | `PUT /agents/{id}/maintenance`, `PUT /agents/{id}/persistent` | `200` | `400`, `404` |
 | `POST`, `DELETE /agents/{id}/rotate-certificate` | `200` | `400`, `404` |
 | `POST /agents/{id}/approve-reregistration` | `200` | `400`, `404`, `409` |
@@ -423,7 +424,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Response: JSON array of `{ "id", "user_email", "action", "target", "details", "ip_address", "created_at" }`, capped at the last 100 entries.
 
 ### POST `/api/v1/agents/{id}/recompile`
-- **Admin only.** Trigger the compilation of a node in the background, whatever `compile_configuration_on_node_registration` is (2.0.1). The node has `needs_recompile` until it is compiled: the mark stays when the compilation fails, and the reason is in the log. `409` when no configuration repository is set.
+- **Admin only.** Trigger the compilation of a node in the background, whatever `compile_configuration_on_node_registration` is (2.0.1). The node has `needs_recompile` until it is compiled: the mark stays when the compilation fails, and the reason is in the log. `409` when no configuration repository is set, or when the node is a pre-enrolment whose name is held by an active node; nothing is marked in the latter case.
 
 ### POST `/api/v1/agents/{id}/restore`
 - **Admin only.** Restore a trashed node back to the active list.
@@ -444,7 +445,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - List the distinct tag keys and values, for the tag-filter dropdowns.
 
 ### POST `/api/v1/agents/bulk/recompile`
-- **Admin only.** Trigger recompilation for a list of nodes, one after the other. When no configuration repository is set, `processed` is `0` and `errors` gives the reason.
+- **Admin only.** Trigger recompilation for a list of nodes, one after the other. When no configuration repository is set, `processed` is `0` and `errors` gives the reason. A pre-enrolment whose name is held by an active node is not marked or compiled: it is counted in `failed` and named in `errors`, and the other nodes are compiled.
 - Body: `{ "agent_ids": [ "..." ] }`.
 
 ### POST `/api/v1/agents/bulk/trash`
@@ -722,7 +723,8 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 
 ### `POST` `/api/v1/groups/{id}/sync`
 - Recomputes the group's membership, marks each member for recompilation and
-  starts the compilation in the background.
+  starts the compilation in the background. A pre-enrolment whose name is held by
+  an active node is left out and not marked.
 
 ### `GET` `/api/v1/groups/overlaps`  (new in 2.0.0)
 - Lists rings whose matching priority can overlap, flagging a ring whose winner is

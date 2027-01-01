@@ -29,6 +29,7 @@ Four known issues of the note of 2.0.1 are corrected here: #15, #79, #118 and #1
 - **Breaking.** `POST /api/v1/agents/preenroll` answers `409` when an active node already has this name. A script that pre-enrols its whole inventory at each run must accept this answer. To enrol another machine with the name, move the node to the trash first. The name is now stored without the spaces around it, and a name made of spaces only is refused with `400`.
 - `GET /api/v1/dsc/settings` and `GET /api/v1/rollout` answer `500` when the global pause cannot be read, instead of "not paused" (#140).
 - New DSC setting `reenroll_trashed_nodes`, off by default (#138). A `PUT` without it keeps its value.
+- `POST /api/v1/agents/{id}/recompile` answers `409` when the node is a pre-enrolment whose name is held by an active node, and marks nothing. The bulk route compiles the other nodes and names the refused ones in `errors`; a ring synchronisation leaves them out.
 
 ## Upgrade
 
@@ -68,6 +69,8 @@ Previously, an omitted or mistyped `active` value could deactivate a user and en
 **Security.** The name of an active node can no longer be pre-enrolled: the API and the console refuse it. A pre-enrolment that is already stored with such a name is ignored when a machine registers, and the re-registration policy of the active node decides. Before, this machine was accepted whatever the policy. **Check your pre-enrolments before the update**: delete those that have the name of an active node.
 
 A pre-enrolment could wait with the name of a node that is already active, for example when a script pre-enrols its whole inventory at each run. Both were compiled under the same name, and the active node could get the MOF of the pre-enrolment, without its credentials. On Linux, two names that differ by case stopped the whole import. Now only the active node is compiled. A complete synchronisation says it in one line of the log, with the number of pre-enrolments left out and the first names (#139).
+
+Recomputing such a pre-enrolment answered `202` and never finished, because nothing was compiled; it now answers `409` with the reason. A bulk recompilation compiles the other nodes and names the refused one in `errors`; a ring synchronisation leaves it out. Its `needs_recompile` mark does not change.
 
 ### Pre-enrolment that cannot be read
 
@@ -168,7 +171,12 @@ And thank you to everyone who opened an issue or tested a candidate.
 - `.github/workflows/ci.yml`
 - `internal/routes/dsc_protocol_test.go`
 - `internal/routes/dsc_protocol_register_test.go`
+- `internal/api/agent_recompile_api.go`
+- `internal/api/agent_recompile_api_test.go`
+- `internal/api/agent_bulk_api.go`
+- `internal/api/groups_api.go`
 - `internal/dsc/agent_config_compile.go`
+- `internal/dsc/agent_config_compile_test.go`
 - `internal/dsc/pre_enrolment_compile_test.go`
 - `internal/dsc/pre_enrolment_register_test.go`
 - `internal/dsc/pre_enrolment_error_test.go`

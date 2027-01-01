@@ -117,6 +117,16 @@ func GroupSyncHandler(s *store.GroupStore) http.HandlerFunc {
 		}
 		targets := make([]dsc.RecompileTarget, 0, len(members))
 		for _, m := range members {
+			leftOut, err := dsc.PreEnrolmentLeftOut(s.DB(), m.AgentID, m.NodeName)
+			if err != nil {
+				logs.Errorf("GroupSyncHandler: %v", err)
+				http.Error(w, "DB query error", http.StatusInternalServerError)
+				return
+			}
+			if leftOut {
+				logs.Warnf("GroupSyncHandler: %s was not compiled: %s", m.NodeName, dsc.ActiveNodeHasNameMessage)
+				continue
+			}
 			_ = s.MarkAgentNeedsRecompile(m.AgentID)
 			targets = append(targets, dsc.RecompileTarget{AgentID: m.AgentID, NodeName: m.NodeName})
 		}

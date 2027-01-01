@@ -95,6 +95,16 @@ func BulkAgentsRecompileHandler(s *store.NodeStore) http.HandlerFunc {
 				errs = append(errs, id+": agent not found")
 				continue
 			}
+			leftOut, err := dsc.PreEnrolmentLeftOut(s.DB(), id, nodeName)
+			if err != nil {
+				internalError(w, r, "agent_bulk: check the pre-enrolment", err)
+				return
+			}
+			if leftOut {
+				failed++
+				errs = append(errs, id+": "+dsc.ActiveNodeHasNameMessage)
+				continue
+			}
 			targets = append(targets, dsc.RecompileTarget{AgentID: id, NodeName: nodeName})
 		}
 		if len(targets) > 0 {
