@@ -18,6 +18,10 @@ Every API token has an expiry date, at most 365 days after its creation (#75). A
 
 The console warns the owner and the administrators 30 days before the end, then 7 days before. See [API tokens](../webui/authentication.md#api-tokens) and [Integrations](../Integrations.md).
 
+## Security: the address of the client behind a proxy
+
+When a reverse proxy listed in `web_ui.trusted_proxies` adds its own `X-Forwarded-For` line, like HAProxy with `option forwardfor`, the server read the line of the client instead. A client could then choose its address: the limits on the failed sign-ins did not stop it, and the audit had a false address. All the lines are now read. This also concerns 2.0.2 and older versions: **update if you have such a proxy**. A server without `trusted_proxies`, or behind a proxy that completes the line, like nginx with `$proxy_add_x_forwarded_for`, is not concerned.
+
 ## API changes
 
 - **Breaking** (#144). `DELETE /api/v1/modules/delete` and `DELETE /api/v1/configuration_models` answer `404` when the `id` does not exist. They answered `500`. A script that looks for the `500` must look for the `404`.
@@ -27,6 +31,10 @@ The console warns the owner and the administrators 30 days before the end, then 
 - **Breaking** (#75). An API token expires: the API and `/metrics` then answer `401`. `POST /api/v1/users/{id}/tokens` accepts `expires_in_days`, answers `400` when it is above the maximum, and returns `expires_at`.
 - New (#75): `GET /api/v1/tokens` for the administrators. `GET /api/v1/users/{id}/tokens` returns `expires_at` and `last_used_at`, and `GET /api/v1/my` returns `api_token_max_days`.
 - **Breaking** (#74). `POST /api/v1/users/{id}/password` answers `403` for your own account: use `POST /api/v1/my/password`, which needs the current password and a console session. A script that changed the password of its own account must use another administrator account.
+- **Breaking** (#75). `POST /api/v1/users/{id}/tokens` answers `409` when the account already has 10 active tokens (it answered `500`), and `400` for a label of more than 255 characters.
+- **Breaking** (#75). With an API token, the API answers `503` when the database does not answer. It answered `401`.
+- `POST /api/v1/users` also accepts a boolean for `is_active`. Without this field, the account is still created inactive.
+- `GET /api/v1/agents?stats` answers `200` with zeros when there is no node. It answered `500`.
 - New: `POST /api/v1/my/password`, `GET` and `PUT /api/v1/authentication/settings`. `GET /api/v1/my` returns `source` and `password_rules` (#74).
 
 ## Changes
@@ -38,6 +46,8 @@ A local user can change their own password on the profile page, after giving the
 An administrator chooses the rules for the passwords in Administration > Authentication: the minimum length (12 by default), the kinds of characters (off by default), and the refusal of the name or the e-mail of the user (on by default), the previous passwords that cannot be used again and the maximum age (off by default), and the limits on the failed sign-ins (as before by default). They apply when a password is set. **The current passwords keep working after the update.** A password that is too long, more than 72 bytes, now gets an explanation instead of an error `500`.
 
 A password chosen by an administrator must be changed at the first sign-in. This is on by default, and concerns the accounts created or reset after the update. The console then only shows the page to choose a new password.
+
+An administrator who forgets their password needs another administrator to set a new one: **keep two administrator accounts**.
 
 See [Authentication](../webui/authentication.md#passwords-of-the-local-accounts). Migrations `0013_v2_0_3_authentication` and `0014_v2_0_3_password_lifetime` add the rules.
 
@@ -52,7 +62,7 @@ See [Authentication](../webui/authentication.md#passwords-of-the-local-accounts)
 - The PowerShell module has a new command, `Test-DSCPullServerToken`, to check a token after a renewal.
 - When a token creates another one, the audit names it and the administrators are notified.
 - A label has at most 255 characters. A longer one gets a `400`.
-- **Breaking.** An 11th active token for an account gets a `409` with the reason. It got a `500`.
+- An 11th active token for an account is refused with the reason.
 - When the database does not answer, a request with an API token gets a `503`, and no longer a `401` that looked like a bad token.
 
 Migration `0015_v2_0_3_token_lifetime` adds the dates (#75).
@@ -60,10 +70,6 @@ Migration `0015_v2_0_3_token_lifetime` adds the dates (#75).
 ### Deleting a module or a configuration that does not exist
 
 The server answered `500`, so a script took it for a failure of the server, and it counted as an error in the metrics. It now answers `404`. A real error of the database is still a `500`, and its detail is now in the log (#144).
-
-### Security: the address of the client behind a proxy
-
-When a reverse proxy listed in `web_ui.trusted_proxies` adds its own `X-Forwarded-For` line, like HAProxy with `option forwardfor`, the server read the line of the client instead. A client could then choose its address: the limits on the failed sign-ins did not stop it, and the audit had a false address. All the lines are now read. This also concerns 2.0.2 and older versions: **update if you have such a proxy**. A server without `trusted_proxies`, or behind a proxy that completes the line, like nginx with `$proxy_add_x_forwarded_for`, is not concerned.
 
 ### An update interrupted at the wrong moment
 
@@ -195,3 +201,33 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 - `internal/dsc/registration_ring_test.go`
 - `internal/store/rollout.go`
 - `internal/store/rollout_refresh.go`
+- `cmd/go-dsc-pull/bootstrap_admin_test.go`
+- `frontend-tests/rollout.test.js`
+- `internal/api/agent_preenroll_active_test.go`
+- `internal/api/agent_rotate_cert_api_test.go`
+- `internal/api/audit_sensitive_test.go`
+- `internal/api/login_ratelimit_api_test.go`
+- `internal/api/module_delete_test.go`
+- `internal/api/monitoring_test.go`
+- `internal/api/orphaned_group_api_test.go`
+- `internal/api/t62_helpers_test.go`
+- `internal/api/user_api_apitoken_actor_test.go`
+- `internal/api/user_api_token_legacy_test.go`
+- `internal/app/scheduled_tasks_test.go`
+- `internal/auth/isadmin.go`
+- `internal/auth/isadmin_active_test.go`
+- `internal/dsc/secret_leak_test.go`
+- `internal/routes/console_release_test.go`
+- `internal/routes/route_access_matrix_test.go`
+- `internal/routes/session_revocation_test.go`
+- `internal/routes/testdata/route_access.csv`
+- `internal/routes/web_handlers.go`
+- `internal/store/api_token_test.go`
+- `internal/store/migrate_out_test.go`
+- `internal/store/migrations_runner_test.go`
+- `internal/store/mssql_integration_test.go`
+- `internal/store/mssql_user_session_test.go`
+- `internal/store/nowvalue.go`
+- `internal/store/password_policy_test.go`
+- `internal/store/upgrade_matrix_test.go`
+- `internal/testutil/testutil.go`
