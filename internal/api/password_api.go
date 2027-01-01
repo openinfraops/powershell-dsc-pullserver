@@ -130,7 +130,12 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, samlPasswordMessage, http.StatusConflict)
 			return
 		}
-		if callerUserID(db, r) == account.id {
+		caller := callerUserID(db, r)
+		if caller == 0 {
+			http.Error(w, "Not changed: the account that asks for it is not known", http.StatusForbidden)
+			return
+		}
+		if caller == account.id {
 			http.Error(w, "This is your own account: change its password on your profile page, or with POST /api/v1/my/password. The current password is needed.", http.StatusForbidden)
 			return
 		}
