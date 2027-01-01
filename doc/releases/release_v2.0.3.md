@@ -51,6 +51,8 @@ See [Authentication](../webui/authentication.md#passwords-of-the-local-accounts)
 - The last sign-in of an account that uses a token is now written once per hour, and no longer at each request.
 - The PowerShell module has a new command, `Test-DSCPullServerToken`, to check a token after a renewal.
 - When a token creates another one, the audit names it and the administrators are notified.
+- A label has at most 255 characters. A longer one gets a `400`.
+- When the database does not answer, a request with an API token gets a `503`, and no longer a `401` that looked like a bad token.
 
 Migration `0015_v2_0_3_token_lifetime` adds the dates (#75).
 

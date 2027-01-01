@@ -79,6 +79,8 @@ func TestSecretLeak_RegistrationKeyNotLogged(t *testing.T) {
 // appears in the captured output.
 func TestSecretLeak_APITokenNotLogged(t *testing.T) {
 	database := testutil.SetupAgentsDB(t)
+	// Without the table, the answer is a 503: the token could be a good one.
+	testutil.MustExec(t, database, `CREATE TABLE IF NOT EXISTS user_api_tokens (id INTEGER PRIMARY KEY, user_id INTEGER, token_sha256 TEXT, is_active BOOLEAN, revoked_at TIMESTAMP, expires_at TIMESTAMP, last_used_at TIMESTAMP)`)
 
 	buf := captureSlog(t)
 

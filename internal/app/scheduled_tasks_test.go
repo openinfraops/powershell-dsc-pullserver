@@ -125,7 +125,7 @@ func TestBuildScheduledTasks(t *testing.T) {
 		taskDriftRetention:              {240 * time.Minute, true},
 		taskRolloutMonitor:              {time.Minute, true},
 		taskReleaseCheck:                {1440 * time.Minute, true},
-		taskAPITokenCheck:               {6 * time.Hour, true},
+		taskAPITokenCheck:               {2 * time.Hour, true},
 		taskLogCleanup:                  {logMaintenanceInterval, true},
 		taskIndexMaintenance:            {1440 * time.Minute, true},
 		taskConfigurationRepoSync:       {5 * time.Minute, true},

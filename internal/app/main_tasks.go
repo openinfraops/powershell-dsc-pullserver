@@ -99,8 +99,9 @@ func apiTokenCheckTask() service.ScheduledTask {
 		Key:         taskAPITokenCheck,
 		DisplayName: "API token check",
 		Enabled:     true,
-		Interval:    6 * time.Hour,
-		Run:         store.NotifyAPITokens,
+		// Less than the last tenth of a token of one day: 2 h 24.
+		Interval: 2 * time.Hour,
+		Run:      store.NotifyAPITokens,
 	}
 }
 
