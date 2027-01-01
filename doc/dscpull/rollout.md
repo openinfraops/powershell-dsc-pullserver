@@ -233,6 +233,11 @@ dev ──► rec ──► val ──► prod
 
 **Orphaned** nodes are served last: their ring opens only once every real gated ring is open.
 
+**What the rings page shows (2.0.3).** The state and the reason are the decision that a node of the ring
+gets now, also when the monitor is stopped, the gate is disabled or the deployment is paused. **To be
+evaluated** means that the configuration just changed: the next request of a node, or the monitor,
+settles it. While "deploy by group" is off, no gate is applied and the page shows **Not used**.
+
 ## 6. Controls
 
 | Control | Scope | How | Effect | Audit action |

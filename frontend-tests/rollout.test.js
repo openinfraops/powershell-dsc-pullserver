@@ -153,6 +153,7 @@ function renderGate(g) {
 test('renderGate uses live progress for members and ring validation', () => {
     // A ring whose list shows 3/6 must NOT show 0/0/0 or "N/A" on the detail.
     const doc = renderGate({
+        decision: { blocked: true, state: 'closed', reason: '' },
         gate: { state: 'closed', percent: 100, forced_by: '' },
         progress: { applied: 3, validated: 3, total: 6 }
     });
@@ -164,6 +165,7 @@ test('renderGate uses live progress for members and ring validation', () => {
 
 test('renderGate shows N/A for an empty ring', () => {
     const doc = renderGate({
+        decision: { blocked: true, state: 'closed', reason: '' },
         gate: { state: 'closed', percent: 0, forced_by: '' },
         progress: { applied: 0, validated: 0, total: 0 }
     });

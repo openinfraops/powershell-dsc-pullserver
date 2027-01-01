@@ -8,6 +8,7 @@ This version follows 2.0.2.
 
 - **Breaking** (#144). `DELETE /api/v1/modules/delete` and `DELETE /api/v1/configuration_models` answer `404` when the `id` does not exist. They answered `500`. A script that looks for the `500` must look for the `404`.
 - **Breaking** (#74). `POST /api/v1/users` and `POST /api/v1/users/{id}/password` answer `400` for a password that does not meet the rules: 12 characters by default, without the names or the e-mail of the user. A script that creates accounts with a short password must change it. The second route also answers `404` for an unknown account and `409` for an account that signs in with SAML: it answered `204`.
+- New: `GET /api/v1/rollout` returns `decision` for each ring: what a node of the ring gets now. `gate` does not change (#42).
 - New: `POST /api/v1/my/password`, `GET` and `PUT /api/v1/authentication/settings`. `GET /api/v1/my` returns `source` and `password_rules` (#74).
 
 ## Changes
@@ -39,6 +40,17 @@ Four commands of the module `DSCPullServer` sent requests that the server refuse
 - `Remove-DSCPullServerConfiguration` removes the current version. The old versions stay.
 
 An unknown name gives an error. The module is now in version 1.0.2: install it again where you use it.
+
+### Deployment rings: the console shows what the nodes get
+
+The rings page showed the last state stored by the monitor. A ring could be shown closed while its nodes were served, or open while they were refused. The page now shows the decision that a node gets, with its reason (#42):
+
+- **Orphaned** is shown closed when its nodes are refused.
+- When the monitor is stopped, the rings are shown in error, with the reason.
+- A ring whose gate is disabled is shown open, and a paused one is shown paused.
+- While "deploy by group" is off, no state and no reason are shown.
+
+A node that registers while "deploy by group" is off is now placed in its ring at once. The group page and the rings page then count the same nodes. What the nodes receive does not change.
 
 ## Impacted files
 
@@ -86,3 +98,10 @@ An unknown name gives an error. The module is now in version 1.0.2: install it a
 - `internal/store/migrations_runner.go`
 - `internal/store/password_policy.go`
 - `internal/store/user_session.go`
+- `frontend-tests/rollout_decision.test.js`
+- `internal/api/rollout_api.go`
+- `internal/api/rollout_decision_test.go`
+- `internal/assets/web/rollout.js`
+- `internal/dsc/registration_ring_test.go`
+- `internal/store/rollout.go`
+- `internal/store/rollout_refresh.go`

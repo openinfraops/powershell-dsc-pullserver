@@ -589,6 +589,12 @@ are readable by **any authenticated user**; every mutating endpoint is
 - Readable by any authenticated user. Returns the master-switch state and, per
   ring, the gate state, the rollout policy and the applied/validated/total
   progress.
+- `decision` is what a node of the ring gets now (2.0.3): `{ "blocked": <bool>, "state": string,
+  "reason": string, "outdated": <bool> }`, or `null` while deployment by group is off. `gate` is the
+  last evaluation stored by the monitor. They differ when the monitor is stopped, the gate is
+  disabled or the deployment is paused: **use `decision` to know whether nodes are held back.**
+  `outdated` means that a new evaluation will settle a refusal: the next request of a node, or the
+  monitor, makes it. In a ring that froze by itself, a node that failed can still retry.
 - Each ring's `gate` object also carries the item-6 approval fields:
   `approved_version`, `approved_by`, `approved_at`, `approved_reason` and a
   derived `approval_pending` (true when the gate is in `manual_wait`).
