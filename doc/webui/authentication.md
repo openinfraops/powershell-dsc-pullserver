@@ -16,6 +16,8 @@ This page explains the authentication mechanisms available in the DSC Pull Serve
 
 **Change your own password** on your profile page (2.0.3). The current password is needed. Your other console sessions are closed, the one that you use stays open, and your API tokens keep working. After 5 wrong current passwords, wait 15 minutes (the limits are below). An account that signs in with SAML does not see the form: its password belongs to the identity provider.
 
+**Forgotten password:** another administrator sets a new one in Administration > Users. An administrator cannot do it for their own account, where the current password is always needed. Keep two administrator accounts.
+
 **Rules for the passwords** (2.0.3): an administrator chooses them in Administration > Authentication.
 
 | Rule | Default |

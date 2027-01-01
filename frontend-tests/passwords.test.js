@@ -7,9 +7,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { readWeb, createWindow, installJQuery, evalScript } = require('./harness');
 
-async function load(template, script, answers) {
+async function load(template, script, answers, url) {
     const page = fs.readFileSync(path.join(__dirname, '..', 'internal', 'assets', 'templates', template), 'utf8');
-    const dom = createWindow({ body: page.replace(/<script.*?<\/script>/gs, '').replace(/{{.*?}}/g, '') });
+    const dom = createWindow({ url: url || 'https://example.com/web', body: page.replace(/<script.*?<\/script>/gs, '').replace(/{{.*?}}/g, '') });
     const win = dom.window;
     const sent = [];
     installJQuery(dom);
@@ -94,4 +94,16 @@ test('the page for a required change uses the same form, and then opens the cons
     assert.deepEqual(JSON.parse(p.sent[0].opts.data), { current_password: 'old', new_password: 'a new long one' });
     p.$('#passwordSignOut').trigger('click');
     assert.equal(p.sent[1].opts.url, '/api/v1/logout');
+});
+
+test('an administrator cannot reset their own password without the current one', async () => {
+    const answers = { '/api/v1/my': { id: 7, source: 'local', password_rules: [] } };
+    const page = (id) => load('user_password.tmpl', 'user_password.js', answers, 'https://example.com/web/user_password?id=' + id);
+    const own = await page(7);
+    assert.equal(own.$('#passwordForm').css('display'), 'none');
+    assert.notEqual(own.$('#ownAccount').css('display'), 'none');
+    assert.equal(own.$('#ownAccount a').attr('href'), '/web/profile');
+    const other = await page(8);
+    assert.notEqual(other.$('#passwordForm').css('display'), 'none');
+    assert.equal(other.$('#ownAccount').css('display'), 'none');
 });
