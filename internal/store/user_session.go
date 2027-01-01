@@ -119,19 +119,35 @@ type PasswordChange struct {
 	KeepSession string
 	// MustChange asks the user for another password at the next sign-in.
 	MustChange bool
-	// History is how many previous hashes to keep, 0 to keep none.
-	History int
 }
 
-// ChangePassword stores a new password.
+// lockedPasswordHistory reads how many previous hashes to keep. Until the end of the
+// transaction, SaveAuthenticationSettings waits. On SQLite, the transaction already has the only
+// write lock. On SQL Server, the lock is a shared one: each request of the console reads this row
+// with the one of its account (GetSessionAccount), and a write lock could deadlock with it.
+func lockedPasswordHistory(tx *sql.Tx) (history int, err error) {
+	hint := ""
+	if IsMSSQL(currentDriver()) {
+		hint = " WITH (HOLDLOCK)"
+	}
+	err = tx.QueryRow(`SELECT password_history FROM authentication_settings` + hint + ` WHERE id = 1`).Scan(&history)
+	return history, err
+}
+
+// ChangePassword stores a new password. It reads here how many previous hashes to keep: an
+// administrator can turn the rule off while the password is checked.
 func ChangePassword(db *sql.DB, c PasswordChange) error {
 	return inTx(db, func(tx *sql.Tx) error {
+		history, err := lockedPasswordHistory(tx)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(lockAccount, c.UserID); err != nil {
 			return err
 		}
 		var old string
 		var active sql.NullBool
-		err := tx.QueryRow(`SELECT password_hash, is_active FROM users WHERE id = ?`, c.UserID).Scan(&old, &active)
+		err = tx.QueryRow(`SELECT password_hash, is_active FROM users WHERE id = ?`, c.UserID).Scan(&old, &active)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && c.OldHash != "" && (old != c.OldHash || !active.Bool) {
 			return ErrAccountChanged
 		}
@@ -142,12 +158,12 @@ func ChangePassword(db *sql.DB, c PasswordChange) error {
 		if _, err := tx.Exec(`UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = ? WHERE id = ?`, c.NewHash, now, c.MustChange, c.UserID); err != nil {
 			return err
 		}
-		if c.History > 0 && old != "" {
+		if history > 0 && old != "" {
 			if _, err := tx.Exec(`INSERT INTO password_history (user_id, password_hash, replaced_at) VALUES (?, ?, ?)`, c.UserID, old, now); err != nil {
 				return err
 			}
 		}
-		if err := trimPasswordHistory(tx, c.UserID, c.History); err != nil {
+		if err := trimPasswordHistory(tx, c.UserID, history); err != nil {
 			return err
 		}
 		_, err = tx.Exec(`DELETE FROM user_sessions WHERE user_id = ? AND id <> ?`, c.UserID, c.KeepSession)

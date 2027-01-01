@@ -264,27 +264,25 @@ func BuildMigrationScript(database *sql.DB, driver string) (*MigrationScript, er
 			continue
 		}
 		// A pending migration: emit its SQL in its own transaction (the same
-		// guarantee the runner gives via execMigration), then the bookkeeping row
-		// with the exact checksum the runner computes. On SQL Server the batch
+		// guarantee the runner gives via execMigration), with the bookkeeping row
+		// and the exact checksum the runner computes. On SQL Server the batch
 		// separators inside the migration are preserved and the transaction spans
 		// them (sqlcmd keeps the session, like the runner's single transaction).
 		fmt.Fprintf(&body, "-- ============================================================================\n")
 		fmt.Fprintf(&body, "-- Migration %04d_%s\n", m.Version, m.Name)
 		fmt.Fprintf(&body, "-- ============================================================================\n")
+		begin, batchEnd, commit := "BEGIN;\n", "\n", "\nCOMMIT;\n\n"
 		if isMSSQL {
-			body.WriteString("BEGIN TRANSACTION;\n")
-		} else {
-			body.WriteString("BEGIN;\n")
+			begin, batchEnd, commit = "BEGIN TRANSACTION;\n", "\nGO\n", "\nCOMMIT TRANSACTION;\nGO\n"
 		}
+		body.WriteString(begin)
 		body.WriteString(strings.TrimRight(m.SQLText, "\n"))
-		if isMSSQL {
-			body.WriteString("\nCOMMIT TRANSACTION;\nGO\n")
-		} else {
-			body.WriteString("\nCOMMIT;\n\n")
-		}
+		// The bookkeeping row is written before the COMMIT, as the runner does: a script stopped
+		// at any moment leaves both the changes and the row, or neither.
+		body.WriteString(batchEnd)
 		fmt.Fprintf(&body, "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (%d, '%s', '%s', '%s');",
 			m.Version, m.Name, checksum, migrationScriptAppliedAt)
-		body.WriteString(insertSep)
+		body.WriteString(commit)
 		out = append(out, MigrationOut{Version: m.Version, Name: m.Name, Checksum: checksum, SQLText: m.SQLText})
 	}
 

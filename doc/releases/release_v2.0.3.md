@@ -64,7 +64,7 @@ When a reverse proxy listed in `web_ui.trusted_proxies` adds its own `X-Forwarde
 
 ### An update interrupted at the wrong moment
 
-With SQLite, a server stopped just after a migration, and before it was recorded, ran it again at the next start and refused to start: `duplicate column name`. The migration and its record are now written together.
+With SQLite, a server stopped just after a migration, and before it was recorded, ran it again at the next start and refused to start: `duplicate column name`. The migration and its record are now written together, also in the script of `migrate --out`.
 
 ### The address of the client in the audit
 
