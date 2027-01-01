@@ -20,6 +20,16 @@ Some actions had no address in the audit: a node moved to the trash, restored or
 
 Behind a reverse proxy, this needs its address in `web_ui.trusted_proxies`. The entries already in the audit do not change. See [Audit](../Audit.md).
 
+### PowerShell module: add and remove modules and configurations
+
+Four commands of the module `DSCPullServer` sent requests that the server refused. They work again, with PowerShell 7 and Windows PowerShell 5.1 (#141):
+
+- `Add-DSCPullServerModule` and `Add-DSCPullServerConfiguration` send the file as the API expects. With Windows PowerShell 5.1, a relative path is now read from the current folder of PowerShell.
+- `Remove-DSCPullServerModule` has a new parameter `-Version`. When the server has several versions of the module and none is given, the command removes nothing and lists them.
+- `Remove-DSCPullServerConfiguration` removes the current version. The old versions stay.
+
+An unknown name gives an error. The module is now in version 1.0.2: install it again where you use it.
+
 ## Impacted files
 
 - `doc/releases/release_v2.0.3.md`
@@ -38,3 +48,6 @@ Behind a reverse proxy, this needs its address in `web_ui.trusted_proxies`. The 
 - `internal/api/scheduler_config_api.go`
 - `internal/api/user_api.go`
 - `internal/web/saml_login.go`
+- `powershell/DSCPullServer/DSCPullServer.psm1`
+- `powershell/DSCPullServer/DSCPullServer.psd1`
+- `internal/api/powershell_module_commands_test.go`

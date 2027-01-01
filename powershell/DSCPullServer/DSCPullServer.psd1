@@ -1,7 +1,7 @@
 @{
     # Module manifest for module 'DSCPullServer'
     RootModule = 'DSCPullServer.psm1'
-    ModuleVersion = '1.0.1'
+    ModuleVersion = '1.0.2'
     GUID = 'b1e1e1e1-0000-4000-8000-000000000001'
     Author = 'Charles GERARD-LE METAYER'
     Copyright = '(c) 2026 Charles GERARD-LE METAYER. All rights reserved.'
