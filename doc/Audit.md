@@ -132,7 +132,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
   - `GET /api/v1/audit` — paginated JSON, DataTables-compatible, with filters
     (`users`, `actions`, `date_from`, `date_to`, `search`) and ordering.
   - `GET /api/v1/audit/filters` — distinct users and actions for dropdowns.
-  - `GET /api/v1/audit/export` — full CSV export (`audit_export.csv`).
+  - `GET /api/v1/audit/export` — full CSV export (`audit_export.csv`). A cell that starts like a formula gets a `'` before it (2.0.3).
   - `GET /api/v1/audit/export/json` — full bulk JSON export (`audit_export.json`),
     with an optional `after_id` cursor for incremental reads (rows with `id`
     greater than the cursor, ascending).
