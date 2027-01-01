@@ -99,7 +99,7 @@ Connect-DSCPullServer -ServerUrl 'https://dsc.example.com' -Token $newToken
 Test-DSCPullServerToken
 ```
 
-A script can also create its next token before the end of the current one, with `POST /api/v1/users/{id}/tokens` and the current token. The answer has `token` and `expires_at`.
+A script can also create its next token before the end of the current one, with `POST /api/v1/users/{id}/tokens` and the current token. The answer has `token` and `expires_at`. The administrators get a security notification.
 
 ## Zabbix template
 

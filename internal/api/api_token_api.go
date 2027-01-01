@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
@@ -104,7 +106,13 @@ func CreateUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 			internalError(w, r, "user_api: store token", err)
 			return
 		}
-		auditAPIToken(r, db, "create", fmt.Sprintf("Created the API token %q of %s, until %s", req.Label, userEmailByID(db, id64), end.Format("2006-01-02")))
+		owner := userEmailByID(db, id64)
+		details := fmt.Sprintf("Created the API token %q of %s, until %s", req.Label, owner, end.Format("2006-01-02"))
+		if by := presentedAPIToken(r, db); by != "" {
+			details += ", with the " + by
+			notifyTokenCreatedByToken(r, db, by, owner)
+		}
+		auditAPIToken(r, db, "create", details)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"token": token, "expires_at": end.Format(time.RFC3339)})
 	}
@@ -113,6 +121,31 @@ func CreateUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 // auditAPIToken records an action on a token: its label and its owner, never the token.
 func auditAPIToken(r *http.Request, db *sql.DB, action, details string) {
 	_ = store.InsertAudit(db, config.Current.Database.Driver, currentUserEmail(r, db), action, "api_token", details, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
+}
+
+// presentedAPIToken names the API token that signs the request, "" for a console session.
+func presentedAPIToken(r *http.Request, db *sql.DB) string {
+	// The middleware gives the number of the user for an API token, and the e-mail for a session.
+	if _, ok := r.Context().Value("userId").(int64); !ok {
+		return ""
+	}
+	name, err := store.DescribeAPIToken(db, strings.TrimPrefix(r.Header.Get("Authorization"), "Token "))
+	if err != nil {
+		slog.Error("api token: name the one of the request", "error", err)
+		return "API token of the request"
+	}
+	return name
+}
+
+// notifyTokenCreatedByToken tells the administrators that a token created another one: this is
+// how a script renews its own, and also how a stolen one would last. The text does not change
+// from one time to the next, so that a script gives one notification, with a count.
+func notifyTokenCreatedByToken(r *http.Request, db *sql.DB, by, owner string) {
+	err := store.InsertOrBumpSecurityNotification(db, config.Current.Database.Driver, "api_token.created_by_token", owner, currentUserEmail(r, db), "medium",
+		"The "+by+" created another token for "+owner+". If no script does this, revoke both.", time.Now().UTC())
+	if err != nil {
+		slog.Error("api token: notify", "error", err)
+	}
 }
 
 func userEmailByID(db *sql.DB, id int64) string {

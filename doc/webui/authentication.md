@@ -72,6 +72,8 @@ The page Administration > Users lists the tokens of all the accounts, the first 
 
 The creation, the revocation and the deletion of a token are in the [audit](../Audit.md), with its label and its owner.
 
+**A token can create another one**, so that a script renews its own. The audit then names the token that was used, and the administrators get a security notification: one for each token that does it, with a count. After a compromise, a new password is not enough: revoke the tokens of the account too.
+
 ## Console session lifetime and renewal
 
 A browser console session is a short-lived JWT held in an `HttpOnly` cookie. It is **not** a "stay signed in" session: an idle tab expires, and the session is only renewed while you are actually working.
