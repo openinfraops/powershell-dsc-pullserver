@@ -31,6 +31,10 @@ Some actions had no address in the audit: a node moved to the trash, restored or
 
 Behind a reverse proxy, this needs its address in `web_ui.trusted_proxies`. The entries already in the audit do not change. See [Audit](../Audit.md).
 
+### The dashboard of a server without a node
+
+`GET /api/v1/agents?stats` answered `500` when the server had no node, or when all of them were in the trash. The dashboard of a new server was then incomplete, and its Zabbix items had no value. The numbers are now 0.
+
 ### PowerShell module: add and remove modules and configurations
 
 Four commands of the module `DSCPullServer` sent requests that the server refused. They work again, with PowerShell 7 and Windows PowerShell 5.1 (#141):
@@ -64,6 +68,7 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 - `doc/Configuration.md`
 - `internal/api/agent_api.go`
 - `internal/api/agent_bulk_api.go`
+- `internal/api/agent_stats_empty_test.go`
 - `internal/api/audit_address_test.go`
 - `internal/api/module_upload.go`
 - `internal/api/saml_config_api.go`

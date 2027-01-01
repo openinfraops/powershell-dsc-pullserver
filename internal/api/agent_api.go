@@ -31,18 +31,20 @@ func (f *agentsFlow) handleStats() {
 	database := f.db
 	var compliant, failed, pendingEnroll, pendingApply, pendingConfig int
 	var quarantined, rebootPending, rebootLoop int
+	// A SUM without a row is NULL, not 0.
 	err := database.QueryRow(`
 			SELECT
-				SUM(CASE WHEN config_apply_state = 'applied' AND LOWER(COALESCE(state, '')) IN ('success', 'ok') THEN 1 ELSE 0 END) AS compliant,
-				SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'failure' THEN 1 ELSE 0 END) AS failed,
-				SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'waiting_for_registration' THEN 1 ELSE 0 END) AS pending_enroll,
-				SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'pending_apply' THEN 1 ELSE 0 END) AS pending_apply,
-				SUM(CASE WHEN config_apply_state = 'pending' THEN 1 ELSE 0 END) AS pending_config,
-				SUM(CASE WHEN reboot_pending = 1 THEN 1 ELSE 0 END) AS reboot_pending,
-				SUM(CASE WHEN reboot_loop = 1 THEN 1 ELSE 0 END) AS reboot_loop,
-				SUM(CASE WHEN quarantined = 1 THEN 1 ELSE 0 END) AS quarantined
+				COALESCE(SUM(CASE WHEN config_apply_state = 'applied' AND LOWER(COALESCE(state, '')) IN ('success', 'ok') THEN 1 ELSE 0 END), 0) AS compliant,
+				COALESCE(SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'failure' THEN 1 ELSE 0 END), 0) AS failed,
+				COALESCE(SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'waiting_for_registration' THEN 1 ELSE 0 END), 0) AS pending_enroll,
+				COALESCE(SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'pending_apply' THEN 1 ELSE 0 END), 0) AS pending_apply,
+				COALESCE(SUM(CASE WHEN config_apply_state = 'pending' THEN 1 ELSE 0 END), 0) AS pending_config,
+				COALESCE(SUM(CASE WHEN reboot_pending = 1 THEN 1 ELSE 0 END), 0) AS reboot_pending,
+				COALESCE(SUM(CASE WHEN reboot_loop = 1 THEN 1 ELSE 0 END), 0) AS reboot_loop,
+				COALESCE(SUM(CASE WHEN quarantined = 1 THEN 1 ELSE 0 END), 0) AS quarantined
 			FROM agents WHERE deleted_at IS NULL`).Scan(&compliant, &failed, &pendingEnroll, &pendingApply, &pendingConfig, &rebootPending, &rebootLoop, &quarantined)
 	if err != nil {
+		slog.Error("agent stats: counters", "error", err)
 		http.Error(f.w, "DB stats error", http.StatusInternalServerError)
 		return
 	}
