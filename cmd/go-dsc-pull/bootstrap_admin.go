@@ -57,11 +57,18 @@ func bootstrapPassword() (string, error) {
 	}
 }
 
-func insertBootstrapAdmin(database *sql.DB, driver, hash string, mustChange bool) error {
-	_, err := database.Exec(
+// insertBootstrapAdmin returns whether the administrator must choose another password at the
+// first sign-in, as the settings say.
+func insertBootstrapAdmin(database *sql.DB, driver, hash string) (mustChange bool, err error) {
+	settings, err := store.ReadAuthenticationSettings(database)
+	if err != nil {
+		return false, err
+	}
+	mustChange = settings.ChangeAtFirstSignIn
+	_, err = database.Exec(
 		"INSERT INTO users (first_name, last_name, email, password_hash, is_active, role, source, password_changed_at, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		"Admin", "User", bootstrapAdminEmail, hash, true, "admin", "local", store.NowValue(driver), mustChange)
-	return err
+	return mustChange, err
 }
 
 // runInitBootstrapAdmin creates the initial administrator account with a random
@@ -125,11 +132,6 @@ func runInitBootstrapAdmin() int {
 		return 1
 	}
 
-	settings, err := store.ReadAuthenticationSettings(database)
-	if err != nil {
-		fmt.Printf("Error: failed to read the authentication settings: %v\n", err)
-		return 1
-	}
 	password, err := bootstrapPassword()
 	if err != nil {
 		fmt.Printf("Error: failed to generate password: %v\n", err)
@@ -141,7 +143,8 @@ func runInitBootstrapAdmin() int {
 		return 1
 	}
 
-	if err := insertBootstrapAdmin(database, dbCfg.Driver, string(hash), settings.ChangeAtFirstSignIn); err != nil {
+	mustChange, err := insertBootstrapAdmin(database, dbCfg.Driver, string(hash))
+	if err != nil {
 		fmt.Printf("Error: failed to create the administrator: %v\n", err)
 		return 1
 	}
@@ -157,7 +160,7 @@ func runInitBootstrapAdmin() int {
 	// above). See doc/dscpull/security.md.
 	fmt.Printf("  Password : %s\n", password)
 	fmt.Println("  (Password generated randomly, displayed only once.)")
-	if settings.ChangeAtFirstSignIn {
+	if mustChange {
 		fmt.Println("The console asks for a new password at the first sign-in.")
 	} else {
 		fmt.Println("Keep it in a safe place and change it after the first login.")

@@ -81,12 +81,8 @@ func TestBootstrapAdminMustChangePassword(t *testing.T) {
 	if err := store.Migrate(db, "sqlite"); err != nil {
 		t.Fatal(err)
 	}
-	settings, err := store.ReadAuthenticationSettings(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := insertBootstrapAdmin(db, "sqlite", "hash", settings.ChangeAtFirstSignIn); err != nil {
-		t.Fatal(err)
+	if asked, err := insertBootstrapAdmin(db, "sqlite", "hash"); err != nil || !asked {
+		t.Fatalf("asked = %t, %v", asked, err)
 	}
 	var mustChange bool
 	if err := db.QueryRow(`SELECT must_change_password FROM users WHERE email = ? AND role = 'admin'`, bootstrapAdminEmail).Scan(&mustChange); err != nil || !mustChange {
