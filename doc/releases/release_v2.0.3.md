@@ -102,6 +102,10 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 ## Impacted files
 
 - `internal/auth/forwarded_lines_test.go`
+- `internal/routes/own_password_reset_test.go`
+- `internal/store/migrate_out.go`
+- `internal/store/password_history_rule_test.go`
+- `internal/store/api_token_limit_test.go`
 - `internal/store/migrations_atomic_test.go`
 - `doc/releases/release_v2.0.3.md`
 - `doc/README.md`
