@@ -20,7 +20,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | `id`         | integer (PK)  | Auto-incremented row id.                          |
 | `user_email` | varchar(255)  | Actor email (nullable; empty for system/node actions). |
 | `action`     | varchar(128)  | Action type: `create`, `update`, `delete`, `login`, `trash`, `restore`, `revert`, `run`, `preenroll`, `error_group.<status>`, … |
-| `target`     | varchar(255)  | Object type the action applies to (`user`, `module`, `configuration_model`, `agent`, `scheduler_config`, `saml_config`, `error_groups`, `scheduler_task`). |
+| `target`     | varchar(255)  | Object type the action applies to (`user`, `module`, `configuration_model`, `agent`, `scheduler_config`, `saml_config`, `authentication_settings`, `error_groups`, `scheduler_task`). |
 | `details`    | text          | Human-readable description of the event.          |
 | `before_value` | text        | Previous value of the changed field (nullable).   |
 | `after_value`  | text        | New value of the changed field (nullable).        |
@@ -67,6 +67,8 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Module deletion                                    | `delete`                               | `module`             |
 | User create / update / delete                      | `create` / `update` / `delete`         | `user`               |
 | User password change                               | `update`                               | `user`               |
+| Own password not changed, the current one is wrong (2.0.3) | `password.refused`             | `user`               |
+| Rule for the passwords changed (admin, one entry for each, 2.0.3) | `settings.update`       | `authentication_settings` |
 | Agent pre-enrollment (admin, with tags)             | `preenroll`                            | `agent`              |
 | Agent tag set (single or bulk)                      | `tag.set`                              | `agent`              |
 | Agent tag delete (single value or all)              | `tag.delete`                           | `agent`              |

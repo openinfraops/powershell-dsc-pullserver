@@ -111,7 +111,7 @@ func TestPasswordChangeEndsOtherSessions(t *testing.T) {
 	change := func(email string) {
 		t.Helper()
 		path := fmt.Sprintf("/api/v1/users/%d/password", l.userID(email))
-		if w := l.do(http.MethodPost, path, `{"new_password":"other"}`, mine); w.Code != http.StatusNoContent {
+		if w := l.do(http.MethodPost, path, `{"new_password":"another-long-one"}`, mine); w.Code != http.StatusNoContent {
 			t.Fatalf("change password of %s: status %d", email, w.Code)
 		}
 	}

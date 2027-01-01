@@ -6,6 +6,9 @@ $(function() {
         return;
     }
     $('#userId').val(userId);
+    $.get('/api/v1/my', function(me) {
+        if (me && me.password_rules) $('#passwordRules').text('It needs: ' + me.password_rules.join('; ') + '.');
+    });
     $('#passwordForm').on('submit', function(e) {
         e.preventDefault();
         var pwd = $('#newPassword').val();
@@ -25,8 +28,8 @@ $(function() {
                 $('#newPassword').val('');
                 $('#confirmPassword').val('');
             },
-            error: function() {
-                $('#passwordMsg').text('Error changing password.').addClass('text-danger').removeClass('text-success');
+            error: function(xhr) {
+                $('#passwordMsg').text(xhr.responseText || 'Error changing password.').addClass('text-danger').removeClass('text-success');
             }
         });
     });

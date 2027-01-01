@@ -96,6 +96,7 @@ func (c *webRouteCtx) registerCoreRoutes() {
 	mux.Handle("GET /metrics", api.MetricsHandler(c.dbConn))
 	mux.Handle("GET /api/v1/about", c.jwtAuthMiddleware(http.HandlerFunc(api.AboutAPIHandler(c.dbConn))))
 	mux.Handle("GET /api/v1/my", c.jwtAuthMiddleware(http.HandlerFunc(api.MyUserInfoHandler(c.dbConn))))
+	mux.Handle("POST /api/v1/my/password", c.jwtAuthMiddleware(c.consoleOnly(api.ChangeOwnPasswordHandler(c.dbConn))))
 	mux.Handle("/web/profile", web.WebJWTAuthMiddleware(c.dbConn, http.HandlerFunc(web.ProfileHandler)))
 }
 
@@ -123,6 +124,8 @@ func (c *webRouteCtx) registerSettingsRoutes() {
 	mux := c.mux
 	mux.Handle("GET /api/v1/scheduler/config", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerConfigAPIHandler(c.dbConn))))
 	mux.Handle("PUT /api/v1/scheduler/config", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerConfigAPIHandler(c.dbConn))))
+	mux.Handle("GET /api/v1/authentication/settings", c.jwtAuthMiddleware(c.adminOnly(api.AuthenticationSettingsHandler(c.dbConn))))
+	mux.Handle("PUT /api/v1/authentication/settings", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.AuthenticationSettingsHandler(c.dbConn)))))
 	mux.Handle("GET /api/v1/dsc/settings", c.jwtAuthMiddleware(c.adminOnly(api.DscSettingsAPIHandler(c.dbConn))))
 	mux.Handle("PUT /api/v1/dsc/settings", c.jwtAuthMiddleware(c.adminOnly(api.DscSettingsAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/dsc/settings/persistent-rule/apply", c.jwtAuthMiddleware(c.adminOnly(api.PersistentRuleApplyHandler(c.dbConn))))

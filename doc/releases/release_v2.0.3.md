@@ -7,8 +7,18 @@ This version follows 2.0.2.
 ## API changes
 
 - **Breaking** (#144). `DELETE /api/v1/modules/delete` and `DELETE /api/v1/configuration_models` answer `404` when the `id` does not exist. They answered `500`. A script that looks for the `500` must look for the `404`.
+- **Breaking** (#74). `POST /api/v1/users` and `POST /api/v1/users/{id}/password` answer `400` for a password that does not meet the rules: 12 characters by default, without the names or the e-mail of the user. A script that creates accounts with a short password must change it. The second route also answers `404` for an unknown account and `409` for an account that signs in with SAML: it answered `204`.
+- New: `POST /api/v1/my/password`, `GET` and `PUT /api/v1/authentication/settings`. `GET /api/v1/my` returns `source` and `password_rules` (#74).
 
 ## Changes
+
+### Passwords: change your own, and rules that you choose
+
+A local user can change their own password on the profile page, after giving the current one. Until now, only an administrator could do it, and then knew the password (#74).
+
+An administrator chooses the rules for the passwords in Administration > Authentication: the minimum length (12 by default), the kinds of characters (off by default), and the refusal of the name or the e-mail of the user (on by default). They apply when a password is set. **The current passwords keep working after the update.** A password that is too long, more than 72 bytes, now gets an explanation instead of an error `500`.
+
+See [Authentication](../webui/authentication.md#passwords-of-the-local-accounts). Migration `0013_v2_0_3_authentication` adds the rules.
 
 ### Deleting a module or a configuration that does not exist
 
@@ -51,3 +61,27 @@ An unknown name gives an error. The module is now in version 1.0.2: install it a
 - `powershell/DSCPullServer/DSCPullServer.psm1`
 - `powershell/DSCPullServer/DSCPullServer.psd1`
 - `internal/api/powershell_module_commands_test.go`
+- `build/version.json`
+- `cmd/go-dsc-pull/bootstrap_admin.go`
+- `doc/DatabaseSchema.md`
+- `doc/dscpull/rollout.md`
+- `doc/webui/authentication.md`
+- `doc/webui/permissions.md`
+- `doc/webui/storage.md`
+- `frontend-tests/passwords.test.js`
+- `internal/api/password_api.go`
+- `internal/api/password_api_test.go`
+- `internal/assets/templates/profile.tmpl`
+- `internal/assets/templates/saml_config.tmpl`
+- `internal/assets/templates/user_password.tmpl`
+- `internal/assets/web/own_password.js`
+- `internal/assets/web/password_policy.js`
+- `internal/assets/web/user_edit.js`
+- `internal/assets/web/user_password.js`
+- `internal/assets/web/users.js`
+- `internal/routes/web_routes.go`
+- `internal/store/migrations/0013_v2_0_3_authentication.sqlite.sql`
+- `internal/store/migrations/0013_v2_0_3_authentication.mssql.sql`
+- `internal/store/migrations_runner.go`
+- `internal/store/password_policy.go`
+- `internal/store/user_session.go`

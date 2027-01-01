@@ -73,6 +73,7 @@ func migrationList() []Migration {
 		{Version: 10, Name: "v2_0_1_console_release"},
 		{Version: 11, Name: "v2_0_2_reencrypted_version"},
 		{Version: 12, Name: "v2_0_2_reenroll_trashed"},
+		{Version: 13, Name: "v2_0_3_authentication"},
 	}
 }
 

@@ -97,6 +97,25 @@ func SetUserPassword(db *sql.DB, userID, passwordHash, keepSession string) error
 	})
 }
 
+// ChangeOwnPassword is SetUserPassword for a user who gave the current password, whose hash
+// is oldHash. It changes nothing and returns ErrAccountChanged when the account has another
+// password since, or is not active any more.
+func ChangeOwnPassword(db *sql.DB, userID int64, oldHash, newHash, keepSession string) error {
+	return inTx(db, func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ? AND is_active = 1`, newHash, userID, oldHash)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n != 1 {
+			return ErrAccountChanged
+		}
+		_, err = tx.Exec(`DELETE FROM user_sessions WHERE user_id = ? AND id <> ?`, userID, keepSession)
+		return err
+	})
+}
+
 // ErrLastAdmin refuses a change that would leave the console without any active
 // administrator: nobody could sign in to repair it.
 var ErrLastAdmin = errors.New("this is the last active administrator: give the role to another active account first")

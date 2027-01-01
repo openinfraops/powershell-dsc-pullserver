@@ -41,6 +41,19 @@ Index (MSSQL): `idx_users_saml_federation` (unique, filtered on non-NULL) on
 federated identity, never to a mutable e-mail. Local users (both NULL) are
 unaffected.
 
+### `authentication_settings`
+**v2.0.3.** The rules for the passwords of the local accounts, one row (`id` = 1, migration `0013`). They apply when a password is set.
+
+| Column | Type | Description |
+|---|---|---|
+| id | INTEGER | PK, always 1 |
+| password_min_length | INTEGER | Minimum number of characters, 8 to 30 (default 12) |
+| password_require_upper | BOOLEAN | An upper case letter is needed (default 0) |
+| password_require_lower | BOOLEAN | A lower case letter is needed (default 0) |
+| password_require_digit | BOOLEAN | A digit is needed (default 0) |
+| password_require_special | BOOLEAN | A character that is neither a letter nor a digit is needed (default 0) |
+| password_refuse_personal | BOOLEAN | The password must not contain the names or the e-mail of the user (default 1) |
+
 ### `user_api_tokens`
 API tokens used for programmatic access (stored as a hash, not plaintext).
 

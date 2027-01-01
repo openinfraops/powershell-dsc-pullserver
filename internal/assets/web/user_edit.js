@@ -30,11 +30,7 @@ $(function() {
         $('#lastLogonDate').val(u.last_logon_date || '');
         $role.val(u.role);
         // Hide the password change if source != local
-        if (u.source && u.source.toLowerCase() !== 'local') {
-            $('#changePasswordSection').hide();
-        } else {
-            $('#changePasswordSection').show();
-        }
+        $('#changePasswordLink').toggle(!u.source || u.source.toLowerCase() === 'local');
     });
     // Save
     $('#editUserForm').on('submit', function(e) {

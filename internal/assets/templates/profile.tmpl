@@ -8,6 +8,28 @@
                 <p><b>Name :</b> <span id="profileName"></span></p>
             </div>
         </div>
+        <div class="card mb-4" id="ownPasswordCard" style="display:none;">
+            <div class="card-header"><b>Change my password</b></div>
+            <div class="card-body">
+                <form id="ownPasswordForm">
+                    <div class="form-group">
+                        <label for="currentPassword">Current password</label>
+                        <input type="password" class="form-control" id="currentPassword" autocomplete="current-password" required />
+                    </div>
+                    <div class="form-group">
+                        <label for="ownNewPassword">New password</label>
+                        <input type="password" class="form-control" id="ownNewPassword" autocomplete="new-password" required aria-describedby="ownPasswordRules" />
+                        <small id="ownPasswordRules" class="form-text text-muted"></small>
+                    </div>
+                    <div class="form-group">
+                        <label for="ownConfirmPassword">Confirm the new password</label>
+                        <input type="password" class="form-control" id="ownConfirmPassword" autocomplete="new-password" required />
+                    </div>
+                    <button type="submit" class="btn btn-primary">Change my password</button>
+                    <div id="ownPasswordMsg" class="mt-2" role="status"></div>
+                </form>
+            </div>
+        </div>
         <div class="card">
             <div class="card-header">
                 <b>Tokens API</b>
@@ -54,5 +76,6 @@
     </div>
   </div>
 </div>
+<script src="{{asset "/web/own_password.js"}}"></script>
 <script src="{{asset "/web/profile.js"}}"></script>
 {{end}}

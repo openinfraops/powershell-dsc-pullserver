@@ -12,6 +12,42 @@
 <section class="content">
   <div class="container-fluid">
     <div class="card">
+      <div class="card-header"><b>Passwords of the local accounts</b></div>
+      <div class="card-body">
+        <p class="text-muted">These rules apply when a password is set. The current passwords keep working. The accounts that sign in with SAML are not concerned.</p>
+        <form id="password-policy-form">
+          <div class="form-group">
+            <label for="password_min_length">Minimum length (8 to 30)</label>
+            <input type="number" class="form-control" id="password_min_length" name="password_min_length" min="8" max="30" required aria-describedby="password_min_length_help">
+            <small id="password_min_length_help" class="form-text text-muted">A long password protects more than the rules on characters below.</small>
+          </div>
+          <div class="form-group form-check">
+            <input type="checkbox" class="form-check-input" id="password_require_upper" name="password_require_upper">
+            <label class="form-check-label" for="password_require_upper">Require an upper case letter</label>
+          </div>
+          <div class="form-group form-check">
+            <input type="checkbox" class="form-check-input" id="password_require_lower" name="password_require_lower">
+            <label class="form-check-label" for="password_require_lower">Require a lower case letter</label>
+          </div>
+          <div class="form-group form-check">
+            <input type="checkbox" class="form-check-input" id="password_require_digit" name="password_require_digit">
+            <label class="form-check-label" for="password_require_digit">Require a digit</label>
+          </div>
+          <div class="form-group form-check">
+            <input type="checkbox" class="form-check-input" id="password_require_special" name="password_require_special">
+            <label class="form-check-label" for="password_require_special">Require a special character</label>
+          </div>
+          <div class="form-group form-check">
+            <input type="checkbox" class="form-check-input" id="password_refuse_personal" name="password_refuse_personal">
+            <label class="form-check-label" for="password_refuse_personal">Refuse a password that contains the name or the e-mail of the user</label>
+          </div>
+          <button type="submit" class="btn btn-primary" id="password-policy-save" disabled>Save</button>
+          <span id="password-policy-status" class="ml-3" role="status"></span>
+        </form>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header"><b>SAML</b></div>
       <div class="card-body">
         <!-- SEC4/F15 (R12): shown while saml_allow_mutable_nameid is on (the
              operator's escape hatch for mutable NameID formats). -->
@@ -122,5 +158,6 @@
     </div>
   </div>
 </section>
+<script src="{{asset "/web/password_policy.js"}}"></script>
 <script src="{{asset "/web/saml_config.js"}}"></script>
 {{end}}

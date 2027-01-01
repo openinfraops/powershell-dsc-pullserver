@@ -235,8 +235,8 @@ func TestMSSQL_TokenSHA256SchemaFreshAndMigration(t *testing.T) {
 	if err := legacy.QueryRow(`SELECT db_version FROM dsc_infra_info WHERE id = 1`).Scan(&dbVersion); err != nil {
 		t.Fatalf("read db_version: %v", err)
 	}
-	if dbVersion != "2.0.2" {
-		t.Fatalf("db_version = %q, want 2.0.2", dbVersion)
+	if dbVersion != "2.0.3" {
+		t.Fatalf("db_version = %q, want 2.0.3", dbVersion)
 	}
 }
 
@@ -266,8 +266,8 @@ func TestMSSQL_0001_0002MigrationsAndAgentIDUniqueIndex(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("rows: %v", err)
 	}
-	if len(versions) != 12 || versions[0] != 1 || versions[1] != 2 || versions[2] != 3 || versions[3] != 4 || versions[4] != 5 || versions[5] != 6 || versions[6] != 7 || versions[7] != 8 || versions[8] != 9 || versions[9] != 10 || versions[10] != 11 || versions[11] != 12 {
-		t.Fatalf("schema_migrations versions = %v, want [1 2 3 4 5 6 7 8 9 10 11 12]", versions)
+	if len(versions) != 13 || versions[0] != 1 || versions[1] != 2 || versions[2] != 3 || versions[3] != 4 || versions[4] != 5 || versions[5] != 6 || versions[6] != 7 || versions[7] != 8 || versions[8] != 9 || versions[9] != 10 || versions[10] != 11 || versions[11] != 12 || versions[12] != 13 {
+		t.Fatalf("schema_migrations versions = %v, want [1 2 3 4 5 6 7 8 9 10 11 12 13]", versions)
 	}
 
 	// The unique index must exist.
@@ -604,9 +604,9 @@ func TestMSSQL_MigrateOutMatchesNormal(t *testing.T) {
 		t.Fatalf("BuildMigrationScript: %v", err)
 	}
 	// A legacy DB is stamped at the baseline (v1) and has v2 (2.0.0), v3
-	// (rc3), v4 (rc4), v5 (rc5) and v6 to v10 (2.0.1) and v11, v12 (2.0.2) pending.
-	if len(script.Migrations) != 11 || script.Migrations[0].Version != 2 || script.Migrations[1].Version != 3 || script.Migrations[2].Version != 4 || script.Migrations[3].Version != 5 || script.Migrations[4].Version != 6 || script.Migrations[5].Version != 7 || script.Migrations[6].Version != 8 || script.Migrations[7].Version != 9 || script.Migrations[8].Version != 10 || script.Migrations[9].Version != 11 || script.Migrations[10].Version != 12 {
-		t.Fatalf("expected migrations 0002 to 0012 to be pending for a legacy DB, got %+v", script.Migrations)
+	// (rc3), v4 (rc4), v5 (rc5) and v6 to v10 (2.0.1) and v11, v12 (2.0.2) and v13 (2.0.3) pending.
+	if len(script.Migrations) != 12 || script.Migrations[0].Version != 2 || script.Migrations[1].Version != 3 || script.Migrations[2].Version != 4 || script.Migrations[3].Version != 5 || script.Migrations[4].Version != 6 || script.Migrations[5].Version != 7 || script.Migrations[6].Version != 8 || script.Migrations[7].Version != 9 || script.Migrations[8].Version != 10 || script.Migrations[9].Version != 11 || script.Migrations[10].Version != 12 || script.Migrations[11].Version != 13 {
+		t.Fatalf("expected migrations 0002 to 0013 to be pending for a legacy DB, got %+v", script.Migrations)
 	}
 	// The migration's own SQL relies on a single transaction spanning its GO
 	// batches (an ALTER in an earlier batch is visible to an UPDATE in a later
@@ -675,8 +675,8 @@ func TestMSSQL_UpgradeSchemaEqualsFresh(t *testing.T) {
 	if err := upgraded.QueryRow(`SELECT db_version FROM dsc_infra_info WHERE id = 1`).Scan(&dbVersion); err != nil {
 		t.Fatalf("read db_version: %v", err)
 	}
-	if dbVersion != "2.0.2" {
-		t.Fatalf("db_version = %q, want 2.0.2", dbVersion)
+	if dbVersion != "2.0.3" {
+		t.Fatalf("db_version = %q, want 2.0.3", dbVersion)
 	}
 }
 

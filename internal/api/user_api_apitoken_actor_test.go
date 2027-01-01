@@ -37,8 +37,11 @@ func newUserActorTestDB(t *testing.T) *sql.DB {
 			last_name TEXT,
 			role TEXT,
 			is_active BOOLEAN DEFAULT 1,
-			last_logon_date TIMESTAMP
+			last_logon_date TIMESTAMP,
+			source TEXT
 		)`,
+		`CREATE TABLE authentication_settings (id INTEGER, password_min_length INTEGER, password_require_upper INTEGER, password_require_lower INTEGER, password_require_digit INTEGER, password_require_special INTEGER, password_refuse_personal INTEGER)`,
+		`INSERT INTO authentication_settings VALUES (1, 12, 0, 0, 0, 0, 1)`,
 		`CREATE TABLE audit (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_email TEXT,
