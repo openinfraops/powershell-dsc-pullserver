@@ -17,22 +17,55 @@ import (
 // value: value of the property.
 // mofFile: content of the MOF file (BLOB).
 // uploadDate: upload date.
-func CreateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) error {
+//
+// The current version, if any, becomes an old one in the same transaction: a failure leaves it
+// in place, and uploads at the same moment leave one current version. It returns false, and
+// changes nothing, when the MOF is the one of the current version.
+func CreateConfigurationModel(db *sql.DB, cm *schema.ConfigurationModel) (bool, error) {
 	tx, err := db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	// Bump the global configuration revision so the rollout gate pull path can
 	// detect (at O(1) cost) that a persisted gate decision predates this publish
-	// (R10). It commits atomically with the insert.
+	// (R10). It commits atomically with the insert. It comes first: two uploads of
+	// the same configuration then run one after the other.
 	if _, err := bumpConfigRevisionTx(tx); err != nil {
-		return err
+		return false, err
 	}
-	if _, err := tx.Exec(`INSERT INTO configuration_model (name, uploaded_by, mof_file, mof_sha256, original_name) VALUES (?, ?, ?, ?, ?)`, cm.Name, cm.UploadedBy, cm.MofFile, MofSHA256(cm.MofFile), cm.OriginalName); err != nil {
-		return err
+	var currentID int64
+	var currentMof []byte
+	first := firstRow(`id, mof_file FROM configuration_model WHERE name = ? ORDER BY upload_date DESC, id DESC`)
+	found, err := QueryOptional(tx.QueryRow(first, cm.Name), &currentID, &currentMof)
+	if err != nil {
+		return false, err
 	}
-	return tx.Commit()
+	var previousID interface{}
+	if found {
+		if bytes.Equal(currentMof, cm.MofFile) {
+			return false, nil
+		}
+		// By name and not by id: before 2.0.3, uploads at the same moment could leave several
+		// current versions.
+		versionName := cm.Name + "-" + time.Now().UTC().Format("20060102_150405.000")
+		if _, err := tx.Exec(`UPDATE configuration_model SET name = ? WHERE name = ?`, versionName, cm.Name); err != nil {
+			return false, err
+		}
+		previousID = currentID
+	}
+	if _, err := tx.Exec(`INSERT INTO configuration_model (name, uploaded_by, mof_file, mof_sha256, original_name, previous_id) VALUES (?, ?, ?, ?, ?, ?)`, cm.Name, cm.UploadedBy, cm.MofFile, MofSHA256(cm.MofFile), cm.OriginalName, previousID); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// firstRow returns a SELECT that gives one row, for the configured driver.
+func firstRow(query string) string {
+	if IsMSSQL(currentDBDriver()) {
+		return "SELECT TOP 1 " + query
+	}
+	return "SELECT " + query + " LIMIT 1"
 }
 
 func GetConfigurationModel(db *sql.DB, id int64) (*schema.ConfigurationModel, error) {

@@ -51,7 +51,7 @@ func TestEveryWritePathSetsMofSHA256(t *testing.T) {
 
 	// 1. API upload path -> CreateConfigurationModel.
 	cm := &schema.ConfigurationModel{Name: name, UploadedBy: "admin", OriginalName: &name, MofFile: []byte("v1")}
-	if err := CreateConfigurationModel(db, cm); err != nil {
+	if _, err := CreateConfigurationModel(db, cm); err != nil {
 		t.Fatalf("CreateConfigurationModel: %v", err)
 	}
 	loadConfigID(t, db, name, &cm.ID)
@@ -80,7 +80,7 @@ func TestUpdateConfigurationModelRewritesHash(t *testing.T) {
 	db := setupRolloutDB(t)
 	name := "cfg"
 	cm := &schema.ConfigurationModel{Name: name, UploadedBy: "admin", OriginalName: &name, MofFile: []byte("old")}
-	if err := CreateConfigurationModel(db, cm); err != nil {
+	if _, err := CreateConfigurationModel(db, cm); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	loadConfigID(t, db, name, &cm.ID)

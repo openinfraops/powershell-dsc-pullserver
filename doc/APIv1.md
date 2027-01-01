@@ -834,6 +834,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ### POST `/api/v1/configuration_models`
 - Create a configuration model (admin only). Multipart form, with the MOF in the field `mof_file`. `201` when a version is created, `200` when the MOF is the same as the current one.
 - Returns `400` when the file is empty or is not a compiled configuration (it must contain `OMI_ConfigurationDocument`). UTF-8 and UTF-16 are both accepted. Nothing is changed.
+- The new version replaces the current one in one step (2.0.3): with a `500`, the current version stays. Uploads of the same configuration at the same moment leave one current version.
 
 ### GET `/api/v1/configuration_models`
 - List all models. Each model object includes `mof_sha256` (2.0.0-rc3), the uppercase SHA-256 of the stored MOF, computed once at publication so the rollout gate and `GetDscAction` do not re-read and re-hash the blob on every evaluation/node poll.
