@@ -264,7 +264,9 @@ func ClientIP(r *http.Request, trustedProxies []string) string {
 // headers when the direct peer is a trusted proxy. It returns "" when no
 // trusted value can be determined.
 func resolveForwardedClient(r *http.Request, trusted []string) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+	// A proxy can add its own line instead of completing the one of the client: all the lines
+	// are one list, in their order (RFC 9110, 5.3).
+	if xff := strings.TrimSpace(strings.Join(r.Header.Values("X-Forwarded-For"), ",")); xff != "" {
 		parts := strings.Split(xff, ",")
 		// Walk the chain from the RIGHT (closest trusted proxy first) toward the
 		// leftmost (nearest the actual client). Each appended entry is the
