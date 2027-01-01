@@ -13,11 +13,19 @@ import (
 // without an end, not even the one of a service account (#75).
 const HighestAPITokenMaxDays = 365
 
-// The days before the end from which a token is announced: a first time, then as urgent.
-const (
-	APITokenWarningDays = 30
-	APITokenUrgentDays  = 7
-)
+// apiTokenDelays returns how long before its end a token is announced, a first time then as
+// urgent: 30 and 7 days, or less for a short token, a third and a tenth of its lifetime. Its
+// owner chose a short life, so it must not be announced at its creation. token_notice.js has
+// the same rule.
+func apiTokenDelays(t OpenAPIToken) (soon, urgent time.Duration) {
+	const day = 24 * time.Hour
+	soon, urgent = 30*day, 7*day
+	if created, ok := parseDBTimeString(t.CreatedAt); ok {
+		lifetime := t.ExpiresAt.Sub(created)
+		soon, urgent = min(soon, lifetime/3), min(urgent, lifetime/10)
+	}
+	return soon, urgent
+}
 
 // apiTokenUsePeriod limits the writes: the last use of a token is stored once per period, and
 // not at each request.
@@ -123,6 +131,7 @@ func ListOpenAPITokens(db *sql.DB) ([]OpenAPIToken, error) {
 type APITokenCounts struct {
 	Active         int
 	ExpiringSoon   int
+	ExpiringUrgent int // also in ExpiringSoon
 	ExpiredInUse   int
 	NextExpiryDays int // full days left of the first active token to end, 0 without any
 }
@@ -141,7 +150,11 @@ func CountAPITokens(tokens []OpenAPIToken, now time.Time) (c APITokenCounts) {
 			c.NextExpiryDays = days
 		}
 		c.Active++
-		if days < APITokenWarningDays {
+		soon, urgent := apiTokenDelays(t)
+		if left := t.ExpiresAt.Sub(now); left < urgent {
+			c.ExpiringSoon++
+			c.ExpiringUrgent++
+		} else if left < soon {
 			c.ExpiringSoon++
 		}
 	}
@@ -176,20 +189,21 @@ func NotifyAPITokens(db *sql.DB, driver string) (string, error) {
 		sent++
 	}
 	c := CountAPITokens(tokens, now)
-	return fmt.Sprintf("%d active token(s), %d end(s) within %d days, %d expired and still used, %d new notification(s)",
-		c.Active, c.ExpiringSoon, APITokenWarningDays, c.ExpiredInUse, sent), nil
+	return fmt.Sprintf("%d active token(s), %d end(s) soon, %d expired and still used, %d new notification(s)",
+		c.Active, c.ExpiringSoon, c.ExpiredInUse, sent), nil
 }
 
 func apiTokenNotice(t OpenAPIToken, now time.Time) (action, severity, text string) {
 	end := t.ExpiresAt.Format("2006-01-02")
-	switch days := t.DaysLeft(now); {
+	soon, urgent := apiTokenDelays(t)
+	switch left := t.ExpiresAt.Sub(now); {
 	case t.StillUsed(now):
 		return "api_token.expired_in_use", "high", "ended on " + end + " and is still used: create another one where it is needed"
 	case t.Expired:
 		return "", "", ""
-	case days < APITokenUrgentDays:
-		return "api_token.expires_now", "high", fmt.Sprintf("ends on %s, in less than %d days: create another one, then revoke it", end, APITokenUrgentDays)
-	case days < APITokenWarningDays:
+	case left < urgent:
+		return "api_token.expires_now", "high", "ends very soon, on " + end + ": create another one now, then revoke it"
+	case left < soon:
 		return "api_token.expires_soon", "medium", "ends on " + end + ": create another one, then revoke it"
 	}
 	return "", "", ""

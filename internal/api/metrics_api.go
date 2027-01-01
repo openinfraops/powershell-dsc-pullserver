@@ -368,7 +368,8 @@ func writeAPITokenMetrics(b *strings.Builder, c store.APITokenCounts) {
 		value      int
 	}{
 		{"dsc_api_tokens_active", "API tokens that are neither expired nor revoked.", c.Active},
-		{"dsc_api_tokens_expiring_soon", "Active API tokens that end within 30 days.", c.ExpiringSoon},
+		{"dsc_api_tokens_expiring_soon", "Active API tokens that end within 30 days, or within a third of their lifetime when it is shorter.", c.ExpiringSoon},
+		{"dsc_api_tokens_expiring_urgent", "Active API tokens that end within 7 days, or within a tenth of their lifetime when it is shorter.", c.ExpiringUrgent},
 		{"dsc_api_tokens_expired_in_use", "Expired API tokens that were still presented in the last 24 hours.", c.ExpiredInUse},
 		{"dsc_api_tokens_next_expiry_days", "Full days left of the first active API token to end, 0 without an active token.", c.NextExpiryDays},
 	} {

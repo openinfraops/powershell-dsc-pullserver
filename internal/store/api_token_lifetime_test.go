@@ -95,6 +95,8 @@ func checkTokenLifetime(t *testing.T, db *sql.DB, driver string) {
 	add(off, "disabled", 3*day)
 	mustExec(t, db, `INSERT INTO user_api_tokens (user_id, token_sha256, label, is_active, created_at) VALUES (?, ?, 'no end', 1, ?)`, uid, sha256Hex("no end"), NowValue(driver))
 
+	// Created long ago, so with the delays of 30 and 7 days.
+	mustExec(t, db, `UPDATE user_api_tokens SET created_at = ?`, timeValue(driver, now.Add(-165*day)))
 	for _, label := range []string{"far", "month", "week"} {
 		if id, err := CheckAPIToken(db, label); err != nil || id != uid {
 			t.Errorf("%s: %d, %v", label, id, err)
@@ -121,7 +123,7 @@ func checkTokenLifetime(t *testing.T, db *sql.DB, driver string) {
 		t.Errorf("order = %s", got)
 	}
 	// "past" and "no end" were both presented above. Nothing used the two others after their end.
-	want := APITokenCounts{Active: 3, ExpiringSoon: 2, ExpiredInUse: 2, NextExpiryDays: 6}
+	want := APITokenCounts{Active: 3, ExpiringSoon: 2, ExpiringUrgent: 1, ExpiredInUse: 2, NextExpiryDays: 6}
 	if got := CountAPITokens(tokens, now); got != want {
 		t.Errorf("counts = %+v, want %+v", got, want)
 	}
@@ -135,8 +137,35 @@ func checkTokenLifetime(t *testing.T, db *sql.DB, driver string) {
 			t.Errorf("token %d after the 3 active ones: %v", i+1, err)
 		}
 	}
+	checkShortTokens(t)
 	checkLastUse(t, db, driver)
 	checkTokenNotices(t, db, driver)
+}
+
+// A short token is not announced at its creation: the delays follow its lifetime.
+func checkShortTokens(t *testing.T) {
+	t.Helper()
+	now := time.Now().UTC()
+	for _, c := range []struct {
+		lifetime, left float64 // days
+		want           string
+	}{
+		{365, 30.5, ""}, {365, 29.5, "medium"}, {365, 7.5, "medium"}, {365, 6.5, "high"},
+		{90, 30.5, ""}, {90, 29.5, "medium"}, {90, 6.5, "high"},
+		{30, 29.9, ""}, {30, 10.1, ""}, {30, 9.9, "medium"}, {30, 3.1, "medium"}, {30, 2.9, "high"},
+		{5, 4.9, ""}, {5, 1.5, "medium"}, {5, 0.4, "high"},
+	} {
+		days := func(n float64) time.Duration { return time.Duration(n * 24 * float64(time.Hour)) }
+		end := now.Add(days(c.left))
+		tok := OpenAPIToken{ExpiresAt: end, CreatedAt: end.Add(-days(c.lifetime)).Format(time.RFC3339)}
+		if _, severity, _ := apiTokenNotice(tok, now); severity != c.want {
+			t.Errorf("%v days left of %v: %q, want %q", c.left, c.lifetime, severity, c.want)
+		}
+		n := CountAPITokens([]OpenAPIToken{tok}, now)
+		if (n.ExpiringSoon == 1) != (c.want != "") || (n.ExpiringUrgent == 1) != (c.want == "high") {
+			t.Errorf("%v days left of %v: counts = %+v", c.left, c.lifetime, n)
+		}
+	}
 }
 
 // The last use is written once per hour, not at each request.

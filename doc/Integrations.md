@@ -169,7 +169,8 @@ These lines are always there. Without a certificate, for example when SAML is di
 | Item (Zabbix key) | Prometheus metric | Description |
 | --- | --- | --- |
 | `dsc.metrics.api_tokens_active` | `dsc_api_tokens_active` | Tokens that are neither expired nor revoked |
-| `dsc.metrics.api_tokens_expiring_soon` | `dsc_api_tokens_expiring_soon` | Active tokens that end within 30 days |
+| `dsc.metrics.api_tokens_expiring_soon` | `dsc_api_tokens_expiring_soon` | Active tokens that end within 30 days, or in the last third of a shorter lifetime |
+| `dsc.metrics.api_tokens_expiring_urgent` | `dsc_api_tokens_expiring_urgent` | The ones that end within 7 days, or in the last tenth of a shorter lifetime. Also counted above |
 | `dsc.metrics.api_tokens_expired_in_use` | `dsc_api_tokens_expired_in_use` | Expired tokens that were still presented in the last 24 hours |
 | `dsc.metrics.api_tokens_next_expiry_days` | `dsc_api_tokens_next_expiry_days` | Full days left of the first active token to end, `0` without an active token |
 
@@ -219,7 +220,7 @@ The template ships triggers for console health, nodes stuck in a reboot loop, ex
 - `HIGH - DSC server does not answer` — fires when `/health` gave nothing for 5m: the server is stopped or cannot be reached. The other triggers have no data then.
 - `WARNING - DSC metrics not received` — fires when `/health` has answered for about 8m but `/metrics` gave nothing for 15m: check the token. The triggers on the metrics, SAML included, are silent then.
 - `WARNING - DSC API data not received` — fires when `/health` has answered for about 8m but the API gave nothing for 15m: `{$TOKEN_API}` is expired or revoked (2.0.3).
-- `WARNING - DSC API token ends within 30 days`, then `HIGH - DSC API token ends within 7 days` — for the first token to end, whoever owns it (2.0.3).
+- `WARNING - DSC API token ends soon`, from 30 days before the end, then `HIGH - DSC API token ends very soon`, from 7 days — for any token, whoever owns it, and later for a short one (2.0.3).
 - `HIGH - DSC expired API token still used` — a script or a tool still sends an expired token, and gets `401` (2.0.3).
 - `WARNING - DSC SAML sign-in closed` — fires when SAML is enabled but closed in the last three readings of `/metrics`, about 15m. The local accounts still work.
 - `WARNING - DSC SAML IdP certificate expiring` — fires from 30 days before the end, and `HIGH - DSC SAML IdP certificate expired or expiring in 7 days` from 7 days before.

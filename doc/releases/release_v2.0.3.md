@@ -45,7 +45,7 @@ See [Authentication](../webui/authentication.md#passwords-of-the-local-accounts)
 - The lifetime is chosen when the token is created. The administrators set the maximum in Administration > Authentication, from 1 to 365 days.
 - The profile page shows the end and the last use of each token. Administration > Users lists the tokens of all the accounts, the first to end first.
 - The owner and the administrators are warned after the sign-in, and the administrators also in the security notifications. The window of 2.0.1 that announced this change is gone.
-- `/metrics` has four new numbers, and the Zabbix template has alerts at 30 days, at 7 days, for an expired token that is still used, and when the API gives nothing. Import the template again.
+- `/metrics` has five new numbers, and the Zabbix template has alerts at 30 days, at 7 days (later for a token that was created for a short time), for an expired token that is still used, and when the API gives nothing. Import the template again.
 - The creation, the revocation and the deletion of a token are in the audit, never the token.
 - The last sign-in of an account that uses a token is now written once per hour, and no longer at each request.
 - The PowerShell module has a new command, `Test-DSCPullServerToken`, to check a token after a renewal.

@@ -229,7 +229,7 @@ func (l *tokenLab) numbers(t *testing.T) {
 	w := httptest.NewRecorder()
 	MetricsHandler(l.db).ServeHTTP(w, r)
 	// first, default and longest are active. late is expired, and was used.
-	for _, want := range []string{"dsc_api_tokens_active 3\n", "dsc_api_tokens_expiring_soon 0\n", "dsc_api_tokens_expired_in_use 1\n", "dsc_api_tokens_next_expiry_days 89\n", `reason="expired_api_token"`} {
+	for _, want := range []string{"dsc_api_tokens_active 3\n", "dsc_api_tokens_expiring_soon 0\n", "dsc_api_tokens_expiring_urgent 0\n", "dsc_api_tokens_expired_in_use 1\n", "dsc_api_tokens_next_expiry_days 89\n", `reason="expired_api_token"`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("missing %q", want)
 		}
@@ -261,12 +261,12 @@ func TestZabbixTemplate_APITokens(t *testing.T) {
 	r.Header.Set("Authorization", "Bearer x")
 	w := httptest.NewRecorder()
 	MetricsHandler(db).ServeHTTP(w, r)
-	for _, name := range []string{"active", "expiring_soon", "expired_in_use", "next_expiry_days"} {
+	for _, name := range []string{"active", "expiring_soon", "expiring_urgent", "expired_in_use", "next_expiry_days"} {
 		if !strings.Contains(string(data), "'dsc_api_tokens_"+name+"'") || !strings.Contains(w.Body.String(), "\ndsc_api_tokens_"+name+" 0\n") {
 			t.Errorf("dsc_api_tokens_%s is not in the template, or not on a server without a token", name)
 		}
 	}
-	for _, want := range []string{"dsc.metrics.api_tokens_next_expiry_days)<30", "dsc.metrics.api_tokens_next_expiry_days)<7", "nodata(/Template - DSC Console/dsc.console.scheduler.task_count,"} {
+	for _, want := range []string{"dsc.metrics.api_tokens_expiring_soon)>last(", "dsc.metrics.api_tokens_expiring_urgent)>0", "nodata(/Template - DSC Console/dsc.console.scheduler.task_count,"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("no trigger with %q", want)
 		}
