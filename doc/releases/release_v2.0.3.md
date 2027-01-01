@@ -85,3 +85,4 @@ An unknown name gives an error. The module is now in version 1.0.2: install it a
 - `internal/store/migrations_runner.go`
 - `internal/store/password_policy.go`
 - `internal/store/user_session.go`
+- `internal/api/scheduler_run_test.go`
