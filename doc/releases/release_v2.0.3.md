@@ -22,6 +22,10 @@ The console warns the owner and the administrators 30 days before the end, then 
 
 When a reverse proxy listed in `web_ui.trusted_proxies` adds its own `X-Forwarded-For` line, like HAProxy with `option forwardfor`, the server read the line of the client instead. A client could then choose its address: the limits on the failed sign-ins did not stop it, and the audit had a false address. All the lines are now read. This also concerns 2.0.2 and older versions: **update if you have such a proxy**. A server without `trusted_proxies`, or behind a proxy that completes the line, like nginx with `$proxy_add_x_forwarded_for`, is not concerned.
 
+## Security: the CSV export of the audit
+
+The name typed at a failed sign-in was written as it is in the CSV export of the audit. Somebody without an account could put a formula there, which a spreadsheet could run when an administrator opened the file. A cell that starts like a formula now gets a `'` before it, as in the exports of the nodes and of the reports. This also concerns 2.0.2 and older versions: **do not open an export of the audit made by them in a spreadsheet**. The JSON export does not change.
+
 ## API changes
 
 - **Breaking** (#144). `DELETE /api/v1/modules/delete` and `DELETE /api/v1/configuration_models` answer `404` when the `id` does not exist. They answered `500`. A script that looks for the `500` must look for the `404`.
@@ -112,6 +116,8 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 
 ## Impacted files
 
+- `internal/api/audit_list.go`
+- `internal/api/audit_export_cells_test.go`
 - `internal/api/user_create_active_test.go`
 - `internal/auth/forwarded_lines_test.go`
 - `internal/routes/own_password_reset_test.go`
