@@ -77,7 +77,7 @@ func checkUserSessions(t *testing.T, db *sql.DB) {
 	want("ended", first, false)
 	want("second", second, true)
 	third := open(later)
-	must(SetUserPassword(db, id, "y", third))
+	must(ChangePassword(db, PasswordChange{UserID: uid, NewHash: "y", KeepSession: third}))
 	want("other session after a password change", second, false)
 	want("kept session", third, true)
 	// A login checked against the former password, or on a disabled account.

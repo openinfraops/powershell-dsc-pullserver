@@ -365,6 +365,7 @@ func writeAuthMetrics(b *strings.Builder) {
 		auth.AuthRejectInactiveUser, auth.AuthRejectSamlRevoked, auth.AuthRejectMaxExceeded,
 		auth.AuthRejectAPIClient, auth.AuthRejectCrossOrigin,
 		auth.AuthRejectInvalidAPIToken, auth.AuthRejectSessionEnded, auth.AuthRejectUnavailable,
+		auth.AuthRejectPasswordChange,
 	}
 	writeMetricHeader(b, "auth_rejections_total", "Total authentication rejections by reason.", "counter")
 	for _, r := range reasons {

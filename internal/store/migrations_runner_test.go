@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -115,8 +116,8 @@ func TestMigrate_FreshInstallAppliesBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 13 {
-		t.Fatalf("expected 13 applied migrations (0001 to 0013), got %d", len(applied))
+	if len(applied) != len(migrationList()) {
+		t.Fatalf("expected every migration to be applied, got %d", len(applied))
 	}
 }
 
@@ -135,8 +136,8 @@ func TestMigrate_LegacyDatabaseStampsBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 13 {
-		t.Fatalf("expected the legacy DB to be stamped at version 1 and then apply 0002 to 0013, got %d rows", len(applied))
+	if len(applied) != len(migrationList()) {
+		t.Fatalf("expected the legacy DB to be stamped at version 1 and then apply every other migration, got %d rows", len(applied))
 	}
 	// The ensure-only column must still be present (the baseline was not re-run).
 	var one int
@@ -416,4 +417,23 @@ func TestEveryMigrationFileIsInTheList(t *testing.T) {
 	if len(files) != len(listed) {
 		t.Errorf("%d files, %d expected", len(files), len(listed))
 	}
+}
+
+// everyMigrationFrom tells whether the versions are all those of migrationList, from the
+// given one and in order.
+func everyMigrationFrom(first int, versions []int) bool {
+	var want []int
+	for _, m := range migrationList() {
+		if int(m.Version) >= first {
+			want = append(want, int(m.Version))
+		}
+	}
+	return slices.Equal(versions, want)
+}
+
+func versionsOf(migrations []MigrationOut) (versions []int) {
+	for _, m := range migrations {
+		versions = append(versions, int(m.Version))
+	}
+	return versions
 }

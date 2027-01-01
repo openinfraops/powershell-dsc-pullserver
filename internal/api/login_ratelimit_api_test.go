@@ -177,14 +177,14 @@ func TestLoginDuringPasswordChangeOpensNoSession(t *testing.T) {
 	if _, err := db.Exec(`UPDATE users SET password_hash = ? WHERE email = 'me@example.test'`, string(hash)); err != nil {
 		t.Fatal(err)
 	}
-	var id string
+	var id int64
 	if err := db.QueryRow(`SELECT id FROM users WHERE email = 'me@example.test'`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	code := make(chan int)
 	go func() { code <- login("me@example.test", "former") }()
 	time.Sleep(50 * time.Millisecond)
-	if err := store.SetUserPassword(db, id, "another-hash", ""); err != nil {
+	if err := store.ChangePassword(db, store.PasswordChange{UserID: id, NewHash: "another-hash"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-code; got != http.StatusUnauthorized {

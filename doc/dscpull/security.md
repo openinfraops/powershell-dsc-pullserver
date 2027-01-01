@@ -239,7 +239,7 @@ DSC-Admin-Console.exe init-bootstrap-admin
 - **Refuses to run when stdout is not a terminal.** The initial password is printed in clear text once; to avoid leaking it into a redirected file or a CI log, the command aborts unless stdout is a terminal (mutual `isatty` check). Do **not** run it with output redirected (`> file`) or in an automation pipeline.
 - The server logs a `WARN` pointing to this command when no user is present.
 
-Keep the printed password safe and change it after the first login. Clear the terminal scrollback after reading it.
+Keep the printed password safe. The console asks for a new one at the first sign-in (2.0.3). Clear the terminal scrollback after reading it.
 
 ---
 

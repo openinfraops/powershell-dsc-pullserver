@@ -12,7 +12,7 @@
 <section class="content">
   <div class="container-fluid">
     <div class="card">
-      <div class="card-header"><b>Passwords of the local accounts</b></div>
+      <div class="card-header"><b>Passwords and sign-in of the local accounts</b></div>
       <div class="card-body">
         <p class="text-muted">These rules apply when a password is set. The current passwords keep working. The accounts that sign in with SAML are not concerned.</p>
         <form id="password-policy-form">
@@ -40,6 +40,36 @@
           <div class="form-group form-check">
             <input type="checkbox" class="form-check-input" id="password_refuse_personal" name="password_refuse_personal">
             <label class="form-check-label" for="password_refuse_personal">Refuse a password that contains the name or the e-mail of the user</label>
+          </div>
+          <div class="form-group">
+            <label for="password_history">Previous passwords that cannot be used again (0 to 24)</label>
+            <input type="number" class="form-control" id="password_history" name="password_history" min="0" max="24" required aria-describedby="password_history_help">
+            <small id="password_history_help" class="form-text text-muted">0: no check.</small>
+          </div>
+          <div class="form-group">
+            <label for="password_max_age_days">Maximum age of a password, in days (0 to 3650)</label>
+            <input type="number" class="form-control" id="password_max_age_days" name="password_max_age_days" min="0" max="3650" required aria-describedby="password_max_age_days_help">
+            <small id="password_max_age_days_help" class="form-text text-muted">0: no limit. A forced renewal tends to produce weaker passwords.</small>
+          </div>
+          <div class="form-group form-check">
+            <input type="checkbox" class="form-check-input" id="password_change_at_first_sign_in" name="password_change_at_first_sign_in">
+            <label class="form-check-label" for="password_change_at_first_sign_in">Ask for a new password at the first sign-in, and after a reset by an administrator</label>
+          </div>
+          <h6 class="mt-4">Failed sign-ins</h6>
+          <div class="form-group">
+            <label for="login_max_attempts">Failures on one account before a block (3 to 100)</label>
+            <input type="number" class="form-control" id="login_max_attempts" name="login_max_attempts" min="3" max="100" required aria-describedby="login_max_attempts_help">
+            <small id="login_max_attempts_help" class="form-text text-muted">Counted for each client address.</small>
+          </div>
+          <div class="form-group">
+            <label for="login_max_attempts_per_address">Failures from one address before a block (up to 1000)</label>
+            <input type="number" class="form-control" id="login_max_attempts_per_address" name="login_max_attempts_per_address" min="3" max="1000" required aria-describedby="login_max_attempts_per_address_help">
+            <small id="login_max_attempts_per_address_help" class="form-text text-muted">On all accounts together. Several people can share an address.</small>
+          </div>
+          <div class="form-group">
+            <label for="login_window_minutes">Duration, in minutes (1 to 1440)</label>
+            <input type="number" class="form-control" id="login_window_minutes" name="login_window_minutes" min="1" max="1440" required aria-describedby="login_window_minutes_help">
+            <small id="login_window_minutes_help" class="form-text text-muted">A failure counts for this time, and a block ends after it.</small>
           </div>
           <button type="submit" class="btn btn-primary" id="password-policy-save" disabled>Save</button>
           <span id="password-policy-status" class="ml-3" role="status"></span>

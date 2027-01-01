@@ -1,8 +1,6 @@
 package store
 
 import (
-	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -14,6 +12,12 @@ import (
 const (
 	LowestPasswordMinLength  = 8
 	HighestPasswordMinLength = 30
+)
+
+const (
+	// Each previous password is compared with bcrypt, which is slow on purpose.
+	HighestPasswordHistory    = 24
+	HighestPasswordMaxAgeDays = 3650
 )
 
 // maxPasswordBytes is the limit of bcrypt.
@@ -32,17 +36,29 @@ type PasswordPolicy struct {
 	RequireDigit   bool `json:"password_require_digit"`
 	RequireSpecial bool `json:"password_require_special"`
 	RefusePersonal bool `json:"password_refuse_personal"`
+	// History is the number of previous passwords that cannot be used again, 0 for none.
+	History int `json:"password_history"`
+	// MaxAgeDays is the age at which a new password is asked for, 0 for never.
+	MaxAgeDays int `json:"password_max_age_days"`
+	// ChangeAtFirstSignIn asks for a new password after an administrator chose one.
+	ChangeAtFirstSignIn bool `json:"password_change_at_first_sign_in"`
 }
 
 // DefaultPasswordPolicy is the policy of a new server, and of a server after its update.
 func DefaultPasswordPolicy() PasswordPolicy {
-	return PasswordPolicy{MinLength: 12, RefusePersonal: true}
+	return PasswordPolicy{MinLength: 12, RefusePersonal: true, ChangeAtFirstSignIn: true}
 }
 
 // Validate refuses a policy that is too weak, or that nobody could meet.
 func (p PasswordPolicy) Validate() error {
 	if p.MinLength < LowestPasswordMinLength || p.MinLength > HighestPasswordMinLength {
 		return fmt.Errorf("password_min_length must be between %d and %d", LowestPasswordMinLength, HighestPasswordMinLength)
+	}
+	if p.History < 0 || p.History > HighestPasswordHistory {
+		return fmt.Errorf("password_history must be between 0 and %d", HighestPasswordHistory)
+	}
+	if p.MaxAgeDays < 0 || p.MaxAgeDays > HighestPasswordMaxAgeDays {
+		return fmt.Errorf("password_max_age_days must be between 0 and %d", HighestPasswordMaxAgeDays)
 	}
 	return nil
 }
@@ -65,7 +81,16 @@ func (p PasswordPolicy) Rules() []string {
 	for _, rule := range p.rules() {
 		texts = append(texts, rule.text)
 	}
+	if p.History > 0 {
+		texts = append(texts, p.HistoryRule())
+	}
 	return texts
+}
+
+// HistoryRule is the rule on the previous passwords, in words. Check does not apply it: it
+// needs the hashes of the account.
+func (p PasswordPolicy) HistoryRule() string {
+	return fmt.Sprintf("neither the current password nor one of the %d before it", p.History)
 }
 
 type passwordRule struct {
@@ -109,31 +134,4 @@ func hasNoPersonalData(password string, personal []string) bool {
 		}
 	}
 	return true
-}
-
-// ReadPasswordPolicy returns the policy that the administrators chose. An error must not be
-// taken for "no rule".
-func ReadPasswordPolicy(db *sql.DB) (PasswordPolicy, error) {
-	var p PasswordPolicy
-	err := db.QueryRow(`SELECT password_min_length, password_require_upper, password_require_lower, password_require_digit, password_require_special, password_refuse_personal
-		FROM authentication_settings WHERE id = 1`).Scan(&p.MinLength, &p.RequireUpper, &p.RequireLower, &p.RequireDigit, &p.RequireSpecial, &p.RefusePersonal)
-	return p, err
-}
-
-// SavePasswordPolicy writes the policy read by ReadPasswordPolicy.
-func SavePasswordPolicy(db *sql.DB, p PasswordPolicy) error {
-	if err := p.Validate(); err != nil {
-		return err
-	}
-	res, err := db.Exec(`UPDATE authentication_settings SET password_min_length = ?, password_require_upper = ?, password_require_lower = ?, password_require_digit = ?, password_require_special = ?, password_refuse_personal = ? WHERE id = 1`,
-		p.MinLength, p.RequireUpper, p.RequireLower, p.RequireDigit, p.RequireSpecial, p.RefusePersonal)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n != 1 {
-		return errors.New("the row of authentication_settings is missing")
-	}
-	return nil
 }

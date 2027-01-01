@@ -34,10 +34,12 @@ func newAuditTestDB(t *testing.T) *sql.DB {
 			password_hash TEXT NOT NULL,
 			first_name TEXT,
 			last_name TEXT,
-			source TEXT
+			source TEXT,
+			is_active BOOLEAN DEFAULT 1,
+			must_change_password INTEGER NOT NULL DEFAULT 0,
+			password_changed_at TIMESTAMP
 		)`,
-		`CREATE TABLE authentication_settings (id INTEGER, password_min_length INTEGER, password_require_upper INTEGER, password_require_lower INTEGER, password_require_digit INTEGER, password_require_special INTEGER, password_refuse_personal INTEGER)`,
-		`INSERT INTO authentication_settings VALUES (1, 12, 0, 0, 0, 0, 1)`,
+		testutil.AuthenticationDDL[0], testutil.AuthenticationDDL[1], testutil.AuthenticationDDL[2],
 		`CREATE TABLE audit (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_email TEXT,

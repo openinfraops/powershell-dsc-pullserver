@@ -100,13 +100,16 @@ func MyUserInfoHandler(db *sql.DB) http.HandlerFunc {
 		// omitted.
 		resp := myUserResponse{User: u}
 		// Shown next to the password forms. The page still works without them.
-		if policy, err := store.ReadPasswordPolicy(db); err != nil {
+		if settings, err := store.ReadAuthenticationSettings(db); err != nil {
 			slog.Error("read the password policy", "error", err)
 		} else {
-			resp.PasswordRules = policy.Rules()
+			resp.PasswordRules = settings.Rules()
 		}
 		if config.Current != nil {
-			if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" && s.FromCookie {
+			if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" && !s.FromCookie {
+				resp.PasswordChangeRequired = s.MustChangePassword
+			} else if reason == "" {
+				resp.PasswordChangeRequired = s.MustChangePassword
 				exp, _, maxExp := auth.SessionTimesOfClaims(s.Claims, config.Current)
 				e := exp.Unix()
 				m := maxExp.Unix()
@@ -129,6 +132,8 @@ type myUserResponse struct {
 	SessionIdleMinutes  int    `json:"session_idle_minutes,omitempty"`
 	// PasswordRules are the rules of a new password, in words.
 	PasswordRules []string `json:"password_rules,omitempty"`
+	// PasswordChangeRequired limits this session to the change of the password.
+	PasswordChangeRequired bool `json:"password_change_required,omitempty"`
 }
 
 // Lists a user's API tokens
@@ -247,9 +252,10 @@ const (
 )
 
 // tooManyLogins answers a login refused by the brute-force limiter.
-func tooManyLogins(w http.ResponseWriter) {
-	w.Header().Set("Retry-After", "900")
-	w.Header().Set("X-RateLimit-Limit", "5")
+func tooManyLogins(w http.ResponseWriter, limiter *auth.LoginRateLimiter) {
+	attempts, window := limiter.Limits()
+	w.Header().Set("Retry-After", strconv.Itoa(int(window.Seconds())))
+	w.Header().Set("X-RateLimit-Limit", strconv.Itoa(attempts))
 	http.Error(w, "Too many attempts. Please try again later.", http.StatusTooManyRequests)
 }
 
@@ -266,8 +272,9 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		// Only honors X-Forwarded-For behind a configured proxy (trusted_proxies).
 		ip := auth.ClientIP(r, config.Current.WebUI.TrustedProxies)
 		driverName := config.Current.Database.Driver
+		applyLoginLimits(db, limiter)
 		if !limiter.LoginAllowed(ip) {
-			tooManyLogins(w)
+			tooManyLogins(w, limiter)
 			return
 		}
 		// No need for LoginResponse anymore, the token will be in the cookie
@@ -290,7 +297,7 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		// Opened only once the body is read, so a slow client holds no attempt.
 		attempt := limiter.Begin(ip, req.Username)
 		if attempt == nil {
-			tooManyLogins(w)
+			tooManyLogins(w, limiter)
 			return
 		}
 		defer attempt.Release()
@@ -438,12 +445,13 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Password is required", http.StatusBadRequest)
 			return
 		}
-		hash, ok := hashNewPassword(w, r, db, req.Password, passwordAccount{firstName: req.FirstName, lastName: req.LastName, email: req.Email})
+		accepted, ok := acceptPassword(w, r, db, req.Password, passwordAccount{firstName: req.FirstName, lastName: req.LastName, email: req.Email})
 		if !ok {
 			return
 		}
 		isActive := req.IsActive == "1" || req.IsActive == "true"
-		id, err := store.InsertReturningID(db, "INSERT INTO users (first_name, last_name, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?, ?)", req.FirstName, req.LastName, req.Email, hash, req.Role, isActive)
+		id, err := store.InsertReturningID(db, "INSERT INTO users (first_name, last_name, email, password_hash, role, is_active, password_changed_at, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", req.FirstName, req.LastName, req.Email, accepted.hash, req.Role, isActive,
+			store.NowValue(config.Current.Database.Driver), accepted.policy.ChangeAtFirstSignIn)
 		if err != nil {
 			internalError(w, r, "user_api: create user", err)
 			return

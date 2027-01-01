@@ -239,7 +239,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Returns `409` if deactivation would remove the last active administrator.
 
 ### POST `/api/v1/users/{id}/password`
-- **Admin only.** Set the password of a local account: `{ "new_password": string }`. Ends the console sessions of the account, except the one making the change. API tokens stay valid.
+- **Admin only.** Set the password of a local account: `{ "new_password": string }`. Ends the console sessions of the account, except the one making the change. API tokens stay valid. The user must then choose another password, unless the rule is off or the account is your own.
 - `400` when the password does not meet the rules, `404` for an unknown account, `409` for an account that signs in with SAML (2.0.3).
 
 ### GET `/api/v1/users/{id}/tokens`
@@ -262,7 +262,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - **Admin only.** List available user roles (`user`, `admin`).
 
 ### GET `/api/v1/my`
-- Get current account info. `source` is `local` or `saml`, and `password_rules` lists the rules of a new password, in words (2.0.3).
+- Get current account info. `source` is `local` or `saml`, and `password_rules` lists the rules of a new password, in words (2.0.3). `password_change_required` is `true` when the session must choose a new password: every other route then answers `403`, except `POST /my/password`, `POST /session/refresh` and `POST /logout`.
 
 ### POST `/api/v1/my/password`
 - Change one's own password (2.0.3): `{ "current_password": string, "new_password": string }`. Ends the other console sessions of the account. API tokens stay valid.
@@ -537,7 +537,7 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 ## DSC Settings
 
 ### GET `/api/v1/authentication/settings`
-- **Admin only** (2.0.3). The [rules for the passwords](webui/authentication.md#passwords-of-the-local-accounts): `{ "password_min_length": <8 to 30>, "password_require_upper": <bool>, "password_require_lower": <bool>, "password_require_digit": <bool>, "password_require_special": <bool>, "password_refuse_personal": <bool> }`.
+- **Admin only** (2.0.3). The [rules for the passwords](webui/authentication.md#passwords-of-the-local-accounts): `{ "password_min_length": <8 to 30>, "password_require_upper": <bool>, "password_require_lower": <bool>, "password_require_digit": <bool>, "password_require_special": <bool>, "password_refuse_personal": <bool>, "password_history": <0 to 24>, "password_max_age_days": <0 to 3650>, "password_change_at_first_sign_in": <bool>, "login_max_attempts": <3 to 100>, "login_max_attempts_per_address": <up to 1000>, "login_window_minutes": <1 to 1440> }`.
 
 ### PUT `/api/v1/authentication/settings`
 - **Admin only** (2.0.3). Same fields. A field left out keeps its value, an unknown one is refused (`400`). Returns the new settings. Each change is audited with the old and the new value.

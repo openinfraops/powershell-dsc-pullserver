@@ -475,7 +475,9 @@ func CreateAuthTables(t *testing.T, dbConn *sql.DB) {
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		last_logon_date TIMESTAMP,
 		role TEXT DEFAULT 'user',
-		source TEXT DEFAULT 'local')`); err != nil {
+		source TEXT DEFAULT 'local',
+		must_change_password INTEGER NOT NULL DEFAULT 0,
+		password_changed_at TIMESTAMP)`); err != nil {
 		t.Fatalf("create users table: %v", err)
 	}
 	if _, err := dbConn.Exec(`CREATE TABLE IF NOT EXISTS user_api_tokens (
@@ -488,6 +490,36 @@ func CreateAuthTables(t *testing.T, dbConn *sql.DB) {
 		revoked_at TIMESTAMP)`); err != nil {
 		t.Fatalf("create user_api_tokens table: %v", err)
 	}
+	for _, ddl := range AuthenticationDDL {
+		if _, err := dbConn.Exec(ddl); err != nil {
+			t.Fatalf("create the authentication tables: %v", err)
+		}
+	}
+}
+
+// AuthenticationDDL is authentication_settings with its defaults, and password_history
+// (migrations 0013 and 0014), for tests that build their own schema.
+var AuthenticationDDL = []string{
+	`CREATE TABLE IF NOT EXISTS authentication_settings (
+		id INTEGER NOT NULL PRIMARY KEY,
+		password_min_length INTEGER NOT NULL DEFAULT 12,
+		password_require_upper INTEGER NOT NULL DEFAULT 0,
+		password_require_lower INTEGER NOT NULL DEFAULT 0,
+		password_require_digit INTEGER NOT NULL DEFAULT 0,
+		password_require_special INTEGER NOT NULL DEFAULT 0,
+		password_refuse_personal INTEGER NOT NULL DEFAULT 1,
+		password_history INTEGER NOT NULL DEFAULT 0,
+		password_max_age_days INTEGER NOT NULL DEFAULT 0,
+		password_change_at_first_sign_in INTEGER NOT NULL DEFAULT 1,
+		login_max_attempts INTEGER NOT NULL DEFAULT 5,
+		login_max_attempts_per_address INTEGER NOT NULL DEFAULT 20,
+		login_window_minutes INTEGER NOT NULL DEFAULT 15)`,
+	`INSERT INTO authentication_settings (id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM authentication_settings)`,
+	`CREATE TABLE IF NOT EXISTS password_history (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		password_hash TEXT NOT NULL,
+		replaced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 }
 
 // UserSessionsDDL is the user_sessions table (migration 0004) for tests that build

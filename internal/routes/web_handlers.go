@@ -19,20 +19,31 @@ func WebLoginHandler(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/web/login", http.StatusFound)
 		return
 	}
-	f, err := web.TemplatesFS().Open("login.tmpl")
+	serveStandalonePage(w, r, "login.tmpl")
+}
+
+// WebPasswordHandler serves the page where a user must choose a new password. It has no menu:
+// this session cannot do anything else yet.
+func WebPasswordHandler(w http.ResponseWriter, r *http.Request) {
+	serveStandalonePage(w, r, "password.tmpl")
+}
+
+// serveStandalonePage serves a page that does not use the common layout.
+func serveStandalonePage(w http.ResponseWriter, r *http.Request, name string) {
+	f, err := web.TemplatesFS().Open(name)
 	if err != nil {
-		slog.Error("web login: open template", "error", err)
+		slog.Error("open page", "name", name, "error", err)
 		http.Error(w, "Internal error", http.StatusInternalServerError)
 		return
 	}
 	defer f.Close()
 	data, err := io.ReadAll(f)
 	if err != nil {
-		slog.Error("web login: read template", "error", err)
+		slog.Error("read page", "name", name, "error", err)
 		http.Error(w, "Internal error", http.StatusInternalServerError)
 		return
 	}
-	http.ServeContent(w, r, "login.tmpl", time.Time{}, bytes.NewReader(data))
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }
 
 // WebUsersHandler serves the users page

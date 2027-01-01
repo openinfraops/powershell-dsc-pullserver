@@ -235,8 +235,8 @@ func TestUpgrade_PreservesDataAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 13 || applied[1] == "" || applied[2] == "" || applied[3] == "" || applied[4] == "" || applied[5] == "" || applied[6] == "" || applied[7] == "" || applied[8] == "" || applied[9] == "" || applied[10] == "" || applied[11] == "" || applied[12] == "" || applied[13] == "" {
-		t.Fatalf("schema_migrations = %v, want versions 1 to 13", applied)
+	if len(applied) != len(migrationList()) {
+		t.Fatalf("schema_migrations = %v, want every version", applied)
 	}
 
 	// New indexes present.
@@ -245,6 +245,11 @@ func TestUpgrade_PreservesDataAndDefaults(t *testing.T) {
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, idx).Scan(&name); err != nil {
 			t.Fatalf("expected index %s to exist after upgrade: %v", idx, err)
 		}
+	}
+
+	// The age of the passwords starts at the update, and nobody must change theirs (#74).
+	if got := countRowsWhere(t, db, `users WHERE must_change_password = 0 AND password_changed_at >= datetime('now', '-1 hour')`); got != 1 {
+		t.Fatalf("%d accounts dated from the update, want 1", got)
 	}
 
 	// Seed data survived.
@@ -316,7 +321,15 @@ func TestUpgrade_SecondMigrateNoOp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 13 {
-		t.Fatalf("schema_migrations = %v, want still 13 versions", applied)
+	if len(applied) != len(migrationList()) {
+		t.Fatalf("schema_migrations = %v, want no new version", applied)
 	}
+}
+
+func countRowsWhere(t *testing.T, db *sql.DB, from string) (n int) {
+	t.Helper()
+	if err := db.QueryRow(`SELECT COUNT(*) FROM ` + from).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

@@ -28,6 +28,10 @@ func WebJWTAuthMiddleware(dbConn *sql.DB, next http.Handler) http.Handler {
 			http.Redirect(w, r, "/web/login", http.StatusFound)
 			return
 		}
+		if session.MustChangePassword && r.URL.Path != auth.PasswordChangePage {
+			http.Redirect(w, r, auth.PasswordChangePage, http.StatusFound)
+			return
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), "userId", session.Email)))
 	})
 }
