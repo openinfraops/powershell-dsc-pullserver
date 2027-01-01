@@ -147,6 +147,16 @@ func (l *tokenLab) createdByToken(t *testing.T) {
 		}
 	}
 	testutil.MustExec(t, l.db, `DELETE FROM user_api_tokens WHERE label LIKE 'xxx%'`)
+	// One token too many is a refusal with its reason, not a failure of the server.
+	for i := range 9 {
+		if err := store.StoreAPIToken(l.db, l.id, fmt.Sprintf("full-%d", i), "full", store.APITokenEnd(1)); err != nil {
+			break
+		}
+	}
+	if w := l.call("first", "POST", l.path(), `{"label":"one too many"}`); w.Code != 409 || !strings.Contains(w.Body.String(), "max 10") {
+		t.Errorf("one token too many: %d %s, want 409", w.Code, w.Body)
+	}
+	testutil.MustExec(t, l.db, `DELETE FROM user_api_tokens WHERE label = 'full'`)
 	// From the console, nothing to announce.
 	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"label":"console"}`))
 	r.SetPathValue("id", strconv.FormatInt(l.id, 10))
