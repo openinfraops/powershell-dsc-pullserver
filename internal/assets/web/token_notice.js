@@ -9,9 +9,16 @@
 (function () {
     'use strict';
 
-    var WARNING_DAYS = 30;
-    var URGENT_DAYS = 7;
     var DAY = 24 * 3600 * 1000;
+
+    // delays tells how long before its end a token is announced, a first time then as urgent:
+    // 30 and 7 days, or a third and a tenth of a shorter lifetime. The server has the same rule
+    // (apiTokenDelays).
+    function delays(token) {
+        var lifetime = Date.parse(token.expires_at) - Date.parse(token.created_at || '');
+        if (isNaN(lifetime)) { lifetime = Infinity; }
+        return { soon: Math.min(30 * DAY, lifetime / 3), urgent: Math.min(7 * DAY, lifetime / 10) };
+    }
 
     // state describes the end of a token. Without a readable date, it counts as expired, as
     // on the server.
@@ -21,11 +28,13 @@
             var used = Date.parse(token.last_used_at || '');
             return { expired: true, stillUsed: used >= end && Date.now() - used < DAY, warn: true, text: 'Expired' };
         }
-        var days = Math.floor((end - Date.now()) / DAY);
+        var left = end - Date.now();
+        var days = Math.floor(left / DAY);
+        var limits = delays(token);
         return {
             expired: false, stillUsed: false, days: days,
-            warn: days < WARNING_DAYS, urgent: days < URGENT_DAYS,
-            text: days < 1 ? 'Ends today' : days + ' day' + (days > 1 ? 's' : '') + ' left'
+            warn: left < limits.soon, urgent: left < limits.urgent,
+            text: days < 1 ? 'Less than a day left' : days + ' day' + (days > 1 ? 's' : '') + ' left'
         };
     }
 

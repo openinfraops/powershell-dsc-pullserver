@@ -88,7 +88,11 @@ test('the end of a token in a table: nothing, a warning, then urgent', async () 
     assert.match(cell(29), /badge-warning">29 days left</);
     assert.match(cell(7), /badge-warning">7 days left</);
     assert.match(cell(6), /badge-danger">6 days left</);
-    assert.match(cell(0), /badge-danger">Ends today</);
+    assert.match(cell(0), /badge-danger">Less than a day left</);
+    // A token of 5 days is not announced at its creation.
+    assert.equal(cell(4, { created_at: inDays(-1) }), day(4));
+    assert.match(cell(1, { created_at: inDays(-4) }), /badge-warning">1 day left</);
+    assert.match(cell(0, { created_at: inDays(-5) }), /badge-danger">Less than a day left</);
     assert.match(cell(-1), /badge-danger">Expired</);
     assert.match(cell(1, { expires_at: null }), /badge-danger">Expired</);
 });

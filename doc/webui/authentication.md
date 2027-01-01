@@ -63,10 +63,12 @@ An account has at most 10 active tokens. The expired ones do not count.
 
 | Where | Who | When |
 |---|---|---|
-| Profile page | the owner | from 30 days before the end |
+| Profile page | the owner | from 30 days before the end, in red from 7 days |
 | Window after the sign-in | the owner, and the administrators for every account | from 30 days before the end, again from 7 days, and for an expired token that is still used |
 | Security notifications | the administrators | the same, one notification for each step. The task `API token check` runs every 6 hours |
 | `/metrics` and the Zabbix template | the monitoring | see [Integrations](../Integrations.md#api-tokens-dsc_api_tokens_) |
+
+For a token of less than 90 days, the first warning comes in the last third of its lifetime. For less than 70 days, the urgent one comes in the last tenth. A token created for 5 days is not announced at once.
 
 The page Administration > Users lists the tokens of all the accounts, the first to end first. An administrator can revoke them there.
 
