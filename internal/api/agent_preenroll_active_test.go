@@ -36,7 +36,7 @@ func checkPreEnrolActiveName(t *testing.T, db *sql.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StoreAPIToken(db, userID, token, "test"); err != nil {
+	if err := store.StoreAPIToken(db, userID, token, "test", store.APITokenEnd(365)); err != nil {
 		t.Fatal(err)
 	}
 	preEnrol := func(name string) *httptest.ResponseRecorder {

@@ -125,6 +125,7 @@ func (c *webRouteCtx) registerSettingsRoutes() {
 	mux := c.mux
 	mux.Handle("GET /api/v1/scheduler/config", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerConfigAPIHandler(c.dbConn))))
 	mux.Handle("PUT /api/v1/scheduler/config", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerConfigAPIHandler(c.dbConn))))
+	mux.Handle("GET /api/v1/tokens", c.jwtAuthMiddleware(c.adminOnly(api.ListOpenAPITokensHandler(c.dbConn))))
 	mux.Handle("GET /api/v1/authentication/settings", c.jwtAuthMiddleware(c.adminOnly(api.AuthenticationSettingsHandler(c.dbConn))))
 	mux.Handle("PUT /api/v1/authentication/settings", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.AuthenticationSettingsHandler(c.dbConn)))))
 	mux.Handle("GET /api/v1/dsc/settings", c.jwtAuthMiddleware(c.adminOnly(api.DscSettingsAPIHandler(c.dbConn))))

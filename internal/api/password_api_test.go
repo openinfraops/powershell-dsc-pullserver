@@ -205,13 +205,13 @@ func checkAdminSetsPasswords(t *testing.T, l *passwordLab) {
 
 func checkPasswordSettings(t *testing.T, l *passwordLab) {
 	settings := AuthenticationSettingsHandler(l.db)
-	const defaults = `{"password_min_length":12,"password_require_upper":false,"password_require_lower":false,"password_require_digit":false,"password_require_special":false,"password_refuse_personal":true,"password_history":0,"password_max_age_days":0,"password_change_at_first_sign_in":true,"login_max_attempts":5,"login_max_attempts_per_address":20,"login_window_minutes":15}`
+	const defaults = `{"password_min_length":12,"password_require_upper":false,"password_require_lower":false,"password_require_digit":false,"password_require_special":false,"password_refuse_personal":true,"password_history":0,"password_max_age_days":0,"password_change_at_first_sign_in":true,"login_max_attempts":5,"login_max_attempts_per_address":20,"login_window_minutes":15,"api_token_max_days":365}`
 	l.want("defaults", l.call(settings, "GET", l.mine, "", ""), 200, defaults)
 	l.want("too weak", l.call(settings, "PUT", l.mine, "", `{"password_min_length":7}`), 400, "between 8 and 30")
 	l.want("too long", l.call(settings, "PUT", l.mine, "", `{"password_min_length":31}`), 400, "between 8 and 30")
 	l.want("typing error", l.call(settings, "PUT", l.mine, "", `{"password_min_lenght":20}`), 400, "password_min_lenght")
 	for _, wrong := range []string{`"password_history":25`, `"password_history":-1`, `"password_max_age_days":3651`, `"password_max_age_days":-1`,
-		`"login_max_attempts":2`, `"login_max_attempts":101`, `"login_max_attempts_per_address":4`, `"login_max_attempts_per_address":1001`, `"login_window_minutes":0`, `"login_window_minutes":1441`} {
+		`"login_max_attempts":2`, `"login_max_attempts":101`, `"login_max_attempts_per_address":4`, `"login_max_attempts_per_address":1001`, `"login_window_minutes":0`, `"login_window_minutes":1441`, `"api_token_max_days":0`, `"api_token_max_days":366`} {
 		l.want(wrong, l.call(settings, "PUT", l.mine, "", "{"+wrong+"}"), 400, "must be between")
 	}
 	l.want("refused changes", l.call(settings, "GET", l.mine, "", ""), 200, defaults)
@@ -323,7 +323,7 @@ func checkPasswordChangeRequired(t *testing.T, l *passwordLab) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StoreAPIToken(l.db, created, token, "script"); err != nil {
+	if err := store.StoreAPIToken(l.db, created, token, "script", store.APITokenEnd(365)); err != nil {
 		t.Fatal(err)
 	}
 	r := httptest.NewRequest(http.MethodGet, "/", nil)

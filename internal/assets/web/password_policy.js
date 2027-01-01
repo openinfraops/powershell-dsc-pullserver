@@ -4,7 +4,7 @@ $(function() {
     const $form = $('#password-policy-form');
     const $status = $('#password-policy-status');
     const switches = ['password_require_upper', 'password_require_lower', 'password_require_digit', 'password_require_special', 'password_refuse_personal', 'password_change_at_first_sign_in'];
-    const numbers = ['password_min_length', 'password_history', 'password_max_age_days', 'login_max_attempts', 'login_max_attempts_per_address', 'login_window_minutes'];
+    const numbers = ['password_min_length', 'password_history', 'password_max_age_days', 'login_max_attempts', 'login_max_attempts_per_address', 'login_window_minutes', 'api_token_max_days'];
 
     function show(text, ok) {
         $status.text(text).toggleClass('text-success', ok).toggleClass('text-danger', !ok);

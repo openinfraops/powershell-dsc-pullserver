@@ -104,6 +104,7 @@ func MyUserInfoHandler(db *sql.DB) http.HandlerFunc {
 			slog.Error("read the password policy", "error", err)
 		} else {
 			resp.PasswordRules = settings.Rules()
+			resp.APITokenMaxDays = settings.APITokenMaxDays
 		}
 		if config.Current != nil {
 			if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" && !s.FromCookie {
@@ -132,117 +133,10 @@ type myUserResponse struct {
 	SessionIdleMinutes  int    `json:"session_idle_minutes,omitempty"`
 	// PasswordRules are the rules of a new password, in words.
 	PasswordRules []string `json:"password_rules,omitempty"`
+	// APITokenMaxDays is the longest lifetime of a new API token.
+	APITokenMaxDays int `json:"api_token_max_days,omitempty"`
 	// PasswordChangeRequired limits this session to the change of the password.
 	PasswordChangeRequired bool `json:"password_change_required,omitempty"`
-}
-
-// Lists a user's API tokens
-func ListUserAPITokensHandler(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		userId := r.PathValue("id")
-		if !isAdminOrSelf(db, r, userId) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		rows, err := db.Query("SELECT id, user_id, label, is_active, created_at, revoked_at, token_sha256 FROM user_api_tokens WHERE user_id = ?", userId)
-		if err != nil {
-			internalError(w, r, "user_api: list tokens", err)
-			return
-		}
-		defer rows.Close()
-		var tokens []schema.APIToken
-		for rows.Next() {
-			var t schema.APIToken
-			var revokedAt sql.NullString
-			var tokenSHA sql.NullString
-			if err := rows.Scan(&t.ID, &t.UserID, &t.Label, &t.IsActive, &t.CreatedAt, &revokedAt, &tokenSHA); err != nil {
-				internalError(w, r, "user_api: scan token", err)
-				return
-			}
-			if revokedAt.Valid {
-				t.RevokedAt = &revokedAt.String
-			} else {
-				t.RevokedAt = nil
-			}
-			// A NULL token_sha256 marks a legacy token invalidated by the upgrade.
-			t.Legacy = !tokenSHA.Valid
-			tokens = append(tokens, t)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		// Always return an array (possibly empty)
-		if tokens == nil {
-			w.Write([]byte("[]"))
-		} else {
-			json.NewEncoder(w).Encode(tokens)
-		}
-	}
-}
-
-// Creates a new API token for a user (returns the plaintext token)
-func CreateUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		userId := r.PathValue("id")
-		if !isAdminOrSelf(db, r, userId) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		var req struct {
-			Label string `json:"label"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "Bad request", http.StatusBadRequest)
-			return
-		}
-		token, err := store.GenerateAPIToken()
-		if err != nil {
-			http.Error(w, "Token generation error", http.StatusInternalServerError)
-			return
-		}
-		// Store the hash
-		id64, _ := strconv.ParseInt(userId, 10, 64)
-		if err := store.StoreAPIToken(db, id64, token, req.Label); err != nil {
-			internalError(w, r, "user_api: store token", err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"token": token})
-	}
-}
-
-// Revokes an API token (soft delete)
-func RevokeUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		tokenId := r.PathValue("tokenid")
-		if !isAdminOrSelfByToken(db, r, tokenId) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		// Bind the revocation timestamp as a parameter; NowValue keeps the
-		// driver's historical on-disk format.
-		_, err := db.Exec("UPDATE user_api_tokens SET is_active=0, revoked_at=? WHERE id=?", store.NowValue(config.Current.Database.Driver), tokenId)
-		if err != nil {
-			internalError(w, r, "user_api: revoke token", err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}
-}
-
-// Deletes an API token (hard delete)
-func DeleteUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		tokenId := r.PathValue("tokenid")
-		if !isAdminOrSelfByToken(db, r, tokenId) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		_, err := db.Exec("DELETE FROM user_api_tokens WHERE id=?", tokenId)
-		if err != nil {
-			internalError(w, r, "user_api: delete token", err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}
 }
 
 // Limits of an anonymous login request. The name is that of the users.email column.
@@ -375,8 +269,8 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 func ListUsersHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rows, err := db.Query(`SELECT id, first_name, last_name, email, role, is_active, created_at, last_logon_date, source,
-			(SELECT COUNT(*) FROM user_api_tokens t WHERE t.user_id = users.id AND t.is_active = 1 AND t.revoked_at IS NULL)
-			FROM users`)
+			(SELECT COUNT(*) FROM user_api_tokens t WHERE t.user_id = users.id AND t.is_active = 1 AND t.revoked_at IS NULL AND t.expires_at > ?)
+			FROM users`, store.Now())
 		if err != nil {
 			internalError(w, r, "user_api: list users", err)
 			return

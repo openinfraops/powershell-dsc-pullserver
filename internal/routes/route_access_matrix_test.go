@@ -242,7 +242,7 @@ func seedMatrixUser(t *testing.T, db *sql.DB, email, role string) string {
 	if err != nil {
 		t.Fatalf("GenerateAPIToken: %v", err)
 	}
-	if err := store.StoreAPIToken(db, uid, tok, "matrix-test"); err != nil {
+	if err := store.StoreAPIToken(db, uid, tok, "matrix-test", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("StoreAPIToken: %v", err)
 	}
 	return tok
@@ -276,7 +276,7 @@ func seedExtraToken(t *testing.T, db *sql.DB, userID int64) int64 {
 	if err != nil {
 		t.Fatalf("GenerateAPIToken: %v", err)
 	}
-	if err := store.StoreAPIToken(db, userID, tok, "matrix-disposable"); err != nil {
+	if err := store.StoreAPIToken(db, userID, tok, "matrix-disposable", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("StoreAPIToken: %v", err)
 	}
 	return latestTokenID(t, db, userID)

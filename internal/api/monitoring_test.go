@@ -59,6 +59,23 @@ func setupMonitoringDB(t *testing.T) *sql.DB {
 	)`); err != nil {
 		t.Fatalf("create scheduler_tasks: %v", err)
 	}
+	// The tokens, for the access to /metrics and for its numbers.
+	testutil.MustExec(t, database, `CREATE TABLE user_api_tokens (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		token_sha256 TEXT NULL,
+		label TEXT,
+		is_active INTEGER DEFAULT 1,
+		created_at TIMESTAMP,
+		revoked_at TIMESTAMP NULL,
+		expires_at TIMESTAMP NULL,
+		last_used_at TIMESTAMP NULL)`)
+	testutil.MustExec(t, database, `CREATE TABLE users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		email TEXT NOT NULL UNIQUE,
+		password_hash TEXT NOT NULL,
+		is_active BOOLEAN DEFAULT 1,
+		role TEXT DEFAULT 'user')`)
 	if _, err := database.Exec(`CREATE TABLE dsc_infra_info (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		latest_release TEXT,
@@ -253,28 +270,13 @@ func TestMetricsHandler_Unauthenticated(t *testing.T) {
 
 func TestMetricsHandler_UserAPIToken(t *testing.T) {
 	database := setupMonitoringDB(t)
-	// Table required to validate a user API token (see CheckAPIToken).
-	testutil.MustExec(t, database, `CREATE TABLE user_api_tokens (
-		user_id INTEGER NOT NULL,
-		token_sha256 TEXT NULL,
-		label TEXT,
-		is_active INTEGER DEFAULT 1,
-		created_at TEXT,
-		revoked_at TEXT NULL
-	)`)
 	// A deactivated user must be denied even with a valid token (GHSA-5x62),
 	// so the token's owning user must exist and be active.
-	testutil.MustExec(t, database, `CREATE TABLE users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		email TEXT NOT NULL UNIQUE,
-		password_hash TEXT NOT NULL,
-		is_active BOOLEAN DEFAULT 1,
-		role TEXT DEFAULT 'user')`)
 	testutil.MustExec(t, database, `INSERT INTO users (id, email, password_hash, is_active, role) VALUES (1, 'zabbix@user.local', 'x', 1, 'user')`)
 	plain := "zabbix-api-token"
 	// AppConfig with driver "" (sqlite) so StoreAPIToken uses the sqlite branch.
 	setMetricsToken(t, "")
-	if err := store.StoreAPIToken(database, 1, plain, "zabbix"); err != nil {
+	if err := store.StoreAPIToken(database, 1, plain, "zabbix", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("store api token: %v", err)
 	}
 
@@ -313,25 +315,11 @@ func TestMetricsHandler_UserAPIToken(t *testing.T) {
 // denied /metrics even while it holds a still-valid user API token (GHSA-5x62).
 func TestMetricsHandler_InactiveUserAPITokenDenied(t *testing.T) {
 	database := setupMonitoringDB(t)
-	testutil.MustExec(t, database, `CREATE TABLE user_api_tokens (
-		user_id INTEGER NOT NULL,
-		token_sha256 TEXT NULL,
-		label TEXT,
-		is_active INTEGER DEFAULT 1,
-		created_at TEXT,
-		revoked_at TEXT NULL
-	)`)
-	testutil.MustExec(t, database, `CREATE TABLE users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		email TEXT NOT NULL UNIQUE,
-		password_hash TEXT NOT NULL,
-		is_active BOOLEAN DEFAULT 1,
-		role TEXT DEFAULT 'user')`)
 	// Token owner exists but is deactivated (is_active = 0).
 	testutil.MustExec(t, database, `INSERT INTO users (id, email, password_hash, is_active, role) VALUES (1, 'dead@user.local', 'x', 0, 'user')`)
 	setMetricsToken(t, "")
 	plain := "inactive-api-token"
-	if err := store.StoreAPIToken(database, 1, plain, "zabbix"); err != nil {
+	if err := store.StoreAPIToken(database, 1, plain, "zabbix", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("store api token: %v", err)
 	}
 

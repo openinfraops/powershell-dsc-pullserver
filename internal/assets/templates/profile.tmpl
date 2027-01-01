@@ -36,9 +36,12 @@
                 <button class="btn btn-sm btn-success float-right" id="addTokenBtn">Add token</button>
             </div>
             <div class="card-body">
+                <div class="alert alert-warning" id="tokensToReplace" role="status" style="display:none;">
+                    A token ends in less than 30 days, or is expired and still used. Create another one, change it where it is used, then revoke the old one: both work in the meantime.
+                </div>
                 <table class="table table-bordered" id="apiTokensTable">
                     <thead>
-                        <tr><th>Label</th><th>Active</th><th>Creation date</th><th>Revocation date</th><th>Needs renewal</th><th>Actions</th></tr>
+                        <tr><th>Label</th><th>Active</th><th>Creation date</th><th>Expires</th><th>Last use</th><th>Revocation date</th><th>Needs renewal</th><th>Actions</th></tr>
                     </thead>
                     <tbody></tbody>
                 </table>
@@ -70,6 +73,12 @@
             <label for="tokenLabel">Label</label>
             <input type="text" class="form-control" id="tokenLabel" name="label" required />
           </div>
+          <div class="form-group">
+            <label for="tokenDays">Lifetime, in days</label>
+            <input type="number" class="form-control" id="tokenDays" min="1" required aria-describedby="tokenDaysHelp" />
+            <small id="tokenDaysHelp" class="form-text text-muted"></small>
+          </div>
+          <div id="createTokenError" class="text-danger mb-2" role="alert"></div>
           <button type="submit" class="btn btn-primary">Create token</button>
         </form>
       </div>

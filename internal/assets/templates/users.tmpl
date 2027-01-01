@@ -72,7 +72,26 @@
                 </table>
             </div>
         </div>
+        <div class="card" id="api-tokens">
+            <div class="card-header"><b>API tokens</b></div>
+            <div class="card-body">
+                <p class="text-muted">The tokens of the active accounts that are not revoked. An expired token is refused.</p>
+                <table style="width:100%" id="all-tokens-table" class="table table-bordered table-striped">
+                    <thead>
+                        <tr>
+                            <th>Account</th>
+                            <th>Label</th>
+                            <th>Expires</th>
+                            <th>Last use</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
     </div>
 </section>
 <script src="{{asset "/web/users.js"}}"></script>
+<script src="{{asset "/web/all_tokens.js"}}"></script>
 {{end}}

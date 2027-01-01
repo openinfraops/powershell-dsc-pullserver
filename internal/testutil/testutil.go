@@ -487,7 +487,9 @@ func CreateAuthTables(t *testing.T, dbConn *sql.DB) {
 		label TEXT,
 		is_active BOOLEAN DEFAULT 1,
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-		revoked_at TIMESTAMP)`); err != nil {
+		revoked_at TIMESTAMP,
+		expires_at TIMESTAMP,
+		last_used_at TIMESTAMP)`); err != nil {
 		t.Fatalf("create user_api_tokens table: %v", err)
 	}
 	for _, ddl := range AuthenticationDDL {
@@ -513,7 +515,8 @@ var AuthenticationDDL = []string{
 		password_change_at_first_sign_in INTEGER NOT NULL DEFAULT 1,
 		login_max_attempts INTEGER NOT NULL DEFAULT 5,
 		login_max_attempts_per_address INTEGER NOT NULL DEFAULT 20,
-		login_window_minutes INTEGER NOT NULL DEFAULT 15)`,
+		login_window_minutes INTEGER NOT NULL DEFAULT 15,
+		api_token_max_days INTEGER NOT NULL DEFAULT 365)`,
 	`INSERT INTO authentication_settings (id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM authentication_settings)`,
 	`CREATE TABLE IF NOT EXISTS password_history (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -563,7 +566,7 @@ func SeedAPIToken(t *testing.T, dbConn *sql.DB, role string) string {
 	if err != nil {
 		t.Fatalf("generate token: %v", err)
 	}
-	if err := store.StoreAPIToken(dbConn, userId, token, "test"); err != nil {
+	if err := store.StoreAPIToken(dbConn, userId, token, "test", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("store token: %v", err)
 	}
 	return token

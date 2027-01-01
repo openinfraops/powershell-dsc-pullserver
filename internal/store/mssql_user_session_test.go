@@ -41,7 +41,7 @@ func checkUserSessions(t *testing.T, db *sql.DB) {
 		"c", "d", "other@example.test", "x", "admin", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := StoreAPIToken(db, uid, "plain-token", "t"); err != nil {
+	if err := StoreAPIToken(db, uid, "plain-token", "t", APITokenEnd(365)); err != nil {
 		t.Fatal(err)
 	}
 	open := func(end time.Time) string {

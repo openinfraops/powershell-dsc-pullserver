@@ -59,7 +59,7 @@ func seedAPIToken(t *testing.T, dbConn *sql.DB, role string) string {
 	// StoreAPIToken persists the token_sha256 digest that CheckAPIToken uses for
 	// the single indexed lookup. A legacy token carrying only a bcrypt token_hash
 	// would no longer verify, since the bcrypt fallback path was retired.
-	if err := store.StoreAPIToken(dbConn, userId, token, "test"); err != nil {
+	if err := store.StoreAPIToken(dbConn, userId, token, "test", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("store token: %v", err)
 	}
 	return token

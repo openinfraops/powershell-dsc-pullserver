@@ -32,7 +32,7 @@ func TestCheckAPIToken_FastPathNewTokens(t *testing.T) {
 	database := newAPITokenTestDB(t)
 
 	// StoreAPIToken writes token_sha256 for the fast path.
-	if err := StoreAPIToken(database, 7, "valid-token-abc", "label"); err != nil {
+	if err := StoreAPIToken(database, 7, "valid-token-abc", "label", APITokenEnd(365)); err != nil {
 		t.Fatalf("store token: %v", err)
 	}
 
@@ -93,7 +93,7 @@ func TestRevokeLegacyAPITokens(t *testing.T) {
 	database := newAPITokenTestDB(t)
 
 	// A modern token: has token_sha256, must NOT be revoked.
-	if err := StoreAPIToken(database, 7, "modern-token", "modern"); err != nil {
+	if err := StoreAPIToken(database, 7, "modern-token", "modern", APITokenEnd(365)); err != nil {
 		t.Fatalf("store modern token: %v", err)
 	}
 	// The legacy token belongs to user 42 (seed an owner to resolve its email).
@@ -188,7 +188,7 @@ func TestCheckAPIToken_DoesNotScanIndexedTokens(t *testing.T) {
 	// Seed many NEW active tokens (each with token_sha256 set).
 	const n = 50
 	for i := 0; i < n; i++ {
-		if err := StoreAPIToken(database, int64(100+i), fmt.Sprintf("bulk-token-%d", i), "bulk"); err != nil {
+		if err := StoreAPIToken(database, int64(100+i), fmt.Sprintf("bulk-token-%d", i), "bulk", APITokenEnd(365)); err != nil {
 			t.Fatalf("store token %d: %v", i, err)
 		}
 	}

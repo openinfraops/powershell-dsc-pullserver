@@ -34,6 +34,9 @@ func NowValue(driver string) interface{} {
 	return timeValue(driver, time.Now())
 }
 
+// Now is NowValue for the configured driver.
+func Now() interface{} { return NowValue(currentDriver()) }
+
 // timeValue is NowValue for a given time.
 func timeValue(driver string, t time.Time) interface{} {
 	if IsMSSQL(driver) {

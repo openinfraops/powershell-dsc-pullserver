@@ -35,6 +35,8 @@ Alternatively, you can use an API token (created via the user tokens endpoints) 
 Authorization: Token <your-api-token>
 ```
 
+Every API token has an expiry date since 2.0.3, at most 365 days after its creation. After it, the answer is `401`, with the text `Expired API token`. See [API tokens](webui/authentication.md#api-tokens) to renew one.
+
 Both JWT and API tokens grant access to the API according to the user's permissions. Never share your tokens. Tokens should be sent with every request to endpoints that require authentication.
 
 ---
@@ -111,6 +113,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `POST /users/{id}/password` | `204` | `400` when the password does not meet the rules, `404`, `409` for a SAML account |
 | `GET /my` | `200` | `404` |
 | `POST /my/password` | `204` | `400`, `403` with an API token, `409`, `429` |
+| `GET /tokens` | `200` | – |
 | `GET /users/{id}/tokens` | `200` | `403` for the tokens of someone else |
 | `POST /users/{id}/tokens` | `200` | `400`, `403` |
 | `POST /users/{id}/tokens/{tokenid}/revoke`, `DELETE /users/{id}/tokens/{tokenid}` | `204` | `403` |
@@ -243,10 +246,14 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - `400` when the password does not meet the rules, `404` for an unknown account, `409` for an account that signs in with SAML (2.0.3).
 
 ### GET `/api/v1/users/{id}/tokens`
-- List user's API tokens.
+- List user's API tokens. Since 2.0.3, with `expires_at` and `last_used_at` (to within an hour, `null` when the token was never used).
+
+### GET `/api/v1/tokens`
+- **Admin only** (2.0.3). The tokens that are not revoked, of all the active accounts, the first to end first: `id`, `user_id`, `owner`, `label`, `created_at`, `expires_at`, `last_used_at`, `expired`. Never the token itself.
 
 ### POST `/api/v1/users/{id}/tokens`
-- Create an API token.
+- Create an API token: `{ "label": string, "expires_in_days": number }`. Since 2.0.3, the token ends after `expires_in_days`, from 1 to the longest lifetime that the administrators allow (365 by default). Without this field, it gets the longest one.
+- Returns `{ "token": string, "expires_at": string }`. The token is shown only once. `400` when the lifetime is not allowed.
 
 ### POST `/api/v1/users/{id}/tokens/{tokenid}/revoke`
 - Revoke an API token.

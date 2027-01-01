@@ -6,12 +6,14 @@ function Test-DSCPullServerToken {
         return $false
     }
     $headers = @{ Authorization = "$($script:DSCPullServerSession.AuthType) $($script:DSCPullServerSession.Token)" }
+    # /api/v1/my only answers a console session: an API token is tested with another route.
+    $route = if ($script:DSCPullServerSession.AuthType -eq 'Token') { 'about' } else { 'my' }
     try {
-        $resp = Invoke-RestMethod -Uri "$($script:DSCPullServerSession.ServerUrl)/api/v1/my" -Headers $headers -Method GET -Verbose:$true
-        Write-Host "Token valid for user $($resp.email)"
+        $resp = Invoke-RestMethod -Uri "$($script:DSCPullServerSession.ServerUrl)/api/v1/$route" -Headers $headers -Method GET -Verbose:$true
+        if ($route -eq 'my') { Write-Host "Token valid for user $($resp.email)" } else { Write-Host "Token valid" }
         return $true
     } catch {
-        Write-Host "Invalid or expired token"
+        Write-Host "Invalid or expired token: $($_.Exception.Message) $($_.ErrorDetails.Message)"
         return $false
     }
 }

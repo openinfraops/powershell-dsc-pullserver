@@ -85,7 +85,7 @@ func seedUser(t *testing.T, db *sql.DB, email, role string) (int64, string) {
 	if err != nil {
 		t.Fatalf("generate token: %v", err)
 	}
-	if err := store.StoreAPIToken(db, uid, tok, "test"); err != nil {
+	if err := store.StoreAPIToken(db, uid, tok, "test", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("store token: %v", err)
 	}
 	return uid, tok

@@ -37,6 +37,7 @@ func (l LoginLimits) Validate() error {
 type AuthenticationSettings struct {
 	PasswordPolicy
 	LoginLimits
+	APITokenSettings
 }
 
 // Validate checks every setting.
@@ -44,7 +45,10 @@ func (s AuthenticationSettings) Validate() error {
 	if err := s.PasswordPolicy.Validate(); err != nil {
 		return err
 	}
-	return s.LoginLimits.Validate()
+	if err := s.LoginLimits.Validate(); err != nil {
+		return err
+	}
+	return s.APITokenSettings.Validate()
 }
 
 // authenticationColumn binds a column to its field, for the read and for the write.
@@ -67,6 +71,7 @@ func (s *AuthenticationSettings) columns() []authenticationColumn {
 		{"login_max_attempts", &s.MaxAttempts},
 		{"login_max_attempts_per_address", &s.MaxAttemptsPerAddress},
 		{"login_window_minutes", &s.WindowMinutes},
+		{"api_token_max_days", &s.APITokenMaxDays},
 	}
 }
 

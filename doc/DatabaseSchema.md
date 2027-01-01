@@ -59,6 +59,7 @@ unaffected.
 | login_max_attempts | INTEGER | Failed sign-ins from one address on one account before a block (default 5). Migration `0014` |
 | login_max_attempts_per_address | INTEGER | Failed sign-ins from one address on all accounts before a block (default 20). Migration `0014` |
 | login_window_minutes | INTEGER | Time during which a failure counts (default 15). Migration `0014` |
+| api_token_max_days | INTEGER | Longest lifetime of a new API token, 1 to 365 (default 365). Migration `0015` |
 
 ### `password_history`
 **v2.0.3.** The previous passwords of the local accounts, hashes only (migration `0014`). Empty while `password_history` is 0 in the settings.
@@ -83,6 +84,8 @@ API tokens used for programmatic access (stored as a hash, not plaintext).
 | is_active    | BOOLEAN | Active flag (default 1)             |
 | created_at   | TIMESTAMP | Creation timestamp (default now)  |
 | revoked_at   | TIMESTAMP | Revocation timestamp (nullable)   |
+| expires_at   | TIMESTAMP | End of the token. Without a date, the token is refused. Migration `0015` |
+| last_used_at | TIMESTAMP | Last use, written at most once per hour (nullable). Migration `0015` |
 
 > **Verification (v1.16).** Tokens are verified only by the indexed `token_sha256` lookup. Any token that still has a `NULL` `token_sha256` (created before v1.12 and never re-verified) is revoked on startup by `RevokeLegacyAPITokens`; the legacy bcrypt `token_hash` path was retired.
 

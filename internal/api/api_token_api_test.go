@@ -1,0 +1,249 @@
+package api
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+)
+
+// The API tokens with a lifetime: creation, refusal, audit and numbers (#75).
+
+func TestAPITokens(t *testing.T) { checkAPITokens(t, testutil.SetupReregServerDB) }
+
+func TestMSSQL_APITokens(t *testing.T) { checkAPITokens(t, testutil.SetupMSSQLReregServerDB) }
+
+type tokenLab struct {
+	t   *testing.T
+	db  *sql.DB
+	mux http.Handler
+	id  int64
+}
+
+func checkAPITokens(t *testing.T, setup func(*testing.T) *sql.DB) {
+	db := setup(t)
+	config.Current.WebUI.MetricsToken = ""
+	testutil.MustExec(t, db, `INSERT INTO users (first_name, last_name, email, password_hash, role, source, is_active) VALUES ('S', 'V', 'svc@token.local', 'x', 'admin', 'local', 1)`)
+	l := &tokenLab{t: t, db: db}
+	if err := db.QueryRow(`SELECT id FROM users WHERE email = 'svc@token.local'`).Scan(&l.id); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /tokens", ListOpenAPITokensHandler(db))
+	mux.Handle("GET /users/{id}/tokens", ListUserAPITokensHandler(db))
+	mux.Handle("POST /users/{id}/tokens", CreateUserAPITokenHandler(db))
+	mux.Handle("POST /users/{id}/tokens/{tokenid}/revoke", RevokeUserAPITokenHandler(db))
+	mux.Handle("DELETE /users/{id}/tokens/{tokenid}", DeleteUserAPITokenHandler(db))
+	mux.Handle("GET /admin", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, auth.IsAdmin(r, db)) }))
+	l.mux = auth.JwtOrAPITokenAuthMiddleware(db)(mux)
+	if err := store.StoreAPIToken(db, l.id, "first", "first", store.APITokenEnd(100)); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("creation", l.creation)
+	t.Run("expired", l.expired)
+	t.Run("last sign-in", l.lastSignIn)
+	t.Run("audit", l.audit)
+	t.Run("numbers", l.numbers)
+}
+
+func (l *tokenLab) call(token, method, path, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set("Authorization", "Token "+token)
+	w := httptest.NewRecorder()
+	l.mux.ServeHTTP(w, r)
+	return w
+}
+
+func (l *tokenLab) path() string { return "/users/" + strconv.FormatInt(l.id, 10) + "/tokens" }
+
+func (l *tokenLab) creation(t *testing.T) {
+	testutil.MustExec(t, l.db, `UPDATE authentication_settings SET api_token_max_days = 90 WHERE id = 1`)
+	for body, days := range map[string]int{
+		`{"label":"default"}`:                       90,
+		`{"label":"short","expires_in_days":1}`:     1,
+		`{"label":"longest","expires_in_days":90}`:  90,
+		`{"label":"above","expires_in_days":91}`:    0,
+		`{"label":"zero","expires_in_days":0}`:      0,
+		`{"label":"negative","expires_in_days":-1}`: 0,
+	} {
+		w := l.call("first", "POST", l.path(), body)
+		if days == 0 {
+			if w.Code != 400 || !strings.Contains(w.Body.String(), "between 1 and 90") {
+				t.Errorf("%s: %d %s", body, w.Code, w.Body)
+			}
+			continue
+		}
+		var got struct {
+			Token string    `json:"token"`
+			End   time.Time `json:"expires_at"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != 200 || err != nil {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+		if d := time.Until(got.End) - time.Duration(days)*24*time.Hour; d > time.Minute || d < -time.Minute {
+			t.Errorf("%s ends on %s, want %d days", body, got.End, days)
+		}
+		if w := l.call(got.Token, "GET", "/admin", ""); w.Body.String() != "true" {
+			t.Errorf("%s: the new token gives %d %s", body, w.Code, w.Body)
+		}
+	}
+	// The dates of the list can be read by the browser.
+	var list []struct {
+		Label     string     `json:"label"`
+		ExpiresAt time.Time  `json:"expires_at"`
+		LastUsed  *time.Time `json:"last_used_at"`
+	}
+	w := l.call("first", "GET", l.path(), "")
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list) != 4 {
+		t.Fatalf("list: %v %s", err, w.Body)
+	}
+	for _, tok := range list {
+		if tok.LastUsed == nil || time.Since(*tok.LastUsed) > time.Hour || time.Until(tok.ExpiresAt) < time.Hour {
+			t.Errorf("token = %+v", tok)
+		}
+	}
+}
+
+func (l *tokenLab) expired(t *testing.T) {
+	if err := store.StoreAPIToken(l.db, l.id, "late", "late", time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	before := auth.AuthRejectionCounts()
+	if w := l.call("late", "GET", "/tokens", ""); w.Code != 401 || !strings.Contains(w.Body.String(), "Expired") {
+		t.Errorf("middleware: %d %s", w.Code, w.Body)
+	}
+	after := auth.AuthRejectionCounts()
+	if after[auth.AuthRejectExpiredAPIToken] != before[auth.AuthRejectExpiredAPIToken]+1 || after[auth.AuthRejectInvalidAPIToken] != before[auth.AuthRejectInvalidAPIToken] {
+		t.Errorf("rejections: %v, then %v", before, after)
+	}
+	r := httptest.NewRequest("GET", "/metrics", nil)
+	r.Header.Set("Authorization", "Token late")
+	if auth.IsAdmin(r, l.db) {
+		t.Error("IsAdmin accepts an expired token")
+	}
+	w := httptest.NewRecorder()
+	MetricsHandler(l.db).ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Errorf("/metrics: %d", w.Code)
+	}
+}
+
+// The last sign-in of the account is written once per hour, not at each request.
+func (l *tokenLab) lastSignIn(t *testing.T) {
+	for _, c := range []struct {
+		ago     time.Duration
+		written bool
+	}{{50 * time.Minute, false}, {70 * time.Minute, true}} {
+		before := time.Now().Add(-c.ago).UTC()
+		testutil.MustExec(t, l.db, `UPDATE users SET last_logon_date = ? WHERE id = ?`, before, l.id)
+		l.call("first", "GET", "/admin", "")
+		recent := time.Now().Add(-10 * time.Minute).UTC()
+		if got := countRows(t, l.db, `SELECT COUNT(*) FROM users WHERE id = ? AND last_logon_date > ?`, l.id, recent) == 1; got != c.written {
+			t.Errorf("a request %s after the last one: written = %t, want %t", c.ago, got, c.written)
+		}
+	}
+}
+
+func (l *tokenLab) tokenID(label string) (id int64) {
+	l.t.Helper()
+	if err := l.db.QueryRow(`SELECT id FROM user_api_tokens WHERE label = ?`, label).Scan(&id); err != nil {
+		l.t.Fatal(err)
+	}
+	return id
+}
+
+func (l *tokenLab) audit(t *testing.T) {
+	id := l.tokenID("short")
+	one := fmt.Sprintf("%s/%d", l.path(), id)
+	for range 2 { // the second revocation changes nothing, and is not audited
+		if w := l.call("first", "POST", one+"/revoke", ""); w.Code != 204 {
+			t.Errorf("revoke: %d %s", w.Code, w.Body)
+		}
+	}
+	if w := l.call("first", "DELETE", one, ""); w.Code != 204 {
+		t.Errorf("delete: %d %s", w.Code, w.Body)
+	}
+	rows, err := l.db.Query(`SELECT action, details, user_email, ip_address FROM audit WHERE target = 'api_token' AND details LIKE '%"short"%' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var action, details, actor, address string
+		if err := rows.Scan(&action, &details, &actor, &address); err != nil {
+			t.Fatal(err)
+		}
+		if actor != "svc@token.local" || address != "192.0.2.1" || !strings.Contains(details, "of svc@token.local") {
+			t.Errorf("entry = %s %s %s %s", action, details, actor, address)
+		}
+		got = append(got, action)
+	}
+	if strings.Join(got, ",") != "create,revoke,delete" {
+		t.Errorf("audit = %v", got)
+	}
+}
+
+// The numbers of /metrics name nobody.
+func (l *tokenLab) numbers(t *testing.T) {
+	config.Current.WebUI.MetricsToken = "for-metrics"
+	t.Cleanup(func() { config.Current.WebUI.MetricsToken = "" })
+	r := httptest.NewRequest("GET", "/metrics", nil)
+	r.Header.Set("Authorization", "Bearer for-metrics")
+	w := httptest.NewRecorder()
+	MetricsHandler(l.db).ServeHTTP(w, r)
+	// first, default and longest are active. late is expired, and was used.
+	for _, want := range []string{"dsc_api_tokens_active 3\n", "dsc_api_tokens_expiring_soon 0\n", "dsc_api_tokens_expired_in_use 1\n", "dsc_api_tokens_next_expiry_days 89\n", `reason="expired_api_token"`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(w.Body.String(), "svc@token") || strings.Contains(w.Body.String(), "longest") {
+		t.Error("/metrics names a token or its owner")
+	}
+	w = l.call("first", "GET", "/tokens", "")
+	if b := w.Body.String(); w.Code != 200 || !strings.Contains(b, `"owner":"svc@token.local"`) || strings.Index(b, `"late"`) > strings.Index(b, `"first"`) {
+		t.Errorf("list: %d %s", w.Code, b)
+	}
+}
+
+// The template reads /metrics with the token that does not expire, and warns before the end of
+// the other tokens.
+func TestZabbixTemplate_APITokens(t *testing.T) {
+	data, err := os.ReadFile("../../contrib/zabbix/zabbix_template.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, item, _ := strings.Cut(string(data), "key: dsc.metrics\n")
+	item, _, _ = strings.Cut(item, "- uuid:")
+	if !strings.Contains(item, "'Bearer {$METRICS_TOKEN}'") {
+		t.Errorf("dsc.metrics does not use web_ui.metrics_token:\n%s", item)
+	}
+	db := setupMonitoringDB(t)
+	setMetricsToken(t, "x")
+	r := httptest.NewRequest("GET", "/metrics", nil)
+	r.Header.Set("Authorization", "Bearer x")
+	w := httptest.NewRecorder()
+	MetricsHandler(db).ServeHTTP(w, r)
+	for _, name := range []string{"active", "expiring_soon", "expired_in_use", "next_expiry_days"} {
+		if !strings.Contains(string(data), "'dsc_api_tokens_"+name+"'") || !strings.Contains(w.Body.String(), "\ndsc_api_tokens_"+name+" 0\n") {
+			t.Errorf("dsc_api_tokens_%s is not in the template, or not on a server without a token", name)
+		}
+	}
+	for _, want := range []string{"dsc.metrics.api_tokens_next_expiry_days)<30", "dsc.metrics.api_tokens_next_expiry_days)<7", "nodata(/Template - DSC Console/dsc.console.scheduler.task_count,"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("no trigger with %q", want)
+		}
+	}
+}
