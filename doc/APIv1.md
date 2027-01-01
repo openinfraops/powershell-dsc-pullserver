@@ -544,7 +544,7 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 ## DSC Settings
 
 ### GET `/api/v1/authentication/settings`
-- **Admin only** (2.0.3). The [rules for the passwords](webui/authentication.md#passwords-of-the-local-accounts): `{ "password_min_length": <8 to 30>, "password_require_upper": <bool>, "password_require_lower": <bool>, "password_require_digit": <bool>, "password_require_special": <bool>, "password_refuse_personal": <bool>, "password_history": <0 to 24>, "password_max_age_days": <0 to 3650>, "password_change_at_first_sign_in": <bool>, "login_max_attempts": <3 to 100>, "login_max_attempts_per_address": <up to 1000>, "login_window_minutes": <1 to 1440> }`.
+- **Admin only** (2.0.3). The [rules for the passwords](webui/authentication.md#passwords-of-the-local-accounts), the limits on the failed sign-ins and the longest lifetime of an [API token](webui/authentication.md#api-tokens): `{ "password_min_length": <8 to 30>, "password_require_upper": <bool>, "password_require_lower": <bool>, "password_require_digit": <bool>, "password_require_special": <bool>, "password_refuse_personal": <bool>, "password_history": <0 to 24>, "password_max_age_days": <0 to 3650>, "password_change_at_first_sign_in": <bool>, "login_max_attempts": <3 to 100>, "login_max_attempts_per_address": <up to 1000>, "login_window_minutes": <1 to 1440>, "api_token_max_days": <1 to 365> }`.
 
 ### PUT `/api/v1/authentication/settings`
 - **Admin only** (2.0.3). Same fields. A field left out keeps its value, an unknown one is refused (`400`). Returns the new settings. Each change is audited with the old and the new value.

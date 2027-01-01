@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"fmt"
 	"math/big"
 	"os"
@@ -54,6 +55,13 @@ func bootstrapPassword() (string, error) {
 			return password, err
 		}
 	}
+}
+
+func insertBootstrapAdmin(database *sql.DB, driver, hash string, mustChange bool) error {
+	_, err := database.Exec(
+		"INSERT INTO users (first_name, last_name, email, password_hash, is_active, role, source, password_changed_at, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"Admin", "User", bootstrapAdminEmail, hash, true, "admin", "local", store.NowValue(driver), mustChange)
+	return err
 }
 
 // runInitBootstrapAdmin creates the initial administrator account with a random
@@ -133,10 +141,7 @@ func runInitBootstrapAdmin() int {
 		return 1
 	}
 
-	if _, err := database.Exec(
-		"INSERT INTO users (first_name, last_name, email, password_hash, is_active, role, source, password_changed_at, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		"Admin", "User", bootstrapAdminEmail, string(hash), true, "admin", "local", store.NowValue(dbCfg.Driver), settings.ChangeAtFirstSignIn,
-	); err != nil {
+	if err := insertBootstrapAdmin(database, dbCfg.Driver, string(hash), settings.ChangeAtFirstSignIn); err != nil {
 		fmt.Printf("Error: failed to create the administrator: %v\n", err)
 		return 1
 	}
