@@ -56,6 +56,10 @@ Migration `0015_v2_0_3_token_lifetime` adds the dates (#75).
 
 The server answered `500`, so a script took it for a failure of the server, and it counted as an error in the metrics. It now answers `404`. A real error of the database is still a `500`, and its detail is now in the log (#144).
 
+### An update interrupted at the wrong moment
+
+With SQLite, a server stopped just after a migration, and before it was recorded, ran it again at the next start and refused to start: `duplicate column name`. The migration and its record are now written together.
+
 ### The address of the client in the audit
 
 Some actions had no address in the audit: a node moved to the trash, restored or purged, an account deleted, activated or with a new password, a module or a configuration added or deleted, and the SAML settings. Others had the address of the connection, with its port, so the one of the reverse proxy: an account created or updated, the scheduler, and the SAML sign-in. They now all have the address of the client, without a port (#145).
@@ -89,6 +93,7 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 
 ## Impacted files
 
+- `internal/store/migrations_atomic_test.go`
 - `doc/releases/release_v2.0.3.md`
 - `doc/README.md`
 - `doc/APIv1.md`

@@ -315,11 +315,13 @@ func migrateSet(database *sql.DB, drv string, ms []migrationSQL) error {
 				return fmt.Errorf("preflight migration %04d_%s: %w", m.Version, m.Name, err)
 			}
 		}
-		if err := execMigration(database, drv, m.SQLText); err != nil {
+		if err := execMigration(database, m.SQLText, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(`INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.Version, m.Name, checksum, now); err != nil {
+				return fmt.Errorf("record migration: %w", err)
+			}
+			return nil
+		}); err != nil {
 			return fmt.Errorf("apply migration %04d_%s: %w", m.Version, m.Name, err)
-		}
-		if _, err := database.Exec(`INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.Version, m.Name, checksum, now); err != nil {
-			return fmt.Errorf("record migration %04d_%s: %w", m.Version, m.Name, err)
 		}
 	}
 
@@ -327,8 +329,10 @@ func migrateSet(database *sql.DB, drv string, ms []migrationSQL) error {
 }
 
 // execMigration runs a single migration's SQL inside a transaction so a failure
-// rolls back the whole migration rather than leaving the schema half-applied.
-func execMigration(database *sql.DB, drv, sqlText string) error {
+// rolls back the whole migration rather than leaving the schema half-applied. record runs
+// in the same transaction: a server stopped at any moment has both the changes and the line
+// that says so, or neither.
+func execMigration(database *sql.DB, sqlText string, record func(*sql.Tx) error) error {
 	tx, err := database.Begin()
 	if err != nil {
 		return err
@@ -342,6 +346,9 @@ func execMigration(database *sql.DB, drv, sqlText string) error {
 		if _, err := tx.Exec(batch); err != nil {
 			return err
 		}
+	}
+	if err := record(tx); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
