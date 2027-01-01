@@ -313,7 +313,7 @@ func currentUserEmail(r *http.Request, database *sql.DB) string {
 			return v
 		}
 		var email string
-		if err := database.QueryRow(`SELECT email FROM users WHERE email = ? OR first_name = ?`, v, v).Scan(&email); err == nil && email != "" {
+		if err := database.QueryRow(`SELECT email FROM users WHERE email = ?`, v).Scan(&email); err == nil && email != "" {
 			return email
 		}
 		return v

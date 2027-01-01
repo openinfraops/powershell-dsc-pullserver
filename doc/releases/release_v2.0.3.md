@@ -85,6 +85,10 @@ Some actions had no address in the audit: a node moved to the trash, restored or
 
 Behind a reverse proxy, this needs its address in `web_ui.trusted_proxies`. The entries already in the audit do not change. See [Audit](../Audit.md).
 
+### The author of an action in the audit
+
+The author was also looked for by first name. An account whose first name was the e-mail of another one could appear as the author of its actions. The author is now found by e-mail only.
+
 ### Creating an active account with the API
 
 `POST /api/v1/users` accepts `"is_active": true`, like `PUT`. It refused the boolean, and only took the texts `"1"` and `"true"`. Without this field, the account is still created inactive: the API documentation now says so.
@@ -134,6 +138,8 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 - `internal/store/api_token_limit_test.go`
 - `internal/store/migrations_atomic_test.go`
 - `doc/releases/release_v2.0.3.md`
+- `internal/api/error_groups_api.go`
+- `internal/api/audit_actor_test.go`
 - `doc/README.md`
 - `doc/APIv1.md`
 - `internal/api/module_delete.go`
