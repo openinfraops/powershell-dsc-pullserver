@@ -120,11 +120,6 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 
 ## Impacted files
 
-- `internal/store/configuration_model.go`
-- `internal/api/configuration_upload_test.go`
-- `internal/api/configuration_model_update_test.go`
-- `internal/store/mof_sha256_test.go`
-- `internal/store/rollout_query_count_test.go`
 - `internal/api/user_create_active_test.go`
 - `internal/auth/forwarded_lines_test.go`
 - `internal/routes/own_password_reset_test.go`
@@ -244,3 +239,8 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 - `internal/store/password_policy_test.go`
 - `internal/store/upgrade_matrix_test.go`
 - `internal/testutil/testutil.go`
+- `internal/store/configuration_model.go`
+- `internal/api/configuration_upload_test.go`
+- `internal/api/configuration_model_update_test.go`
+- `internal/store/mof_sha256_test.go`
+- `internal/store/rollout_query_count_test.go`
