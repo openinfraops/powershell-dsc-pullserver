@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
 )
 
@@ -63,6 +64,12 @@ func TestPowerShellModuleAddsAndRemoves(t *testing.T) {
 			{name: "remove an unknown configuration", command: `Remove-DSCPullServerConfiguration -ConfigurationName unknown`,
 				setup: func(t *testing.T, db *sql.DB) { seedConfiguration(t, db, "web", mofV1) },
 				fails: []string{"unknown", "not found"}, configs: "web"},
+
+			{name: "test a token", command: `if (-not (Test-DSCPullServerToken)) { throw 'refused' }`},
+			{name: "test an expired token", command: `if (-not (Test-DSCPullServerToken)) { throw 'refused' }`,
+				setup: func(t *testing.T, db *sql.DB) {
+					testutil.MustExec(t, db, `UPDATE user_api_tokens SET expires_at = '2026-01-01 00:00:00'`)
+				}, fails: []string{"401", "refused"}},
 		} {
 			t.Run(shell+"/"+c.name, func(t *testing.T) {
 				db := testutil.SetupReregServerDB(t)
@@ -99,6 +106,8 @@ func moduleServer(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/modules", ModuleListHandler(db))
+	// Behind the real check of the token, for Test-DSCPullServerToken.
+	mux.Handle("GET /api/v1/about", auth.JwtOrAPITokenAuthMiddleware(db)(AboutAPIHandler(db)))
 	mux.HandleFunc("POST /api/v1/modules/upload", ModuleUploadHandler(db))
 	mux.HandleFunc("DELETE /api/v1/modules/delete", ModuleDeleteHandler(db))
 	mux.HandleFunc("GET /api/v1/configuration_models", ListConfigurationModelsHandler(db))

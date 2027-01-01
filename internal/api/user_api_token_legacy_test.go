@@ -34,7 +34,9 @@ func TestListUserAPITokens_MarksLegacy(t *testing.T) {
 		label TEXT,
 		is_active INTEGER DEFAULT 1,
 		created_at TIMESTAMP,
-		revoked_at TIMESTAMP NULL)`); err != nil {
+		revoked_at TIMESTAMP NULL,
+		expires_at TIMESTAMP NULL,
+		last_used_at TIMESTAMP NULL)`); err != nil {
 		t.Fatalf("create user_api_tokens: %v", err)
 	}
 	// A modern token (has a SHA-256 digest) and a legacy token (no digest).

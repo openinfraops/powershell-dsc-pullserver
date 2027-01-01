@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -69,17 +70,26 @@ func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler
 				if apiErr == nil && userId > 0 {
 					// Verify that the user exists and is active
 					var isActiveBool bool
-					err := dbConn.QueryRow("SELECT is_active FROM users WHERE id = ?", userId).Scan(&isActiveBool)
+					var lastLogon sql.NullString
+					err := dbConn.QueryRow("SELECT is_active, last_logon_date FROM users WHERE id = ?", userId).Scan(&isActiveBool, &lastLogon)
 					if err != nil || !isActiveBool {
 						RecordAuthRejection(AuthRejectInactiveUser)
 						http.Error(w, "User not found or inactive", http.StatusUnauthorized)
 						return
 					}
-					// Keep last login date fresh for API-token based sessions.
-					_ = store.TouchLastLogon(dbConn, userId)
+					// Keep last login date fresh for API-token based sessions, without a write
+					// at each request.
+					if !store.APITokenUseIsRecent(lastLogon.String) {
+						_ = store.TouchLastLogon(dbConn, userId)
+					}
 					ctx := context.WithValue(r.Context(), "userId", userId)
 					r = r.WithContext(ctx)
 					next.ServeHTTP(w, r)
+					return
+				}
+				if errors.Is(apiErr, store.ErrAPITokenExpired) {
+					RecordAuthRejection(AuthRejectExpiredAPIToken)
+					http.Error(w, "Expired API token: create another one on the profile page of its user", http.StatusUnauthorized)
 					return
 				}
 				RecordAuthRejection(AuthRejectInvalidAPIToken)

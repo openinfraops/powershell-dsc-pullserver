@@ -115,6 +115,7 @@ GET,/api/v1/scheduler/config,admin
 GET,/api/v1/scheduler/tasks,token
 GET,/api/v1/scheduler/tasks/{task}/history,token
 GET,/api/v1/search,token
+GET,/api/v1/tokens,admin
 GET,/api/v1/user_roles,admin
 GET,/api/v1/users,admin
 GET,/api/v1/users/{id},admin

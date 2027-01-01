@@ -4,12 +4,28 @@ Date: not released yet
 
 This version follows 2.0.2.
 
+## Read this first: API tokens now expire
+
+Every API token has an expiry date, at most 365 days after its creation (#75). An expired token gets a `401`, on `/metrics` too.
+
+**Nothing stops on the day of the update.** The tokens that exist keep working, and end **365 days after the update**. Before that day, renew each of them: create another token on the profile page of its account, change it where it is used, then revoke the old one. Both work in the meantime.
+
+| What uses a token | What to do |
+| --- | --- |
+| Zabbix, Prometheus | Read `/metrics` with `web_ui.metrics_token`, which does not expire. Set it on the server, **then** import the new Zabbix template and set its macro `{$METRICS_TOKEN}`. The other items still use `{$TOKEN_API}`: renew it |
+| Terraform | Renew the `token` of the provider. The nodes and the state do not change |
+| PowerShell, scripts | Renew the token. A script that creates tokens keeps working: without `expires_in_days`, a token gets the longest lifetime |
+
+The console warns the owner and the administrators 30 days before the end, then 7 days before. See [API tokens](../webui/authentication.md#api-tokens) and [Integrations](../Integrations.md).
+
 ## API changes
 
 - **Breaking** (#144). `DELETE /api/v1/modules/delete` and `DELETE /api/v1/configuration_models` answer `404` when the `id` does not exist. They answered `500`. A script that looks for the `500` must look for the `404`.
 - **Breaking** (#74). `POST /api/v1/users` and `POST /api/v1/users/{id}/password` answer `400` for a password that does not meet the rules: 12 characters by default, without the names or the e-mail of the user. A script that creates accounts with a short password must change it. The second route also answers `404` for an unknown account and `409` for an account that signs in with SAML: it answered `204`.
 - New: `GET /api/v1/rollout` returns `decision` for each ring: what a node of the ring gets now. `gate` does not change (#42).
 - **Breaking** (#74). When an administrator creates an account or resets its password, the user must choose another password at the next sign-in. Until then, the routes of the API answer `403` to this session. The API tokens of the account are not concerned. A script that creates an account and then signs in with its password must use an API token, or an administrator turns the rule off in Administration > Authentication.
+- **Breaking** (#75). An API token expires: the API and `/metrics` then answer `401`. `POST /api/v1/users/{id}/tokens` accepts `expires_in_days`, answers `400` when it is above the maximum, and returns `expires_at`.
+- New (#75): `GET /api/v1/tokens` for the administrators. `GET /api/v1/users/{id}/tokens` returns `expires_at` and `last_used_at`, and `GET /api/v1/my` returns `api_token_max_days`.
 - New: `POST /api/v1/my/password`, `GET` and `PUT /api/v1/authentication/settings`. `GET /api/v1/my` returns `source` and `password_rules` (#74).
 
 ## Changes
@@ -23,6 +39,18 @@ An administrator chooses the rules for the passwords in Administration > Authent
 A password chosen by an administrator must be changed at the first sign-in. This is on by default, and concerns the accounts created or reset after the update. The console then only shows the page to choose a new password.
 
 See [Authentication](../webui/authentication.md#passwords-of-the-local-accounts). Migrations `0013_v2_0_3_authentication` and `0014_v2_0_3_password_lifetime` add the rules.
+
+### API tokens: an end, a last use, and warnings
+
+- The lifetime is chosen when the token is created. The administrators set the maximum in Administration > Authentication, from 1 to 365 days.
+- The profile page shows the end and the last use of each token. Administration > Users lists the tokens of all the accounts, the first to end first.
+- The owner and the administrators are warned after the sign-in, and the administrators also in the security notifications. The window of 2.0.1 that announced this change is gone.
+- `/metrics` has four new numbers, and the Zabbix template has alerts at 30 days, at 7 days, for an expired token that is still used, and when the API gives nothing. Import the template again.
+- The creation, the revocation and the deletion of a token are in the audit, never the token.
+- The last sign-in of an account that uses a token is now written once per hour, and no longer at each request.
+- The PowerShell module has a new command, `Test-DSCPullServerToken`, to check a token after a renewal.
+
+Migration `0015_v2_0_3_token_lifetime` adds the dates (#75).
 
 ### Deleting a module or a configuration that does not exist
 
@@ -112,6 +140,28 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 - `internal/web/web_jwt_auth.go`
 - `doc/dscpull/security.md`
 - `internal/store/migrations_runner.go`
+- `contrib/zabbix/zabbix_template.yml`
+- `doc/Integrations.md`
+- `frontend-tests/token_notice.test.js`
+- `frontend-tests/token_tables.test.js`
+- `internal/api/api_token_api.go`
+- `internal/api/api_token_api_test.go`
+- `internal/api/metrics_api.go`
+- `internal/app/main_tasks.go`
+- `internal/assets/templates/menu.tmpl`
+- `internal/assets/templates/users.tmpl`
+- `internal/assets/web/all_tokens.js`
+- `internal/assets/web/profile.js`
+- `internal/assets/web/token_notice.js`
+- `internal/auth/auth_metrics.go`
+- `internal/schema/api_token.go`
+- `internal/store/api_token.go`
+- `internal/store/api_token_lifetime.go`
+- `internal/store/api_token_lifetime_test.go`
+- `internal/store/migrations/0015_v2_0_3_token_lifetime.sqlite.sql`
+- `internal/store/migrations/0015_v2_0_3_token_lifetime.mssql.sql`
+- `powershell/DSCPullServer/DSCPullServer.Session.ps1`
+- `doc/dscpull/configuration.md`
 - `internal/store/password_policy.go`
 - `internal/store/user_session.go`
 - `frontend-tests/rollout_decision.test.js`

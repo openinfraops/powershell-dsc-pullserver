@@ -84,7 +84,7 @@ func seedNonAdminToken(t *testing.T, database *sql.DB) string {
 	if err != nil {
 		t.Fatalf("generate token: %v", err)
 	}
-	if err := store.StoreAPIToken(database, userId, token, "test"); err != nil {
+	if err := store.StoreAPIToken(database, userId, token, "test", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("store token: %v", err)
 	}
 	return token

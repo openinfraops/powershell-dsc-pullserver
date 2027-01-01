@@ -17,6 +17,7 @@ import (
 const (
 	taskReportCleanup               = "report_cleanup"
 	taskReleaseCheck                = "release_check"
+	taskAPITokenCheck               = "api_token_check"
 	taskLogCleanup                  = "log_cleanup"
 	taskConfigurationRepoSync       = "configuration_repo_sync"
 	taskAgentPurge                  = "agent_purge"
@@ -84,9 +85,22 @@ func BuildScheduledTasks(dbConn *sql.DB, repoSettings store.ConfigurationRepoSet
 		driftRetentionTask(cfg),
 		rolloutMonitorTask(cfg),
 		releaseCheckTask(cfg),
+		apiTokenCheckTask(),
 		logCleanupTask(cfg),
 		indexMaintenanceTask(cfg),
 		configurationRepoSyncTask(repoSettings),
+	}
+}
+
+// apiTokenCheckTask warns the administrators before an API token ends. It has no setting: a
+// token that ends without a warning stops the scripts and the monitoring that use it.
+func apiTokenCheckTask() service.ScheduledTask {
+	return service.ScheduledTask{
+		Key:         taskAPITokenCheck,
+		DisplayName: "API token check",
+		Enabled:     true,
+		Interval:    6 * time.Hour,
+		Run:         store.NotifyAPITokens,
 	}
 }
 

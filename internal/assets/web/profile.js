@@ -43,30 +43,42 @@ $(function() {
         currentUserId = user.id; // Store the user ID in the global variable
         loadTokens(user.id);
         // Create token
-        $('#addTokenBtn').click(function() { $('#createTokenModal').modal('show'); });
+        const maxDays = user.api_token_max_days;
+        if (maxDays) {
+            $('#tokenDays').attr('max', maxDays).val(maxDays);
+            $('#tokenDaysHelp').text('From 1 to ' + maxDays + '. The token is refused after this time.');
+        }
+        $('#addTokenBtn').click(function() {
+            $('#createTokenError').text('');
+            $('#createTokenModal').modal('show');
+        });
         $('#createTokenForm').on('submit', function(e) {
             e.preventDefault();
             $.ajax({
                 url: '/api/v1/users/' + user.id + '/tokens',
                 method: 'POST',
                 contentType: 'application/json',
-                data: JSON.stringify({ label: $('#tokenLabel').val() }),
+                data: JSON.stringify({ label: $('#tokenLabel').val(), expires_in_days: parseInt($('#tokenDays').val(), 10) }),
                 success: function(resp) {
                     $('#tokenPlainCode').text(resp.token);
-                    $('#copyTokenFeedback').text('Copy this token now. It will not be shown again.');
+                    $('#copyTokenFeedback').text('Copy this token now. It will not be shown again. It works until ' + apiTokenDates.day(resp.expires_at) + '.');
                     $('#tokenPlainDiv').show();
                     $('#createTokenModal').modal('hide');
                     $('#tokenLabel').val('');
                     loadTokens(user.id);
                 },
-                error: function() {
-                    alert('Error creating token');
+                error: function(xhr) {
+                    $('#createTokenError').text((xhr.status === 400 && xhr.responseText) || 'The token could not be created.');
                 }
             });
         });
     });
     function loadTokens(userId) {
         $.get('/api/v1/users/' + userId + '/tokens', function(tokens) {
+            $('#tokensToReplace').toggle(tokens.some(function(t) {
+                const s = apiTokenDates.state(t);
+                return t.is_active && (s.expired ? s.stillUsed : s.warn);
+            }));
             // Use DataTables to display tokens
             if ($.fn.DataTable.isDataTable('#apiTokensTable')) {
                 $('#apiTokensTable').DataTable().clear().rows.add(tokens).draw();
@@ -78,6 +90,10 @@ $(function() {
                         { data: 'label', defaultContent: '', render: function(data) { return esc(data); } },
                         { data: 'is_active', render: function(data) { return data ? 'Yes' : 'No'; } },
                         { data: 'created_at', defaultContent: '', render: function(data) { return esc(data); } },
+                        { data: 'expires_at', defaultContent: '', render: function(data, type, row) {
+                            return type === 'display' && row.is_active ? apiTokenDates.cell(row) : esc(apiTokenDates.day(data));
+                        } },
+                        { data: 'last_used_at', defaultContent: '', render: function(data) { return esc(apiTokenDates.minute(data)); } },
                         { data: 'revoked_at', defaultContent: '', render: function(data) { return esc(data); } },
                         { data: 'legacy', orderable: false, defaultContent: false, render: function(data, type, row) {
                             // A legacy token (no token_sha256 digest) was

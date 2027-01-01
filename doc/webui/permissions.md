@@ -4,7 +4,7 @@ This page details the access control and user roles in the web interface.
 
 ## Roles
 - Admin: Full access to all features
-- User: read-only access. A user can only manage their own API tokens and, for a local account, their own password.
+- User: read-only access. A user can only manage their own API tokens (an administrator sees and revokes those of every account) and, for a local account, their own password.
 
 ## Access Control
 - Admin-only actions are protected

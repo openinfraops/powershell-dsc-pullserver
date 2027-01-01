@@ -20,6 +20,7 @@ import (
 const (
 	schedulerTaskReportCleanup               = "report_cleanup"
 	schedulerTaskReleaseCheck                = "release_check"
+	schedulerTaskAPITokenCheck               = "api_token_check"
 	schedulerTaskLogCleanup                  = "log_cleanup"
 	schedulerTaskConfigurationRepoSync       = "configuration_repo_sync"
 	schedulerTaskAgentPurge                  = "agent_purge"
@@ -61,6 +62,8 @@ func schedulerDisplayName(taskName string) string {
 		return "Report cleanup"
 	case schedulerTaskReleaseCheck:
 		return "Release check"
+	case schedulerTaskAPITokenCheck:
+		return "API token check"
 	case schedulerTaskLogCleanup:
 		return "Log rotate"
 	case schedulerTaskConfigurationRepoSync:
@@ -122,6 +125,8 @@ func schedulerEnabledFromConfig(dbConn *sql.DB, taskName string) bool {
 	switch taskName {
 	case schedulerTaskReportCleanup:
 		return config.Current.DSCPullServer.EnableReportAutoCleanup
+	case schedulerTaskAPITokenCheck:
+		return true
 	case schedulerTaskReleaseCheck:
 		return config.Current.DSCPullServer.EnableReleaseCheck
 	case schedulerTaskLogCleanup:

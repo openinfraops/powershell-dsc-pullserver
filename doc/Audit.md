@@ -69,6 +69,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | User password change                               | `update`                               | `user`               |
 | Own password not changed, the current one is wrong (2.0.3) | `password.refused`             | `user`               |
 | Rule for the passwords changed (admin, one entry for each, 2.0.3) | `settings.update`       | `authentication_settings` |
+| API token created, revoked or deleted (2.0.3)       | `create` / `revoke` / `delete`         | `api_token`          |
 | Agent pre-enrollment (admin, with tags)             | `preenroll`                            | `agent`              |
 | Agent tag set (single or bulk)                      | `tag.set`                              | `agent`              |
 | Agent tag delete (single value or all)              | `tag.delete`                           | `agent`              |
@@ -196,6 +197,7 @@ UI.
 Audit entries and the log file do **not** contain secrets:
 
 - A password change logs the target email and id — **never** the password.
+- The entries on an API token have its label, its owner and its end — **never** the token.
 - No audit entry or log line includes the registration key, the JWT
   `shared_secret`, or the contents of a MOF/module.
 - The local log file and the syslog output sanitize control characters (to

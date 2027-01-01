@@ -111,6 +111,7 @@ type metricsData struct {
 	errorGroupsByStatus    map[string]int
 	errorGroupsNewByStatus map[string]int
 	openGroupsByCategory   map[string]int
+	apiTokens              store.APITokenCounts
 }
 
 // gatherMetricsData reads every DB-backed metric value first, so dbUp reflects
@@ -161,6 +162,11 @@ func gatherMetricsData(dbConn *sql.DB) (metricsData, bool) {
 		dbUp = false
 	}
 	d.rolloutMetrics = rolloutMetrics
+	if tokens, err := store.ListOpenAPITokens(dbConn); err == nil {
+		d.apiTokens = store.CountAPITokens(tokens, time.Now())
+	} else {
+		dbUp = false
+	}
 
 	// Error group metrics (derived from error_groups / error_occurrences).
 	// Gathered here, before any emission, so a DB failure is reflected in
@@ -355,6 +361,22 @@ func writeHTTPMetrics(b *strings.Builder) {
 	}
 }
 
+// writeAPITokenMetrics emits the numbers on the API tokens: never a label nor an owner.
+func writeAPITokenMetrics(b *strings.Builder, c store.APITokenCounts) {
+	for _, m := range []struct {
+		name, help string
+		value      int
+	}{
+		{"dsc_api_tokens_active", "API tokens that are neither expired nor revoked.", c.Active},
+		{"dsc_api_tokens_expiring_soon", "Active API tokens that end within 30 days.", c.ExpiringSoon},
+		{"dsc_api_tokens_expired_in_use", "Expired API tokens that were still presented in the last 24 hours.", c.ExpiredInUse},
+		{"dsc_api_tokens_next_expiry_days", "Full days left of the first active API token to end, 0 without an active token.", c.NextExpiryDays},
+	} {
+		writeMetricHeader(b, m.name, m.help, "gauge")
+		writeSample(b, m.name, "", float64(m.value))
+	}
+}
+
 // writeAuthMetrics emits the auth_rejections_total counter, broken down by the
 // rejection reason (item 7). Every reason is emitted (0 when never seen) so the
 // metric is scrapeable and a Zabbix trigger can reference a stable label set.
@@ -365,7 +387,7 @@ func writeAuthMetrics(b *strings.Builder) {
 		auth.AuthRejectInactiveUser, auth.AuthRejectSamlRevoked, auth.AuthRejectMaxExceeded,
 		auth.AuthRejectAPIClient, auth.AuthRejectCrossOrigin,
 		auth.AuthRejectInvalidAPIToken, auth.AuthRejectSessionEnded, auth.AuthRejectUnavailable,
-		auth.AuthRejectPasswordChange,
+		auth.AuthRejectPasswordChange, auth.AuthRejectExpiredAPIToken,
 	}
 	writeMetricHeader(b, "auth_rejections_total", "Total authentication rejections by reason.", "counter")
 	for _, r := range reasons {
@@ -429,6 +451,7 @@ func renderMetrics(w http.ResponseWriter, dbConn *sql.DB) {
 
 	if dbUp {
 		writeDBMetrics(&b, data)
+		writeAPITokenMetrics(&b, data.apiTokens)
 	} else {
 		// Database is unreachable: report it and skip the DB-derived gauges.
 		writeMetricHeader(&b, "dsc_db_up", "Whether the database is reachable (1=reachable, 0=not).", "gauge")

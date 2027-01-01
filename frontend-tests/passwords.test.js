@@ -61,7 +61,7 @@ const settings = {
     password_min_length: 14, password_require_upper: false, password_require_lower: false,
     password_require_digit: true, password_require_special: false, password_refuse_personal: true,
     password_history: 3, password_max_age_days: 0, password_change_at_first_sign_in: true,
-    login_max_attempts: 5, login_max_attempts_per_address: 20, login_window_minutes: 15
+    login_max_attempts: 5, login_max_attempts_per_address: 20, login_window_minutes: 15, api_token_max_days: 365
 };
 
 test('the rules are shown, then saved', async () => {
