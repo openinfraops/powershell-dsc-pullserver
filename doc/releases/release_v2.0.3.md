@@ -26,6 +26,7 @@ The console warns the owner and the administrators 30 days before the end, then 
 - **Breaking** (#74). When an administrator creates an account or resets its password, the user must choose another password at the next sign-in. Until then, the routes of the API answer `403` to this session. The API tokens of the account are not concerned. A script that creates an account and then signs in with its password must use an API token, or an administrator turns the rule off in Administration > Authentication.
 - **Breaking** (#75). An API token expires: the API and `/metrics` then answer `401`. `POST /api/v1/users/{id}/tokens` accepts `expires_in_days`, answers `400` when it is above the maximum, and returns `expires_at`.
 - New (#75): `GET /api/v1/tokens` for the administrators. `GET /api/v1/users/{id}/tokens` returns `expires_at` and `last_used_at`, and `GET /api/v1/my` returns `api_token_max_days`.
+- **Breaking** (#74). `POST /api/v1/users/{id}/password` answers `403` for your own account: use `POST /api/v1/my/password`, which needs the current password and a console session. A script that changed the password of its own account must use another administrator account.
 - New: `POST /api/v1/my/password`, `GET` and `PUT /api/v1/authentication/settings`. `GET /api/v1/my` returns `source` and `password_rules` (#74).
 
 ## Changes

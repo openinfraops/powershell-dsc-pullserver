@@ -186,20 +186,35 @@ func checkAdminSetsPasswords(t *testing.T, l *passwordLab) {
 		body, _ := json.Marshal(map[string]string{"first_name": "Alice", "last_name": "Durand", "email": email, "password": password, "role": "user", "is_active": "1"})
 		return l.call(CreateUserHandler(l.db), "POST", l.mine, "", string(body))
 	}
-	l.want("reset, too short", set(l.local, "short"), 400, "at least 12 characters")
-	l.want("reset, 73 bytes", set(l.local, strings.Repeat("a", 73)), 400, "72 bytes")
+	testutil.MustExec(t, l.db, `INSERT INTO users (first_name, last_name, email, password_hash, role, source, is_active) VALUES ('Ro', 'Bot', 'robot@pw.local', 'x', 'admin', 'local', 1)`)
+	robot := l.id("robot@pw.local")
+	if err := store.StoreAPIToken(l.db, robot, "robot-token", "robot", store.APITokenEnd(1)); err != nil {
+		t.Fatal(err)
+	}
+	l.want("reset, too short", set(robot, "short"), 400, "at least 12 characters")
+	l.want("reset, 73 bytes", set(robot, strings.Repeat("a", 73)), 400, "72 bytes")
 	l.want("reset, SAML account", set(l.saml, newTestPassword), 409, "identity provider")
 	l.want("reset, unknown account", set(999999, newTestPassword), 404)
-	l.want("reset", set(l.local, newTestPassword), 204)
+	l.want("own account", set(l.local, newTestPassword), 403, "/api/v1/my/password")
+	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"new_password":"`+newTestPassword+`"}`))
+	r.SetPathValue("id", fmt.Sprint(robot))
+	r.Header.Set("Authorization", "Token robot-token")
+	w := httptest.NewRecorder()
+	auth.JwtOrAPITokenAuthMiddleware(l.db)(ChangeUserPasswordHandler(l.db)).ServeHTTP(w, r)
+	l.want("own account, with an API token", w, 403)
+	if !l.hasPassword(l.local, oldTestPassword) || l.hasPassword(robot, newTestPassword) {
+		t.Error("the refused change had an effect")
+	}
+	l.want("reset", set(robot, newTestPassword), 204)
 	l.want("create, too short", create("a@pw.local", "short"), 400, "at least 12 characters")
 	l.want("create, 73 bytes", create("a@pw.local", strings.Repeat("a", 73)), 400, "72 bytes")
 	l.want("create, name in it", create("a@pw.local", "alice-in-wonderland"), 400, "name")
 	l.want("create", create("a@pw.local", newTestPassword), 200)
-	if !l.hasPassword(l.id("a@pw.local"), newTestPassword) || !l.hasPassword(l.local, newTestPassword) {
+	if !l.hasPassword(l.id("a@pw.local"), newTestPassword) || !l.hasPassword(robot, newTestPassword) {
 		t.Error("a password was not stored")
 	}
-	if n := countRows(t, l.db, `SELECT COUNT(*) FROM users`); n != 3 {
-		t.Errorf("%d accounts, want 3", n)
+	if n := countRows(t, l.db, `SELECT COUNT(*) FROM users`); n != 4 {
+		t.Errorf("%d accounts, want 4", n)
 	}
 }
 
@@ -258,9 +273,14 @@ func checkPreviousPasswords(t *testing.T, l *passwordLab) {
 	for _, used := range []int{1, 2} {
 		l.want("used before", l.call(own, "POST", l.mine, "", change(password(3), password(used))), 400, "one of the 2 before it")
 	}
-	// The same rule for a reset, the current password included.
+	// The same rule for a reset by another administrator, the current password included.
 	for _, used := range []int{2, 3} {
-		l.want("reset to a used one", l.call(ChangeUserPasswordHandler(l.db), "POST", l.mine, fmt.Sprint(l.local), `{"new_password":"`+password(used)+`"}`), 400, "one of the 2 before it")
+		r := httptest.NewRequest("POST", "/", strings.NewReader(`{"new_password":"`+password(used)+`"}`))
+		r.SetPathValue("id", fmt.Sprint(l.local))
+		r = r.WithContext(context.WithValue(r.Context(), "userId", "sam@pw.local"))
+		w := httptest.NewRecorder()
+		ChangeUserPasswordHandler(l.db)(w, r)
+		l.want("reset to a used one", w, 400, "one of the 2 before it")
 	}
 	l.want("fourth", l.call(own, "POST", l.mine, "", change(password(3), password(4))), 204)
 	l.want("the first one is far enough", l.call(own, "POST", l.mine, "", change(password(4), password(1))), 204)
@@ -347,11 +367,11 @@ func checkPasswordChangeRequired(t *testing.T, l *passwordLab) {
 	l.want("change", l.call(own, "POST", session, "", change("chosen by an admin", newTestPassword)), 204)
 	l.restricted("after the change", session, false)
 
-	// After a reset, but not for the administrator who changes their own password this way.
+	// After a reset.
 	l.want("reset", l.call(reset, "POST", l.mine, fmt.Sprint(created), `{"new_password":"chosen by an admin"}`), 204)
 	l.restricted("reset", l.open(created), true)
-	l.want("own account", l.call(reset, "POST", l.mine, fmt.Sprint(l.local), `{"new_password":"`+newTestPassword+`"}`), 204)
-	l.restricted("own account", l.mine, false)
+	l.want("own password", l.call(own, "POST", l.mine, "", change(oldTestPassword, newTestPassword)), 204)
+	l.restricted("own password", l.mine, false)
 	l.settings(`"password_change_at_first_sign_in":false`)
 	l.want("reset without the rule", l.call(reset, "POST", l.mine, fmt.Sprint(created), `{"new_password":"chosen by an admin"}`), 204)
 	l.restricted("reset without the rule", l.open(created), false)

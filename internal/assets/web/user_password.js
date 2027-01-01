@@ -7,6 +7,11 @@ $(function() {
     }
     $('#userId').val(userId);
     $.get('/api/v1/my', function(me) {
+        // One's own password needs the current one: it is changed on the profile page.
+        if (me && String(me.id) === userId) {
+            $('#passwordForm').hide();
+            $('#ownAccount').show();
+        }
         if (me && me.password_rules) $('#passwordRules').text('It needs: ' + me.password_rules.join('; ') + '.');
     });
     $('#passwordForm').on('submit', function(e) {

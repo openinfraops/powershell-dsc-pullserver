@@ -110,7 +110,8 @@ func applyLoginLimits(db *sql.DB, limiter *auth.LoginRateLimiter) {
 	limiter.SetLimits(settings.MaxAttempts, settings.MaxAttemptsPerAddress, settings.Window())
 }
 
-// ChangeUserPasswordHandler lets an administrator set the password of a local account.
+// ChangeUserPasswordHandler lets an administrator set the password of another local account.
+// Not of their own: a stolen session or API token must not be enough to take the account.
 func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -129,20 +130,18 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, samlPasswordMessage, http.StatusConflict)
 			return
 		}
+		if callerUserID(db, r) == account.id {
+			http.Error(w, "This is your own account: change its password on your profile page, or with POST /api/v1/my/password. The current password is needed.", http.StatusForbidden)
+			return
+		}
 		accepted, ok := acceptPassword(w, r, db, req.NewPassword, account)
 		if !ok {
 			return
 		}
-		// The other sessions of the account end; the one making the change stays.
-		keep := ""
-		if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" {
-			keep = s.ID
-		}
 		actor := currentUserEmail(r, db)
 		err := store.ChangePassword(db, store.PasswordChange{
-			UserID: account.id, NewHash: accepted.hash, KeepSession: keep, History: accepted.policy.History,
-			// The administrator knows this password. Not for their own account: they chose it.
-			MustChange: accepted.policy.ChangeAtFirstSignIn && !strings.EqualFold(actor, account.email),
+			UserID: account.id, NewHash: accepted.hash, History: accepted.policy.History,
+			MustChange: accepted.policy.ChangeAtFirstSignIn, // the administrator knows this password
 		})
 		if err != nil {
 			internalError(w, r, "user_api: change password", err)

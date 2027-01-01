@@ -108,18 +108,17 @@ func TestLogoutEndsRenewedToken(t *testing.T) {
 func TestPasswordChangeEndsOtherSessions(t *testing.T) {
 	l := newSessionLab(t)
 	mine, stolen, user := l.login("admin@matrix.local"), l.login("admin@matrix.local"), l.login("user@matrix.local")
-	change := func(email string) {
+	change := func(path, body string) {
 		t.Helper()
-		path := fmt.Sprintf("/api/v1/users/%d/password", l.userID(email))
-		if w := l.do(http.MethodPost, path, `{"new_password":"another-long-one"}`, mine); w.Code != http.StatusNoContent {
-			t.Fatalf("change password of %s: status %d", email, w.Code)
+		if w := l.do(http.MethodPost, path, body, mine); w.Code != http.StatusNoContent {
+			t.Fatalf("%s: status %d", path, w.Code)
 		}
 	}
-	change("admin@matrix.local")
+	change("/api/v1/my/password", `{"current_password":"pw","new_password":"another-long-one"}`)
 	l.wantSession("session making the change", mine, true)
 	l.wantSession("other session of the account", stolen, false)
 	l.wantSession("other account", user, true)
-	change("user@matrix.local")
+	change(fmt.Sprintf("/api/v1/users/%d/password", l.userID("user@matrix.local")), `{"new_password":"another-long-one"}`)
 	l.wantSession("account changed by an admin", user, false)
 	// API tokens are managed on their own.
 	if w := l.do(http.MethodGet, "/api/v1/agents", "", nil, "Authorization", "Token "+l.tk.userAPIToken); w.Code != http.StatusOK {

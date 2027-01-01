@@ -110,7 +110,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `PUT /users/{id}` | `200` | `400`, `409` |
 | `DELETE /users/{id}` | `204` | `409` |
 | `POST /users/{id}/active` | `204` | `400`, `409` |
-| `POST /users/{id}/password` | `204` | `400` when the password does not meet the rules, `404`, `409` for a SAML account |
+| `POST /users/{id}/password` | `204` | `400` when the password does not meet the rules, `403` for your own account, `404`, `409` for a SAML account |
 | `GET /my` | `200` | `404` |
 | `POST /my/password` | `204` | `400`, `403` with an API token, `409`, `429` |
 | `GET /tokens` | `200` | – |
@@ -242,7 +242,8 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Returns `409` if deactivation would remove the last active administrator.
 
 ### POST `/api/v1/users/{id}/password`
-- **Admin only.** Set the password of a local account: `{ "new_password": string }`. Ends the console sessions of the account, except the one making the change. API tokens stay valid. The user must then choose another password, unless the rule is off or the account is your own.
+- **Admin only.** Set the password of another local account: `{ "new_password": string }`. Ends the console sessions of the account. API tokens stay valid. The user must then choose another password, unless the rule is off.
+- `403` for your own account (2.0.3): use `POST /api/v1/my/password`, which needs the current password.
 - `400` when the password does not meet the rules, `404` for an unknown account, `409` for an account that signs in with SAML (2.0.3).
 
 ### GET `/api/v1/users/{id}/tokens`
