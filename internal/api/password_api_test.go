@@ -270,7 +270,20 @@ func checkPreviousPasswords(t *testing.T, l *passwordLab) {
 	if n := countRows(t, l.db, `SELECT COUNT(*) FROM password_history WHERE password_hash LIKE '%long password%'`); n != 0 {
 		t.Error("a password is in clear text")
 	}
+	// A shorter history applies at once: the other hashes go, the most recent stays.
+	var last int64
+	if err := l.db.QueryRow(`SELECT MAX(id) FROM password_history`).Scan(&last); err != nil {
+		t.Fatal(err)
+	}
+	testutil.MustExec(t, l.db, `INSERT INTO password_history (user_id, password_hash, replaced_at) SELECT ?, password_hash, replaced_at FROM password_history WHERE id = ?`, l.saml, last)
+	l.settings(`"password_history":1`)
+	if n := countRows(t, l.db, `SELECT COUNT(*) FROM password_history WHERE id >= ?`, last); n != 2 || countRows(t, l.db, `SELECT COUNT(*) FROM password_history`) != 2 {
+		t.Errorf("history of 1: %d of the last hashes kept, want the last one of each account only", n)
+	}
 	l.settings(`"password_history":0`)
+	if n := countRows(t, l.db, `SELECT COUNT(*) FROM password_history`); n != 0 {
+		t.Errorf("%d hashes kept when the rule is turned off", n)
+	}
 	l.want("rule off", l.call(own, "POST", l.mine, "", change(password(1), password(4))), 204)
 	if n := countRows(t, l.db, `SELECT COUNT(*) FROM password_history`); n != 0 {
 		t.Errorf("%d hashes kept without the rule", n)

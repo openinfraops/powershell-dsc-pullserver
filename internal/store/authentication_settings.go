@@ -96,7 +96,8 @@ func ReadAuthenticationSettings(db *sql.DB) (AuthenticationSettings, error) {
 	return s, err
 }
 
-// SaveAuthenticationSettings writes the settings.
+// SaveAuthenticationSettings writes the settings, and removes the previous passwords that the
+// rule no longer needs.
 func SaveAuthenticationSettings(db *sql.DB, s AuthenticationSettings) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -107,14 +108,19 @@ func SaveAuthenticationSettings(db *sql.DB, s AuthenticationSettings) error {
 		sets = append(sets, c.name+" = ?")
 		values = append(values, reflect.ValueOf(c.field).Elem().Interface())
 	}
-	res, err := db.Exec(`UPDATE authentication_settings SET `+strings.Join(sets, ", ")+` WHERE id = 1`, values...)
-	if err != nil {
+	return inTx(db, func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE authentication_settings SET `+strings.Join(sets, ", ")+` WHERE id = 1`, values...)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n != 1 {
+			return errors.New("the row of authentication_settings is missing")
+		}
+		_, err = tx.Exec(`DELETE FROM password_history WHERE id IN (
+			SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY id DESC) AS rank_of_user FROM password_history) h
+			WHERE rank_of_user > ?)`, s.History)
 		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n != 1 {
-		return errors.New("the row of authentication_settings is missing")
-	}
-	return nil
+	})
 }

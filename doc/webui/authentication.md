@@ -35,7 +35,7 @@ This page explains the authentication mechanisms available in the DSC Pull Serve
 - The password of `init-bootstrap-admin` always meets the rules.
 - **New password required.** The sign-in works, but the session only opens the page `/web/password` until another password is chosen. The other routes of the API answer `403`. Nobody is locked out, the last administrator included. An account that signs in with SAML is not concerned, and **the API tokens of the account keep working**.
 - An account that existed before the update to 2.0.3 is not asked for a new password. The age of its password starts at the update.
-- The previous passwords are kept as hashes, and only while the rule is on.
+- The previous passwords are kept as hashes, and only while the rule is on. When the number is lowered or set to 0, the hashes that are no longer needed are deleted at once.
 - The limits on the failed sign-ins apply at once. They also apply to the current password of the form above.
 - Each change of a rule is in the [audit](../Audit.md), with the old and the new value.
 
