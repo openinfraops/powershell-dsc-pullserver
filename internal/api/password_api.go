@@ -145,7 +145,7 @@ func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
 		}
 		actor := currentUserEmail(r, db)
 		err := store.ChangePassword(db, store.PasswordChange{
-			UserID: account.id, NewHash: accepted.hash, History: accepted.policy.History,
+			UserID: account.id, NewHash: accepted.hash,
 			MustChange: accepted.policy.ChangeAtFirstSignIn, // the administrator knows this password
 		})
 		if err != nil {
@@ -209,7 +209,7 @@ func ChangeOwnPasswordHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		err := store.ChangePassword(db, store.PasswordChange{
-			UserID: session.UserID, NewHash: accepted.hash, OldHash: account.hash, KeepSession: session.ID, History: accepted.policy.History,
+			UserID: session.UserID, NewHash: accepted.hash, OldHash: account.hash, KeepSession: session.ID,
 		})
 		if errors.Is(err, store.ErrAccountChanged) {
 			http.Error(w, "Not changed: the account was changed at the same moment", http.StatusConflict)
