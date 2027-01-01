@@ -96,7 +96,14 @@ func checkUserSessions(t *testing.T, db *sql.DB) {
 	must(SetUserActive(db, id, true))
 	want("disabled then enabled", third, false)
 	last := open(later)
+	if _, err := db.Exec(`INSERT INTO password_history (user_id, password_hash, replaced_at) VALUES (?, 'old', ?)`, uid, NowValue(currentDriver())); err != nil {
+		t.Fatal(err)
+	}
 	must(DeleteUser(db, id))
 	want("deleted account", last, false)
+	var left int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM password_history WHERE user_id = ?`, uid).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d previous passwords left after the deletion, %v", left, err)
+	}
 	refused("deleted account", "y")
 }

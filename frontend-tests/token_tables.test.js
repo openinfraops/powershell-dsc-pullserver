@@ -74,13 +74,13 @@ test('the administrators see the tokens of every account, the first to end first
     const { $, sent, win } = await page('users.tmpl', 'all_tokens.js', {
         'GET /api/v1/tokens': [
             { id: 5, user_id: 3, owner: 'far@x', label: 'far', expires_at: inDays(90), last_used_at: null },
-            { id: 4, user_id: 2, owner: '<b id=injected>x</b>', label: 'late', expires_at: inDays(-3), last_used_at: inDays(-0.1) },
+            { id: 4, user_id: 2, owner: '<b id=injected>x</b>', label: '<b id=injected2>late</b>', expires_at: inDays(-3), last_used_at: inDays(-0.1) },
         ],
     });
     const rows = cells($, '#all-tokens-table tbody tr');
-    assert.deepEqual(rows.map((r) => r[1]), ['late', 'far']);
+    assert.deepEqual(rows.map((r) => r[1]), ['<b id=injected2>late</b>', 'far']);
     assert.match(rows[0][2], /Expired$/);
-    assert.equal($('#injected').length, 0);
+    assert.equal($('#injected, #injected2').length, 0);
     $('#all-tokens-table .revoke-token').first().trigger('click');
     assert.equal(sent.find((o) => o.method === 'POST').url, '/api/v1/users/2/tokens/4/revoke');
     win.close();

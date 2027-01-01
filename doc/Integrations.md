@@ -194,7 +194,7 @@ The template declares three empty host macros that **must** be set on the host (
 | `{$TOKEN_API}` | API token with read access to the `/api/v1/*` endpoints (`Authorization: Token <token>`). **It expires** |
 | `{$METRICS_TOKEN}` | The value of `web_ui.metrics_token` of the server, for `/metrics`. It does not expire |
 
-Set both macros as **Secret text** on the host.
+Set `{$TOKEN_API}` and `{$METRICS_TOKEN}` as **Secret text** on the host.
 
 > **Update to 2.0.3.** API tokens now expire, `metrics_token` does not. With an API token, `/metrics` would stop on the day that it ends, and nobody would get the warning. The template now reads `/metrics` with `{$METRICS_TOKEN}`. Before you import it again:
 >

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
 	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
 )
 
@@ -66,5 +68,28 @@ func TestBootstrapPasswordMeetsEveryPolicy(t *testing.T) {
 		if unmet := policy.Check(password, "Admin", "User", bootstrapAdminEmail); unmet != nil {
 			t.Fatalf("password %d does not meet: %v", i, unmet)
 		}
+	}
+}
+
+// The first administrator must choose another password at the first sign-in, by default.
+func TestBootstrapAdminMustChangePassword(t *testing.T) {
+	db, err := store.OpenDB(&config.DBConfig{Driver: "sqlite", Database: filepath.Join(t.TempDir(), "test.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := store.Migrate(db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := store.ReadAuthenticationSettings(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := insertBootstrapAdmin(db, "sqlite", "hash", settings.ChangeAtFirstSignIn); err != nil {
+		t.Fatal(err)
+	}
+	var mustChange bool
+	if err := db.QueryRow(`SELECT must_change_password FROM users WHERE email = ? AND role = 'admin'`, bootstrapAdminEmail).Scan(&mustChange); err != nil || !mustChange {
+		t.Errorf("must change = %t, %v", mustChange, err)
 	}
 }
