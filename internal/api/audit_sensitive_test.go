@@ -71,6 +71,10 @@ func TestChangeUserPasswordAudit_NoSecretLeak(t *testing.T) {
 		"target@example.com", "$2a$10$oldhash"); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
+	// The one who asks: an unknown caller is refused.
+	if _, err := database.Exec(`INSERT INTO users (email, password_hash) VALUES ('admin@example.com', 'x')`); err != nil {
+		t.Fatalf("seed actor: %v", err)
+	}
 
 	// Inject the app config (sqlite driver) and restore the state.
 	oldAppConfig := config.Current

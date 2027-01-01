@@ -18,6 +18,8 @@ This page explains the authentication mechanisms available in the DSC Pull Serve
 
 **Forgotten password:** another administrator sets a new one in Administration > Users. An administrator cannot do it for their own account, where the current password is always needed. Keep two administrator accounts.
 
+**What this does not prevent:** an administrator has every right on the other accounts. Somebody who holds the session or the API token of an administrator can create another administrator, or an API token for one, and change the first account with it. The audit shows each step. After a compromise, check the accounts and the tokens of **all** the administrators.
+
 **Rules for the passwords** (2.0.3): an administrator chooses them in Administration > Authentication.
 
 | Rule | Default |

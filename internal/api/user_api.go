@@ -21,6 +21,11 @@ import (
 // authentication middleware context. The middleware stores there either the email
 // (JWT, string) or the user id (API token, integer). Returns 0 if unresolved.
 func callerUserID(db *sql.DB, r *http.Request) int64 {
+	// A console session: the number that the middleware read with it. The e-mail below can have
+	// changed since, and would then give nobody, or somebody else.
+	if id, ok := r.Context().Value("sessionUserId").(int64); ok {
+		return id
+	}
 	v := r.Context().Value("userId")
 	switch id := v.(type) {
 	case string:

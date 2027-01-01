@@ -58,7 +58,10 @@ func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler
 					http.Error(w, "Choose a new password first, on the page "+PasswordChangePage+" of the console", http.StatusForbidden)
 					return
 				}
-				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), "userId", session.Email)))
+				ctx := context.WithValue(r.Context(), "userId", session.Email)
+				// The number of the account does not change during the request. Its e-mail can.
+				ctx = context.WithValue(ctx, "sessionUserId", session.UserID)
+				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
 
