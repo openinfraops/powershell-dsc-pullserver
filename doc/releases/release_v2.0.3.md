@@ -116,8 +116,6 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 
 ## Impacted files
 
-- `internal/api/error_groups_api.go`
-- `internal/api/audit_actor_test.go`
 - `internal/api/user_create_active_test.go`
 - `internal/auth/forwarded_lines_test.go`
 - `internal/routes/own_password_reset_test.go`
@@ -126,6 +124,8 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 - `internal/store/api_token_limit_test.go`
 - `internal/store/migrations_atomic_test.go`
 - `doc/releases/release_v2.0.3.md`
+- `internal/api/error_groups_api.go`
+- `internal/api/audit_actor_test.go`
 - `doc/README.md`
 - `doc/APIv1.md`
 - `internal/api/module_delete.go`
