@@ -115,7 +115,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `POST /my/password` | `204` | `400`, `403` with an API token, `409`, `429` |
 | `GET /tokens` | `200` | – |
 | `GET /users/{id}/tokens` | `200` | `403` for the tokens of someone else |
-| `POST /users/{id}/tokens` | `200` | `400`, `403` |
+| `POST /users/{id}/tokens` | `200` | `400`, `403`, `409` |
 | `POST /users/{id}/tokens/{tokenid}/revoke`, `DELETE /users/{id}/tokens/{tokenid}` | `204` | `403` |
 | **Nodes** | | |
 | `GET /agents`, `GET /agents/export` | `200` | `400` for a filter that is not valid |
@@ -205,7 +205,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
   `DELETE /groups/rules/{ruleId}`, `DELETE /properties/{id}` and the revocation of a token do not
   check that the object exists.
 - **Some errors of the request are returned as a `500`:** a user with an e-mail that already
-  exists, a ring with a name that already exists, and more than 10 active tokens for a user.
+  exists, and a ring with a name that already exists.
 - **An action on several nodes answers `200` even if some of them failed.** Read `failed` and
   `errors` in the answer.
 - **`GET /modules/{name}` answers `200` for an unknown module**, with `"available": false`.
@@ -254,7 +254,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 
 ### POST `/api/v1/users/{id}/tokens`
 - Create an API token: `{ "label": string, "expires_in_days": number }`. Since 2.0.3, the token ends after `expires_in_days`, from 1 to the longest lifetime that the administrators allow (365 by default). Without this field, it gets the longest one.
-- Returns `{ "token": string, "expires_at": string }`. The token is shown only once. `400` when the lifetime is not allowed, or when the label has more than 255 characters.
+- Returns `{ "token": string, "expires_at": string }`. The token is shown only once. `400` when the lifetime is not allowed, or when the label has more than 255 characters. `409` when the account already has 10 active tokens (2.0.3, `500` before).
 
 ### POST `/api/v1/users/{id}/tokens/{tokenid}/revoke`
 - Revoke an API token.

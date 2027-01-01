@@ -25,6 +25,9 @@ const MaxAPITokenLabel = 255
 // ErrAPITokenInvalid means that no active token has this value.
 var ErrAPITokenInvalid = errors.New("invalid token")
 
+// ErrTooManyAPITokens refuses another token for an account that has the maximum.
+var ErrTooManyAPITokens = fmt.Errorf("too many active API tokens for this user (max %d): revoke one first", maxActiveAPITokensPerUser)
+
 // Generates a random API token (48 bytes, base64).
 func GenerateAPIToken() (string, error) {
 	tokenBytes := make([]byte, 48)
@@ -53,7 +56,7 @@ func StoreAPIToken(db *sql.DB, userId int64, plainToken, label string, expiresAt
 			return fmt.Errorf("count active API tokens for user %d: %w", userId, err)
 		}
 		if activeCount >= maxActiveAPITokensPerUser {
-			return fmt.Errorf("too many active API tokens for this user (max %d)", maxActiveAPITokensPerUser)
+			return ErrTooManyAPITokens
 		}
 		// Store only the fast SHA-256 digest used for the O(1) indexed lookup in
 		// CheckAPIToken. The legacy bcrypt token_hash column has been dropped: the

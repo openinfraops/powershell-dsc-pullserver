@@ -67,6 +67,9 @@ test('the profile shows the end and the last use, and asks for a lifetime', asyn
     answers['POST /api/v1/users/7/tokens'] = { status: 400, responseText: 'expires_in_days must be between 1 and 90' };
     $('#createTokenForm').trigger('submit');
     assert.match($('#createTokenError').text(), /between 1 and 90/);
+    answers['POST /api/v1/users/7/tokens'] = { status: 409, responseText: 'too many active API tokens' };
+    $('#createTokenForm').trigger('submit');
+    assert.match($('#createTokenError').text(), /too many active/);
     win.close();
 });
 

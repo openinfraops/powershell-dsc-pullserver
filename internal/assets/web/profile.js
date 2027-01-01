@@ -68,7 +68,7 @@ $(function() {
                     loadTokens(user.id);
                 },
                 error: function(xhr) {
-                    $('#createTokenError').text((xhr.status === 400 && xhr.responseText) || 'The token could not be created.');
+                    $('#createTokenError').text(((xhr.status === 400 || xhr.status === 409) && xhr.responseText) || 'The token could not be created.');
                 }
             });
         });

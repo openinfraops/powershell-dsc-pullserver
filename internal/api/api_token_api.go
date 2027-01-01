@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -107,7 +108,10 @@ func CreateUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 		// Store the hash
 		id64, _ := strconv.ParseInt(userId, 10, 64)
 		end := store.APITokenEnd(days)
-		if err := store.StoreAPIToken(db, id64, token, req.Label, end); err != nil {
+		if err := store.StoreAPIToken(db, id64, token, req.Label, end); errors.Is(err, store.ErrTooManyAPITokens) {
+			conflictError(w, r, "user_api: store token", err)
+			return
+		} else if err != nil {
 			internalError(w, r, "user_api: store token", err)
 			return
 		}

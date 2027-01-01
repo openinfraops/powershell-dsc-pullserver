@@ -2,8 +2,8 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -25,7 +25,7 @@ func checkTokenLimit(t *testing.T, setup func(*testing.T) (*sql.DB, int64)) {
 	for i := range 40 {
 		wg.Go(func() {
 			err := StoreAPIToken(db, user, fmt.Sprintf("token-%d", i), "x", APITokenEnd(10))
-			if err != nil && !strings.Contains(err.Error(), "too many active API tokens") {
+			if err != nil && !errors.Is(err, ErrTooManyAPITokens) {
 				t.Error(err)
 			}
 		})
