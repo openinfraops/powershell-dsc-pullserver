@@ -1230,7 +1230,7 @@ func TestMSSQL_WritePathSetsMofSHA256(t *testing.T) {
 
 	name := "cfg"
 	cm := &schema.ConfigurationModel{Name: name, UploadedBy: "admin", OriginalName: &name, MofFile: []byte("v1")}
-	if err := CreateConfigurationModel(db, cm); err != nil {
+	if _, err := CreateConfigurationModel(db, cm); err != nil {
 		t.Fatalf("CreateConfigurationModel: %v", err)
 	}
 	var id int64

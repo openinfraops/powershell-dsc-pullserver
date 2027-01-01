@@ -85,6 +85,14 @@ Behind a reverse proxy, this needs its address in `web_ui.trusted_proxies`. The 
 
 `POST /api/v1/users` accepts `"is_active": true`, like `PUT`. It refused the boolean, and only took the texts `"1"` and `"true"`. Without this field, the account is still created inactive: the API documentation now says so.
 
+### Uploading a configuration
+
+`POST /api/v1/configuration_models` put the current version aside, then added the new one, in two steps. When the database stopped in between, the nodes had no current version any more. Uploads of the same configuration at the same moment could leave several current versions. Both steps are now done together, as `PUT` and the import of the repository already do:
+
+- A failure leaves the current version in place.
+- Uploads at the same moment run one after the other, and leave one current version.
+- If an older server left several current versions, the next upload with another content leaves one.
+
 ### The dashboard of a server without a node
 
 `GET /api/v1/agents?stats` answered `500` when the server had no node, or when all of them were in the trash. The dashboard of a new server was then incomplete, and its Zabbix items had no value. The numbers are now 0.
@@ -231,3 +239,8 @@ A node that registers while "deploy by group" is off is now placed in its ring a
 - `internal/store/password_policy_test.go`
 - `internal/store/upgrade_matrix_test.go`
 - `internal/testutil/testutil.go`
+- `internal/store/configuration_model.go`
+- `internal/api/configuration_upload_test.go`
+- `internal/api/configuration_model_update_test.go`
+- `internal/store/mof_sha256_test.go`
+- `internal/store/rollout_query_count_test.go`
