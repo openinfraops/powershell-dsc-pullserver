@@ -18,6 +18,13 @@ import (
 // lookup, so the cap is a resource guard rather than an anti-DoS measure.
 const maxActiveAPITokensPerUser = 10
 
+// MaxAPITokenLabel is the length of the label column on SQL Server, in UTF-16 units. SQLite has
+// no limit, and the label is copied in the audit and in the notifications.
+const MaxAPITokenLabel = 255
+
+// ErrAPITokenInvalid means that no active token has this value.
+var ErrAPITokenInvalid = errors.New("invalid token")
+
 // Generates a random API token (48 bytes, base64).
 func GenerateAPIToken() (string, error) {
 	tokenBytes := make([]byte, 48)
@@ -34,24 +41,30 @@ func StoreAPIToken(db *sql.DB, userId int64, plainToken, label string, expiresAt
 	// returns a row, so a scan error is a real failure: returning it keeps the cap
 	// enforced (a failed read must not silently fall back to 0 active tokens).
 	// An expired token does not count: nobody has to revoke it to create another one.
+	// The count and the insertion follow a write on the row of the account, so that two
+	// requests cannot both take the last place.
 	driver := currentDriver()
-	var activeCount int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM user_api_tokens WHERE user_id = ? AND revoked_at IS NULL AND is_active = 1 AND expires_at > ?`, userId, NowValue(driver)).Scan(&activeCount); err != nil {
-		return fmt.Errorf("count active API tokens for user %d: %w", userId, err)
-	}
-	if activeCount >= maxActiveAPITokensPerUser {
-		return fmt.Errorf("too many active API tokens for this user (max %d)", maxActiveAPITokensPerUser)
-	}
-	// Store only the fast SHA-256 digest used for the O(1) indexed lookup in
-	// CheckAPIToken. The legacy bcrypt token_hash column has been dropped: the
-	// bcrypt verification path was retired and the hash was never read, so it is
-	// no longer computed (removing a per-creation bcrypt cost) nor stored.
-	// The creation timestamp is bound as a parameter (never concatenated);
-	// NowValue keeps the driver's historical on-disk format.
-	sha := sha256Hex(plainToken)
-	_, err := db.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, label, is_active, created_at, expires_at) VALUES (?, ?, ?, 1, ?, ?)`,
-		userId, sha, label, NowValue(driver), timeValue(driver, expiresAt))
-	return err
+	return inTx(db, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(lockAccount, userId); err != nil {
+			return err
+		}
+		var activeCount int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM user_api_tokens WHERE user_id = ? AND revoked_at IS NULL AND is_active = 1 AND expires_at > ?`, userId, NowValue(driver)).Scan(&activeCount); err != nil {
+			return fmt.Errorf("count active API tokens for user %d: %w", userId, err)
+		}
+		if activeCount >= maxActiveAPITokensPerUser {
+			return fmt.Errorf("too many active API tokens for this user (max %d)", maxActiveAPITokensPerUser)
+		}
+		// Store only the fast SHA-256 digest used for the O(1) indexed lookup in
+		// CheckAPIToken. The legacy bcrypt token_hash column has been dropped: the
+		// bcrypt verification path was retired and the hash was never read, so it is
+		// no longer computed (removing a per-creation bcrypt cost) nor stored.
+		// The creation timestamp is bound as a parameter (never concatenated);
+		// NowValue keeps the driver's historical on-disk format.
+		_, err := tx.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, label, is_active, created_at, expires_at) VALUES (?, ?, ?, 1, ?, ?)`,
+			userId, sha256Hex(plainToken), label, NowValue(driver), timeValue(driver, expiresAt))
+		return err
+	})
 }
 
 // sha256Hex returns the lowercase hex-encoded SHA-256 digest of the given token.
@@ -64,7 +77,8 @@ func sha256Hex(token string) string {
 }
 
 // CheckAPIToken verifies that an API token is valid and active, returning the
-// user_id if OK. It returns ErrAPITokenExpired for a token past its end. It is the only
+// user_id if OK. It returns ErrAPITokenExpired for a token past its end, ErrAPITokenInvalid for
+// an unknown or revoked one, and another error when the database gave no answer. It is the only
 // check: the API, auth.IsAdmin and /metrics all go through it.
 //
 // Security: a request carrying a token is validated here WITHOUT iterating over
@@ -79,7 +93,7 @@ func sha256Hex(token string) string {
 // such tokens are revoked by RevokeLegacyAPITokens during InitDB.
 func CheckAPIToken(db *sql.DB, token string) (int64, error) {
 	if token == "" {
-		return 0, errors.New("invalid token")
+		return 0, ErrAPITokenInvalid
 	}
 	sha := sha256Hex(token)
 
@@ -89,7 +103,7 @@ func CheckAPIToken(db *sql.DB, token string) (int64, error) {
 	var expiresAt, lastUsed sql.NullString
 	err := db.QueryRow(`SELECT id, user_id, expires_at, last_used_at FROM user_api_tokens WHERE token_sha256 = ? AND is_active = 1 AND revoked_at IS NULL`, sha).Scan(&id, &userId, &expiresAt, &lastUsed)
 	if err == sql.ErrNoRows {
-		return 0, errors.New("invalid token")
+		return 0, ErrAPITokenInvalid
 	}
 	if err != nil {
 		return 0, err

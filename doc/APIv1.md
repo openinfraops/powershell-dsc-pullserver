@@ -254,7 +254,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 
 ### POST `/api/v1/users/{id}/tokens`
 - Create an API token: `{ "label": string, "expires_in_days": number }`. Since 2.0.3, the token ends after `expires_in_days`, from 1 to the longest lifetime that the administrators allow (365 by default). Without this field, it gets the longest one.
-- Returns `{ "token": string, "expires_at": string }`. The token is shown only once. `400` when the lifetime is not allowed.
+- Returns `{ "token": string, "expires_at": string }`. The token is shown only once. `400` when the lifetime is not allowed, or when the label has more than 255 characters.
 
 ### POST `/api/v1/users/{id}/tokens/{tokenid}/revoke`
 - Revoke an API token.

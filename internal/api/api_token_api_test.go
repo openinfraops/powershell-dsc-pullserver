@@ -127,6 +127,26 @@ func (l *tokenLab) createdByToken(t *testing.T) {
 	if n := countRows(t, l.db, `SELECT COUNT(*) FROM security_notifications WHERE action = 'api_token.created_by_token' AND occurrence_count = 3 AND severity = 'medium' AND details LIKE ?`, "%"+strings.TrimPrefix(by, "with the ")+"%"); n != 1 {
 		t.Errorf("%d notifications, want 1 for the 3 tokens", n)
 	}
+	// One for each token, even with the same label: a stolen one does not hide behind a script.
+	for _, label := range []string{"renewed-1", "renewed-2"} {
+		if err := store.StoreAPIToken(l.db, l.id, label, "renewed", store.APITokenEnd(1)); err != nil {
+			t.Fatal(err)
+		}
+		if w := l.call(label, "POST", l.path(), `{"label":"next","expires_in_days":1}`); w.Code != 200 {
+			t.Errorf("renewal: %d %s", w.Code, w.Body)
+		}
+	}
+	if n := countRows(t, l.db, `SELECT COUNT(*) FROM security_notifications WHERE occurrence_count = 1 AND details LIKE '%"renewed"%'`); n != 2 {
+		t.Errorf("%d notifications, want 1 for each of the 2 tokens", n)
+	}
+	testutil.MustExec(t, l.db, `DELETE FROM user_api_tokens WHERE label IN ('renewed', 'next')`)
+	// The label goes to the audit and to the notifications.
+	for length, code := range map[int]int{255: 200, 256: 400} {
+		if w := l.call("first", "POST", l.path(), `{"label":"`+strings.Repeat("x", length)+`"}`); w.Code != code {
+			t.Errorf("label of %d: %d %s, want %d", length, w.Code, w.Body, code)
+		}
+	}
+	testutil.MustExec(t, l.db, `DELETE FROM user_api_tokens WHERE label LIKE 'xxx%'`)
 	// From the console, nothing to announce.
 	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"label":"console"}`))
 	r.SetPathValue("id", strconv.FormatInt(l.id, 10))
@@ -270,5 +290,25 @@ func TestZabbixTemplate_APITokens(t *testing.T) {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("no trigger with %q", want)
 		}
+	}
+}
+
+// A database that gives no answer is not a bad token: nobody must renew a good one for this.
+func TestAPITokenWithoutDatabase(t *testing.T) {
+	db := testutil.SetupReregServerDB(t)
+	h := auth.JwtOrAPITokenAuthMiddleware(db)(http.NotFoundHandler())
+	call := func() int {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Authorization", "Token unknown")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := call(); code != 401 {
+		t.Errorf("unknown token: %d, want 401", code)
+	}
+	db.Close()
+	if code := call(); code != 503 {
+		t.Errorf("no database: %d, want 503", code)
 	}
 }

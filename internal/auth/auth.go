@@ -72,10 +72,15 @@ func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler
 				userId, apiErr := store.CheckAPIToken(dbConn, tokenStr)
 				if apiErr == nil && userId > 0 {
 					// Verify that the user exists and is active
-					var isActiveBool bool
+					var isActive sql.NullBool
 					var lastLogon sql.NullString
-					err := dbConn.QueryRow("SELECT is_active, last_logon_date FROM users WHERE id = ?", userId).Scan(&isActiveBool, &lastLogon)
-					if err != nil || !isActiveBool {
+					err := dbConn.QueryRow("SELECT is_active, last_logon_date FROM users WHERE id = ?", userId).Scan(&isActive, &lastLogon)
+					if err != nil && !errors.Is(err, sql.ErrNoRows) {
+						RecordAuthRejection(AuthRejectUnavailable)
+						http.Error(w, "Service unavailable", http.StatusServiceUnavailable)
+						return
+					}
+					if err != nil || !isActive.Bool {
 						RecordAuthRejection(AuthRejectInactiveUser)
 						http.Error(w, "User not found or inactive", http.StatusUnauthorized)
 						return
@@ -93,6 +98,12 @@ func JwtOrAPITokenAuthMiddleware(dbConn *sql.DB) func(http.Handler) http.Handler
 				if errors.Is(apiErr, store.ErrAPITokenExpired) {
 					RecordAuthRejection(AuthRejectExpiredAPIToken)
 					http.Error(w, "Expired API token: create another one on the profile page of its user", http.StatusUnauthorized)
+					return
+				}
+				if apiErr != nil && !errors.Is(apiErr, store.ErrAPITokenInvalid) {
+					// The database gave no answer: the token can be a good one.
+					RecordAuthRejection(AuthRejectUnavailable)
+					http.Error(w, "Service unavailable", http.StatusServiceUnavailable)
 					return
 				}
 				RecordAuthRejection(AuthRejectInvalidAPIToken)

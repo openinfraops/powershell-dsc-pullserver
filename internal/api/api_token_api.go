@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
 	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
@@ -80,6 +81,10 @@ func CreateUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Bad request", http.StatusBadRequest)
 			return
 		}
+		if len(utf16.Encode([]rune(req.Label))) > store.MaxAPITokenLabel {
+			http.Error(w, fmt.Sprintf("label: at most %d characters", store.MaxAPITokenLabel), http.StatusBadRequest)
+			return
+		}
 		settings, err := store.ReadAuthenticationSettings(db)
 		if err != nil {
 			internalError(w, r, "api token: read the maximum lifetime", err)
@@ -139,7 +144,9 @@ func presentedAPIToken(r *http.Request, db *sql.DB) string {
 
 // notifyTokenCreatedByToken tells the administrators that a token created another one: this is
 // how a script renews its own, and also how a stolen one would last. The text does not change
-// from one time to the next, so that a script gives one notification, with a count.
+// from one time to the next, so that a token gives one notification, with a count. Another
+// token gives another one, even with the same label: a stolen token must not hide behind the
+// one of a script.
 func notifyTokenCreatedByToken(r *http.Request, db *sql.DB, by, owner string) {
 	err := store.InsertOrBumpSecurityNotification(db, config.Current.Database.Driver, "api_token.created_by_token", owner, currentUserEmail(r, db), "medium",
 		"The "+by+" created another token for "+owner+". If no script does this, revoke both.", time.Now().UTC())
