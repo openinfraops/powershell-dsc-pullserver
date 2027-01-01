@@ -48,7 +48,7 @@ See [Authentication](../webui/authentication.md#passwords-of-the-local-accounts)
 - `/metrics` has four new numbers, and the Zabbix template has alerts at 30 days, at 7 days, for an expired token that is still used, and when the API gives nothing. Import the template again.
 - The creation, the revocation and the deletion of a token are in the audit, never the token.
 - The last sign-in of an account that uses a token is now written once per hour, and no longer at each request.
-- `Test-DSCPullServerToken` said that every API token was invalid. It now gives the right answer.
+- The PowerShell module has a new command, `Test-DSCPullServerToken`, to check a token after a renewal.
 
 Migration `0015_v2_0_3_token_lifetime` adds the dates (#75).
 
