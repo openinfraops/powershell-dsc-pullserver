@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // Secret values used by the F25 secret-leak regression tests. They must never

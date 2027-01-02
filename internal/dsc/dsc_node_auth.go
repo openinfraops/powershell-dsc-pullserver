@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // clientCertThumbprint returns the SHA-1 thumbprint (lowercase hex) of the first

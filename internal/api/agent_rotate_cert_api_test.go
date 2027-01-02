@@ -2,12 +2,12 @@ package api
 
 import (
 	"database/sql"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // createAuthTables creates the users and user_api_tokens tables required by auth.IsAdmin.

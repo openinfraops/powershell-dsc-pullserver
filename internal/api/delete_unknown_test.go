@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // Deleting a module or a configuration that does not exist answers 404. A real error of

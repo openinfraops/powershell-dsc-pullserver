@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,7 +12,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
 )
 
 // TestListUserAPITokens_MarksLegacy verifies that the token list flags a legacy

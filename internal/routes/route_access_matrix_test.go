@@ -16,14 +16,14 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/assets"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/staticassets"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/web"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/assets"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/staticassets"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/web"
 	_ "modernc.org/sqlite"
 )
 

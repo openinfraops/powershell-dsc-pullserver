@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/utils"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/utils"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // extractJobId extracts the JobId from a Reports(JobId='...') segment (or

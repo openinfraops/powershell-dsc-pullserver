@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // The name typed at a failed sign-in goes to the audit: in the export, it must stay a text.

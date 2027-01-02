@@ -24,7 +24,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // buildLegacyUpgradeDBCanonical is a pre-2.0 (v1.16.0) database with canonical

@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 const (

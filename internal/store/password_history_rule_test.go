@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // fileTestDB is a database opened as the server does, with several connections.

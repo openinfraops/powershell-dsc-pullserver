@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 func TestMSSQL_UserSessions(t *testing.T) {

@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/api"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/dsc"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/api"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/dsc"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // These tests follow a registration up to what the node can download with it, on

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // openTestSQLite opens an empty SQLite database exactly as the server does: a

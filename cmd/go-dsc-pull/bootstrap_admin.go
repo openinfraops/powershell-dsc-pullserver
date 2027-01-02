@@ -10,9 +10,9 @@ import (
 
 	"github.com/mattn/go-isatty"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/utils"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/utils"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 	"golang.org/x/crypto/bcrypt"
 )
 

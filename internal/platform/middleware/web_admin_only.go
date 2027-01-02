@@ -2,7 +2,7 @@ package middleware
 
 import (
 	"database/sql"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
 	"net/http"
 )
 

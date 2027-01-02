@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
 )
 
 func sha256Uppercase(data []byte) string {

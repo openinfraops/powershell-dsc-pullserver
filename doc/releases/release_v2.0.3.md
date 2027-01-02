@@ -126,8 +126,20 @@ The rings page showed the last state stored by the monitor. A ring could be show
 
 A node that registers while "deploy by group" is off is now placed in its ring at once. The group page and the rings page then count the same nodes. What the nodes receive does not change.
 
+### Go module: the version 2 is visible on pkg.go.dev
+
+The path of the Go module did not end with `/v2`, so Go refused the tags `v2.0.0` and `v2.0.2`, and pkg.go.dev still showed 1.16.0. The path is now `github.com/openinfraops/powershell-dsc-pullserver/v2`. This changes nothing for an installed server.
+
 ## Impacted files
 
+- `go.mod`, and the import paths of all the Go files
+- `cmd/go-dsc-pull/doc.go`
+- `internal/api/doc.go`
+- `internal/api/module_list.go`
+- `errcheck.exclude`
+- `.github/workflows/ci.yml`
+- `scripts/build-windows.ps1`
+- `README.md`
 - `internal/api/audit_list.go`
 - `internal/api/audit_export_cells_test.go`
 - `internal/api/user_create_active_test.go`

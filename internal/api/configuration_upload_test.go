@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // An upload replaces the current version at once: a failure, or uploads at the same moment,

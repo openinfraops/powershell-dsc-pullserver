@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/web"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/web"
 )
 
 // WebLoginHandler serves the login page

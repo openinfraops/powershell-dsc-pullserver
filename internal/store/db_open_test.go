@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // TestOpenDB_SQLiteAppliesSanePragmas verifies OPT1/F16: OpenDB opens SQLite in

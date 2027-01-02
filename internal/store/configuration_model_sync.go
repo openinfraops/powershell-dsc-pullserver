@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
 )
 
 // ImportCompiledConfigurations stores generated MOFs using the same history contract as web uploads.

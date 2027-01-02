@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // ResolveJWTSecret returns the effective JWT signing/verification secret used by

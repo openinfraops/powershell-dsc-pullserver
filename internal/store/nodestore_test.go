@@ -3,8 +3,8 @@ package store_test
 import (
 	"testing"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 const testAgentID = "09b8df8d-2a1e-11ee-84b4-005056b8d6be"

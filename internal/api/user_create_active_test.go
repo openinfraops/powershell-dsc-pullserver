@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // The state of a new account can be given as in PUT /api/v1/users/{id}, with a boolean.

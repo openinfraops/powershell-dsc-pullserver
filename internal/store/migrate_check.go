@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/utils"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
 )
 
 // This file implements `go-dsc-pull migrate --check`: a read-only readiness

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
 )
 
 // The approval of a ring follows a node whose credentials are encrypted for a new

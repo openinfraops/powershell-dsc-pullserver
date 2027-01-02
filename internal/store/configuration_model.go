@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/utils"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
 )
 
 // ConfigurationModel represents a MOF configuration model.

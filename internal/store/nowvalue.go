@@ -3,7 +3,7 @@ package store
 import (
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // currentDriver returns the configured database driver, falling back to "sqlite"

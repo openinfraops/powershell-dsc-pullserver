@@ -8,13 +8,13 @@ import (
 	"path"
 	"strings"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/api"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/middleware"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/staticassets"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/web"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/api"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/middleware"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/staticassets"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/web"
 )
 
 // init registers the MIME types for the webfont file extensions that Go does

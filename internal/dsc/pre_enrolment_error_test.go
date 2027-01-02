@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // A new node whose pre-enrolment could not be read must try again. If it was accepted, it

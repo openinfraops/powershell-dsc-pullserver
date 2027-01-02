@@ -9,7 +9,7 @@ import (
 	"time"
 
 	samlsp "github.com/crewjam/saml/samlsp"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
 )
 
 // samlLoginWindow is how long after the IdP's answer its result may open a console

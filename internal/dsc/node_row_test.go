@@ -3,7 +3,7 @@ package dsc
 import (
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // TestLoadNodeRow_QueryCountBound verifies OPT2/F17: reading a node for a poll is

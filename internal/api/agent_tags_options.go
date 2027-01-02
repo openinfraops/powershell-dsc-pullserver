@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // AgentTagsOptionsHandler returns the distinct tag keys present on the

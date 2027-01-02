@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 	_ "modernc.org/sqlite"
 )
 

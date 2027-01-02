@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 func execAll(t *testing.T, db *sql.DB, stmts ...string) {

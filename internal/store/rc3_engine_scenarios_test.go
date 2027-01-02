@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
 )
 
 // Scenarios shared by SQLite (below) and SQL Server (TestMSSQL_* in

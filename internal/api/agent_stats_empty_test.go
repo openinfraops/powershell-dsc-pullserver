@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // A server without a node, or with all its nodes in the trash, has numbers too: they are 0.

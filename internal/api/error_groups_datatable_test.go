@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // TestErrorGroupsDataTableHandler verifies the DataTables server-side endpoint:

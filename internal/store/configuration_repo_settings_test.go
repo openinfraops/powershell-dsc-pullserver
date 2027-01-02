@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/cryptosecret"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/cryptosecret"
 	_ "modernc.org/sqlite"
 )
 

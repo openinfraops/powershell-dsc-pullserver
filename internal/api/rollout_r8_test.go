@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // TestRolloutOverviewHandler_R8NonAdminBlanksSensitiveFields verifies R8 (SEC3/

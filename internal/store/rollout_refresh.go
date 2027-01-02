@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
 )
 
 // ---------------------------------------------------------------------------

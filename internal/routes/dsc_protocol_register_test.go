@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // RegisterDscAgent, MS-DSCPM §3.9: PUT Nodes(AgentId='<guid>').

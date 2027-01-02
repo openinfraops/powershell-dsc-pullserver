@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // errorGroupDTRow is the row returned to DataTable for the /web/errors page. It

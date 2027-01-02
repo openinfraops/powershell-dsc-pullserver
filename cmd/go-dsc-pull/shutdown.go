@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/monitor"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/monitor"
 )
 
 // shutdownServers blocks until shutdown is triggered either by context

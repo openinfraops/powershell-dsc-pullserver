@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 func latestTokenID(t *testing.T, db *sql.DB, userID int64) int64 {

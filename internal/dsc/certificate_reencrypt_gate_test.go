@@ -3,7 +3,7 @@ package dsc
 import (
 	"testing"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // Only a ring that is closed on purpose gives the exception: an error proves nothing (#118).

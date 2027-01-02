@@ -3,7 +3,7 @@ package dsc
 import (
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
 )
 
 func TestExtractRebootRequester(t *testing.T) {

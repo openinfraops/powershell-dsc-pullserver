@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 func splitCSVValues(raw string) []string {

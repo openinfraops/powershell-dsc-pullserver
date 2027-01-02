@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 const settingsBody = `{"certificate_renewal_days":30,"reregistration_mode":"deny","ephemeral_reregistration_mode":"approval","registration_validation_mode":"strict","group_deployment_enabled":%t%s}`

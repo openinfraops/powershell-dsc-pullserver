@@ -3,7 +3,7 @@ package store
 import (
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // TestMSSQL_LoginLanguageWarning: `migrate --check` warns when the login reads a date

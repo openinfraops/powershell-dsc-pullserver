@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/cryptosecret"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/cryptosecret"
 )
 
 // credentialEncryptionKey is the global AES-256 key used to encrypt the

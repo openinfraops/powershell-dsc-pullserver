@@ -3,7 +3,7 @@ package config
 import (
 	"fmt"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
 )
 
 type HTTPConfig struct {
