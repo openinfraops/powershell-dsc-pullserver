@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // TestResolveDriftConfig_Precedence verifies that the database (dsc_settings) is

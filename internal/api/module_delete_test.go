@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 
 	_ "modernc.org/sqlite"
 )
@@ -79,7 +80,7 @@ func moduleDeleteDB(t *testing.T, token, mof string) *sql.DB {
 	sum := sha256.Sum256([]byte(token))
 	for _, stmt := range []string{
 		`CREATE TABLE users (id INTEGER PRIMARY KEY, role TEXT, is_active BOOLEAN)`,
-		`CREATE TABLE user_api_tokens (user_id INTEGER, token_sha256 TEXT, is_active INTEGER, revoked_at TIMESTAMP)`,
+		`CREATE TABLE user_api_tokens (id INTEGER PRIMARY KEY, user_id INTEGER, token_sha256 TEXT, is_active INTEGER, revoked_at TIMESTAMP, expires_at TIMESTAMP, last_used_at TIMESTAMP)`,
 		`CREATE TABLE modules (id INTEGER PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL)`,
 		`CREATE TABLE configuration_model (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, original_name TEXT, mof_file BLOB NOT NULL)`,
 	} {
@@ -90,7 +91,7 @@ func moduleDeleteDB(t *testing.T, token, mof string) *sql.DB {
 	if _, err := db.Exec(`INSERT INTO users (id, role, is_active) VALUES (1, 'admin', 1)`); err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
-	if _, err := db.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, is_active) VALUES (1, ?, 1)`, fmt.Sprintf("%x", sum)); err != nil {
+	if _, err := db.Exec(`INSERT INTO user_api_tokens (user_id, token_sha256, is_active, expires_at) VALUES (1, ?, 1, ?)`, fmt.Sprintf("%x", sum), store.APITokenEnd(1)); err != nil {
 		t.Fatalf("insert token: %v", err)
 	}
 	if _, err := db.Exec(`INSERT INTO modules (id, name, version) VALUES (7, 'cChoco', '2.6.0.0')`); err != nil {

@@ -1,15 +1,59 @@
 // web/token_notice.js
-// Announces that the API tokens will have an expiry date from 2.0.3 (#76). The window
-// (menu.tmpl) opens after the sign-in for a user who owns an active token, and for an
-// administrator when any account has one: nobody signs in with a service account.
+// The end of the API tokens (#75): what the pages need to show it, and a window after the
+// sign-in when a token ends soon. Its owner sees it, and the administrators see the tokens of
+// every account, because nobody signs in with a service account.
 //
-// The choices stay in the browser. "Remind me later" (or closing the window) lasts
-// until the next sign-in, "Do not show again" is kept for this user.
+// The choices stay in the browser. "Remind me later" (or closing the window) lasts until the
+// next sign-in. "Do not show again" lasts until another token is concerned, or until one of
+// them becomes urgent.
 (function () {
     'use strict';
 
-    function neverKey(user) { return 'tokenLifetimeNotice.never.' + user.id; }
-    function laterKey(user) { return 'tokenLifetimeNotice.later.' + user.id; }
+    var DAY = 24 * 3600 * 1000;
+
+    // delays tells how long before its end a token is announced, a first time then as urgent:
+    // 30 and 7 days, or a third and a tenth of a shorter lifetime. The server has the same rule
+    // (apiTokenDelays).
+    function delays(token) {
+        var lifetime = Date.parse(token.expires_at) - Date.parse(token.created_at || '');
+        if (isNaN(lifetime)) { lifetime = Infinity; }
+        return { soon: Math.min(30 * DAY, lifetime / 3), urgent: Math.min(7 * DAY, lifetime / 10) };
+    }
+
+    // state describes the end of a token. Without a readable date, it counts as expired, as
+    // on the server.
+    function state(token) {
+        var end = Date.parse(token.expires_at || '');
+        if (isNaN(end) || end <= Date.now()) {
+            var used = Date.parse(token.last_used_at || '');
+            return { expired: true, stillUsed: used >= end && Date.now() - used < DAY, warn: true, text: 'Expired' };
+        }
+        var left = end - Date.now();
+        var days = Math.floor(left / DAY);
+        var limits = delays(token);
+        return {
+            expired: false, stillUsed: false, days: days,
+            warn: left < limits.soon, urgent: left < limits.urgent,
+            text: days < 1 ? 'Less than a day left' : days + ' day' + (days > 1 ? 's' : '') + ' left'
+        };
+    }
+
+    // day and minute show a date of the server, in UTC.
+    function day(value) { return value ? String(value).slice(0, 10) : ''; }
+    function minute(value) { return value ? String(value).slice(0, 16).replace('T', ' ') : 'Never'; }
+
+    // cell is the HTML of the end of a token in a table. It only holds a date and our words.
+    function cell(token) {
+        var s = state(token);
+        var date = day(token.expires_at).replace(/[^0-9-]/g, '');
+        if (!s.warn) { return date; }
+        return date + ' <span class="badge badge-' + (s.expired || s.urgent ? 'danger' : 'warning') + '">' + s.text + '</span>';
+    }
+
+    window.apiTokenDates = { state: state, cell: cell, day: day, minute: minute };
+
+    function neverKey(user) { return 'tokenEndNotice.never.' + user.id; }
+    function laterKey(user) { return 'tokenEndNotice.later.' + user.id; }
     // The end of the session does not move when it is renewed: it identifies the sign-in.
     function signIn(user) { return String(user.session_max_expires_at || 'session'); }
 
@@ -28,39 +72,52 @@
         });
     }
 
-    function isActive(token) { return token.is_active && !token.revoked_at; }
+    // An expired token that nothing uses any more needs no action.
+    function toReplace(token) {
+        if (token.is_active === false || token.revoked_at) { return false; }
+        var s = state(token);
+        return s.expired ? s.stillUsed : s.warn;
+    }
+
+    function step(token) {
+        var s = state(token);
+        return token.id + (s.expired ? 'x' : s.urgent ? 'u' : 'w');
+    }
+
+    // known tells whether the user already hid each of these tokens, at the same step.
+    function known(user, tokens) {
+        var hidden = (read(neverKey(user)) || '').split(',');
+        return tokens.every(function (t) { return hidden.indexOf(step(t)) >= 0; });
+    }
+
+    function describe(token) {
+        var s = state(token);
+        var end = s.expired ? 'expired on ' + day(token.expires_at) + ', still used' : 'ends on ' + day(token.expires_at);
+        return (token.label || '(no label)') + (token.owner ? ', ' + token.owner : '') + ': ' + end;
+    }
 
     // The labels and the e-mails are typed by users: textContent never reads them as HTML.
-    function fillList(list, texts) {
+    function fillList(list, tokens) {
         list.textContent = '';
-        texts.forEach(function (text) {
+        tokens.forEach(function (token) {
             var item = document.createElement('li');
-            item.textContent = text;
+            item.textContent = describe(token);
             list.appendChild(item);
         });
     }
 
-    function plural(n) { return n + ' active API token' + (n > 1 ? 's' : ''); }
-
-    function show(user, tokens, accounts) {
+    function show(user, own, others) {
         var modal = document.getElementById('tokenNoticeModal');
-        var own = document.getElementById('tokenNoticeOwn');
-        var others = document.getElementById('tokenNoticeAccounts');
-        own.hidden = tokens.length === 0;
-        document.getElementById('tokenNoticeCount').textContent = plural(tokens.length);
-        fillList(document.getElementById('tokenNoticeLabels'), tokens.map(function (t) {
-            return t.label || '(no label)';
-        }));
-        others.hidden = accounts.length === 0;
-        fillList(document.getElementById('tokenNoticeEmails'), accounts.map(function (u) {
-            return u.email + ': ' + plural(u.active_api_tokens);
-        }));
+        document.getElementById('tokenNoticeOwn').hidden = own.length === 0;
+        fillList(document.getElementById('tokenNoticeLabels'), own);
+        document.getElementById('tokenNoticeAccounts').hidden = others.length === 0;
+        fillList(document.getElementById('tokenNoticeOthers'), others);
 
         // Every way to leave the window goes through here: a button, a link, the cross or Escape.
         window.jQuery(modal).one('hide.bs.modal', function () {
             write(laterKey(user), signIn(user));
             if (document.getElementById('tokenNoticeNever').checked) {
-                write(neverKey(user), '1');
+                write(neverKey(user), own.concat(others).map(step).join(','));
             }
         });
         window.jQuery(modal).find('a').on('click', function () {
@@ -73,16 +130,15 @@
         var user = window.currentUser;
         // No window in the page: templates replaced through web_ui.ui_dir.
         if (!user || !user.id || !document.getElementById('tokenNoticeModal')) { return Promise.resolve(); }
-        if (read(neverKey(user)) || read(laterKey(user)) === signIn(user)) { return Promise.resolve(); }
+        if (read(laterKey(user)) === signIn(user)) { return Promise.resolve(); }
         return Promise.all([
             getJSON('/api/v1/users/' + encodeURIComponent(user.id) + '/tokens'),
-            user.role === 'admin' ? getJSON('/api/v1/users') : []
+            user.role === 'admin' ? getJSON('/api/v1/tokens') : []
         ]).then(function (answers) {
-            var tokens = (answers[0] || []).filter(isActive);
-            var accounts = (answers[1] || []).filter(function (u) {
-                return u.id !== user.id && u.is_active && u.active_api_tokens > 0;
-            });
-            if (tokens.length || accounts.length) { show(user, tokens, accounts); }
+            var own = (answers[0] || []).filter(toReplace);
+            var others = (answers[1] || []).filter(function (t) { return t.user_id !== user.id && toReplace(t); });
+            var all = own.concat(others);
+            if (all.length && !known(user, all)) { show(user, own, others); }
         })['catch'](function () { /* only a notice: the next page tries again */ });
     }
 

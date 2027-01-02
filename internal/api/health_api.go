@@ -8,10 +8,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/buildinfo"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/monitor"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/buildinfo"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/monitor"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // healthResponse is the JSON payload of GET /health. It is intentionally

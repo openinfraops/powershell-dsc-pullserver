@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
 )
 
 func TestConfigurationList(t *testing.T) { checkConfigurationList(t, setupRolloutDB(t)) }

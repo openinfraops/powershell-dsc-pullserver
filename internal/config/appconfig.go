@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/utils"
 )
 
 // configFileOverride, when set, overrides the location of the configuration

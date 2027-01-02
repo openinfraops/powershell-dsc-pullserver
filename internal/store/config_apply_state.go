@@ -4,8 +4,8 @@ import (
 	"database/sql"
 	"strings"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
 )
 
 // currentDBDriver returns the active database driver for timestamp binding. A

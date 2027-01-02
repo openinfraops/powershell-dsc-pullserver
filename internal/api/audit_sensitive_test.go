@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 
 	_ "modernc.org/sqlite"
 )
@@ -31,8 +31,15 @@ func newAuditTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE users (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			email TEXT NOT NULL,
-			password_hash TEXT NOT NULL
+			password_hash TEXT NOT NULL,
+			first_name TEXT,
+			last_name TEXT,
+			source TEXT,
+			is_active BOOLEAN DEFAULT 1,
+			must_change_password INTEGER NOT NULL DEFAULT 0,
+			password_changed_at TIMESTAMP
 		)`,
+		testutil.AuthenticationDDL[0], testutil.AuthenticationDDL[1], testutil.AuthenticationDDL[2],
 		`CREATE TABLE audit (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_email TEXT,
@@ -63,6 +70,10 @@ func TestChangeUserPasswordAudit_NoSecretLeak(t *testing.T) {
 	if _, err := database.Exec(`INSERT INTO users (email, password_hash) VALUES (?, ?)`,
 		"target@example.com", "$2a$10$oldhash"); err != nil {
 		t.Fatalf("seed user: %v", err)
+	}
+	// The one who asks: an unknown caller is refused.
+	if _, err := database.Exec(`INSERT INTO users (email, password_hash) VALUES ('admin@example.com', 'x')`); err != nil {
+		t.Fatalf("seed actor: %v", err)
 	}
 
 	// Inject the app config (sqlite driver) and restore the state.

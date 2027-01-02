@@ -1,5 +1,3 @@
-// GET /api/v1/modules/{name}
-// GET /api/v1/modules/{name}?latest=1
 package api
 
 import (
@@ -11,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/version"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/version"
 )
 
 func GetModuleVersionHandler(dbConn *sql.DB) http.HandlerFunc {

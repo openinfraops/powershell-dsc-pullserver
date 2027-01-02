@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // testutil.GenDSCClientCert generates a self-signed certificate representing the client

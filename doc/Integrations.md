@@ -33,6 +33,8 @@ The provider's resource lifecycle maps to the following [`/api/v1`](APIv1.md) en
 
 Because pre-enrollment, configuration links, tag synchronization and node deletion are **admin-only**, the API token used by Terraform must belong to a user with the **`admin`** role to drive the full resource lifecycle. A plain `user`-role token can read agents, configs and tags, but it **cannot** link a configuration, set tags, pre-enroll a node, or delete a node, so Terraform would fail with `401 Unauthorized`/`403 Forbidden` on those operations.
 
+> **The token expires** (2.0.3), at most 365 days after its creation. Terraform then fails with `401` and `Expired API token`. To renew it: create another token on the profile page of the account, change the `token` of the provider (or the variable or the secret that gives it), run `terraform plan`, then revoke the old one. The nodes and the state do not change.
+
 > **Recommendation.** Create a dedicated, non-interactive admin account for Terraform and use only its API token in the provider configuration (`base_url`/`token`). Do not reuse a personal admin's token, and rotate it via the [user tokens endpoints](APIv1.md#users) (`POST /api/v1/users/{id}/tokens`, `POST /api/v1/users/{id}/tokens/{tokenid}/revoke`). Because the server exposes only the `admin` and `user` roles, `admin` is both the **minimum** role that drives the full node lifecycle and the only option — there is no finer-grained read/write role for these specific operations.
 
 ---
@@ -87,6 +89,18 @@ When any other breaking change is unavoidable, it must:
 
 ---
 
+## PowerShell module and scripts
+
+`Connect-DSCPullServer -Token` uses an API token, which expires (2.0.3). To renew it, create another one on the profile page of its account, and change it where the script reads it. Test it, then revoke the old one:
+
+```powershell
+Import-Module .\powershell\DSCPullServer\DSCPullServer.psd1
+Connect-DSCPullServer -ServerUrl 'https://dsc.example.com' -Token $newToken
+Test-DSCPullServerToken
+```
+
+A script can also create its next token before the end of the current one, with `POST /api/v1/users/{id}/tokens` and the current token. The answer has `token` and `expires_at`. The administrators get a security notification.
+
 ## Zabbix template
 
 A [Zabbix 7.0 template](../contrib/zabbix/zabbix_template.yml) for monitoring the pull server is bundled in this repository. It consumes the unauthenticated [`/health`](dscpull/configuration.md#monitoring-endpoints) endpoint, the gated `/metrics` endpoint, and the authenticated `/api/v1` endpoints.
@@ -99,7 +113,7 @@ A [Zabbix 7.0 template](../contrib/zabbix/zabbix_template.yml) for monitoring th
 | `dsc.console.statistics` | `GET /api/v1/agents?stats` | Token `{$TOKEN_API}` |
 | `dsc.pullserver.version.check` | `GET /api/v1/about` | Token `{$TOKEN_API}` |
 | `dsc.console.health` | `GET /health` | unauthenticated |
-| `dsc.metrics` | `GET /metrics` | Token `{$TOKEN_API}` |
+| `dsc.metrics` | `GET /metrics` | Bearer `{$METRICS_TOKEN}` (since 2.0.3) |
 | `dsc.console.scheduler.tasks` | `GET /api/v1/scheduler/tasks` | Token `{$TOKEN_API}` (read-only) |
 
 The template exposes derived metric items (compliant/failed/pending node counts, certificate and TLS expiry, report staleness) plus two Discovery rules:
@@ -150,6 +164,20 @@ These lines are always there. Without a certificate, for example when SAML is di
 
 > These items also need a server **2.0.1** or later, and the template to be imported again.
 
+### API tokens (`dsc_api_tokens_*`)
+
+| Item (Zabbix key) | Prometheus metric | Description |
+| --- | --- | --- |
+| `dsc.metrics.api_tokens_active` | `dsc_api_tokens_active` | Tokens that are neither expired nor revoked |
+| `dsc.metrics.api_tokens_expiring_soon` | `dsc_api_tokens_expiring_soon` | Active tokens that end within 30 days, or in the last third of a shorter lifetime |
+| `dsc.metrics.api_tokens_expiring_urgent` | `dsc_api_tokens_expiring_urgent` | The ones that end within 7 days, or in the last tenth of a shorter lifetime. Also counted above |
+| `dsc.metrics.api_tokens_expired_in_use` | `dsc_api_tokens_expired_in_use` | Expired tokens that were still presented in the last 24 hours |
+| `dsc.metrics.api_tokens_next_expiry_days` | `dsc_api_tokens_next_expiry_days` | Full days left of the first active token to end, `0` without an active token |
+
+These are numbers only, without a label or an owner: the page Administration > Users gives the names. A token that nobody uses any more keeps the trigger on until it is revoked or ends.
+
+> These items need a server **2.0.3** or later, and the template to be imported again.
+
 ### Health (`/health`)
 
 Since 2.0.2, `/health` answers `503` when the database cannot be read. The item `dsc.console.health` of the template accepts `200` and `503`, so the trigger on the status still fires.
@@ -158,14 +186,26 @@ Since 2.0.2, `/health` answers `503` when the database cannot be read. The item 
 
 ### Host macros
 
-The template declares two empty host macros that **must** be set on the host (or host group) where the template is linked:
+The template declares three empty host macros that **must** be set on the host (or host group) where the template is linked:
 
 | Macro | Description |
 | --- | --- |
 | `{$HOST_URL}` | Base URL of the DSC admin console, **without a trailing slash** (e.g. `https://dsc.example.com`) |
-| `{$TOKEN_API}` | API token carrying read access to the `/api/v1/*` and `/metrics` endpoints (`Authorization: Token <token>`) |
+| `{$TOKEN_API}` | API token with read access to the `/api/v1/*` endpoints (`Authorization: Token <token>`). **It expires** |
+| `{$METRICS_TOKEN}` | The value of `web_ui.metrics_token` of the server, for `/metrics`. It does not expire |
 
-> The `/metrics` endpoint accepts the same user API token. It also accepts `web_ui.metrics_token` (`Authorization: Bearer <token>`), which this template does not use. Ensure the token belongs to a user with at least read access to the monitoring data. `GET /api/v1/scheduler/tasks` is **read-only and available to any authenticated user** (admin is not required), so the scheduled-task item and the `DSC Scheduler Task Discovery` rule work with a plain `user`-role token. The mutating scheduler endpoints (`POST .../run`, `GET`/`PUT /api/v1/scheduler/config`) remain admin-only.
+Set `{$TOKEN_API}` and `{$METRICS_TOKEN}` as **Secret text** on the host.
+
+> **Update to 2.0.3.** API tokens now expire, `metrics_token` does not. With an API token, `/metrics` would stop on the day that it ends, and nobody would get the warning. The template now reads `/metrics` with `{$METRICS_TOKEN}`. Before you import it again:
+>
+> 1. Put a strong random value in `web_ui.metrics_token` of the server, and restart it.
+> 2. Import the template, then set `{$METRICS_TOKEN}` to this value on the host. Until then, `/metrics` gives nothing and `WARNING - DSC metrics not received` fires.
+>
+> The former template keeps working until its token ends, 365 days after the update.
+
+**Renew `{$TOKEN_API}`:** sign in with the account of Zabbix, create another token on the profile page, change the macro, then revoke the old token. An expired token gives `WARNING - DSC API data not received`.
+
+> Ensure the token belongs to a user with at least read access to the monitoring data. `GET /api/v1/scheduler/tasks` is **read-only and available to any authenticated user** (admin is not required), so the scheduled-task item and the `DSC Scheduler Task Discovery` rule work with a plain `user`-role token. The mutating scheduler endpoints (`POST .../run`, `GET`/`PUT /api/v1/scheduler/config`) remain admin-only.
 
 > **API-token migration (v1.16).** API tokens are now verified by a single indexed SHA-256 lookup; the legacy bcrypt verification path has been **retired**. On startup, any token created before v1.12 that still has no `token_sha256` digest (i.e. that was never verified since the migration introduced it) is **automatically revoked** and must be **re-created** via the profile page (`/web/profile`). A `{$TOKEN_API}` created after v1.12, or one that has been used since, is unaffected. After upgrading, confirm the Zabbix token still authenticates (`Authorization: Token <token>`); if it returns `401`, issue a new token and update the macro.
 
@@ -179,6 +219,9 @@ The template ships triggers for console health, nodes stuck in a reboot loop, ex
 - `WARNING - DSC server errors (HTTP 500)` — fires when the server answered `500` in the last 15m. The reason is in its log.
 - `HIGH - DSC server does not answer` — fires when `/health` gave nothing for 5m: the server is stopped or cannot be reached. The other triggers have no data then.
 - `WARNING - DSC metrics not received` — fires when `/health` has answered for about 8m but `/metrics` gave nothing for 15m: check the token. The triggers on the metrics, SAML included, are silent then.
+- `WARNING - DSC API data not received` — fires when `/health` has answered for about 8m but the API gave nothing for 15m: `{$TOKEN_API}` is expired or revoked (2.0.3).
+- `WARNING - DSC API token ends soon`, from 30 days before the end, then `HIGH - DSC API token ends very soon`, from 7 days — for any token, whoever owns it, and later for a short one (2.0.3).
+- `HIGH - DSC expired API token still used` — a script or a tool still sends an expired token, and gets `401` (2.0.3).
 - `WARNING - DSC SAML sign-in closed` — fires when SAML is enabled but closed in the last three readings of `/metrics`, about 15m. The local accounts still work.
 - `WARNING - DSC SAML IdP certificate expiring` — fires from 30 days before the end, and `HIGH - DSC SAML IdP certificate expired or expiring in 7 days` from 7 days before.
 - `WARNING - DSC SAML encryption certificate expiring` and `HIGH - DSC SAML encryption certificate expired or expiring in 7 days` — the same for the certificate of this server. The server cannot tell whether the IdP uses it: if yours does not encrypt, leave `sp_key_file` and `sp_cert_file` empty.

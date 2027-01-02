@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
 )
 
 // Secret values used by the F25 secret-leak regression tests in the api package.

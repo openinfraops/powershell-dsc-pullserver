@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // TestIntervalFromMins verifies intervalFromMins fallback behaviour: a value
@@ -84,6 +84,7 @@ func TestBuildScheduledTasks(t *testing.T) {
 		taskDriftRetention,
 		taskRolloutMonitor,
 		taskReleaseCheck,
+		taskAPITokenCheck,
 		taskLogCleanup,
 		taskIndexMaintenance,
 		taskConfigurationRepoSync,
@@ -124,6 +125,7 @@ func TestBuildScheduledTasks(t *testing.T) {
 		taskDriftRetention:              {240 * time.Minute, true},
 		taskRolloutMonitor:              {time.Minute, true},
 		taskReleaseCheck:                {1440 * time.Minute, true},
+		taskAPITokenCheck:               {2 * time.Hour, true},
 		taskLogCleanup:                  {logMaintenanceInterval, true},
 		taskIndexMaintenance:            {1440 * time.Minute, true},
 		taskConfigurationRepoSync:       {5 * time.Minute, true},

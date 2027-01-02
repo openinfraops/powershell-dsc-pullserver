@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // errorGroupResponse is the JSON payload for a single error group, enriched with
@@ -313,7 +313,7 @@ func currentUserEmail(r *http.Request, database *sql.DB) string {
 			return v
 		}
 		var email string
-		if err := database.QueryRow(`SELECT email FROM users WHERE email = ? OR first_name = ?`, v, v).Scan(&email); err == nil && email != "" {
+		if err := database.QueryRow(`SELECT email FROM users WHERE email = ?`, v).Scan(&email); err == nil && email != "" {
 			return email
 		}
 		return v

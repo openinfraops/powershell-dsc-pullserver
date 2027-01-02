@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/staticassets"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/staticassets"
 )
 
 // templateFS holds the templates filesystem (rooted at the templates/ directory)

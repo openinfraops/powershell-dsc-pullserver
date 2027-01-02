@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"net/http"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // WebJWTAuthMiddleware protects the web pages: a request without a valid console
@@ -26,6 +26,10 @@ func WebJWTAuthMiddleware(dbConn *sql.DB, next http.Handler) http.Handler {
 				return
 			}
 			http.Redirect(w, r, "/web/login", http.StatusFound)
+			return
+		}
+		if session.MustChangePassword && r.URL.Path != auth.PasswordChangePage {
+			http.Redirect(w, r, auth.PasswordChangePage, http.StatusFound)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), "userId", session.Email)))

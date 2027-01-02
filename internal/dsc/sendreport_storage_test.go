@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // TestSendReport_ConcurrentReportsAreAllStored sends reports from many nodes at

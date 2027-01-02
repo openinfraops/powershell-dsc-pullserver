@@ -6,11 +6,11 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/dsc"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/dsc"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // AgentTagsListHandler lists all key/value tags of an agent. The store is

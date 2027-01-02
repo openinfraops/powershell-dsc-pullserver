@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
 )
 
 func TestLastAdmin(t *testing.T) { checkLastAdmin(t, openMigratedSQLite(t)) }

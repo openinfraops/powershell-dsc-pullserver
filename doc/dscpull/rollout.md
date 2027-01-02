@@ -233,6 +233,11 @@ dev ──► rec ──► val ──► prod
 
 **Orphaned** nodes are served last: their ring opens only once every real gated ring is open.
 
+**What the rings page shows (2.0.3).** The state and the reason are the decision that a node of the ring
+gets now, also when the monitor is stopped, the gate is disabled or the deployment is paused. **To be
+evaluated** means that the configuration just changed: the next request of a node, or the monitor,
+settles it. While "deploy by group" is off, no gate is applied and the page shows **Not used**.
+
 ## 6. Controls
 
 | Control | Scope | How | Effect | Audit action |
@@ -256,7 +261,7 @@ header, gets a `403` when it would:
 - change the policy of a ring, or remove a dependency;
 - create, change or delete a group or one of its rules;
 - turn off the deployment by group, the quarantine, or this setting;
-- create, change or delete an account, change the SAML settings, or accept a SAML identifier that can
+- create, change or delete an account, change a password or the rules for the passwords, change the SAML settings, or accept a SAML identifier that can
   change (`saml_allow_mutable_nameid`): with these, a token could open its own session on the console.
 
 Each refusal is written in the audit (`rollout.console_only.refused`). A token can still read, and

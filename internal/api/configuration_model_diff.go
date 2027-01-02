@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // ConfigurationModelDiffHandler returns the decoded MOF text of two versions of

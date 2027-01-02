@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // TestMaybeSetCertificateRotationHeader_ForceFlag verifies that the

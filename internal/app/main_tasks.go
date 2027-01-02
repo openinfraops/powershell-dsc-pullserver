@@ -6,17 +6,18 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/buildinfo"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/buildinfo"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // Canonical keys of the scheduled tasks (identify scheduler_tasks rows).
 const (
 	taskReportCleanup               = "report_cleanup"
 	taskReleaseCheck                = "release_check"
+	taskAPITokenCheck               = "api_token_check"
 	taskLogCleanup                  = "log_cleanup"
 	taskConfigurationRepoSync       = "configuration_repo_sync"
 	taskAgentPurge                  = "agent_purge"
@@ -84,9 +85,23 @@ func BuildScheduledTasks(dbConn *sql.DB, repoSettings store.ConfigurationRepoSet
 		driftRetentionTask(cfg),
 		rolloutMonitorTask(cfg),
 		releaseCheckTask(cfg),
+		apiTokenCheckTask(),
 		logCleanupTask(cfg),
 		indexMaintenanceTask(cfg),
 		configurationRepoSyncTask(repoSettings),
+	}
+}
+
+// apiTokenCheckTask warns the administrators before an API token ends. It has no setting: a
+// token that ends without a warning stops the scripts and the monitoring that use it.
+func apiTokenCheckTask() service.ScheduledTask {
+	return service.ScheduledTask{
+		Key:         taskAPITokenCheck,
+		DisplayName: "API token check",
+		Enabled:     true,
+		// Less than the last tenth of a token of one day: 2 h 24.
+		Interval: 2 * time.Hour,
+		Run:      store.NotifyAPITokens,
 	}
 }
 

@@ -2,7 +2,7 @@ package api
 
 import (
 	"encoding/json"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 	"net/http"
 )
 

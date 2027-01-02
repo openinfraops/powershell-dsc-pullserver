@@ -41,6 +41,36 @@ Index (MSSQL): `idx_users_saml_federation` (unique, filtered on non-NULL) on
 federated identity, never to a mutable e-mail. Local users (both NULL) are
 unaffected.
 
+### `authentication_settings`
+**v2.0.3.** The rules for the passwords of the local accounts and the limits on the failed sign-ins, one row (`id` = 1, migration `0013`). They apply when a password is set.
+
+| Column | Type | Description |
+|---|---|---|
+| id | INTEGER | PK, always 1 |
+| password_min_length | INTEGER | Minimum number of characters, 8 to 30 (default 12) |
+| password_require_upper | BOOLEAN | An upper case letter is needed (default 0) |
+| password_require_lower | BOOLEAN | A lower case letter is needed (default 0) |
+| password_require_digit | BOOLEAN | A digit is needed (default 0) |
+| password_require_special | BOOLEAN | A character that is neither a letter nor a digit is needed (default 0) |
+| password_refuse_personal | BOOLEAN | The password must not contain the names or the e-mail of the user (default 1) |
+| password_history | INTEGER | Previous passwords that cannot be used again, 0 to 24 (default 0). Migration `0014` |
+| password_max_age_days | INTEGER | Maximum age of a password, 0 to 3650, 0 for no limit (default 0). Migration `0014` |
+| password_change_at_first_sign_in | BOOLEAN | A password chosen by an administrator must be changed (default 1). Migration `0014` |
+| login_max_attempts | INTEGER | Failed sign-ins from one address on one account before a block (default 5). Migration `0014` |
+| login_max_attempts_per_address | INTEGER | Failed sign-ins from one address on all accounts before a block (default 20). Migration `0014` |
+| login_window_minutes | INTEGER | Time during which a failure counts (default 15). Migration `0014` |
+| api_token_max_days | INTEGER | Longest lifetime of a new API token, 1 to 365 (default 365). Migration `0015` |
+
+### `password_history`
+**v2.0.3.** The previous passwords of the local accounts, hashes only (migration `0014`). Empty while `password_history` is 0 in the settings.
+
+| Column | Type | Description |
+|---|---|---|
+| id | INTEGER | PK |
+| user_id | INTEGER | Account |
+| password_hash | TEXT | bcrypt hash |
+| replaced_at | TIMESTAMP | When this password was replaced |
+
 ### `user_api_tokens`
 API tokens used for programmatic access (stored as a hash, not plaintext).
 
@@ -54,6 +84,8 @@ API tokens used for programmatic access (stored as a hash, not plaintext).
 | is_active    | BOOLEAN | Active flag (default 1)             |
 | created_at   | TIMESTAMP | Creation timestamp (default now)  |
 | revoked_at   | TIMESTAMP | Revocation timestamp (nullable)   |
+| expires_at   | TIMESTAMP | End of the token. Without a date, the token is refused. Migration `0015` |
+| last_used_at | TIMESTAMP | Last use, written at most once per hour (nullable). Migration `0015` |
 
 > **Verification (v1.16).** Tokens are verified only by the indexed `token_sha256` lookup. Any token that still has a `NULL` `token_sha256` (created before v1.12 and never re-verified) is revoked on startup by `RevokeLegacyAPITokens`; the legacy bcrypt `token_hash` path was retired.
 

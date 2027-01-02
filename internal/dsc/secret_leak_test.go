@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // Secret values used by the F25 secret-leak regression tests. They must never
@@ -79,6 +79,8 @@ func TestSecretLeak_RegistrationKeyNotLogged(t *testing.T) {
 // appears in the captured output.
 func TestSecretLeak_APITokenNotLogged(t *testing.T) {
 	database := testutil.SetupAgentsDB(t)
+	// Without the table, the answer is a 503: the token could be a good one.
+	testutil.MustExec(t, database, `CREATE TABLE IF NOT EXISTS user_api_tokens (id INTEGER PRIMARY KEY, user_id INTEGER, token_sha256 TEXT, is_active BOOLEAN, revoked_at TIMESTAMP, expires_at TIMESTAMP, last_used_at TIMESTAMP)`)
 
 	buf := captureSlog(t)
 

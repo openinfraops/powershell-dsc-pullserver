@@ -2,11 +2,13 @@ package store
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // openTestSQLite opens an empty SQLite database exactly as the server does: a
@@ -114,8 +116,8 @@ func TestMigrate_FreshInstallAppliesBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 12 {
-		t.Fatalf("expected 12 applied migrations (0001 to 0012), got %d", len(applied))
+	if len(applied) != len(migrationList()) {
+		t.Fatalf("expected every migration to be applied, got %d", len(applied))
 	}
 }
 
@@ -134,8 +136,8 @@ func TestMigrate_LegacyDatabaseStampsBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appliedMigrations: %v", err)
 	}
-	if len(applied) != 12 {
-		t.Fatalf("expected the legacy DB to be stamped at version 1 and then apply 0002 to 0012, got %d rows", len(applied))
+	if len(applied) != len(migrationList()) {
+		t.Fatalf("expected the legacy DB to be stamped at version 1 and then apply every other migration, got %d rows", len(applied))
 	}
 	// The ensure-only column must still be present (the baseline was not re-run).
 	var one int
@@ -393,4 +395,45 @@ func TestMigrate_AgentIdNoCaseIndex(t *testing.T) {
 	if _, err := conn.Exec(`INSERT INTO agents (agent_id, node_name) VALUES ('AGENT-1', 'n2')`); err == nil {
 		t.Fatalf("expected a case-variant duplicate to be rejected by the NOCASE unique index")
 	}
+}
+
+// A file that is missing from migrationList would never be applied.
+func TestEveryMigrationFileIsInTheList(t *testing.T) {
+	files, err := migrationsFS.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, m := range migrationList() {
+		for _, driver := range []string{"sqlite", "mssql"} {
+			listed[fmt.Sprintf("%04d_%s.%s.sql", m.Version, m.Name, driver)] = true
+		}
+	}
+	for _, file := range files {
+		if !listed[file.Name()] {
+			t.Errorf("%s is not in migrationList", file.Name())
+		}
+	}
+	if len(files) != len(listed) {
+		t.Errorf("%d files, %d expected", len(files), len(listed))
+	}
+}
+
+// everyMigrationFrom tells whether the versions are all those of migrationList, from the
+// given one and in order.
+func everyMigrationFrom(first int, versions []int) bool {
+	var want []int
+	for _, m := range migrationList() {
+		if int(m.Version) >= first {
+			want = append(want, int(m.Version))
+		}
+	}
+	return slices.Equal(versions, want)
+}
+
+func versionsOf(migrations []MigrationOut) (versions []int) {
+	for _, m := range migrations {
+		versions = append(versions, int(m.Version))
+	}
+	return versions
 }

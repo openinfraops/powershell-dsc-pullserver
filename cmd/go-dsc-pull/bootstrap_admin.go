@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"fmt"
 	"math/big"
 	"os"
@@ -9,9 +10,9 @@ import (
 
 	"github.com/mattn/go-isatty"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/utils"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/utils"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -42,6 +43,32 @@ func randomPassword(length int) (string, error) {
 		out[i] = bootstrapAdminAlphabet[n.Int64()]
 	}
 	return string(out), nil
+}
+
+// bootstrapPassword generates a password that meets the strictest policy an administrator
+// can choose.
+func bootstrapPassword() (string, error) {
+	strictest := store.PasswordPolicy{MinLength: store.HighestPasswordMinLength, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: true, RefusePersonal: true}
+	for {
+		password, err := randomPassword(bootstrapAdminPasswordLen)
+		if err != nil || len(strictest.Check(password, "Admin", "User", bootstrapAdminEmail)) == 0 {
+			return password, err
+		}
+	}
+}
+
+// insertBootstrapAdmin returns whether the administrator must choose another password at the
+// first sign-in, as the settings say.
+func insertBootstrapAdmin(database *sql.DB, driver, hash string) (mustChange bool, err error) {
+	settings, err := store.ReadAuthenticationSettings(database)
+	if err != nil {
+		return false, err
+	}
+	mustChange = settings.ChangeAtFirstSignIn
+	_, err = database.Exec(
+		"INSERT INTO users (first_name, last_name, email, password_hash, is_active, role, source, password_changed_at, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"Admin", "User", bootstrapAdminEmail, hash, true, "admin", "local", store.NowValue(driver), mustChange)
+	return mustChange, err
 }
 
 // runInitBootstrapAdmin creates the initial administrator account with a random
@@ -105,7 +132,7 @@ func runInitBootstrapAdmin() int {
 		return 1
 	}
 
-	password, err := randomPassword(bootstrapAdminPasswordLen)
+	password, err := bootstrapPassword()
 	if err != nil {
 		fmt.Printf("Error: failed to generate password: %v\n", err)
 		return 1
@@ -116,10 +143,8 @@ func runInitBootstrapAdmin() int {
 		return 1
 	}
 
-	if _, err := database.Exec(
-		"INSERT INTO users (first_name, last_name, email, password_hash, is_active, role, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		"Admin", "User", bootstrapAdminEmail, string(hash), true, "admin", "local",
-	); err != nil {
+	mustChange, err := insertBootstrapAdmin(database, dbCfg.Driver, string(hash))
+	if err != nil {
 		fmt.Printf("Error: failed to create the administrator: %v\n", err)
 		return 1
 	}
@@ -135,7 +160,11 @@ func runInitBootstrapAdmin() int {
 	// above). See doc/dscpull/security.md.
 	fmt.Printf("  Password : %s\n", password)
 	fmt.Println("  (Password generated randomly, displayed only once.)")
-	fmt.Println("Keep it in a safe place and change it after the first login.")
+	if mustChange {
+		fmt.Println("The console asks for a new password at the first sign-in.")
+	} else {
+		fmt.Println("Keep it in a safe place and change it after the first login.")
+	}
 	fmt.Println("=============================================================")
 	return 0
 }

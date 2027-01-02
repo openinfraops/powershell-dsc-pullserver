@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
 )
 
 // PruneOldConfigurationVersions deletes the old versions of each configuration

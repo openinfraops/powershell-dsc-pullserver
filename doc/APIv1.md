@@ -35,6 +35,8 @@ Alternatively, you can use an API token (created via the user tokens endpoints) 
 Authorization: Token <your-api-token>
 ```
 
+Every API token has an expiry date since 2.0.3, at most 365 days after its creation. After it, the answer is `401`, with the text `Expired API token`. See [API tokens](webui/authentication.md#api-tokens) to renew one.
+
 Both JWT and API tokens grant access to the API according to the user's permissions. Never share your tokens. Tokens should be sent with every request to endpoints that require authentication.
 
 ---
@@ -74,6 +76,7 @@ list is in [Release from the console only](dscpull/rollout.md#release-from-the-c
 | Route | Reason | How to continue |
 |---|---|---|
 | `PUT /users/{id}`, `DELETE /users/{id}`, `POST /users/{id}/active` | It would remove the last active administrator | Give the role to another account first |
+| `POST /users/{id}/password`, `POST /my/password` | The account signs in with SAML (2.0.3) | Change the password at the identity provider |
 | `POST /agents/preenroll`, `PUT /agents/{id}/tags`, `PUT /agents/bulk/tags` | The tag would match the rules of several rings | Send `confirm_overlap: true` |
 | `POST /agents/preenroll` | An active node already has this name (2.0.2) | Move the node to the trash first |
 | `PUT /groups/{id}`, `PUT /groups/rules/{ruleId}` | Nodes would move to another ring (`would_move` gives how many) | Send `confirm_change: true` |
@@ -107,10 +110,12 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `PUT /users/{id}` | `200` | `400`, `409` |
 | `DELETE /users/{id}` | `204` | `409` |
 | `POST /users/{id}/active` | `204` | `400`, `409` |
-| `POST /users/{id}/password` | `204` | `400` |
+| `POST /users/{id}/password` | `204` | `400` when the password does not meet the rules, `403` for your own account, `404`, `409` for a SAML account |
 | `GET /my` | `200` | `404` |
+| `POST /my/password` | `204` | `400`, `403` with an API token, `409`, `429` |
+| `GET /tokens` | `200` | – |
 | `GET /users/{id}/tokens` | `200` | `403` for the tokens of someone else |
-| `POST /users/{id}/tokens` | `200` | `400`, `403` |
+| `POST /users/{id}/tokens` | `200` | `400`, `403`, `409` |
 | `POST /users/{id}/tokens/{tokenid}/revoke`, `DELETE /users/{id}/tokens/{tokenid}` | `204` | `403` |
 | **Nodes** | | |
 | `GET /agents`, `GET /agents/export` | `200` | `400` for a filter that is not valid |
@@ -143,11 +148,11 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | `POST /configuration_models` | `201`, or `200` when the MOF is the same as the current one | `400` |
 | `PUT /configuration_models/{id}` | `200` | `400`, `404`, `409` for an old version or a name already used |
 | `POST /configuration_models/{id}/revert` | `200` | `400`, `404` |
-| `DELETE /configuration_models?id=` | `200` | `400`, `403` when a node uses the configuration |
+| `DELETE /configuration_models?id=` | `200` | `400`, `403` when a node uses the configuration, `404` |
 | **Modules** | | |
 | `GET /modules`, `GET /modules/{name}` | `200` | – |
 | `POST /modules/upload` | `200` | `400`, `409` |
-| `DELETE /modules/delete?id=` | `200` | `400`, `409` |
+| `DELETE /modules/delete?id=` | `200` | `400`, `404`, `409` |
 | **Rings** | | |
 | `GET /groups`, `/groups/overlaps`, `/groups/orphaned`, `/groups/orphaned/members` | `200` | – |
 | `GET /groups/{id}` | `200` | `400`, `404` |
@@ -167,6 +172,8 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 | **Settings and tasks** | | |
 | `GET /dsc/settings`, `GET /scheduler/config`, `GET /saml/config` | `200` | – |
 | `PUT /dsc/settings` | `200` | `400`, `409` |
+| `GET /authentication/settings` | `200` | – |
+| `PUT /authentication/settings` | `200` | `400` |
 | `PUT /scheduler/config` | `204` | `400` |
 | `PUT /saml/config`, `POST /saml/upload_sp_keycert` | `204` | `400` |
 | `POST /dsc/settings/persistent-rule/apply`, `/non-persistent-rule/apply` | `200` | `400` |
@@ -198,8 +205,7 @@ The paths start with `/api/v1`. "OK" is the code of a success.
   `DELETE /groups/rules/{ruleId}`, `DELETE /properties/{id}` and the revocation of a token do not
   check that the object exists.
 - **Some errors of the request are returned as a `500`:** a user with an e-mail that already
-  exists, a ring with a name that already exists, more than 10 active tokens for a user, and the
-  deletion of a module or a configuration that does not exist.
+  exists, and a ring with a name that already exists.
 - **An action on several nodes answers `200` even if some of them failed.** Read `failed` and
   `errors` in the answer.
 - **`GET /modules/{name}` answers `200` for an unknown module**, with `"available": false`.
@@ -220,7 +226,9 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Get user details.
 
 ### POST `/api/v1/users`
-- Create a user.
+- Create a user: `{ "first_name", "last_name", "email", "password", "role", "is_active" }`. `role` is `admin` or `readonly`.
+- **Without `is_active`, the account is created inactive** and cannot sign in. Send `true`, or activate it later with `POST /api/v1/users/{id}/active`. Before 2.0.3, only the texts `"1"` and `"true"` were accepted, and the boolean got a `400`.
+- `400` when the password does not meet the rules (2.0.3): the answer lists the ones that are not met.
 
 ### PUT `/api/v1/users/{id}`
 - Update a user. `409` when it would remove the last active administrator (role or status); the same applies to the two routes below.
@@ -236,13 +244,19 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - Returns `409` if deactivation would remove the last active administrator.
 
 ### POST `/api/v1/users/{id}/password`
-- Change user password. Ends the console sessions of the account, except the one making the change. API tokens stay valid.
+- **Admin only.** Set the password of another local account: `{ "new_password": string }`. Ends the console sessions of the account. API tokens stay valid. The user must then choose another password, unless the rule is off.
+- `403` for your own account (2.0.3): use `POST /api/v1/my/password`, which needs the current password.
+- `400` when the password does not meet the rules, `404` for an unknown account, `409` for an account that signs in with SAML (2.0.3).
 
 ### GET `/api/v1/users/{id}/tokens`
-- List user's API tokens.
+- List user's API tokens. Since 2.0.3, with `expires_at` and `last_used_at` (to within an hour, `null` when the token was never used).
+
+### GET `/api/v1/tokens`
+- **Admin only** (2.0.3). The tokens that are not revoked, of all the active accounts, the first to end first: `id`, `user_id`, `owner`, `label`, `created_at`, `expires_at`, `last_used_at`, `expired`. Never the token itself.
 
 ### POST `/api/v1/users/{id}/tokens`
-- Create an API token.
+- Create an API token: `{ "label": string, "expires_in_days": number }`. Since 2.0.3, the token ends after `expires_in_days`, from 1 to the longest lifetime that the administrators allow (365 by default). Without this field, it gets the longest one.
+- Returns `{ "token": string, "expires_at": string }`. The token is shown only once. `400` when the lifetime is not allowed, or when the label has more than 255 characters. `409` when the account already has 10 active tokens (2.0.3, `500` before).
 
 ### POST `/api/v1/users/{id}/tokens/{tokenid}/revoke`
 - Revoke an API token.
@@ -258,7 +272,12 @@ The paths start with `/api/v1`. "OK" is the code of a success.
 - **Admin only.** List available user roles (`user`, `admin`).
 
 ### GET `/api/v1/my`
-- Get current account info.
+- Get current account info. `source` is `local` or `saml`, and `password_rules` lists the rules of a new password, in words (2.0.3). `password_change_required` is `true` when the session must choose a new password: every other route then answers `403`, except `POST /my/password`, `POST /session/refresh` and `POST /logout`.
+
+### POST `/api/v1/my/password`
+- Change one's own password (2.0.3): `{ "current_password": string, "new_password": string }`. Ends the other console sessions of the account. API tokens stay valid.
+- Needs a console session: `403` with an API token.
+- `400` when the current password is wrong, or when the new one is the same or does not meet the rules. `409` for an account that signs in with SAML. `429` after 5 wrong current passwords in 15 minutes.
 
 ### GET `/api/v1/about`
 - Readable by any authenticated user. Returns application version details.
@@ -527,6 +546,12 @@ To know the outcome, read `GET /api/v1/scheduler/tasks` until `running` is `fals
 
 ## DSC Settings
 
+### GET `/api/v1/authentication/settings`
+- **Admin only** (2.0.3). The [rules for the passwords](webui/authentication.md#passwords-of-the-local-accounts), the limits on the failed sign-ins and the longest lifetime of an [API token](webui/authentication.md#api-tokens): `{ "password_min_length": <8 to 30>, "password_require_upper": <bool>, "password_require_lower": <bool>, "password_require_digit": <bool>, "password_require_special": <bool>, "password_refuse_personal": <bool>, "password_history": <0 to 24>, "password_max_age_days": <0 to 3650>, "password_change_at_first_sign_in": <bool>, "login_max_attempts": <3 to 100>, "login_max_attempts_per_address": <up to 1000>, "login_window_minutes": <1 to 1440>, "api_token_max_days": <1 to 365> }`.
+
+### PUT `/api/v1/authentication/settings`
+- **Admin only** (2.0.3). Same fields. A field left out keeps its value, an unknown one is refused (`400`). Returns the new settings. Each change is audited with the old and the new value.
+
 ### GET `/api/v1/dsc/settings`
 - **Admin only.** Read the current DSC settings stored in the `dsc_settings` table (single row `id=1`).
 - Response: `{ "certificate_rotation_enabled": boolean, "certificate_renewal_days": int, "reregistration_mode": string, "ephemeral_reregistration_mode": string, "default_persistent": boolean, "persistent_name_regex": string|null, "non_persistent_name_regex": string|null, "drift_enabled": boolean|null, "drift_detection_interval_mins": int|null, "drift_transition_threshold": int|null, "drift_period_hours": int|null, "drift_alert_repeat_minutes": int|null, "drift_max_resources_per_report": int|null, "registration_validation_mode": string, "group_deployment_enabled": boolean }`.
@@ -574,6 +599,12 @@ are readable by **any authenticated user**; every mutating endpoint is
 - Readable by any authenticated user. Returns the master-switch state and, per
   ring, the gate state, the rollout policy and the applied/validated/total
   progress.
+- `decision` is what a node of the ring gets now (2.0.3): `{ "blocked": <bool>, "state": string,
+  "reason": string, "outdated": <bool> }`, or `null` while deployment by group is off. `gate` is the
+  last evaluation stored by the monitor. They differ when the monitor is stopped, the gate is
+  disabled or the deployment is paused: **use `decision` to know whether nodes are held back.**
+  `outdated` means that a new evaluation will settle a refusal: the next request of a node, or the
+  monitor, makes it. In a ring that froze by itself, a node that failed can still retry.
 - Each ring's `gate` object also carries the item-6 approval fields:
   `approved_version`, `approved_by`, `approved_at`, `approved_reason` and a
   derived `approval_pending` (true when the gate is in `manual_wait`).
@@ -775,6 +806,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Returns `409 Conflict` when a current configuration still needs this name and version: the
   message lists the configurations. A configuration that names the module without a version
   blocks every version of it. Old versions of a configuration do not block it.
+- Returns `404` when the module does not exist (2.0.3).
 
 ---
 
@@ -802,6 +834,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 ### POST `/api/v1/configuration_models`
 - Create a configuration model (admin only). Multipart form, with the MOF in the field `mof_file`. `201` when a version is created, `200` when the MOF is the same as the current one.
 - Returns `400` when the file is empty or is not a compiled configuration (it must contain `OMI_ConfigurationDocument`). UTF-8 and UTF-16 are both accepted. Nothing is changed.
+- The new version replaces the current one in one step (2.0.3): with a `500`, the current version stays. Uploads of the same configuration at the same moment leave one current version.
 
 ### GET `/api/v1/configuration_models`
 - List all models. Each model object includes `mof_sha256` (2.0.0-rc3), the uppercase SHA-256 of the stored MOF, computed once at publication so the rollout gate and `GetDscAction` do not re-read and re-hash the blob on every evaluation/node poll.
@@ -844,7 +877,7 @@ Membership rules of a ring. A rule has `match_on` (`tag` | `both`), `tag_key`,
 - Before 2.0.1, the previous MOF was lost and the change was not audited.
 
 ### DELETE `/api/v1/configuration_models`
-- Delete a model (admin only). Query param: `id=<id>`. `403` when a node uses the configuration: it is linked to it, it has the same name and no link, or (2.0.1) it still runs this version, even an old one.
+- Delete a model (admin only). Query param: `id=<id>`. `403` when a node uses the configuration: it is linked to it, it has the same name and no link, or (2.0.1) it still runs this version, even an old one. `404` when the configuration does not exist (2.0.3).
 
 > **Creating or deleting configuration models is restricted to administrators** (the `admin` role). This prevents low-privileged users from poisoning or removing configuration MOFs that are served to DSC nodes. `PUT` (update) and the model **upload** path are also admin-only.
 

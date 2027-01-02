@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -108,18 +108,17 @@ func TestLogoutEndsRenewedToken(t *testing.T) {
 func TestPasswordChangeEndsOtherSessions(t *testing.T) {
 	l := newSessionLab(t)
 	mine, stolen, user := l.login("admin@matrix.local"), l.login("admin@matrix.local"), l.login("user@matrix.local")
-	change := func(email string) {
+	change := func(path, body string) {
 		t.Helper()
-		path := fmt.Sprintf("/api/v1/users/%d/password", l.userID(email))
-		if w := l.do(http.MethodPost, path, `{"new_password":"other"}`, mine); w.Code != http.StatusNoContent {
-			t.Fatalf("change password of %s: status %d", email, w.Code)
+		if w := l.do(http.MethodPost, path, body, mine); w.Code != http.StatusNoContent {
+			t.Fatalf("%s: status %d", path, w.Code)
 		}
 	}
-	change("admin@matrix.local")
+	change("/api/v1/my/password", `{"current_password":"pw","new_password":"another-long-one"}`)
 	l.wantSession("session making the change", mine, true)
 	l.wantSession("other session of the account", stolen, false)
 	l.wantSession("other account", user, true)
-	change("user@matrix.local")
+	change(fmt.Sprintf("/api/v1/users/%d/password", l.userID("user@matrix.local")), `{"new_password":"another-long-one"}`)
 	l.wantSession("account changed by an admin", user, false)
 	// API tokens are managed on their own.
 	if w := l.do(http.MethodGet, "/api/v1/agents", "", nil, "Authorization", "Token "+l.tk.userAPIToken); w.Code != http.StatusOK {
@@ -210,4 +209,45 @@ func TestSessionDatabaseErrorIsUnavailable(t *testing.T) {
 			t.Fatalf("%s: status %d, want 503", p, w.Code)
 		}
 	}
+}
+
+// A session that must choose a new password only gets the page to do it, and the change
+// opens the console again (#74).
+func TestPasswordChangeRequiredLimitsTheConsole(t *testing.T) {
+	l := newSessionLab(t)
+	email := l.anAdmin()
+	testutil.MustExec(t, l.db, `UPDATE users SET must_change_password = 1 WHERE email = ?`, email)
+	cookie := l.login(email)
+	check := func(step string, api, page int, location string) {
+		t.Helper()
+		if got := l.do(http.MethodGet, "/api/v1/users", "", cookie).Code; got != api {
+			t.Errorf("%s: API %d, want %d", step, got, api)
+		}
+		for _, path := range []string{"/web", "/web/profile", "/web/saml_config"} {
+			w := l.do(http.MethodGet, path, "", cookie)
+			if w.Code != page || w.Header().Get("Location") != location {
+				t.Errorf("%s: %s gives %d to %q, want %d to %q", step, path, w.Code, w.Header().Get("Location"), page, location)
+			}
+		}
+		if got := l.do(http.MethodGet, "/web/password", "", cookie).Code; got != http.StatusOK {
+			t.Errorf("%s: page of the password %d, want 200", step, got)
+		}
+	}
+	check("before", http.StatusForbidden, http.StatusFound, "/web/password")
+	w := l.do(http.MethodPost, "/api/v1/my/password", `{"current_password":"pw","new_password":"another-long-one"}`, cookie, "Origin", "http://example.com")
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("change: %d %s", w.Code, w.Body)
+	}
+	check("after", http.StatusOK, http.StatusOK, "")
+	if w := l.do(http.MethodGet, "/web/password", "", nil); w.Code != http.StatusFound {
+		t.Errorf("page of the password without a session: %d, want 302", w.Code)
+	}
+}
+
+func (l *sessionLab) anAdmin() (email string) {
+	l.t.Helper()
+	if err := l.db.QueryRow(`SELECT MIN(email) FROM users WHERE role = 'admin'`).Scan(&email); err != nil {
+		l.t.Fatal(err)
+	}
+	return email
 }

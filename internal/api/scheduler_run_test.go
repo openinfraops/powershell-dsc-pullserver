@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // listedTask reads a task as the Scheduler page does.
@@ -49,7 +49,9 @@ func waitForTask(t *testing.T, db *sql.DB, name string) store.SchedulerTaskInfo 
 // "Run" answers before the end of the task, refuses a second launch, and the outcome
 // goes to the list and the audit log.
 func TestManualRunIsInTheBackground(t *testing.T) {
-	db, err := sql.Open("sqlite", testutil.UniqueMemoryDSN(t))
+	// A file, like the server: in a shared memory database, a read makes the audit entry that
+	// the task writes at the same time fail at once ("table is locked") instead of waiting.
+	db, err := store.OpenDB(&config.DBConfig{Driver: "sqlite", Database: filepath.Join(t.TempDir(), "tasks.db")})
 	if err != nil {
 		t.Fatal(err)
 	}

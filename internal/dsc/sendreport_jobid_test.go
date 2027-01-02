@@ -2,7 +2,7 @@ package dsc
 
 import (
 	"database/sql"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"

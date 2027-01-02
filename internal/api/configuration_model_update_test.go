@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 const (
@@ -60,7 +60,7 @@ func putConfiguration(t *testing.T, db *sql.DB, as caller, id int64, mof *string
 
 func seedConfiguration(t *testing.T, db *sql.DB, name, mof string) int64 {
 	t.Helper()
-	if err := store.CreateConfigurationModel(db, &schema.ConfigurationModel{Name: name, OriginalName: &name, UploadedBy: "first@example.com", MofFile: []byte(mof)}); err != nil {
+	if _, err := store.CreateConfigurationModel(db, &schema.ConfigurationModel{Name: name, OriginalName: &name, UploadedBy: "first@example.com", MofFile: []byte(mof)}); err != nil {
 		t.Fatal(err)
 	}
 	var id int64

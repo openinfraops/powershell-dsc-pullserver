@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 func splitCSVValues(raw string) []string {
@@ -220,7 +220,11 @@ func AuditExportCSVHandler(s *store.AuditStore) http.HandlerFunc {
 		defer cw.Flush()
 		_ = cw.Write([]string{"Email", "Action", "Target", "Details", "Date"})
 		for _, r := range rows {
-			_ = cw.Write([]string{r.Email, r.Action, r.Target, r.Details, r.CreatedAt})
+			// Anyone can choose the e-mail of a failed sign-in, without an account.
+			_ = cw.Write([]string{
+				neutralCSVFormula(r.Email), neutralCSVFormula(r.Action), neutralCSVFormula(r.Target),
+				neutralCSVFormula(r.Details), neutralCSVFormula(r.CreatedAt),
+			})
 		}
 	}
 }

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // adminOnlyForTest replicates the production route-level admin gate
@@ -85,7 +85,7 @@ func seedUser(t *testing.T, db *sql.DB, email, role string) (int64, string) {
 	if err != nil {
 		t.Fatalf("generate token: %v", err)
 	}
-	if err := store.StoreAPIToken(db, uid, tok, "test"); err != nil {
+	if err := store.StoreAPIToken(db, uid, tok, "test", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("store token: %v", err)
 	}
 	return uid, tok

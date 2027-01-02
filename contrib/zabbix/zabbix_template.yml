@@ -309,7 +309,7 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
-        # --- Prometheus metrics: GET /metrics (user API token) ---
+        # --- Prometheus metrics: GET /metrics (web_ui.metrics_token, which does not expire) ---
         - uuid: f6f6c5d78a9b4cad9eb5666666666666
           name: 'DSC Console API - Metrics'
           type: HTTP_AGENT
@@ -321,7 +321,7 @@ zabbix_export:
           url: '{$HOST_URL}/metrics'
           headers:
             - name: Authorization
-              value: 'Token {$TOKEN_API}'
+              value: 'Bearer {$METRICS_TOKEN}'
           tags:
             - tag: Application
               value: DSC
@@ -471,6 +471,30 @@ zabbix_export:
           tags:
             - tag: Application
               value: DSC
+        - uuid: d4796f95152d45f29efda2d35bc67665
+          name: 'DSC - Scheduled tasks'
+          type: DEPENDENT
+          key: dsc.console.scheduler.task_count
+          delay: '0'
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[*].task_name.length()'
+          master_item:
+            key: dsc.console.scheduler.tasks
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: e1865ffa9aa540e3ae8b71fc070cc857
+              expression: 'nodata(/Template - DSC Console/dsc.console.scheduler.task_count,15m)=1 and count(/Template - DSC Console/dsc.console.health.status,10m)>=8'
+              name: 'WARNING - DSC API data not received'
+              priority: WARNING
+              description: 'The server answers on /health, but the API gives nothing: the API token of the host is probably expired or revoked. Create another one on the profile page of its user, and change the macro TOKEN_API.'
+              tags:
+                - tag: Application
+                  value: DSC
         # --- Pool de connexions DB (issu de /metrics) ---
         - uuid: 80e67f293df34cd196dffb4bb3a985df
           name: 'DSC - DB pool open connections'
@@ -839,6 +863,114 @@ zabbix_export:
               tags:
                 - tag: Application
                   value: DSC
+        # --- API tokens (from /metrics): numbers only, needs a server 2.0.3 ---
+        - uuid: 0a725f4c707c474bb7b8153456d4290f
+          name: 'DSC - API tokens active'
+          type: DEPENDENT
+          key: dsc.metrics.api_tokens_active
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_api_tokens_active'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+        - uuid: 3c1818b0a4be49e99b7a697284ac3688
+          name: 'DSC - API tokens ending soon'
+          type: DEPENDENT
+          key: dsc.metrics.api_tokens_expiring_soon
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_api_tokens_expiring_soon'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 72e853ce304045a4851401afa4beea87
+              expression: 'last(/Template - DSC Console/dsc.metrics.api_tokens_expiring_soon)>last(/Template - DSC Console/dsc.metrics.api_tokens_expiring_urgent)'
+              name: 'WARNING - DSC API token ends soon'
+              priority: WARNING
+              description: 'Create another token on the profile page of its user, change it where it is used, then revoke the old one. The page Users of the console lists the tokens.'
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 623ec8125ec34794858fe2a2d9876eea
+          name: 'DSC - API tokens ending very soon'
+          type: DEPENDENT
+          key: dsc.metrics.api_tokens_expiring_urgent
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_api_tokens_expiring_urgent'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: e9890bf8e43148ab84cbb7647f29957e
+              expression: 'last(/Template - DSC Console/dsc.metrics.api_tokens_expiring_urgent)>0'
+              name: 'HIGH - DSC API token ends very soon'
+              priority: HIGH
+              description: 'Create another token on the profile page of its user, change it where it is used, then revoke the old one. The page Users of the console lists the tokens.'
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 1684a540bbe246eeb324b9174c8946c9
+          name: 'DSC - API tokens expired and still used'
+          type: DEPENDENT
+          key: dsc.metrics.api_tokens_expired_in_use
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_api_tokens_expired_in_use'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
+          triggers:
+            - uuid: 5af7da700abb411db7fdc97a94ab7958
+              expression: 'last(/Template - DSC Console/dsc.metrics.api_tokens_expired_in_use)>0'
+              name: 'HIGH - DSC expired API token still used'
+              priority: HIGH
+              description: 'Create another token on the profile page of its user, change it where it is used, then revoke the old one. The page Users of the console lists the tokens.'
+              tags:
+                - tag: Application
+                  value: DSC
+        - uuid: 3b5af3c6a1564ba39698b40ff3b1d1bb
+          name: 'DSC - API tokens, days left of the first to end'
+          type: DEPENDENT
+          key: dsc.metrics.api_tokens_next_expiry_days
+          delay: '0'
+          value_type: FLOAT
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'dsc_api_tokens_next_expiry_days'
+                - value
+          master_item:
+            key: dsc.metrics
+          tags:
+            - tag: Application
+              value: DSC
       discovery_rules:
         - uuid: b3c603ee88fb44478805227243d2852b
           name: 'DSC Agent Discovery'
@@ -925,7 +1057,10 @@ zabbix_export:
           description: 'DSC Admin console base URL (sans slash final)'
         - macro: '{$TOKEN_API}'
           value: ''
-          description: 'API Token to monitor data from DSC'
+          description: 'API token for /api/v1. It expires: change it here before its end'
+        - macro: '{$METRICS_TOKEN}'
+          value: ''
+          description: 'Value of web_ui.metrics_token of the server, for /metrics. It does not expire'
         - macro: '{$SAML_ENCRYPTION_INFO}'
           value: '1'
           description: 'Set to 0 to stop the information that there is no SAML encryption certificate'

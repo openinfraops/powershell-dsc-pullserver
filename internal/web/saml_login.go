@@ -9,10 +9,10 @@ import (
 	"strings"
 
 	samlsp "github.com/crewjam/saml/samlsp"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/api"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/api"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // samlSubjectFormatClaim is the binding format recorded when the federated
@@ -172,7 +172,7 @@ func (f *samlLoginFlow) extractIdentity() bool {
 	if auth.IsMutableSAMLNameIDFormat(subjectFormat) {
 		slog.Warn(fmt.Sprintf("[WARN][SAML] Login accepted a mutable NameID format (%s) for subject %q; switch the IdP to persistent or configure user_mapping.subject", subjectFormat, subject))
 		_ = store.InsertAuditIfAbsent(f.dbConn, f.appCfg.Database.Driver, email, "saml.login.mutable_nameid", "user",
-			"SAML login accepted a mutable NameID format ("+subjectFormat+")", r.RemoteAddr)
+			"SAML login accepted a mutable NameID format ("+subjectFormat+")", auth.ClientIP(r, f.appCfg.WebUI.TrustedProxies))
 	}
 	f.email = email
 	f.firstName = firstName
@@ -243,7 +243,7 @@ func (f *samlLoginFlow) handleNoBoundAccount() (int, bool) {
 			if perr := store.PromoteSamlBinding(dbConn, int64(legacyId), issuer, subject, subjectFormat); perr != nil {
 				slog.Error(fmt.Sprintf("[SAML][LAX] Failed to auto-bind legacy account id=%d: %v; denying", legacyId, perr))
 				_ = store.InsertAudit(dbConn, driverName, email, "saml.migration.switch_failed", "user",
-					"Lax mode auto-bind failed for legacy SAML account (issuer: "+issuer+")", r.RemoteAddr)
+					"Lax mode auto-bind failed for legacy SAML account (issuer: "+issuer+")", auth.ClientIP(r, f.appCfg.WebUI.TrustedProxies))
 				http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
 				return 0, false
 			}
@@ -258,10 +258,10 @@ func (f *samlLoginFlow) handleNoBoundAccount() (int, bool) {
 				f.denyProfileRefresh(userId)
 				return 0, false
 			} else if prevRoleErr == nil && prevRole != role {
-				_ = store.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role (lax switch): "+prevRole+" -> "+role, r.RemoteAddr)
+				_ = store.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role (lax switch): "+prevRole+" -> "+role, auth.ClientIP(r, f.appCfg.WebUI.TrustedProxies))
 			}
 			_ = store.InsertAudit(dbConn, driverName, email, "saml.migration.switched", "user",
-				"Lax mode auto-bound legacy SAML account to immutable identity (issuer: "+issuer+", subject: "+subject+")", r.RemoteAddr)
+				"Lax mode auto-bound legacy SAML account to immutable identity (issuer: "+issuer+", subject: "+subject+")", auth.ClientIP(r, f.appCfg.WebUI.TrustedProxies))
 			slog.Info(fmt.Sprintf("[SAML][LAX] Legacy SAML account id=%d (email=%s) auto-bound to subject=%q; session allowed", legacyId, email, subject))
 		} else {
 			// Fail-closed (default): never bind by e-mail. Consolidate the
@@ -271,7 +271,7 @@ func (f *samlLoginFlow) handleNoBoundAccount() (int, bool) {
 				slog.Error(fmt.Sprintf("[SAML][MIGRATE] Error capturing pending subject for legacy account id=%d: %v", legacyId, capErr))
 			} else {
 				_ = store.InsertAudit(dbConn, driverName, email, "saml.migration.captured", "user",
-					"Captured stable SAML subject for legacy account (issuer: "+issuer+"); login denied pending admin migration", r.RemoteAddr)
+					"Captured stable SAML subject for legacy account (issuer: "+issuer+"); login denied pending admin migration", auth.ClientIP(r, f.appCfg.WebUI.TrustedProxies))
 			}
 			slog.Warn(fmt.Sprintf("[SAML] Legacy SAML account id=%d owns e-mail %s and is not bound to a stable identity; denying login pending admin migration", legacyId, email))
 			http.Redirect(w, r, "/web/login?error=deny", http.StatusFound)
@@ -299,7 +299,7 @@ func (f *samlLoginFlow) handleNoBoundAccount() (int, bool) {
 		// Audit: a SAML auto-provisioned account is a documented "create
 		// user" event. Attribute it to the federated user's own e-mail
 		// (self-service creation) and record non-secret details.
-		_ = store.InsertAudit(dbConn, driverName, email, "create", "user", "Created SAML user: "+email+" (role: "+role+", issuer: "+issuer+")", r.RemoteAddr)
+		_ = store.InsertAudit(dbConn, driverName, email, "create", "user", "Created SAML user: "+email+" (role: "+role+", issuer: "+issuer+")", auth.ClientIP(r, f.appCfg.WebUI.TrustedProxies))
 	}
 	return userId, true
 }
@@ -323,7 +323,7 @@ func (f *samlLoginFlow) refreshBoundAccount(userId int) bool {
 		f.denyProfileRefresh(userId)
 		return false
 	} else if prevRoleErr == nil && prevRole != role {
-		_ = store.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role: "+prevRole+" -> "+role, f.r.RemoteAddr)
+		_ = store.InsertAudit(dbConn, driverName, email, "update", "user", "Updated SAML user role: "+prevRole+" -> "+role, auth.ClientIP(f.r, f.appCfg.WebUI.TrustedProxies))
 	}
 	return true
 }
@@ -331,7 +331,7 @@ func (f *samlLoginFlow) refreshBoundAccount(userId int) bool {
 // denyProfileRefresh refuses a login whose profile could not be recorded.
 func (f *samlLoginFlow) denyProfileRefresh(userId int) {
 	_ = store.InsertAudit(f.dbConn, f.appCfg.Database.Driver, f.email, "login.failed", "user",
-		fmt.Sprintf("SAML login denied: the asserted profile (e-mail %s) could not be recorded on account id=%d", f.email, userId), f.r.RemoteAddr)
+		fmt.Sprintf("SAML login denied: the asserted profile (e-mail %s) could not be recorded on account id=%d", f.email, userId), auth.ClientIP(f.r, f.appCfg.WebUI.TrustedProxies))
 	http.Redirect(f.w, f.r, "/web/login?error=deny", http.StatusFound)
 }
 

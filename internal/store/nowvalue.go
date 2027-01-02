@@ -3,7 +3,7 @@ package store
 import (
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // currentDriver returns the configured database driver, falling back to "sqlite"
@@ -33,6 +33,9 @@ func currentDriver() string {
 func NowValue(driver string) interface{} {
 	return timeValue(driver, time.Now())
 }
+
+// Now is NowValue for the configured driver.
+func Now() interface{} { return NowValue(currentDriver()) }
 
 // timeValue is NowValue for a given time.
 func timeValue(driver string, t time.Time) interface{} {

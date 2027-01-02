@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
 )
 
 // SetCertificateCompiler replaces the compilation started for a new certificate, or by an

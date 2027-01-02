@@ -21,6 +21,8 @@ const (
 	AuthRejectCrossOrigin     = "cross_origin"
 	AuthRejectInvalidAPIToken = "invalid_api_token"
 	AuthRejectSessionEnded    = "session_ended"
+	AuthRejectExpiredAPIToken = "expired_api_token"
+	AuthRejectPasswordChange  = "password_change_required"
 	AuthRejectUnavailable     = "database_error"
 )
 

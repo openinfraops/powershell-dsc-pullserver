@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/version"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/version"
 )
 
 type githubLatestRelease struct {

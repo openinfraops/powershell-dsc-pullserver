@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 const settingsBody = `{"certificate_renewal_days":30,"reregistration_mode":"deny","ephemeral_reregistration_mode":"approval","registration_validation_mode":"strict","group_deployment_enabled":%t%s}`
@@ -75,6 +75,8 @@ func TestReleaseFromTheConsoleOnly(t *testing.T) {
 		{"POST", user + "/password", `{"new_password":"Password-1234"}`},
 		{"POST", user + "/active?active=false", ``},
 		{"DELETE", user, ``},
+		{"POST", "/api/v1/my/password", `{"current_password":"pw","new_password":"another-long-one"}`},
+		{"PUT", "/api/v1/authentication/settings", `{"password_min_length":8}`},
 		{"PUT", "/api/v1/saml/config", `{}`},
 		{"POST", "/api/v1/saml/upload_sp_keycert", ``},
 	}

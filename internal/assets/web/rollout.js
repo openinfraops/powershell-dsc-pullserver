@@ -59,6 +59,34 @@
         return badge;
     }
 
+    // decisionBadge shows the decision that a node of the ring gets now. Without deployment
+    // by group there is none, and the last stored state must not be taken for it (#42).
+    function decisionBadge(g) {
+        const d = g.decision;
+        if (!d) {
+            const none = document.createElement('span');
+            none.className = 'text-muted';
+            none.textContent = 'Not used';
+            return none;
+        }
+        const badge = stateBadge(d.state);
+        if (d.state === 'error' && d.outdated) {
+            // Not a failure: the configuration just changed, the next evaluation settles it.
+            badge.className = 'badge badge-secondary';
+            badge.textContent = 'To be evaluated';
+        }
+        return badge;
+    }
+
+    // waitsForApproval: the ring waits for an administrator, and its nodes with it.
+    function waitsForApproval(g) {
+        return !!(g.decision && g.decision.state === 'manual_wait');
+    }
+
+    function blockingReason(g) {
+        return (g.decision && g.decision.blocked && g.decision.reason) || '';
+    }
+
     function cell(text) {
         const td = document.createElement('td');
         td.textContent = String(text == null ? '' : text);
@@ -136,9 +164,10 @@
         state.groups.forEach(function (g) {
             const id = Number(g.id);
             if (!(id > 0)) { return; } // skip virtual Orphaned (id=0)
-            const gate = g.gate || {};
             const prog = g.progress || {};
-            const colour = gateBoxColor(gate.state);
+            const shown = g.decision ? g.decision.state : null;
+            const reason = blockingReason(g);
+            const colour = gateBoxColor(shown);
             nodes.push({
                 id: id,
                 label: g.name,
@@ -153,9 +182,9 @@
                 borderWidth: 2,
                 borderWidthSelected: 3,
                 title: g.name +
-                    ' · state: ' + String(gate.state == null ? '—' : gate.state) +
+                    ' · state: ' + (shown || 'not used') +
                     ' · ' + (prog.validated || 0) + '/' + (prog.total || 0) + ' validated' +
-                    (gate.blocking_reason ? ' · ' + gate.blocking_reason : '')
+                    (reason ? ' · ' + reason : '')
             });
         });
         return nodes;
@@ -249,11 +278,11 @@
     function renderStatusBanner() {
         const banner = document.getElementById('rollout-status-banner');
         if (!banner) { return; }
-        const waitingApproval = (state.groups || []).filter(function (g) { return g.gate && g.gate.approval_pending; }).length;
+        const waitingApproval = (state.groups || []).filter(waitsForApproval).length;
         if (state.paused) {
             banner.style.display = '';
             banner.className = 'alert alert-warning mb-3';
-            banner.textContent = 'Deployment is globally PAUSED. Rings are suspended until resumed; the gate state shown reflects the real (un-paused) evaluation.';
+            banner.textContent = 'Deployment is globally PAUSED. Until it is resumed, only a ring that was forced open gets a new configuration.';
         } else if (state.enabled) {
             banner.style.display = '';
             banner.className = 'alert alert-info mb-3';
@@ -262,7 +291,7 @@
         } else {
             banner.style.display = '';
             banner.className = 'alert alert-secondary mb-3';
-            banner.textContent = 'Deploy by group is OFF (legacy): every node is served its configuration without gating.';
+            banner.textContent = 'Deploy by group is OFF (legacy): every node is served its configuration without gating, so the rings have no state.';
         }
     }
 
@@ -303,7 +332,6 @@
         state.groups.forEach(function (g) {
             const tr = document.createElement('tr');
             tr.style.cursor = 'pointer';
-            const gate = g.gate || {};
             const prog = g.progress || {};
             const promo = (g.policy && g.policy.promotion_mode) || 'automatic';
 
@@ -317,8 +345,8 @@
             tr.appendChild(nameCell);
 
             const stateCell = document.createElement('td');
-            stateCell.appendChild(stateBadge(gate.state));
-            if (gate.approval_pending) {
+            stateCell.appendChild(decisionBadge(g));
+            if (waitsForApproval(g)) {
                 const waiting = document.createElement('span');
                 waiting.className = 'badge badge-primary ml-1';
                 waiting.textContent = 'Waiting for approval';
@@ -328,7 +356,7 @@
 
             tr.appendChild(validatedCell(prog));
             tr.appendChild(cell(promo));
-            tr.appendChild(blockingCell(gate.blocking_reason));
+            tr.appendChild(blockingCell(blockingReason(g)));
 
             const actionCell = document.createElement('td');
             actionCell.className = 'text-right';
@@ -373,7 +401,7 @@
         const stateEl = document.getElementById('rd-state');
         stateEl.replaceChildren();
         const stateWrap = document.createElement('span');
-        stateWrap.appendChild(stateBadge(gate.state));
+        stateWrap.appendChild(decisionBadge(g));
         stateEl.appendChild(stateWrap);
         // Members come from the live progress (same source as the ring list), so
         // a detail page can never show 0/0/0 while the list shows e.g. 3/6.
@@ -386,7 +414,7 @@
         // "Gate promotion" is the percent the gate itself uses to decide (forced
         // to 100 when the ring is open) — distinct from ring validation.
         document.getElementById('rd-gate-percent').textContent =
-            gate.percent == null ? '-' : (gate.percent + '%');
+            !g.decision || gate.percent == null ? '-' : (gate.percent + '%');
 
         // Pre-enrolled (non-enrolled) members are excluded from the progression
         // maths (item 5); surface them so an operator does not mistake a low ratio
@@ -415,17 +443,18 @@
 
         // Blocking reason: a full-width red alert, only when the gate is blocked.
         const blockEl = document.getElementById('rd-blocking');
-        if (gate.blocking_reason) {
+        const reason = blockingReason(g);
+        if (reason) {
             blockEl.style.display = '';
             blockEl.className = 'alert alert-danger py-2 px-3 mb-3';
             blockEl.replaceChildren();
             const txt = document.createElement('span');
-            txt.textContent = gate.blocking_reason;
+            txt.textContent = reason;
             blockEl.appendChild(txt);
             // For an "empty upstream ring" block (item 3) give a one-click shortcut
             // to the policy that controls it (empty_dependency), so an operator is
             // not taken by surprise by the reason.
-            if (gate.blocking_reason.indexOf('blocked by empty group') !== -1) {
+            if (reason.indexOf('blocked by empty group') !== -1) {
                 const sep = document.createElement('span');
                 sep.textContent = ' ';
                 blockEl.appendChild(sep);
@@ -452,7 +481,7 @@
         // force.
         const approvedEl = document.getElementById('rd-approved');
         if (approvedEl) {
-            if (gate.approval_pending) {
+            if (waitsForApproval(g)) {
                 approvedEl.textContent = 'Waiting for approval';
             } else if (gate.approved_version) {
                 approvedEl.textContent = (gate.approved_by || 'yes') + (gate.approved_reason ? ' (' + gate.approved_reason + ')' : '');
@@ -579,6 +608,13 @@
         return { approve: manualWait, unapprove: approved };
     }
 
+    // canForce: a force has an effect only when the nodes of the ring are held back, also by the
+    // global pause. It opens a gate, so it does nothing for a ring without one.
+    function canForce(g) {
+        const gated = !!(g.policy && g.policy.gate_enabled);
+        return !!(g.decision && g.decision.blocked) && gated && !g.orphaned;
+    }
+
     function renderActions(g) {
         const box = document.getElementById('rollout-actions');
         if (!isAdmin) {
@@ -590,11 +626,10 @@
             return;
         }
         const gate = g.gate || {};
-        const state = gate.state;
-        const frozen = state === 'frozen' || !!gate.frozen_manually;
-        const open = state === 'open';
-        const forcedOpen = state === 'forced_open';
-        const vis = approvalButtonVisibility(gate);
+        const frozen = gate.state === 'frozen' || !!gate.frozen_manually;
+        // Without deployment by group there is nothing to approve. The freeze stays: it can be
+        // prepared before the switch is turned on.
+        const vis = g.decision ? approvalButtonVisibility(gate) : { approve: false, unapprove: false };
         // Approve only applies when the ring is actually waiting for a manual
         // promotion; once opened (through approval or force) there is nothing to
         // approve.
@@ -602,9 +637,7 @@
         // Undo approval shows only when the ring is open through an approval
         // (approved_version for the current version), not a force.
         document.getElementById('rollout-unapprove-btn').style.display = vis.unapprove ? '' : 'none';
-        // Force open only has an effect when the gate is NOT already open/forced
-        // open: there is nothing to override otherwise.
-        document.getElementById('rollout-force-btn').style.display = (open || forcedOpen) ? 'none' : '';
+        document.getElementById('rollout-force-btn').style.display = canForce(g) ? '' : 'none';
         // Freeze is redundant when already frozen; show Unfreeze instead.
         document.getElementById('rollout-freeze-btn').style.display = frozen ? 'none' : '';
         document.getElementById('rollout-unfreeze-btn').style.display = frozen ? '' : 'none';
@@ -773,6 +806,8 @@
         window.__test.approvalButtonVisibility = approvalButtonVisibility;
         window.__test.validatedCell = validatedCell;
         window.__test.renderGate = renderGate;
+        window.__test.decisionBadge = decisionBadge;
+        window.__test.canForce = canForce;
         window.__test.eventRow = eventRow;
         window.__test.renderPolicyForm = renderPolicyForm;
         window.__test.needsEmptyDepConfirm = needsEmptyDepConfirm;

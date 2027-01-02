@@ -3,8 +3,8 @@ package store
 import (
 	"database/sql"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/utils"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
 )
 
 // ConfigurationListFilter selects the versions that ListConfigurationVersions returns.

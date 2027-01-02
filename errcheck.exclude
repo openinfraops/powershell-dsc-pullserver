@@ -23,7 +23,7 @@
 (io.Closer).Close
 (io.Writer).Write
 (io/fs.File).Close
-(*github.com/openinfraops/powershell-dsc-pullserver/internal/platform/middleware.gzipResponseWriter).Close
+(*github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/middleware.gzipResponseWriter).Close
 
 # --- HTTP response writers (write errors are best-effort) ---
 (net/http.ResponseWriter).Write

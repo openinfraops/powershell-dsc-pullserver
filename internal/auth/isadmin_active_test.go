@@ -12,8 +12,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	_ "modernc.org/sqlite"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 var isactiveDBSec uint64
@@ -33,8 +33,11 @@ func openIsActiveDB(t *testing.T) *sql.DB {
 		email TEXT NOT NULL UNIQUE,
 		password_hash TEXT NOT NULL,
 		is_active BOOLEAN DEFAULT 1,
-		role TEXT DEFAULT 'user')`); err != nil {
+		role TEXT DEFAULT 'user', source TEXT DEFAULT 'local', must_change_password INTEGER DEFAULT 0, password_changed_at TIMESTAMP)`); err != nil {
 		t.Fatalf("create users table: %v", err)
+	}
+	if _, err := database.Exec(`CREATE TABLE authentication_settings (id INTEGER, password_max_age_days INTEGER)`); err != nil {
+		t.Fatalf("create authentication_settings: %v", err)
 	}
 	if _, err := database.Exec(`CREATE TABLE user_sessions (id TEXT PRIMARY KEY, user_id INTEGER, created_at TIMESTAMP, expires_at TIMESTAMP)`); err != nil {
 		t.Fatalf("create user_sessions table: %v", err)

@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/dsc"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/dsc"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // bulkAgentReq is the common body of bulk operations on nodes.
@@ -141,7 +141,7 @@ func BulkAgentsTrashHandler(s *store.NodeStore) http.HandlerFunc {
 				errs = append(errs, id+": "+err.Error())
 				continue
 			}
-			_ = store.InsertAudit(s.DB(), driver, deletedBy, "trash", "agent", "Moved agent to trash: "+id, "")
+			_ = store.InsertAudit(s.DB(), driver, deletedBy, "trash", "agent", "Moved agent to trash: "+id, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 			processed++
 		}
 		writeBulkResult(w, processed, failed, errs)
@@ -182,7 +182,7 @@ func BulkAgentsRestoreHandler(s *store.NodeStore) http.HandlerFunc {
 			_ = s.MarkAgentNeedsRecompile(id)
 			nodeName, _, _ := s.NodeName(id)
 			dsc.TriggerNodeRecompileAsync(s.DB(), id, nodeName)
-			_ = store.InsertAudit(s.DB(), driver, deletedBy, "restore", "agent", "Restored agent from trash: "+id, "")
+			_ = store.InsertAudit(s.DB(), driver, deletedBy, "restore", "agent", "Restored agent from trash: "+id, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 			processed++
 		}
 		writeBulkResult(w, processed, failed, errs)

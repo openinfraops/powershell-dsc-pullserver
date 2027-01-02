@@ -8,13 +8,13 @@ import (
 	"path"
 	"strings"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/api"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/middleware"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/staticassets"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/web"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/api"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/middleware"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/staticassets"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/web"
 )
 
 // init registers the MIME types for the webfont file extensions that Go does
@@ -96,6 +96,8 @@ func (c *webRouteCtx) registerCoreRoutes() {
 	mux.Handle("GET /metrics", api.MetricsHandler(c.dbConn))
 	mux.Handle("GET /api/v1/about", c.jwtAuthMiddleware(http.HandlerFunc(api.AboutAPIHandler(c.dbConn))))
 	mux.Handle("GET /api/v1/my", c.jwtAuthMiddleware(http.HandlerFunc(api.MyUserInfoHandler(c.dbConn))))
+	mux.Handle("POST /api/v1/my/password", c.jwtAuthMiddleware(c.consoleOnly(api.ChangeOwnPasswordHandler(c.dbConn))))
+	mux.Handle("GET /web/password", web.WebJWTAuthMiddleware(c.dbConn, http.HandlerFunc(WebPasswordHandler)))
 	mux.Handle("/web/profile", web.WebJWTAuthMiddleware(c.dbConn, http.HandlerFunc(web.ProfileHandler)))
 }
 
@@ -123,6 +125,9 @@ func (c *webRouteCtx) registerSettingsRoutes() {
 	mux := c.mux
 	mux.Handle("GET /api/v1/scheduler/config", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerConfigAPIHandler(c.dbConn))))
 	mux.Handle("PUT /api/v1/scheduler/config", c.jwtAuthMiddleware(c.adminOnly(api.SchedulerConfigAPIHandler(c.dbConn))))
+	mux.Handle("GET /api/v1/tokens", c.jwtAuthMiddleware(c.adminOnly(api.ListOpenAPITokensHandler(c.dbConn))))
+	mux.Handle("GET /api/v1/authentication/settings", c.jwtAuthMiddleware(c.adminOnly(api.AuthenticationSettingsHandler(c.dbConn))))
+	mux.Handle("PUT /api/v1/authentication/settings", c.jwtAuthMiddleware(c.adminOnly(c.consoleOnly(api.AuthenticationSettingsHandler(c.dbConn)))))
 	mux.Handle("GET /api/v1/dsc/settings", c.jwtAuthMiddleware(c.adminOnly(api.DscSettingsAPIHandler(c.dbConn))))
 	mux.Handle("PUT /api/v1/dsc/settings", c.jwtAuthMiddleware(c.adminOnly(api.DscSettingsAPIHandler(c.dbConn))))
 	mux.Handle("POST /api/v1/dsc/settings/persistent-rule/apply", c.jwtAuthMiddleware(c.adminOnly(api.PersistentRuleApplyHandler(c.dbConn))))

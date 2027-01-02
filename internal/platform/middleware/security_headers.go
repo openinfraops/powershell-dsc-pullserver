@@ -3,7 +3,7 @@ package middleware
 import (
 	"net/http"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
 )
 
 // securityHeadersCSP is a minimal Content-Security-Policy that keeps the admin

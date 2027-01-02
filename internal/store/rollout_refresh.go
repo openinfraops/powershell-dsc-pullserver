@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
 )
 
 // ---------------------------------------------------------------------------
@@ -77,14 +77,14 @@ func runRolloutRefreshes() {
 }
 
 // RefreshRolloutForNewNode places a node that has just registered in its ring and
-// evaluates the gates, without waiting for the monitor. It does nothing while
-// deployment by group is off.
+// evaluates the gates, without waiting for the monitor. While deployment by group is
+// off, the node is placed too, because the monitor does not do it, but no gate is evaluated.
 func RefreshRolloutForNewNode(database *sql.DB, driver, agentID string) {
-	if !RolloutEnabled(database) {
-		return
-	}
 	if err := RefreshAgentMembershipCache(database, agentID); err != nil {
 		logs.Errorf("[ROLLOUT] ring of new node %s: %v", agentID, err)
+	}
+	if !RolloutEnabled(database) {
+		return
 	}
 	RequestRolloutRefresh(database, driver)
 }

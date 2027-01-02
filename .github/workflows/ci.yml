@@ -104,7 +104,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          REACHES=$(git grep -n '"github.com/openinfraops/powershell-dsc-pullserver/internal/api"' -- 'internal/dsc/*.go' 'internal/store/*.go' 'internal/service/*.go' | grep -v '_test\.go' || true)
+          REACHES=$(git grep -n '"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/api"' -- 'internal/dsc/*.go' 'internal/store/*.go' 'internal/service/*.go' | grep -v '_test\.go' || true)
           if [ -n "$REACHES" ]; then
             echo "::error::internal/dsc, internal/store and internal/service must not import internal/api:"
             echo "${REACHES}"

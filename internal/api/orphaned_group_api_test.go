@@ -4,13 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // setupOrphanedDB builds a DB with the deployment-group tables plus the agents
@@ -84,7 +84,7 @@ func seedNonAdminToken(t *testing.T, database *sql.DB) string {
 	if err != nil {
 		t.Fatalf("generate token: %v", err)
 	}
-	if err := store.StoreAPIToken(database, userId, token, "test"); err != nil {
+	if err := store.StoreAPIToken(database, userId, token, "test", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("store token: %v", err)
 	}
 	return token

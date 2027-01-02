@@ -221,11 +221,13 @@ Unauthenticated (for load balancers, Zabbix and container health checks). Return
 Prometheus text format, protected by a token in the `Authorization` header:
 
 - `Bearer <token>` with the value of `web_ui.metrics_token`, when it is set;
-- `Token <token>` with the API token of any active user, even when `metrics_token` is empty.
+- `Token <token>` with the API token of any active user, even when `metrics_token` is empty. **This token expires** (2.0.3).
+
+**Use `metrics_token` for the monitoring: it does not expire.** With an API token, the monitoring goes blind on the day that it ends, and with it the warning about the tokens.
 
 Without a valid token, the answer is `401`. The `?token=<token>` query form is not accepted: it would leak the credential into access and proxy logs.
 
-The endpoint reports the build version, database/network health, node counts by compliance state, the number of nodes pending a reboot and flagged in a reboot loop, the stalest node last-report age, the last/next run of each scheduler task, the HTTP responses by status code, the web TLS certificate expiry and release-update state. **It exposes no node names or secrets** (only build version, compliance states, scheduler task keys and task statuses).
+The endpoint reports the build version, database/network health, node counts by compliance state, the number of nodes pending a reboot and flagged in a reboot loop, the stalest node last-report age, the last/next run of each scheduler task, the HTTP responses by status code, the web TLS certificate expiry, the number of API tokens that end soon and release-update state. **It exposes no node names or secrets** (only build version, compliance states, scheduler task keys and task statuses).
 
 `dsc_http_responses_total` has one line per HTTP code returned by the console, the API and the DSC port since the start of the server:
 

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
 )
 
 // compiledMOF is a MOF as Windows PowerShell writes it (UTF-16, CRLF).

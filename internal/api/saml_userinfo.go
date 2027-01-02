@@ -5,7 +5,7 @@ import (
 	"net/http"
 
 	"github.com/crewjam/saml/samlsp"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 // SAMLUserInfoHandler exposes the user info extracted from SAML claims according to the mapping

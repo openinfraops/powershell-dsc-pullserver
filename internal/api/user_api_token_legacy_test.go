@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,7 +12,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
 )
 
 // TestListUserAPITokens_MarksLegacy verifies that the token list flags a legacy
@@ -34,7 +34,9 @@ func TestListUserAPITokens_MarksLegacy(t *testing.T) {
 		label TEXT,
 		is_active INTEGER DEFAULT 1,
 		created_at TIMESTAMP,
-		revoked_at TIMESTAMP NULL)`); err != nil {
+		revoked_at TIMESTAMP NULL,
+		expires_at TIMESTAMP NULL,
+		last_used_at TIMESTAMP NULL)`); err != nil {
 		t.Fatalf("create user_api_tokens: %v", err)
 	}
 	// A modern token (has a SHA-256 digest) and a legacy token (no digest).

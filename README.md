@@ -3,6 +3,7 @@
 A secure, versioned DSC Pull Server with a modern web interface, written in Go.
 
 [![Latest release](https://img.shields.io/github/v/release/openinfraops/powershell-dsc-pullserver?label=Latest%20release)](https://github.com/openinfraops/powershell-dsc-pullserver/releases/latest)
+[![Go Reference](https://pkg.go.dev/badge/github.com/openinfraops/powershell-dsc-pullserver/v2.svg)](https://pkg.go.dev/github.com/openinfraops/powershell-dsc-pullserver/v2)
 [![License](https://img.shields.io/github/license/openinfraops/powershell-dsc-pullserver)](LICENSE)
 
 ## Purpose

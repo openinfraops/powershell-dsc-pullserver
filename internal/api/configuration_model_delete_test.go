@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // TestDeleteConfigurationModelHandler_RefusesInUseNameDifferingByCase verifies

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 func TestMSSQL_UserSessions(t *testing.T) {
@@ -41,7 +41,7 @@ func checkUserSessions(t *testing.T, db *sql.DB) {
 		"c", "d", "other@example.test", "x", "admin", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := StoreAPIToken(db, uid, "plain-token", "t"); err != nil {
+	if err := StoreAPIToken(db, uid, "plain-token", "t", APITokenEnd(365)); err != nil {
 		t.Fatal(err)
 	}
 	open := func(end time.Time) string {
@@ -77,7 +77,7 @@ func checkUserSessions(t *testing.T, db *sql.DB) {
 	want("ended", first, false)
 	want("second", second, true)
 	third := open(later)
-	must(SetUserPassword(db, id, "y", third))
+	must(ChangePassword(db, PasswordChange{UserID: uid, NewHash: "y", KeepSession: third}))
 	want("other session after a password change", second, false)
 	want("kept session", third, true)
 	// A login checked against the former password, or on a disabled account.
@@ -96,7 +96,14 @@ func checkUserSessions(t *testing.T, db *sql.DB) {
 	must(SetUserActive(db, id, true))
 	want("disabled then enabled", third, false)
 	last := open(later)
+	if _, err := db.Exec(`INSERT INTO password_history (user_id, password_hash, replaced_at) VALUES (?, 'old', ?)`, uid, NowValue(currentDriver())); err != nil {
+		t.Fatal(err)
+	}
 	must(DeleteUser(db, id))
 	want("deleted account", last, false)
+	var left int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM password_history WHERE user_id = ?`, uid).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d previous passwords left after the deletion, %v", left, err)
+	}
 	refused("deleted account", "y")
 }

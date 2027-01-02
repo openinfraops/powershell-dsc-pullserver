@@ -16,8 +16,8 @@ import (
 
 	"github.com/crewjam/saml"
 	samlsp "github.com/crewjam/saml/samlsp"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
 )
 
 const samlLabIdP = "https://idp.example.test/entity"

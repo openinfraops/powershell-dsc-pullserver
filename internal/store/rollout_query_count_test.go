@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
 	"modernc.org/sqlite"
 )
 
@@ -342,7 +342,7 @@ func TestCreateConfigurationModel_BumpsConfigRevision(t *testing.T) {
 		t.Fatalf("expected revision 0 before any publish, got %d", rev)
 	}
 	cm := &schema.ConfigurationModel{Name: "cfg", UploadedBy: "tester", MofFile: []byte("mof"), OriginalName: nil}
-	if err := CreateConfigurationModel(database, cm); err != nil {
+	if _, err := CreateConfigurationModel(database, cm); err != nil {
 		t.Fatalf("CreateConfigurationModel: %v", err)
 	}
 	if rev := currentConfigRevision(database); rev != 1 {

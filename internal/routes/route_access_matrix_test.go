@@ -16,14 +16,14 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/assets"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/staticassets"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/web"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/assets"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/staticassets"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/web"
 	_ "modernc.org/sqlite"
 )
 
@@ -242,7 +242,7 @@ func seedMatrixUser(t *testing.T, db *sql.DB, email, role string) string {
 	if err != nil {
 		t.Fatalf("GenerateAPIToken: %v", err)
 	}
-	if err := store.StoreAPIToken(db, uid, tok, "matrix-test"); err != nil {
+	if err := store.StoreAPIToken(db, uid, tok, "matrix-test", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("StoreAPIToken: %v", err)
 	}
 	return tok
@@ -276,7 +276,7 @@ func seedExtraToken(t *testing.T, db *sql.DB, userID int64) int64 {
 	if err != nil {
 		t.Fatalf("GenerateAPIToken: %v", err)
 	}
-	if err := store.StoreAPIToken(db, userID, tok, "matrix-disposable"); err != nil {
+	if err := store.StoreAPIToken(db, userID, tok, "matrix-disposable", store.APITokenEnd(365)); err != nil {
 		t.Fatalf("StoreAPIToken: %v", err)
 	}
 	return latestTokenID(t, db, userID)
@@ -306,10 +306,11 @@ func issueJWT(t *testing.T, db *sql.DB, email string) string {
 //     it too is probed with the API token.
 //   - /api/v1/my needs a JWT session (MyUserInfoHandler reads userId as a string,
 //     which the API-token path stores as an integer), so it is probed with a JWT.
+//     /api/v1/my/password refuses an API token too.
 //   - everything else (web pages, SAML) uses a Bearer JWT, since the web
 //     middleware only accepts a JWT (or cookie), not an API token.
 func schemeFor(path string) string {
-	if path == "/api/v1/my" {
+	if path == "/api/v1/my" || path == "/api/v1/my/password" {
 		return "jwt"
 	}
 	if strings.HasPrefix(path, "/api/") || path == "/metrics" {

@@ -87,6 +87,28 @@ func NewLoginRateLimiter(maxAttempts, maxPerIP int, window time.Duration) *Login
 	return l
 }
 
+// SetLimits applies the limits that an administrator chose (#74). The failures already counted
+// stay. Values that are not positive change nothing.
+func (l *LoginRateLimiter) SetLimits(maxAttempts, maxPerIP int, window time.Duration) {
+	if maxAttempts <= 0 || maxPerIP <= 0 || window <= 0 {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.maxAttempts == maxAttempts && l.maxPerIP == maxPerIP && l.window == window {
+		return
+	}
+	l.maxAttempts, l.maxPerIP, l.window = maxAttempts, maxPerIP, window
+	l.settled.Broadcast() // an attempt that waits may be allowed now
+}
+
+// Limits returns the attempts allowed on one account, and the window.
+func (l *LoginRateLimiter) Limits() (maxAttempts int, window time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.maxAttempts, l.window
+}
+
 // limiterClient returns the key a client address is counted under: the address, or
 // its /64 network for IPv6.
 func limiterClient(ip string) string {
@@ -242,7 +264,9 @@ func ClientIP(r *http.Request, trustedProxies []string) string {
 // headers when the direct peer is a trusted proxy. It returns "" when no
 // trusted value can be determined.
 func resolveForwardedClient(r *http.Request, trusted []string) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+	// A proxy can add its own line instead of completing the one of the client: all the lines
+	// are one list, in their order (RFC 9110, 5.3).
+	if xff := strings.TrimSpace(strings.Join(r.Header.Values("X-Forwarded-For"), ",")); xff != "" {
 		parts := strings.Split(xff, ",")
 		// Walk the chain from the RIGHT (closest trusted proxy first) toward the
 		// leftmost (nearest the actual client). Each appended entry is the

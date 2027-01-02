@@ -239,7 +239,7 @@ DSC-Admin-Console.exe init-bootstrap-admin
 - **Refuses to run when stdout is not a terminal.** The initial password is printed in clear text once; to avoid leaking it into a redirected file or a CI log, the command aborts unless stdout is a terminal (mutual `isatty` check). Do **not** run it with output redirected (`> file`) or in an automation pipeline.
 - The server logs a `WARN` pointing to this command when no user is present.
 
-Keep the printed password safe and change it after the first login. Clear the terminal scrollback after reading it.
+Keep the printed password safe. The console asks for a new one at the first sign-in (2.0.3). Clear the terminal scrollback after reading it.
 
 ---
 
@@ -282,7 +282,7 @@ The `/api/v1/login` endpoint is protected by an **in-memory rate limiter** (no e
 
 > **Caveat:** the limiter is per-process and in-memory. Restarting the server resets the counters, and for a multi-instance deployment the limiter is per node.
 
-> **Reverse proxy:** the limiter keys on the client IP. When the server is fronted by a reverse proxy, the `X-Forwarded-For` / `X-Real-IP` headers are only honored if the direct peer (`RemoteAddr`) is listed in `web_ui.trusted_proxies` (a list of IPs/CIDRs). If you do not configure `trusted_proxies`, the limiter uses the direct peer and all clients behind a proxy are collapsed into the proxy's IP: 20 failures from all of them together then block every login. Configure it with the exact address of each proxy (e.g. `"trusted_proxies": ["10.0.5.10", "10.0.5.11"]`) so each real client is tracked separately. Avoid a wide range: any machine in it could forge these headers, and a client whose own address is in it is counted as the proxy. The headers must carry bare addresses, without a port. Header spoofing from an untrusted peer is ignored, preventing brute-force bypass.
+> **Reverse proxy:** the limiter keys on the client IP. When the server is fronted by a reverse proxy, the `X-Forwarded-For` / `X-Real-IP` headers are only honored if the direct peer (`RemoteAddr`) is listed in `web_ui.trusted_proxies` (a list of IPs/CIDRs). If you do not configure `trusted_proxies`, the limiter uses the direct peer and all clients behind a proxy are collapsed into the proxy's IP: 20 failures from all of them together then block every login. Configure it with the exact address of each proxy (e.g. `"trusted_proxies": ["10.0.5.10", "10.0.5.11"]`) so each real client is tracked separately. Avoid a wide range: any machine in it could forge these headers, and a client whose own address is in it is counted as the proxy. The headers must carry bare addresses, without a port. **The proxy must write `X-Forwarded-For` itself**, by replacing it or by adding the address of the client to it: when it only sets `X-Real-IP`, it lets the `X-Forwarded-For` of the client through, and that one is read first. With nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Header spoofing from an untrusted peer is ignored, preventing brute-force bypass.
 
 > **Outbound proxy of the users:** do **not** list the proxy that users go through to browse. It does not add these headers, and a user could then forge them. Its users share one address, so they share the limits above, which only apply to the e-mail and password form: SAML sign-ins, open sessions, API tokens and nodes are not affected. Let the browsers reach the console directly if each user must be counted separately.
 

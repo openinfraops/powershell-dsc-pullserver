@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/service"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/service"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // The name of an active node cannot be pre-enrolled: the old node goes to the trash first.
@@ -36,7 +36,7 @@ func checkPreEnrolActiveName(t *testing.T, db *sql.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StoreAPIToken(db, userID, token, "test"); err != nil {
+	if err := store.StoreAPIToken(db, userID, token, "test", store.APITokenEnd(365)); err != nil {
 		t.Fatal(err)
 	}
 	preEnrol := func(name string) *httptest.ResponseRecorder {

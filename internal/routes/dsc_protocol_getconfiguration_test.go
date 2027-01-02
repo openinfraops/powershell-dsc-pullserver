@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 )
 
 // GetConfiguration, MS-DSCPM §3.6:

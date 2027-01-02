@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -21,6 +21,11 @@ import (
 // authentication middleware context. The middleware stores there either the email
 // (JWT, string) or the user id (API token, integer). Returns 0 if unresolved.
 func callerUserID(db *sql.DB, r *http.Request) int64 {
+	// A console session: the number that the middleware read with it. The e-mail below can have
+	// changed since, and would then give nobody, or somebody else.
+	if id, ok := r.Context().Value("sessionUserId").(int64); ok {
+		return id
+	}
 	v := r.Context().Value("userId")
 	switch id := v.(type) {
 	case string:
@@ -78,11 +83,11 @@ func MyUserInfoHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
-		row := db.QueryRow("SELECT id, first_name, last_name, email, role, is_active, created_at, last_logon_date FROM users WHERE email = ?", email)
+		row := db.QueryRow("SELECT id, first_name, last_name, email, role, is_active, created_at, last_logon_date, COALESCE(source, '') FROM users WHERE email = ?", email)
 		var u schema.User
 		var lastLogon sql.NullString
 		var isActiveBool bool
-		if err := row.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &isActiveBool, &u.CreatedAt, &lastLogon); err != nil {
+		if err := row.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &isActiveBool, &u.CreatedAt, &lastLogon, &u.Source); err != nil {
 			http.Error(w, "Not found", http.StatusNotFound)
 			return
 		}
@@ -99,8 +104,18 @@ func MyUserInfoHandler(db *sql.DB) http.HandlerFunc {
 		// cookie JWT; an API-token client has no console session, so they are
 		// omitted.
 		resp := myUserResponse{User: u}
+		// Shown next to the password forms. The page still works without them.
+		if settings, err := store.ReadAuthenticationSettings(db); err != nil {
+			slog.Error("read the password policy", "error", err)
+		} else {
+			resp.PasswordRules = settings.Rules()
+			resp.APITokenMaxDays = settings.APITokenMaxDays
+		}
 		if config.Current != nil {
-			if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" && s.FromCookie {
+			if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" && !s.FromCookie {
+				resp.PasswordChangeRequired = s.MustChangePassword
+			} else if reason == "" {
+				resp.PasswordChangeRequired = s.MustChangePassword
 				exp, _, maxExp := auth.SessionTimesOfClaims(s.Claims, config.Current)
 				e := exp.Unix()
 				m := maxExp.Unix()
@@ -121,115 +136,12 @@ type myUserResponse struct {
 	SessionExpiresAt    *int64 `json:"session_expires_at,omitempty"`
 	SessionMaxExpiresAt *int64 `json:"session_max_expires_at,omitempty"`
 	SessionIdleMinutes  int    `json:"session_idle_minutes,omitempty"`
-}
-
-// Lists a user's API tokens
-func ListUserAPITokensHandler(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		userId := r.PathValue("id")
-		if !isAdminOrSelf(db, r, userId) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		rows, err := db.Query("SELECT id, user_id, label, is_active, created_at, revoked_at, token_sha256 FROM user_api_tokens WHERE user_id = ?", userId)
-		if err != nil {
-			internalError(w, r, "user_api: list tokens", err)
-			return
-		}
-		defer rows.Close()
-		var tokens []schema.APIToken
-		for rows.Next() {
-			var t schema.APIToken
-			var revokedAt sql.NullString
-			var tokenSHA sql.NullString
-			if err := rows.Scan(&t.ID, &t.UserID, &t.Label, &t.IsActive, &t.CreatedAt, &revokedAt, &tokenSHA); err != nil {
-				internalError(w, r, "user_api: scan token", err)
-				return
-			}
-			if revokedAt.Valid {
-				t.RevokedAt = &revokedAt.String
-			} else {
-				t.RevokedAt = nil
-			}
-			// A NULL token_sha256 marks a legacy token invalidated by the upgrade.
-			t.Legacy = !tokenSHA.Valid
-			tokens = append(tokens, t)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		// Always return an array (possibly empty)
-		if tokens == nil {
-			w.Write([]byte("[]"))
-		} else {
-			json.NewEncoder(w).Encode(tokens)
-		}
-	}
-}
-
-// Creates a new API token for a user (returns the plaintext token)
-func CreateUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		userId := r.PathValue("id")
-		if !isAdminOrSelf(db, r, userId) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		var req struct {
-			Label string `json:"label"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "Bad request", http.StatusBadRequest)
-			return
-		}
-		token, err := store.GenerateAPIToken()
-		if err != nil {
-			http.Error(w, "Token generation error", http.StatusInternalServerError)
-			return
-		}
-		// Store the hash
-		id64, _ := strconv.ParseInt(userId, 10, 64)
-		if err := store.StoreAPIToken(db, id64, token, req.Label); err != nil {
-			internalError(w, r, "user_api: store token", err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"token": token})
-	}
-}
-
-// Revokes an API token (soft delete)
-func RevokeUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		tokenId := r.PathValue("tokenid")
-		if !isAdminOrSelfByToken(db, r, tokenId) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		// Bind the revocation timestamp as a parameter; NowValue keeps the
-		// driver's historical on-disk format.
-		_, err := db.Exec("UPDATE user_api_tokens SET is_active=0, revoked_at=? WHERE id=?", store.NowValue(config.Current.Database.Driver), tokenId)
-		if err != nil {
-			internalError(w, r, "user_api: revoke token", err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}
-}
-
-// Deletes an API token (hard delete)
-func DeleteUserAPITokenHandler(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		tokenId := r.PathValue("tokenid")
-		if !isAdminOrSelfByToken(db, r, tokenId) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		_, err := db.Exec("DELETE FROM user_api_tokens WHERE id=?", tokenId)
-		if err != nil {
-			internalError(w, r, "user_api: delete token", err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}
+	// PasswordRules are the rules of a new password, in words.
+	PasswordRules []string `json:"password_rules,omitempty"`
+	// APITokenMaxDays is the longest lifetime of a new API token.
+	APITokenMaxDays int `json:"api_token_max_days,omitempty"`
+	// PasswordChangeRequired limits this session to the change of the password.
+	PasswordChangeRequired bool `json:"password_change_required,omitempty"`
 }
 
 // Limits of an anonymous login request. The name is that of the users.email column.
@@ -239,9 +151,10 @@ const (
 )
 
 // tooManyLogins answers a login refused by the brute-force limiter.
-func tooManyLogins(w http.ResponseWriter) {
-	w.Header().Set("Retry-After", "900")
-	w.Header().Set("X-RateLimit-Limit", "5")
+func tooManyLogins(w http.ResponseWriter, limiter *auth.LoginRateLimiter) {
+	attempts, window := limiter.Limits()
+	w.Header().Set("Retry-After", strconv.Itoa(int(window.Seconds())))
+	w.Header().Set("X-RateLimit-Limit", strconv.Itoa(attempts))
 	http.Error(w, "Too many attempts. Please try again later.", http.StatusTooManyRequests)
 }
 
@@ -258,8 +171,9 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		// Only honors X-Forwarded-For behind a configured proxy (trusted_proxies).
 		ip := auth.ClientIP(r, config.Current.WebUI.TrustedProxies)
 		driverName := config.Current.Database.Driver
+		applyLoginLimits(db, limiter)
 		if !limiter.LoginAllowed(ip) {
-			tooManyLogins(w)
+			tooManyLogins(w, limiter)
 			return
 		}
 		// No need for LoginResponse anymore, the token will be in the cookie
@@ -282,7 +196,7 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 		// Opened only once the body is read, so a slow client holds no attempt.
 		attempt := limiter.Begin(ip, req.Username)
 		if attempt == nil {
-			tooManyLogins(w)
+			tooManyLogins(w, limiter)
 			return
 		}
 		defer attempt.Release()
@@ -360,8 +274,8 @@ func LoginHandler(db *sql.DB) http.HandlerFunc {
 func ListUsersHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rows, err := db.Query(`SELECT id, first_name, last_name, email, role, is_active, created_at, last_logon_date, source,
-			(SELECT COUNT(*) FROM user_api_tokens t WHERE t.user_id = users.id AND t.is_active = 1 AND t.revoked_at IS NULL)
-			FROM users`)
+			(SELECT COUNT(*) FROM user_api_tokens t WHERE t.user_id = users.id AND t.is_active = 1 AND t.revoked_at IS NULL AND t.expires_at > ?)
+			FROM users`, store.Now())
 		if err != nil {
 			internalError(w, r, "user_api: list users", err)
 			return
@@ -420,7 +334,8 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 			Email     string `json:"email"`
 			Password  string `json:"password"`
 			Role      string `json:"role"`
-			IsActive  string `json:"is_active"`
+			// A boolean, or the text that the console and the older scripts send.
+			IsActive json.RawMessage `json:"is_active"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Bad request", http.StatusBadRequest)
@@ -430,13 +345,14 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Password is required", http.StatusBadRequest)
 			return
 		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-		if err != nil {
-			http.Error(w, "Error hashing password", http.StatusInternalServerError)
+		accepted, ok := acceptPassword(w, r, db, req.Password, passwordAccount{firstName: req.FirstName, lastName: req.LastName, email: req.Email})
+		if !ok {
 			return
 		}
-		isActive := req.IsActive == "1" || req.IsActive == "true"
-		id, err := store.InsertReturningID(db, "INSERT INTO users (first_name, last_name, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?, ?)", req.FirstName, req.LastName, req.Email, string(hash), req.Role, isActive)
+		state := strings.Trim(string(req.IsActive), `"`)
+		isActive := state == "1" || state == "true"
+		id, err := store.InsertReturningID(db, "INSERT INTO users (first_name, last_name, email, password_hash, role, is_active, password_changed_at, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", req.FirstName, req.LastName, req.Email, accepted.hash, req.Role, isActive,
+			store.NowValue(config.Current.Database.Driver), accepted.policy.ChangeAtFirstSignIn)
 		if err != nil {
 			internalError(w, r, "user_api: create user", err)
 			return
@@ -445,7 +361,7 @@ func CreateUserHandler(db *sql.DB) http.HandlerFunc {
 		// the created account and non-secret details — never the password/hash.
 		actorEmail := currentUserEmail(r, db)
 		driverName := config.Current.Database.Driver
-		_ = store.InsertAudit(db, driverName, actorEmail, "create", "user", "Created user: "+req.Email+" (role: "+req.Role+")", r.RemoteAddr)
+		_ = store.InsertAudit(db, driverName, actorEmail, "create", "user", "Created user: "+req.Email+" (role: "+req.Role+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		u := schema.User{
 			ID:        id,
 			FirstName: req.FirstName,
@@ -486,7 +402,7 @@ func UpdateUserHandler(db *sql.DB) http.HandlerFunc {
 		// the target account and non-secret details — never the password/hash.
 		actorEmail := currentUserEmail(r, db)
 		driverName := config.Current.Database.Driver
-		_ = store.InsertAudit(db, driverName, actorEmail, "update", "user", "Updated user: "+id+" ("+u.Email+") (role: "+u.Role+")", r.RemoteAddr)
+		_ = store.InsertAudit(db, driverName, actorEmail, "update", "user", "Updated user: "+id+" ("+u.Email+") (role: "+u.Role+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		json.NewEncoder(w).Encode(u)
 	}
 }
@@ -511,7 +427,7 @@ func DeleteUserHandler(db *sql.DB) http.HandlerFunc {
 		}
 		// Audit suppression
 		driverName := config.Current.Database.Driver
-		_ = store.InsertAudit(db, driverName, actorEmail, "delete", "user", "Deleted user: "+id+" ("+deletedEmail+")", "")
+		_ = store.InsertAudit(db, driverName, actorEmail, "delete", "user", "Deleted user: "+id+" ("+deletedEmail+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -550,51 +466,7 @@ func SetUserActiveHandler(db *sql.DB) http.HandlerFunc {
 		if isActive {
 			action = "activate"
 		}
-		_ = store.InsertAudit(db, driverName, actorEmail, action, "user", action+" user: "+id+" ("+targetEmail+")", "")
-		w.WriteHeader(http.StatusNoContent)
-	}
-}
-
-// Change user password
-func ChangeUserPasswordHandler(db *sql.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
-		var req struct {
-			NewPassword string `json:"new_password"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.NewPassword == "" {
-			http.Error(w, "Bad request", http.StatusBadRequest)
-			return
-		}
-		// Resolve the target user email for a readable audit message.
-		targetEmail := "?"
-		{
-			row := db.QueryRow("SELECT email FROM users WHERE id = ?", id)
-			var email string
-			if err := row.Scan(&email); err == nil {
-				targetEmail = email
-			}
-		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
-		if err != nil {
-			http.Error(w, "Hash error", http.StatusInternalServerError)
-			return
-		}
-		// userId context contains JWT sub (email in this app).
-		actorEmail := currentUserEmail(r, db)
-		// The other sessions of the account end; the one making the change stays.
-		keep := ""
-		if s, reason := auth.ResolveSession(r, db, config.Current); reason == "" {
-			keep = s.ID
-		}
-		err = store.SetUserPassword(db, id, string(hash), keep)
-		if err != nil {
-			internalError(w, r, "user_api: change password", err)
-			return
-		}
-		// Audit password change
-		driverName := config.Current.Database.Driver
-		_ = store.InsertAudit(db, driverName, actorEmail, "update", "user", "Changed password for user: "+targetEmail+" (id="+id+")", "")
+		_ = store.InsertAudit(db, driverName, actorEmail, action, "user", action+" user: "+id+" ("+targetEmail+")", auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

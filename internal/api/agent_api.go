@@ -9,10 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/dsc"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/dsc"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // agentsFlow carries the request context for the agents list handler so each
@@ -30,18 +31,20 @@ func (f *agentsFlow) handleStats() {
 	database := f.db
 	var compliant, failed, pendingEnroll, pendingApply, pendingConfig int
 	var quarantined, rebootPending, rebootLoop int
+	// A SUM without a row is NULL, not 0.
 	err := database.QueryRow(`
 			SELECT
-				SUM(CASE WHEN config_apply_state = 'applied' AND LOWER(COALESCE(state, '')) IN ('success', 'ok') THEN 1 ELSE 0 END) AS compliant,
-				SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'failure' THEN 1 ELSE 0 END) AS failed,
-				SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'waiting_for_registration' THEN 1 ELSE 0 END) AS pending_enroll,
-				SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'pending_apply' THEN 1 ELSE 0 END) AS pending_apply,
-				SUM(CASE WHEN config_apply_state = 'pending' THEN 1 ELSE 0 END) AS pending_config,
-				SUM(CASE WHEN reboot_pending = 1 THEN 1 ELSE 0 END) AS reboot_pending,
-				SUM(CASE WHEN reboot_loop = 1 THEN 1 ELSE 0 END) AS reboot_loop,
-				SUM(CASE WHEN quarantined = 1 THEN 1 ELSE 0 END) AS quarantined
+				COALESCE(SUM(CASE WHEN config_apply_state = 'applied' AND LOWER(COALESCE(state, '')) IN ('success', 'ok') THEN 1 ELSE 0 END), 0) AS compliant,
+				COALESCE(SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'failure' THEN 1 ELSE 0 END), 0) AS failed,
+				COALESCE(SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'waiting_for_registration' THEN 1 ELSE 0 END), 0) AS pending_enroll,
+				COALESCE(SUM(CASE WHEN LOWER(COALESCE(state, '')) = 'pending_apply' THEN 1 ELSE 0 END), 0) AS pending_apply,
+				COALESCE(SUM(CASE WHEN config_apply_state = 'pending' THEN 1 ELSE 0 END), 0) AS pending_config,
+				COALESCE(SUM(CASE WHEN reboot_pending = 1 THEN 1 ELSE 0 END), 0) AS reboot_pending,
+				COALESCE(SUM(CASE WHEN reboot_loop = 1 THEN 1 ELSE 0 END), 0) AS reboot_loop,
+				COALESCE(SUM(CASE WHEN quarantined = 1 THEN 1 ELSE 0 END), 0) AS quarantined
 			FROM agents WHERE deleted_at IS NULL`).Scan(&compliant, &failed, &pendingEnroll, &pendingApply, &pendingConfig, &rebootPending, &rebootLoop, &quarantined)
 	if err != nil {
+		slog.Error("agent stats: counters", "error", err)
 		http.Error(f.w, "DB stats error", http.StatusInternalServerError)
 		return
 	}
@@ -368,7 +371,7 @@ func DeleteNodeHandler(dbConn *sql.DB) http.HandlerFunc {
 		// (Any recompilation will be triggered again after restoration.)
 
 		// Audit trash operation
-		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, deletedBy, "trash", "agent", "Moved agent to trash: "+agentId, "")
+		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, deletedBy, "trash", "agent", "Moved agent to trash: "+agentId, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusOK)
 	}
 }
@@ -417,7 +420,7 @@ func RestoreNodeHandler(dbConn *sql.DB) http.HandlerFunc {
 		}
 
 		deletedBy := currentUserEmail(r, dbConn)
-		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, deletedBy, "restore", "agent", "Restored agent from trash: "+agentId, "")
+		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, deletedBy, "restore", "agent", "Restored agent from trash: "+agentId, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "restored", "agent_id": agentId})
 	}
@@ -460,7 +463,7 @@ func PurgeNodeHandler(dbConn *sql.DB) http.HandlerFunc {
 
 		actor := currentUserEmail(r, dbConn)
 		// Purges are destructive and bypass retention: audit them distinctly.
-		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, actor, "purge", "agent", "Force-purged node (bypasses retention): "+agentId, "")
+		_ = store.InsertAudit(dbConn, config.Current.Database.Driver, actor, "purge", "agent", "Force-purged node (bypasses retention): "+agentId, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "purged", "agent_id": agentId})
 	}

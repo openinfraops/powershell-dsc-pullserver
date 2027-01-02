@@ -20,11 +20,11 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | `id`         | integer (PK)  | Auto-incremented row id.                          |
 | `user_email` | varchar(255)  | Actor email (nullable; empty for system/node actions). |
 | `action`     | varchar(128)  | Action type: `create`, `update`, `delete`, `login`, `trash`, `restore`, `revert`, `run`, `preenroll`, `error_group.<status>`, … |
-| `target`     | varchar(255)  | Object type the action applies to (`user`, `module`, `configuration_model`, `agent`, `scheduler_config`, `saml_config`, `error_groups`, `scheduler_task`). |
+| `target`     | varchar(255)  | Object type the action applies to (`user`, `module`, `configuration_model`, `agent`, `scheduler_config`, `saml_config`, `authentication_settings`, `error_groups`, `scheduler_task`). |
 | `details`    | text          | Human-readable description of the event.          |
 | `before_value` | text        | Previous value of the changed field (nullable).   |
 | `after_value`  | text        | New value of the changed field (nullable).        |
-| `ip_address` | varchar(45)   | Source IP of the caller (nullable).               |
+| `ip_address` | varchar(45)   | Address of the client, without its port. Empty for an action of the server itself. Behind a reverse proxy, it is the address of the proxy unless `web_ui.trusted_proxies` contains it. |
 | `created_at` | datetime      | Event timestamp.                                  |
 
 > **Before/after value (gap #7).** The trail stores the old and new value of the
@@ -67,6 +67,9 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
 | Module deletion                                    | `delete`                               | `module`             |
 | User create / update / delete                      | `create` / `update` / `delete`         | `user`               |
 | User password change                               | `update`                               | `user`               |
+| Own password not changed, the current one is wrong (2.0.3) | `password.refused`             | `user`               |
+| Rule for the passwords changed (admin, one entry for each, 2.0.3) | `settings.update`       | `authentication_settings` |
+| API token created, revoked or deleted (2.0.3)       | `create` / `revoke` / `delete`         | `api_token`          |
 | Agent pre-enrollment (admin, with tags)             | `preenroll`                            | `agent`              |
 | Agent tag set (single or bulk)                      | `tag.set`                              | `agent`              |
 | Agent tag delete (single value or all)              | `tag.delete`                           | `agent`              |
@@ -129,7 +132,7 @@ the syslog output is enabled (`MSGID = AUDIT`, structured data `audit@48577`).
   - `GET /api/v1/audit` — paginated JSON, DataTables-compatible, with filters
     (`users`, `actions`, `date_from`, `date_to`, `search`) and ordering.
   - `GET /api/v1/audit/filters` — distinct users and actions for dropdowns.
-  - `GET /api/v1/audit/export` — full CSV export (`audit_export.csv`).
+  - `GET /api/v1/audit/export` — full CSV export (`audit_export.csv`). A cell that starts like a formula gets a `'` before it (2.0.3).
   - `GET /api/v1/audit/export/json` — full bulk JSON export (`audit_export.json`),
     with an optional `after_id` cursor for incremental reads (rows with `id`
     greater than the cursor, ascending).
@@ -194,6 +197,7 @@ UI.
 Audit entries and the log file do **not** contain secrets:
 
 - A password change logs the target email and id — **never** the password.
+- The entries on an API token have its label, its owner and its end — **never** the token.
 - No audit entry or log line includes the registration key, the JWT
   `shared_secret`, or the contents of a MOF/module.
 - The local log file and the syslog output sanitize control characters (to

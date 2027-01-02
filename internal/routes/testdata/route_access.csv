@@ -80,6 +80,7 @@ GET,/api/v1/audit,admin
 GET,/api/v1/audit/export,admin
 GET,/api/v1/audit/export/json,admin
 GET,/api/v1/audit/filters,admin
+GET,/api/v1/authentication/settings,admin
 GET,/api/v1/configuration_models,token
 GET,/api/v1/configuration_models/{id},token
 GET,/api/v1/configuration_models/{id}/detail,token
@@ -114,6 +115,7 @@ GET,/api/v1/scheduler/config,admin
 GET,/api/v1/scheduler/tasks,token
 GET,/api/v1/scheduler/tasks/{task}/history,token
 GET,/api/v1/search,token
+GET,/api/v1/tokens,admin
 GET,/api/v1/user_roles,admin
 GET,/api/v1/users,admin
 GET,/api/v1/users/{id},admin
@@ -125,6 +127,7 @@ GET,/web/admin/groups,public-redirect
 GET,/web/admin/groups/,public-redirect
 GET,/web/admin/rollout,public-redirect
 GET,/web/admin/rollout/,public-redirect
+GET,/web/password,token
 GET,/web/rings/groups,token
 GET,/web/rings/groups/{id},admin
 GET,/web/rings/rollout,token
@@ -171,6 +174,7 @@ POST,/api/v1/scheduler/ephemeral-node-cleanup/run,admin
 POST,/api/v1/scheduler/index-maintenance/run,admin
 POST,/api/v1/scheduler/logs/cleanup/run,admin
 POST,/api/v1/scheduler/release-check/run,admin
+POST,/api/v1/my/password,token
 POST,/api/v1/users,admin
 POST,/api/v1/users/{id}/active,admin
 POST,/api/v1/users/{id}/password,admin
@@ -181,6 +185,7 @@ PUT,/api/v1/agents/{id}/group,admin
 PUT,/api/v1/agents/{id}/maintenance,admin
 PUT,/api/v1/agents/{id}/persistent,admin
 PUT,/api/v1/agents/{id}/tags,admin
+PUT,/api/v1/authentication/settings,admin
 PUT,/api/v1/configuration_models/{id},admin-in-handler
 PUT,/api/v1/dsc/settings,admin
 PUT,/api/v1/error_groups/{fingerprint},admin

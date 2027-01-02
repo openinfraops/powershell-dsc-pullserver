@@ -11,13 +11,12 @@ import (
 	"strconv"
 	"strings"
 
-	jwt "github.com/golang-jwt/jwt/v5"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/logs"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/platform/utils"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/schema"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/logs"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/platform/utils"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/schema"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // POST /api/v1/configuration_models
@@ -31,30 +30,23 @@ func CreateConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		previousID, identical, err := versionExistingConfiguration(dbConn, name, mofBytes)
-		if err != nil {
-			logs.Errorf("Error updating configuration_model versioning: %s", err.Error())
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Versioning error"))
+		uploadedBy, ok := configurationAuthor(w, r, dbConn)
+		if !ok {
 			return
 		}
-		if identical {
+		created, err := store.CreateConfigurationModel(dbConn, &schema.ConfigurationModel{
+			Name: name, OriginalName: &name, UploadedBy: uploadedBy, MofFile: mofBytes,
+		})
+		if err != nil {
+			logs.Errorf("Error creating configuration_model: %s", err.Error())
+			http.Error(w, "Creation error", http.StatusInternalServerError)
+			return
+		}
+		if !created {
 			writeIdenticalConfigurationResponse(w)
 			return
 		}
-		uploadedBy, secretMissing := resolveConfigurationUploader(r, dbConn)
-		if secretMissing {
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Missing shared_secret"))
-			return
-		}
-		if err := createConfigurationModel(dbConn, name, uploadedBy, mofBytes, previousID); err != nil {
-			logs.Errorf("Error creating configuration_model: %s", err.Error())
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Creation error"))
-			return
-		}
-		auditConfigurationModelCreate(dbConn, name, uploadedBy)
+		auditConfigurationModelCreate(dbConn, name, uploadedBy, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		markConfigurationAgentsPendingApply(dbConn, name)
 		w.WriteHeader(http.StatusCreated)
 	}
@@ -97,37 +89,6 @@ func readConfigurationUpload(w http.ResponseWriter, r *http.Request) (string, []
 	return name, mofBytes, true
 }
 
-// versionExistingConfiguration fetches the configuration with the same name (if
-// any). When the uploaded MOF is byte-identical to the current version it reports
-// identical=true (no update); otherwise it renames the prior configuration to its
-// versioned name and returns its id as previousID.
-func versionExistingConfiguration(database *sql.DB, name string, mofBytes []byte) (*int64, bool, error) {
-	var previousID *int64 = nil
-	var existingId int64
-	var existingDate string
-	var originalName sql.NullString
-	var existingMof []byte
-	err := database.QueryRow(`SELECT id, upload_date, original_name, mof_file FROM configuration_model WHERE name = ?`, name).Scan(&existingId, &existingDate, &originalName, &existingMof)
-	_ = originalName
-	if err == nil && existingId > 0 {
-		// Content check: if the file is identical to the current version, return
-		// 200 OK with a message (no update performed).
-		if string(existingMof) == string(mofBytes) {
-			return nil, true, nil
-		}
-		safeDate := existingDate
-		safeDate = strings.ReplaceAll(safeDate, ":", "")
-		safeDate = strings.ReplaceAll(safeDate, "-", "")
-		safeDate = strings.ReplaceAll(safeDate, " ", "_")
-		newName := name + "-" + safeDate
-		if _, errUpdate := database.Exec("UPDATE configuration_model SET name = ? WHERE id = ?", newName, existingId); errUpdate != nil {
-			return nil, false, errUpdate
-		}
-		previousID = &existingId
-	}
-	return previousID, false, nil
-}
-
 // writeIdenticalConfigurationResponse writes the 200 "no update" body when the
 // uploaded MOF matches the current version.
 func writeIdenticalConfigurationResponse(w http.ResponseWriter) {
@@ -136,59 +97,21 @@ func writeIdenticalConfigurationResponse(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"info": "Configuration identical to current version, no update performed."})
 }
 
-// resolveConfigurationUploader resolves the acting user from the request context
-// (JWT subject or API-token user id), falling back to the Authorization header.
-// It returns secretMissing=true when an Authorization header is present but no
-// JWT secret is configured (a server configuration error, not an empty actor).
-func resolveConfigurationUploader(r *http.Request, dbConn *sql.DB) (uploadedBy string, secretMissing bool) {
-	uploadedBy = currentUserEmail(r, dbConn)
-	if uploadedBy != "" {
-		return uploadedBy, false
+// configurationAuthor returns the e-mail of the user who sends a configuration. It answers 500
+// and returns false when it cannot be read: nothing is changed.
+func configurationAuthor(w http.ResponseWriter, r *http.Request, dbConn *sql.DB) (string, bool) {
+	author := currentUserEmail(r, dbConn)
+	if author == "" {
+		logs.Errorf("[CONFIG] the author of the request could not be read")
+		http.Error(w, "The author could not be read: nothing was changed", http.StatusInternalServerError)
 	}
-	if authHeader := r.Header.Get("Authorization"); len(authHeader) > 7 {
-		tokenStr := authHeader[7:]
-		secretValue := auth.ResolveJWTSecret(config.Current)
-		if secretValue == "" {
-			return "", true
-		}
-		secret := []byte(secretValue)
-		token, _ := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) { return secret, nil })
-		if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-			if sub, ok := claims["sub"].(string); ok {
-				uploadedBy = sub
-			}
-		}
-	}
-	return uploadedBy, false
-}
-
-// createConfigurationModel inserts the new version. When a previous version was
-// renamed (previousID set) and the insert fails, it restores the previous name so
-// the operation leaves no partial state.
-func createConfigurationModel(database *sql.DB, name, uploadedBy string, mofBytes []byte, previousID *int64) error {
-	cm := &schema.ConfigurationModel{
-		Name:         name,
-		OriginalName: &name,
-		UploadedBy:   uploadedBy,
-		MofFile:      mofBytes,
-		PreviousID:   previousID,
-	}
-	if err := store.CreateConfigurationModel(database, cm); err != nil {
-		// Restore the previous configuration's name (versioned -> non-versioned).
-		if previousID != nil {
-			if _, restoreErr := database.Exec("UPDATE configuration_model SET name = ? WHERE id = ?", name, *previousID); restoreErr != nil {
-				logs.Errorf("[CONFIG] Error restoring the name of configuration %s: %v", name, restoreErr)
-			}
-		}
-		return err
-	}
-	return nil
+	return author, author != ""
 }
 
 // auditConfigurationModelCreate writes the configuration creation audit entry.
-func auditConfigurationModelCreate(database *sql.DB, name, uploadedBy string) {
+func auditConfigurationModelCreate(database *sql.DB, name, uploadedBy, ip string) {
 	driverName := config.Current.Database.Driver
-	_ = store.InsertAudit(database, driverName, uploadedBy, "create", "configuration_model", "Created configuration: "+name, "")
+	_ = store.InsertAudit(database, driverName, uploadedBy, "create", "configuration_model", "Created configuration: "+name, ip)
 }
 
 // markConfigurationAgentsPendingApply moves the agents linked to this
@@ -254,9 +177,8 @@ func UpdateConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 			return
 		}
 		// The author is the authenticated user. The field uploaded_by is ignored.
-		uploadedBy, secretMissing := resolveConfigurationUploader(r, dbConn)
-		if secretMissing {
-			http.Error(w, "Missing shared_secret", http.StatusInternalServerError)
+		uploadedBy, ok := configurationAuthor(w, r, dbConn)
+		if !ok {
 			return
 		}
 		res, err := store.UpdateConfigurationModel(dbConn, &schema.ConfigurationModel{
@@ -350,9 +272,12 @@ func DeleteConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 		// Get the configuration name
 		var configName string
 		err = dbConn.QueryRow("SELECT name FROM configuration_model WHERE id = ?", id).Scan(&configName)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Configuration not found", http.StatusNotFound)
+			return
+		}
 		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error retrieving the configuration name."))
+			internalError(w, r, "configuration_model: read the name before the deletion", err)
 			return
 		}
 		err = store.DeleteConfigurationModel(dbConn, id)
@@ -369,7 +294,7 @@ func DeleteConfigurationModelHandler(dbConn *sql.DB) http.HandlerFunc {
 		driverName := config.Current.Database.Driver
 		// Get the user
 		user := currentUserEmail(r, dbConn)
-		_ = store.InsertAudit(dbConn, driverName, user, "delete", "configuration_model", "Deleted configuration: "+configName, "")
+		_ = store.InsertAudit(dbConn, driverName, user, "delete", "configuration_model", "Deleted configuration: "+configName, auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		w.WriteHeader(http.StatusOK)
 	}
 }

@@ -2,15 +2,16 @@ package api
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/auth"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	store "github.com/openinfraops/powershell-dsc-pullserver/internal/store"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/auth"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	store "github.com/openinfraops/powershell-dsc-pullserver/v2/internal/store"
 )
 
 // findConfigsUsingModule returns the names of current configurations whose MOF
@@ -75,9 +76,12 @@ func ModuleDeleteHandler(db *sql.DB) http.HandlerFunc {
 		// Fetch the module info before deletion
 		var modName, modVersion string
 		err = db.QueryRow(`SELECT name, version FROM modules WHERE id = ?`, id).Scan(&modName, &modVersion)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Module not found", http.StatusNotFound)
+			return
+		}
 		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("DB error: unable to fetch module info"))
+			internalError(w, r, "module_delete: read the module", err)
 			return
 		}
 		if usedBy, err := findConfigsUsingModule(db, modName, modVersion); err != nil {
@@ -98,7 +102,7 @@ func ModuleDeleteHandler(db *sql.DB) http.HandlerFunc {
 		driverName := config.Current.Database.Driver
 		user := currentUserEmail(r, db)
 		if r.Context().Value("userId") != nil {
-			_ = store.InsertAudit(db, driverName, user, "delete", "module", fmt.Sprintf("Deleted module: %s v%s", modName, modVersion), "")
+			_ = store.InsertAudit(db, driverName, user, "delete", "module", fmt.Sprintf("Deleted module: %s v%s", modName, modVersion), auth.ClientIP(r, config.Current.WebUI.TrustedProxies))
 		}
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("Module deleted"))

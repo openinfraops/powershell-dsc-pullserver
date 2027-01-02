@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/config"
-	"github.com/openinfraops/powershell-dsc-pullserver/internal/testutil"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/config"
+	"github.com/openinfraops/powershell-dsc-pullserver/v2/internal/testutil"
 
 	_ "modernc.org/sqlite"
 )
@@ -37,8 +37,12 @@ func newUserActorTestDB(t *testing.T) *sql.DB {
 			last_name TEXT,
 			role TEXT,
 			is_active BOOLEAN DEFAULT 1,
-			last_logon_date TIMESTAMP
+			last_logon_date TIMESTAMP,
+			source TEXT,
+			must_change_password INTEGER NOT NULL DEFAULT 0,
+			password_changed_at TIMESTAMP
 		)`,
+		testutil.AuthenticationDDL[0], testutil.AuthenticationDDL[1], testutil.AuthenticationDDL[2],
 		`CREATE TABLE audit (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_email TEXT,
